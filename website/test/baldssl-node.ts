@@ -5,7 +5,8 @@
 //
 //   BALDSSL_BIN=website/test/baldssl-node.ts cargo test --test golden
 //
-// Node runs the TypeScript directly, by stripping the types (Node 24).
+// Node runs the TypeScript directly, by stripping the types (Node 24 and
+// later).
 //
 // The host sees no real file system. Before the run, every argument that
 // names an existing file is copied in, at the path the module resolves it to
