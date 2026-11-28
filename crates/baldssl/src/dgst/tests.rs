@@ -151,7 +151,7 @@ fn checks() {
     assert!(refused(&["-hmac", "x", "-sign", "k"]));
     assert!(refused(&["-xoflen", "3"]));
     assert!(matches!(
-        parse_options("dgst", None, &os(&["-md5"])),
+        parse_options("dgst", None, &os(&["-sha3-256"])),
         Err(Error::Unsupported(_))
     ));
     assert!(matches!(

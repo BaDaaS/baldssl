@@ -10,8 +10,8 @@
     },
     {
       "id": "sha",
-      "name": "SHA-1 and SHA-2",
-      "purpose": "Fingerprints, and the hashes signatures are computed over (FIPS 180-4), SHA-512/224 and SHA-512/256 included.",
+      "name": "MD5, SHA-1 and SHA-2",
+      "purpose": "Fingerprints, and the hashes signatures are computed over (FIPS 180-4), SHA-512/224 and SHA-512/256 included, and MD5 (RFC 1321) for fingerprints and legacy data.",
       "status": "implemented",
       "link": ""
     },
@@ -214,7 +214,7 @@
     {
       "id": "more-digests",
       "name": "More digests",
-      "purpose": "SHA-3 and SHAKE, BLAKE2, MD5, RIPEMD-160 and SM3, for dgst and their shortcut commands.",
+      "purpose": "SHA-3 and SHAKE, BLAKE2, RIPEMD-160 and SM3, for dgst and their shortcut commands.",
       "status": "in-progress",
       "link": ""
     },

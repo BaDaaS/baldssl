@@ -1,5 +1,5 @@
-//! Hash functions: SHA-1 and SHA-2 ([FIPS 180-4][fips180]), SHA-512/224 and
-//! SHA-512/256 among them (section 6.7).
+//! Hash functions: MD5 ([RFC 1321]), SHA-1 and SHA-2 ([FIPS 180-4][fips180]),
+//! SHA-512/224 and SHA-512/256 among them (section 6.7).
 //!
 //! The state of a hash that has absorbed a key (HMAC's inner and outer
 //! hashes) is as secret as the key, so each engine overwrites its chaining
@@ -13,6 +13,7 @@
 //! streaming property tests check.
 //!
 //! [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
+//! [RFC 1321]: https://www.rfc-editor.org/rfc/rfc1321
 
 /// The byte that starts the padding: the bit `1` appended to the message,
 /// followed by zeros ([FIPS 180-4][fips180], sections 5.1.1 and 5.1.2).
@@ -20,18 +21,21 @@
 /// [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
 const PADDING_START: u8 = 0x80;
 
+mod md5;
 mod sha1;
 mod sha256;
 mod sha512;
 
+pub use md5::Md5;
 pub use sha1::Sha1;
 pub use sha256::{Sha224, Sha256};
 pub use sha512::{Sha384, Sha512, Sha512_224, Sha512_256};
 
 use crate::drbg::DrbgHash;
 
-/// A hash function with incremental input.
-pub trait Digest: crate::sealed::Sealed + Sized {
+/// A hash function with incremental input. A state is a value: a clone
+/// continues from the same prefix, independently of the original.
+pub trait Digest: crate::sealed::Sealed + Sized + Clone {
     /// Digest length in bytes.
     const OUTPUT_LEN: usize;
     /// Block length in bytes: what the compression function absorbs at a
@@ -72,6 +76,8 @@ pub trait Digest: crate::sealed::Sealed + Sized {
 /// The digests the CLI can select by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Algorithm {
+    /// MD5 (collision-broken; for fingerprints and legacy only).
+    Md5,
     /// SHA-1 (collision-broken; for fingerprints and legacy only).
     Sha1,
     /// SHA-224
@@ -90,7 +96,8 @@ pub enum Algorithm {
 
 impl Algorithm {
     /// Every supported algorithm.
-    pub const ALL: [Algorithm; 7] = [
+    pub const ALL: [Algorithm; 8] = [
+        Algorithm::Md5,
         Algorithm::Sha1,
         Algorithm::Sha224,
         Algorithm::Sha256,
@@ -104,6 +111,7 @@ impl Algorithm {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
+            Algorithm::Md5 => "md5",
             Algorithm::Sha1 => "sha1",
             Algorithm::Sha224 => "sha224",
             Algorithm::Sha256 => "sha256",
@@ -121,6 +129,7 @@ impl Algorithm {
     #[must_use]
     pub fn fetched_name(self) -> &'static str {
         match self {
+            Algorithm::Md5 => "MD5",
             Algorithm::Sha1 => "SHA1",
             Algorithm::Sha224 => "SHA2-224",
             Algorithm::Sha256 => "SHA2-256",
@@ -153,6 +162,7 @@ impl Algorithm {
         W: WithHash,
     {
         match self {
+            Algorithm::Md5 => computation.run::<Md5>(),
             Algorithm::Sha1 => computation.run::<Sha1>(),
             Algorithm::Sha224 => computation.run::<Sha224>(),
             Algorithm::Sha256 => computation.run::<Sha256>(),
@@ -213,6 +223,7 @@ mod tests {
         assert_eq!(
             names,
             [
+                "MD5",
                 "SHA1",
                 "SHA2-224",
                 "SHA2-256",
@@ -322,6 +333,43 @@ mod tests {
         );
     }
 
+    /// MD5's known answers: the test suite of [RFC 1321 appendix
+    /// A.5][rfc1321].
+    ///
+    /// [rfc1321]: https://www.rfc-editor.org/rfc/rfc1321#appendix-A.5
+    #[test]
+    fn md5_known_answers() {
+        let cases: &[(Algorithm, &[u8], &str)] = &[
+            (Algorithm::Md5, b"", "d41d8cd98f00b204e9800998ecf8427e"),
+            (Algorithm::Md5, b"a", "0cc175b9c0f1b6a831c399e269772661"),
+            (Algorithm::Md5, b"abc", "900150983cd24fb0d6963f7d28e17f72"),
+            (
+                Algorithm::Md5,
+                b"message digest",
+                "f96b697d7cb7938d525a2f31aaf161d0",
+            ),
+            (
+                Algorithm::Md5,
+                b"abcdefghijklmnopqrstuvwxyz",
+                "c3fcd3d76192e4007dfb496cca67e13b",
+            ),
+            (
+                Algorithm::Md5,
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+                "d174ab98d277d9f5a5611c2c9f419d9f",
+            ),
+            (
+                Algorithm::Md5,
+                b"1234567890123456789012345678901234567890\
+                  1234567890123456789012345678901234567890",
+                "57edf4a22be3c955ac49da2e2107b67a",
+            ),
+        ];
+        for (alg, msg, want) in cases {
+            assert_eq!(alg.digest(msg), hex(want), "{msg:?}");
+        }
+    }
+
     /// The padding boundaries: lengths around one block, where the length
     /// field does or does not fit after the `0x80` byte. Checked against
     /// streaming one byte at a time, which shares no buffering decisions with
@@ -346,7 +394,8 @@ mod tests {
                 Some(alg)
             );
         }
-        assert_eq!(Algorithm::from_name_opt("md5"), None);
+        assert_eq!(Algorithm::from_name_opt("md4"), None);
+        assert_eq!(Md5::OUTPUT_LEN, 16);
         assert_eq!(Sha1::OUTPUT_LEN, 20);
         assert_eq!(Sha224::OUTPUT_LEN, 28);
         assert_eq!(Sha256::OUTPUT_LEN, 32);
@@ -356,6 +405,7 @@ mod tests {
         assert_eq!(Sha512_256::OUTPUT_LEN, 32);
         for alg in Algorithm::ALL {
             let len = match alg {
+                Algorithm::Md5 => 16,
                 Algorithm::Sha1 => 20,
                 Algorithm::Sha224 | Algorithm::Sha512_224 => 28,
                 Algorithm::Sha256 | Algorithm::Sha512_256 => 32,
@@ -379,6 +429,7 @@ mod tests {
 
     fn stream_alg(alg: Algorithm, data: &[u8], chunk: usize) -> Vec<u8> {
         match alg {
+            Algorithm::Md5 => stream::<Md5>(data, chunk),
             Algorithm::Sha1 => stream::<Sha1>(data, chunk),
             Algorithm::Sha224 => stream::<Sha224>(data, chunk),
             Algorithm::Sha256 => stream::<Sha256>(data, chunk),
@@ -389,51 +440,127 @@ mod tests {
         }
     }
 
-    fn split<D>(data: &[u8], cut: usize) -> Vec<u8>
-    where
-        D: Digest,
-    {
-        let cut = cut.min(data.len());
-        let mut h = D::new();
-        h.update(&data[..cut]);
-        h.update(&data[cut..]);
-        h.finalize()
+    /// The laws every digest obeys, on one draw: a digest is a right action
+    /// of the free monoid of byte strings on its state, followed by a
+    /// finalisation, so how the input is cut into updates cannot matter.
+    struct Laws<'a> {
+        /// The message.
+        data: &'a [u8],
+        /// Where to cut it in two.
+        cut: usize,
+        /// The sizes of successive updates, cycled, zero included.
+        chunks: &'a [usize],
+        /// Two continuations of the state after `data[..cut]`.
+        suffixes: (&'a [u8], &'a [u8]),
+    }
+
+    impl WithHash for Laws<'_> {
+        type Output = Result<(), String>;
+
+        fn run<H>(self) -> Result<(), String>
+        where
+            H: DrbgHash,
+        {
+            let check = |holds: bool, law: &str| {
+                if holds { Ok(()) } else { Err(law.to_owned()) }
+            };
+            let data = self.data;
+            let cut = self.cut.min(data.len());
+            let whole = H::digest(data);
+            check(
+                whole.len() == H::OUTPUT_LEN,
+                "the output has OUTPUT_LEN bytes",
+            )?;
+            check(H::digest(data) == whole, "the digest is a function")?;
+            // The action law: (s . a) . b = s . (a ++ b).
+            let mut two = H::new();
+            two.update(&data[..cut]);
+            two.update(&data[cut..]);
+            check(
+                two.finalize() == whole,
+                "update(a); update(b) = update(a ++ b)",
+            )?;
+            // The identity: the empty string acts as nothing.
+            let mut empty = H::new();
+            empty.update(&[]);
+            empty.update(data);
+            empty.update(&[]);
+            check(empty.finalize() == whole, "update(empty) is the identity")?;
+            // Any cutting into updates, of sizes that vary and may be zero.
+            let mut streamed = H::new();
+            let mut at = 0;
+            let mut sizes = self.chunks.iter().cycle();
+            while at < data.len() {
+                let size = sizes.next().copied().unwrap_or(1);
+                let end = at.saturating_add(size).min(data.len());
+                streamed.update(&data[at..end]);
+                // An empty list of sizes would never advance.
+                at = if self.chunks.iter().all(|&c| c == 0) {
+                    streamed.update(&data[at..]);
+                    data.len()
+                } else {
+                    end
+                };
+            }
+            check(
+                streamed.finalize() == whole,
+                "any chunking gives the digest",
+            )?;
+            check(
+                H::digest_parts(&[&data[..cut], &[], &data[cut..]]) == whole,
+                "digest_parts is the digest of the concatenation",
+            )?;
+            // A state cloned mid-stream continues on its own: the copy and
+            // the original each end as the digest of their own message.
+            let mut original = H::new();
+            original.update(&data[..cut]);
+            let mut copy = original.clone();
+            original.update(self.suffixes.0);
+            copy.update(self.suffixes.1);
+            let concat = |suffix: &[u8]| [&data[..cut], suffix].concat();
+            check(
+                original.finalize() == H::digest(&concat(self.suffixes.0)),
+                "the original ignores its clone's updates",
+            )?;
+            check(
+                copy.finalize() == H::digest(&concat(self.suffixes.1)),
+                "a clone continues from the state it copied",
+            )?;
+            Ok(())
+        }
     }
 
     proptest! {
-        /// Monoid-action law: `update(a); update(b) == update(a ++ b)`.
+        /// Every law, for every digest. The lengths reach past four
+        /// 128-byte blocks, so every padding case of every block size is
+        /// drawn.
         #[test]
-        fn streaming_is_an_action(
-            data in prop::collection::vec(any::<u8>(), 0..400),
-            cut in 0usize..400,
-            chunk in 1usize..150,
+        fn every_digest_obeys_the_laws(
+            data in prop::collection::vec(any::<u8>(), 0..600),
+            cut in 0usize..600,
+            chunks in prop::collection::vec(0usize..200, 1..8),
+            a in prop::collection::vec(any::<u8>(), 0..200),
+            b in prop::collection::vec(any::<u8>(), 0..200),
         ) {
-            prop_assert_eq!(split::<Sha1>(&data, cut), Sha1::digest(&data));
-            prop_assert_eq!(split::<Sha256>(&data, cut), Sha256::digest(&data));
-            prop_assert_eq!(split::<Sha512>(&data, cut), Sha512::digest(&data));
-            prop_assert_eq!(stream::<Sha224>(&data, chunk), Sha224::digest(&data));
-            prop_assert_eq!(stream::<Sha384>(&data, chunk), Sha384::digest(&data));
-            prop_assert_eq!(split::<Sha512_224>(&data, cut), Sha512_224::digest(&data));
-            prop_assert_eq!(stream::<Sha512_256>(&data, chunk), Sha512_256::digest(&data));
+            for alg in Algorithm::ALL {
+                let laws = Laws { data: &data, cut, chunks: &chunks, suffixes: (&a, &b) };
+                if let Err(law) = alg.with(laws) {
+                    prop_assert!(false, "{:?}: {}", alg, law);
+                }
+            }
         }
 
-        /// `digest_parts` is the digest of the concatenation, for any way of
-        /// cutting the input into parts, the empty ones included.
+        /// The run-time dispatch is the typed hash: `Algorithm::digest` of
+        /// each name is the digest of its type, by an exhaustive match, so a
+        /// new digest is a compile error here.
         #[test]
-        fn parts_are_concatenated(
+        fn named_digest_is_typed_digest(
             data in prop::collection::vec(any::<u8>(), 0..400),
-            mut cuts in prop::collection::vec(0usize..400, 0..5),
+            chunk in 1usize..150,
         ) {
-            cuts.push(0);
-            cuts.push(data.len());
-            for c in &mut cuts {
-                *c = (*c).min(data.len());
+            for alg in Algorithm::ALL {
+                prop_assert_eq!(alg.digest(&data), stream_alg(alg, &data, chunk), "{:?}", alg);
             }
-            cuts.sort_unstable();
-            let parts: Vec<&[u8]> =
-                cuts.windows(2).filter_map(|w| data.get(w[0]..w[1])).collect();
-            prop_assert_eq!(Sha512::digest_parts(&parts), Sha512::digest(&data));
-            prop_assert_eq!(Sha256::digest_parts(&parts), Sha256::digest(&data));
         }
     }
 }

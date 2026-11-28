@@ -4,8 +4,8 @@
 //! ([RFC 8410 section 3]).
 //!
 //! [`oid_opt`] is an exhaustive `match`, so every algorithm is decided by
-//! construction: it has its name, or none (ECDSA with SHA-512/224 or
-//! SHA-512/256, which RFC 5758 does not name). The `TryFrom` of
+//! construction: it has its name, or none (ECDSA with MD5, SHA-512/224 or
+//! SHA-512/256, which RFC 3279 and RFC 5758 do not name). The `TryFrom` of
 //! [`SignatureAlgorithm`] is its inverse, found by searching the finite set
 //! of algorithms, so the two cannot disagree.
 //!
@@ -83,10 +83,11 @@ fn all() -> impl Iterator<Item = SignatureAlgorithm> {
         .chain([SignatureAlgorithm::Ed25519])
 }
 
-/// The object identifier of an algorithm, when it has one. ECDSA with
-/// SHA-512/224 or SHA-512/256 has none: RFC 5758 section 3.2 names ECDSA
-/// with SHA-224 to SHA-512 only, and OpenSSL refuses to sign a certificate
-/// or a request with them, while `dgst` signs with them.
+/// The object identifier of an algorithm, when it has one. ECDSA with MD5,
+/// SHA-512/224 or SHA-512/256 has none: RFC 3279 section 2.2.3 and RFC 5758
+/// section 3.2 name ECDSA with SHA-1 and SHA-224 to SHA-512 only, and
+/// OpenSSL refuses to sign a certificate or a request with the others,
+/// while `dgst` signs with them.
 pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
     match algorithm {
         SignatureAlgorithm::Ecdsa(Hash::Sha1) => Some(ECDSA_WITH_SHA1),
@@ -94,7 +95,9 @@ pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
         SignatureAlgorithm::Ecdsa(Hash::Sha256) => Some(ECDSA_WITH_SHA256),
         SignatureAlgorithm::Ecdsa(Hash::Sha384) => Some(ECDSA_WITH_SHA384),
         SignatureAlgorithm::Ecdsa(Hash::Sha512) => Some(ECDSA_WITH_SHA512),
-        SignatureAlgorithm::Ecdsa(Hash::Sha512_224 | Hash::Sha512_256) => None,
+        SignatureAlgorithm::Ecdsa(
+            Hash::Md5 | Hash::Sha512_224 | Hash::Sha512_256,
+        ) => None,
         SignatureAlgorithm::Ed25519 => Some(ID_ED25519),
     }
 }
@@ -161,8 +164,8 @@ mod tests {
     use super::*;
 
     /// Reading an identifier inverts writing it, so the OIDs are distinct;
-    /// the algorithms without one are exactly ECDSA with SHA-512/224 and
-    /// SHA-512/256.
+    /// the algorithms without one are exactly ECDSA with MD5, SHA-512/224
+    /// and SHA-512/256.
     #[test]
     fn identifiers_round_trip() {
         for a in all() {
@@ -180,7 +183,7 @@ mod tests {
                         matches!(
                             a,
                             SignatureAlgorithm::Ecdsa(
-                                Hash::Sha512_224 | Hash::Sha512_256
+                                Hash::Md5 | Hash::Sha512_224 | Hash::Sha512_256
                             )
                         ),
                         "{a:?}"
