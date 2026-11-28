@@ -25,12 +25,11 @@ use baldssl_core::{
     Error, Result,
     encoding::{Decodable, Encodable},
     pem::Pem,
+    text::Text as _,
 };
 use baldssl_fs::Access;
 use baldssl_pkey::{AnyPrivateKey, PublicKey};
-use baldssl_x509::{
-    Format, TextLayout, print_private_key_text, print_public_key_text,
-};
+use baldssl_x509::{Format, TextLayout};
 
 use crate::{
     args::{self, Kind, Spec, Unknown},
@@ -343,16 +342,15 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
     match (o.text, &key) {
         (Text::Nothing, _) => {}
         (Text::AsRead, Key::Private(k)) => {
-            out.extend_from_slice(&print_private_key_text(
-                k,
-                TextLayout::of::<Line>(),
-            )?);
+            out.extend_from_slice(
+                &k.to_text(TextLayout::of::<Line>().key_layout())?,
+            );
         }
         (Text::AsRead | Text::Public, _) => {
-            out.extend_from_slice(&print_public_key_text(
-                &key.public(),
-                TextLayout::of::<Line>(),
-            )?);
+            out.extend_from_slice(
+                &key.public()
+                    .to_text(TextLayout::of::<Line>().key_layout())?,
+            );
         }
     }
     outputs.output(o.output_path.as_deref(), access, out);

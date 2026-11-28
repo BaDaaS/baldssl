@@ -149,9 +149,14 @@
 mod asn1;
 mod parse;
 mod sign;
+mod text;
 
 pub use parse::{Ed25519PublicKey, PublicKey};
 pub use sign::{SignatureCheck, Signing};
+pub use text::{
+    BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT, SubjectPublicKeyView,
+    hex_dump,
+};
 
 use baldssl_core::{
     Error, Result,

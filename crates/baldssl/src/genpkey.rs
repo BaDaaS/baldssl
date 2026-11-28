@@ -15,10 +15,10 @@
 
 use std::ffi::OsString;
 
-use baldssl_core::{Result, pem::Pem};
+use baldssl_core::{Result, pem::Pem, text::Text as _};
 use baldssl_fs::Access;
 use baldssl_pkey::AnyPrivateKey;
-use baldssl_x509::{Format, TextLayout, print_private_key_text};
+use baldssl_x509::{Format, TextLayout};
 
 use crate::{
     args::{self, Kind, Spec, Unknown},
@@ -133,10 +133,7 @@ pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
     match text {
         Text::Nothing => {}
         Text::Printed => {
-            bytes.extend(print_private_key_text(
-                &key,
-                TextLayout::of::<Line>(),
-            )?);
+            bytes.extend(key.to_text(TextLayout::of::<Line>().key_layout())?);
         }
     }
     out.output(output.as_deref(), Access::OwnerOnly, bytes);
@@ -199,8 +196,7 @@ mod tests {
                 let key = AnyPrivateKey::from_pem(&pem).unwrap();
                 let expected = [
                     key.to_pem().into_bytes(),
-                    print_private_key_text(&key, TextLayout::of::<Line>())
-                        .unwrap(),
+                    key.to_text(TextLayout::of::<Line>().key_layout()).unwrap(),
                 ]
                 .concat();
                 assert_eq!(pem, expected);
@@ -213,8 +209,7 @@ mod tests {
                 let key = AnyPrivateKey::decode(&der[..len]).unwrap();
                 let expected = [
                     key.der(Line::GENERATED_KEY_DER).expose().to_vec(),
-                    print_private_key_text(&key, TextLayout::of::<Line>())
-                        .unwrap(),
+                    key.to_text(TextLayout::of::<Line>().key_layout()).unwrap(),
                 ]
                 .concat();
                 assert_eq!(der, expected);

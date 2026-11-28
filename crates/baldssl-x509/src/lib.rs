@@ -99,10 +99,7 @@ pub use profile::{
     BnSignByte, CertificateTimes, DefaultKeyIdentifiers, EcKeySize, Profile,
     SelfSignedAuthorityKeyId, WithProfile,
 };
-pub use text::{
-    Compat, TextLayout, print_private_key_text, print_public_key_text,
-    serial_line, time_rfc822,
-};
+pub use text::{Compat, TextLayout, serial_line, time_rfc822};
 pub use verify::{Failure, Reported, TrustStore, Verification, VerifyError};
 
 use std::str::FromStr;

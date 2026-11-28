@@ -110,24 +110,10 @@ pub enum DefaultKeyIdentifiers {
     FromConfiguration,
 }
 
-/// Whether a bignum with its top bit set is printed with a leading `00:`,
-/// the two's-complement sign byte ([`Profile::BN_SIGN_BYTE`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BnSignByte {
-    /// It is: `ASN1_bn_print` in `crypto/asn1/t_pkey.c` adds it (OpenSSL 3).
-    Printed,
-    /// It is not (OpenSSL 4).
-    Omitted,
-}
-
-/// What an EC key's header gives as its size ([`Profile::EC_KEY_SIZE`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EcKeySize {
-    /// `256 bit` (OpenSSL 3).
-    Bits,
-    /// `256 bit field, 128 bit security level` (OpenSSL 4).
-    BitsAndSecurity,
-}
+/// The layout items of a key block, which baldssl-pkey's printer reads:
+/// whether a bignum gets its sign byte ([`Profile::BN_SIGN_BYTE`]), and
+/// what an EC key's header gives as its size ([`Profile::EC_KEY_SIZE`]).
+pub use baldssl_pkey::{BnSignByte, EcKeySize};
 
 /// The message of `X509_V_ERR_CERT_NOT_YET_VALID` (error 9) up to OpenSSL
 /// 3.5 (`crypto/x509/x509_txt.c`).

@@ -212,3 +212,29 @@ pub(crate) const EC_PRIVATE_KEY: EcPrivateKey = Sequence((
 ///
 /// [RFC 8410]: https://www.rfc-editor.org/rfc/rfc8410#section-7
 pub(crate) const CURVE_PRIVATE_KEY: OctetString = OctetString;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each identifier is the one its standard gives: RFC 8017 appendix C
+    /// (RSA), RFC 5480 sections 2.1.1 and 2.1.1.1 (EC and its curves), RFC
+    /// 8410 section 3 (the Edwards and Montgomery curves).
+    #[test]
+    fn identifiers() {
+        for (oid, dotted) in [
+            (&RSA_ENCRYPTION, "1.2.840.113549.1.1.1"),
+            (&ID_RSASSA_PSS, "1.2.840.113549.1.1.10"),
+            (&ID_EC_PUBLIC_KEY, "1.2.840.10045.2.1"),
+            (&PRIME256V1, "1.2.840.10045.3.1.7"),
+            (&SECP384R1, "1.3.132.0.34"),
+            (&SECP521R1, "1.3.132.0.35"),
+            (&ID_X25519, "1.3.101.110"),
+            (&ID_X448, "1.3.101.111"),
+            (&ID_ED25519, "1.3.101.112"),
+            (&ID_ED448, "1.3.101.113"),
+        ] {
+            assert_eq!(oid.to_dotted().unwrap(), dotted);
+        }
+    }
+}
