@@ -42,3 +42,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+
+# Playwright (make website-e2e)
+website/test-results/
+website/playwright-report/
