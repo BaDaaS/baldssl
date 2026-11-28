@@ -46,7 +46,17 @@ OPENSSL_BUILD = (".github/actions/build-openssl/*",)
 GROUPS: dict[str, tuple[str, ...]] = {
     # test, cross, wasm, coverage and profiles: build and test the workspace,
     # the WebAssembly CLI through scripts/wasmtime-baldssl.sh.
-    "rust": (*RUST, "scripts/wasmtime-baldssl.sh"),
+    "rust": RUST,
+    # wasm: the WebAssembly builds, the golden suite through wasmtime, and
+    # the website's in-memory WASI host, through Node.
+    "wasm": (
+        *RUST,
+        "scripts/wasmtime-baldssl.sh",
+        "website/src/wasi.ts",
+        "website/test/*",
+        "website/.nvmrc",
+        "website/package.json",
+    ),
     # platforms and the os-rng jobs: os_rng, the crates its tests build
     # (baldssl-crypto, what it depends on, baldssl-core, and its test
     # helpers), and the versions they test.
@@ -82,7 +92,9 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "*.md",
         ".github/*",
         "website/index.html",
+        "website/vite.config.js",
         "website/src/*",
+        "website/test/*",
     ),
     # interop: baldssl against OpenSSL, through the interop scripts.
     "interop": (
@@ -99,6 +111,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
         *OPENSSL_BUILD,
         "website/src/examples.json",
         "scripts/check_website_examples.py",
+        "website/src/wasi.ts",
+        "website/test/baldssl-node.ts",
         "scripts/openssl-feature.sh",
     ),
     # golden: OpenSSL's output against the pinned fixtures (no baldssl).

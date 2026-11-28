@@ -57,3 +57,36 @@ def test_hosts_that_refuse_scripts_fail_only_when_the_page_is_gone(
     ]:
         monkeypatch.setattr(check_urls, "fetch", lambda _u, a=answer: a)
         assert check_urls.check(other) == result, answer
+
+
+def test_typescript_and_javascript_urls_come_from_comments(
+    tmp_path: Path,
+) -> None:
+    for name in ["wasi.ts", "vite.config.js"]:
+        path = tmp_path / name
+        path.write_text(
+            "// The calls, https://www.example.com/wasi.\n"
+            "/**\n * The policy, https://www.example.com/csp.\n */\n"
+            'const s = "https://www.example.com/a-string";\n'
+            "const t = 'x\\\\nhttps://www.example.com/escaped\\\\';\n"
+            'const u = "a"; // https://www.example.com/trailing\n'
+            '["https://www.example.com/one-line","//x"]\n',
+            encoding="utf-8",
+        )
+        assert check_urls.urls_in(path) == {
+            "https://www.example.com/wasi",
+            "https://www.example.com/csp",
+        }, name
+
+
+def test_anchors_quoted_or_not() -> None:
+    for page in [
+        '<h4 id="a-b">',
+        "<h4 id='a-b'>",
+        "<h4 id=a-b>",
+        "<h4 class=x id=a-b class=y>",
+        '<a name="a-b">',
+    ]:
+        assert check_urls.has_anchor(page, "a-b"), page
+    for page in ["<h4 id=a-bc>", '<h4 id="a-bc">', "<h4 data-id=a-b>", ""]:
+        assert not check_urls.has_anchor(page, "a-b"), page
