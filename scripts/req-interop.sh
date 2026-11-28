@@ -315,4 +315,53 @@ for who in OPENSSL BALDSSL; do
     done
 done
 
+# ECDSA with SHA-3 has algorithm identifiers (id-ecdsa-with-sha3-224 to
+# -512, NIST's object register), so requests and certificates sign with it.
+# OpenSSL verifies baldssl's, baldssl verifies OpenSSL's, both name the same
+# signature algorithm, and baldssl prints OpenSSL's as OpenSSL does.
+# OpenSSL 3.0 and 3.1 sign with them (the provider writes the identifier)
+# but cannot verify (`obj_xref.txt` has no ecdsa_with_SHA3 rows before
+# 3.2.0, "unknown signature algorithm"), and baldssl does not imitate 3.0
+# in new behaviour, so the block runs from 3.2.
+sha3_verifies=yes
+if [[ "$OPENSSL_VERSION" == 3.0.* || "$OPENSSL_VERSION" == 3.1.* ]]; then
+    sha3_verifies=no
+fi
+for d in -sha3-224 -sha3-256 -sha3-384 -sha3-512; do
+    [[ "$sha3_verifies" == yes ]] || break
+    "$BALDSSL" req -new -key "$WORK/ec.pem" -subj /CN=x "$d" \
+        -out "$WORK/b.pem"
+    "$OPENSSL" req -new -key "$WORK/ec.pem" -subj /CN=x "$d" \
+        -out "$WORK/o.pem" 2>/dev/null
+    check "req $d: OpenSSL verifies baldssl's" \
+        "$OPENSSL" req -in "$WORK/b.pem" -verify -noout
+    check "req $d: baldssl verifies OpenSSL's" \
+        "$BALDSSL" req -in "$WORK/o.pem" -verify -noout
+    "$OPENSSL" req -in "$WORK/b.pem" -noout -text >"$WORK/b.txt"
+    "$OPENSSL" req -in "$WORK/o.pem" -noout -text >"$WORK/o.txt"
+    grep 'Signature Algorithm' "$WORK/b.txt" >"$WORK/b.alg"
+    grep 'Signature Algorithm' "$WORK/o.txt" >"$WORK/o.alg"
+    same "req $d: the same signature algorithm" "$WORK/b.alg" "$WORK/o.alg"
+    "$BALDSSL" req -in "$WORK/o.pem" -noout -text >"$WORK/bo.txt"
+    same "req $d: -text of OpenSSL's request" "$WORK/bo.txt" "$WORK/o.txt"
+
+    # The CA's name differs from the request's: a certificate whose issuer
+    # is its subject is self-issued, and verify reports it as such.
+    "$BALDSSL" req -new -x509 -key "$WORK/ec.pem" -subj /CN=ca "$d" \
+        -out "$WORK/b.crt"
+    "$OPENSSL" req -new -x509 -key "$WORK/ec.pem" -subj /CN=ca "$d" \
+        -out "$WORK/o.crt" 2>/dev/null
+    check "req -x509 $d: OpenSSL verifies baldssl's" \
+        "$OPENSSL" verify -CAfile "$WORK/b.crt" "$WORK/b.crt"
+    "$OPENSSL" x509 -in "$WORK/o.crt" -noout -text >"$WORK/o.txt"
+    "$BALDSSL" x509 -in "$WORK/o.crt" -noout -text >"$WORK/bo.txt"
+    same "req -x509 $d: -text of OpenSSL's certificate" \
+        "$WORK/bo.txt" "$WORK/o.txt"
+
+    "$BALDSSL" x509 -req -in "$WORK/o.pem" -CA "$WORK/b.crt" \
+        -CAkey "$WORK/ec.pem" "$d" -out "$WORK/i.crt" 2>/dev/null
+    check "x509 -req $d: OpenSSL verifies the certificate baldssl issues" \
+        "$OPENSSL" verify -CAfile "$WORK/b.crt" "$WORK/i.crt"
+done
+
 interop_summary req-interop "$pass" "$fail"

@@ -100,7 +100,8 @@ printf 'abc!' >other.txt
 
 # 1. Digests and MACs.
 long_key=$(printf 'k%.0s' $(seq 1 200))
-for d in md5 sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256; do
+for d in md5 sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 \
+    sha3-224 sha3-256 sha3-384 sha3-512; do
     for f in empty.txt abc.txt random.bin; do
         same "$f" dgst "-$d" "$f"
         same "$f" dgst "-$d" -c "$f"
@@ -138,7 +139,7 @@ while read -r curve _ _ pkcs8; do
         digests=("")
     else
         digests=(-md5 -sha1 -sha224 -sha256 -sha384 -sha512 -sha512-224 \
-            -sha512-256 "")
+            -sha512-256 -sha3-224 -sha3-256 -sha3-384 -sha3-512 "")
     fi
     for d in "${digests[@]}"; do
         dd=()

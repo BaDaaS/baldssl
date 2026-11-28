@@ -26,10 +26,15 @@ mod cavp;
 mod md5;
 mod sha1;
 mod sha256;
+mod sha3;
 mod sha512;
 
 pub use md5::Md5;
 pub use sha1::Sha1;
+pub use sha3::{
+    Bits224, Bits256, Bits384, Bits512, Sha3, Sha3_224, Sha3_256, Sha3_384,
+    Sha3_512, Sha3Params,
+};
 pub use sha256::{Sha224, Sha256};
 pub use sha512::{Sha384, Sha512, Sha512_224, Sha512_256};
 
@@ -94,11 +99,19 @@ pub enum Algorithm {
     Sha512_224,
     /// SHA-512/256
     Sha512_256,
+    /// SHA3-224
+    Sha3_224,
+    /// SHA3-256
+    Sha3_256,
+    /// SHA3-384
+    Sha3_384,
+    /// SHA3-512
+    Sha3_512,
 }
 
 impl Algorithm {
     /// Every supported algorithm.
-    pub const ALL: [Algorithm; 8] = [
+    pub const ALL: [Algorithm; 12] = [
         Algorithm::Md5,
         Algorithm::Sha1,
         Algorithm::Sha224,
@@ -107,6 +120,10 @@ impl Algorithm {
         Algorithm::Sha512,
         Algorithm::Sha512_224,
         Algorithm::Sha512_256,
+        Algorithm::Sha3_224,
+        Algorithm::Sha3_256,
+        Algorithm::Sha3_384,
+        Algorithm::Sha3_512,
     ];
 
     /// The lower-case name OpenSSL accepts as `-<name>`.
@@ -121,6 +138,10 @@ impl Algorithm {
             Algorithm::Sha512 => "sha512",
             Algorithm::Sha512_224 => "sha512-224",
             Algorithm::Sha512_256 => "sha512-256",
+            Algorithm::Sha3_224 => "sha3-224",
+            Algorithm::Sha3_256 => "sha3-256",
+            Algorithm::Sha3_384 => "sha3-384",
+            Algorithm::Sha3_512 => "sha3-512",
         }
     }
 
@@ -139,6 +160,10 @@ impl Algorithm {
             Algorithm::Sha512 => "SHA2-512",
             Algorithm::Sha512_224 => "SHA2-512/224",
             Algorithm::Sha512_256 => "SHA2-512/256",
+            Algorithm::Sha3_224 => "SHA3-224",
+            Algorithm::Sha3_256 => "SHA3-256",
+            Algorithm::Sha3_384 => "SHA3-384",
+            Algorithm::Sha3_512 => "SHA3-512",
         }
     }
 
@@ -172,6 +197,10 @@ impl Algorithm {
             Algorithm::Sha512 => computation.run::<Sha512>(),
             Algorithm::Sha512_224 => computation.run::<Sha512_224>(),
             Algorithm::Sha512_256 => computation.run::<Sha512_256>(),
+            Algorithm::Sha3_224 => computation.run::<Sha3_224>(),
+            Algorithm::Sha3_256 => computation.run::<Sha3_256>(),
+            Algorithm::Sha3_384 => computation.run::<Sha3_384>(),
+            Algorithm::Sha3_512 => computation.run::<Sha3_512>(),
         }
     }
 
@@ -232,7 +261,11 @@ mod tests {
                 "SHA2-384",
                 "SHA2-512",
                 "SHA2-512/224",
-                "SHA2-512/256"
+                "SHA2-512/256",
+                "SHA3-224",
+                "SHA3-256",
+                "SHA3-384",
+                "SHA3-512"
             ]
         );
     }
@@ -405,14 +438,22 @@ mod tests {
         assert_eq!(Sha512::OUTPUT_LEN, 64);
         assert_eq!(Sha512_224::OUTPUT_LEN, 28);
         assert_eq!(Sha512_256::OUTPUT_LEN, 32);
+        assert_eq!(Sha3_224::OUTPUT_LEN, 28);
+        assert_eq!(Sha3_256::OUTPUT_LEN, 32);
+        assert_eq!(Sha3_384::OUTPUT_LEN, 48);
+        assert_eq!(Sha3_512::OUTPUT_LEN, 64);
         for alg in Algorithm::ALL {
             let len = match alg {
                 Algorithm::Md5 => 16,
                 Algorithm::Sha1 => 20,
-                Algorithm::Sha224 | Algorithm::Sha512_224 => 28,
-                Algorithm::Sha256 | Algorithm::Sha512_256 => 32,
-                Algorithm::Sha384 => 48,
-                Algorithm::Sha512 => 64,
+                Algorithm::Sha224
+                | Algorithm::Sha512_224
+                | Algorithm::Sha3_224 => 28,
+                Algorithm::Sha256
+                | Algorithm::Sha512_256
+                | Algorithm::Sha3_256 => 32,
+                Algorithm::Sha384 | Algorithm::Sha3_384 => 48,
+                Algorithm::Sha512 | Algorithm::Sha3_512 => 64,
             };
             assert_eq!(alg.digest(b"x").len(), len);
         }
@@ -439,6 +480,10 @@ mod tests {
             Algorithm::Sha512 => stream::<Sha512>(data, chunk),
             Algorithm::Sha512_224 => stream::<Sha512_224>(data, chunk),
             Algorithm::Sha512_256 => stream::<Sha512_256>(data, chunk),
+            Algorithm::Sha3_224 => stream::<Sha3_224>(data, chunk),
+            Algorithm::Sha3_256 => stream::<Sha3_256>(data, chunk),
+            Algorithm::Sha3_384 => stream::<Sha3_384>(data, chunk),
+            Algorithm::Sha3_512 => stream::<Sha3_512>(data, chunk),
         }
     }
 

@@ -788,7 +788,7 @@ mod tests {
             (Algorithm::Sha1, "sha1".into())
         );
         assert!(matches!(
-            parse_options(&os(&["-sha3-256"])),
+            parse_options(&os(&["-ripemd160"])),
             Err(Error::Unsupported(_))
         ));
         assert!(matches!(

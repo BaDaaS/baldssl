@@ -1,7 +1,8 @@
 //! The X.509 names of the signature algorithms: the `AlgorithmIdentifier`
 //! of each [`SignatureAlgorithm`], with absent parameters: ECDSA with a
 //! SHA hash ([RFC 3279 section 2.2.3], [RFC 5758 section 3.2]) and Ed25519
-//! ([RFC 8410 section 3]).
+//! ([RFC 8410 section 3]), and ECDSA with a SHA-3 hash (NIST's object
+//! register).
 //!
 //! [`oid_opt`] is an exhaustive `match`, so every algorithm is decided by
 //! construction: it has its name, or none (ECDSA with MD5, SHA-512/224 or
@@ -38,6 +39,32 @@ const ECDSA_WITH_SHA384: ObjectId =
 /// `ecdsa-with-SHA512`, 1.2.840.10045.4.3.4.
 const ECDSA_WITH_SHA512: ObjectId =
     ObjectId::from_static(&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x04]);
+/// `id-ecdsa-with-sha3-224`, 2.16.840.1.101.3.4.3.9, NIST's arc for
+/// signature algorithms ([CSOR], "sigAlgs"); OpenSSL names it
+/// `ecdsa_with_SHA3-224`.
+///
+/// [CSOR]: https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration
+const ECDSA_WITH_SHA3_224: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x09,
+]);
+/// `id-ecdsa-with-sha3-256`, 2.16.840.1.101.3.4.3.10 ([CSOR]).
+///
+/// [CSOR]: https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration
+const ECDSA_WITH_SHA3_256: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x0a,
+]);
+/// `id-ecdsa-with-sha3-384`, 2.16.840.1.101.3.4.3.11 ([CSOR]).
+///
+/// [CSOR]: https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration
+const ECDSA_WITH_SHA3_384: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x0b,
+]);
+/// `id-ecdsa-with-sha3-512`, 2.16.840.1.101.3.4.3.12 ([CSOR]).
+///
+/// [CSOR]: https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration
+const ECDSA_WITH_SHA3_512: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x0c,
+]);
 
 /// `AlgorithmIdentifier ::= SEQUENCE { algorithm OBJECT IDENTIFIER,
 /// parameters ANY OPTIONAL }` ([RFC 5280 section 4.1.1.2]): of a
@@ -95,6 +122,10 @@ pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
         SignatureAlgorithm::Ecdsa(Hash::Sha256) => Some(ECDSA_WITH_SHA256),
         SignatureAlgorithm::Ecdsa(Hash::Sha384) => Some(ECDSA_WITH_SHA384),
         SignatureAlgorithm::Ecdsa(Hash::Sha512) => Some(ECDSA_WITH_SHA512),
+        SignatureAlgorithm::Ecdsa(Hash::Sha3_224) => Some(ECDSA_WITH_SHA3_224),
+        SignatureAlgorithm::Ecdsa(Hash::Sha3_256) => Some(ECDSA_WITH_SHA3_256),
+        SignatureAlgorithm::Ecdsa(Hash::Sha3_384) => Some(ECDSA_WITH_SHA3_384),
+        SignatureAlgorithm::Ecdsa(Hash::Sha3_512) => Some(ECDSA_WITH_SHA3_512),
         SignatureAlgorithm::Ecdsa(
             Hash::Md5 | Hash::Sha512_224 | Hash::Sha512_256,
         ) => None,
@@ -250,5 +281,16 @@ mod tests {
             "1.2.840.10045.4.3.2"
         );
         assert_eq!(dotted(SignatureAlgorithm::Ed25519), "1.3.101.112");
+        for (hash, last) in [
+            (Hash::Sha3_224, 9),
+            (Hash::Sha3_256, 10),
+            (Hash::Sha3_384, 11),
+            (Hash::Sha3_512, 12),
+        ] {
+            assert_eq!(
+                dotted(SignatureAlgorithm::Ecdsa(hash)),
+                format!("2.16.840.1.101.3.4.3.{last}")
+            );
+        }
     }
 }
