@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- csp -->
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>baldssl: the openssl command line, reimplemented in Rust</title>
     <meta
@@ -12,43 +13,7 @@
     <link rel="stylesheet" href="./src/app.css" />
   </head>
   <body class="bg-background font-sans text-foreground antialiased">
-    <header class="w-full border-b border-border">
-      <div
-        class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-6 lg:px-8"
-      >
-        <a
-          href="./"
-          class="flex items-center gap-2 rounded-md focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
-        >
-          <img src="./res/baldssl-bouncer.svg" alt="" class="h-8 w-auto" />
-          <span class="font-mono text-lg font-semibold">baldssl</span>
-        </a>
-        <nav
-          class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium"
-        >
-          <a
-            href="#compatibility"
-            class="rounded-md text-muted transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
-            >Compatibility</a
-          >
-          <a
-            href="#tasks"
-            class="rounded-md text-muted transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
-            >Common tasks</a
-          >
-          <a
-            href="#commands"
-            class="rounded-md text-muted transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
-            >Commands</a
-          >
-          <a
-            href="https://github.com/BaDaaS/baldssl"
-            class="rounded-md text-muted transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
-            >GitHub</a
-          >
-        </nav>
-      </div>
-    </header>
+    <!-- header -->
 
     <main class="w-full">
       <section class="w-full">
@@ -74,8 +39,13 @@
           </p>
           <div class="mt-10 flex flex-wrap justify-center gap-4">
             <a
-              href="https://github.com/BaDaaS/baldssl"
+              href="./try.html"
               class="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary transition-colors duration-200 hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:outline-none"
+              >Try it in your browser</a
+            >
+            <a
+              href="https://github.com/BaDaaS/baldssl"
+              class="rounded-lg border border-border bg-surface px-5 py-2.5 text-sm font-semibold transition-colors duration-200 hover:bg-muted-subtle focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:outline-none"
               >Source on GitHub</a
             >
             <a
@@ -378,18 +348,7 @@
       </section>
     </main>
 
-    <footer class="w-full border-t border-border">
-      <div
-        class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-8 text-sm text-muted sm:px-6 lg:px-8"
-      >
-        <p>baldssl is MIT licensed. Copyright 2026 BaDaaS.</p>
-        <a
-          href="https://github.com/BaDaaS/baldssl"
-          class="rounded-md transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
-          >github.com/BaDaaS/baldssl</a
-        >
-      </div>
-    </footer>
+    <!-- footer -->
     <script type="module" src="./src/copy.js"></script>
   </body>
 </html>

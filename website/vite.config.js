@@ -1,8 +1,11 @@
 // Plain HTML + Tailwind CSS v4, built with Vite. The only build-time logic
 // is the plugins below, which render the command tables, the Common tasks and
-// the Building blocks from src/*.json into static HTML (no client-side
-// JavaScript), with links to the issues tracking each item
-// (src/tracking.json).
+// the Building blocks from src/*.json into static HTML, with links to the
+// issues tracking each item (src/tracking.json); insert the header and the
+// footer every page shares; and, for the page that runs baldssl in the
+// browser (try.html), add the WASI build with its SHA-256 and the page's
+// Content-Security-Policy.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
@@ -26,6 +29,16 @@ const practicesPath = fileURLToPath(
 const trackingPath = fileURLToPath(
   new URL('./src/tracking.json', import.meta.url),
 );
+
+const headerPath = fileURLToPath(new URL('./src/header.html', import.meta.url));
+const footerPath = fileURLToPath(new URL('./src/footer.html', import.meta.url));
+// The release lines try.html offers (src/lines.json), each a WASI build of
+// the CLI in target/website-wasm/<feature>.wasm (`make website-wasm`).
+const linesPath = fileURLToPath(new URL('./src/lines.json', import.meta.url));
+const wasmPathOf = feature =>
+  fileURLToPath(
+    new URL(`../target/website-wasm/${feature}.wasm`, import.meta.url),
+  );
 
 const ISSUES = 'https://github.com/BaDaaS/baldssl/issues/';
 
@@ -330,10 +343,185 @@ function commandTables() {
   };
 }
 
+// The header and the footer of every page (src/header.html and
+// src/footer.html), written once. Before Vite's own HTML processing, so the
+// images they name are bundled as in the page itself.
+function layout() {
+  return {
+    name: 'baldssl-layout',
+    configureServer(server) {
+      server.watcher.add(headerPath);
+      server.watcher.add(footerPath);
+    },
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        const part = path =>
+          readFileSync(path, 'utf8').replace(/^<!--[^]*?-->\n/, '');
+        return html
+          .replace('<!-- header -->', part(headerPath))
+          .replace('<!-- footer -->', part(footerPath));
+      },
+    },
+  };
+}
+
+// The WASI builds, one per release line, as the module
+// `virtual:baldssl-wasm` (src/env.d.ts): each line's URL and SHA-256, which
+// try.ts checks before compiling it. Each file is named by its hash, so a
+// page and the modules it was built with are always served together. In
+// development they are served from target/, as built.
+const WASM_MODULE = 'virtual:baldssl-wasm';
+const RESOLVED_WASM_MODULE = `\0${WASM_MODULE}`;
+// Hexadecimal digits of the SHA-256 in the file name.
+const WASM_NAME_DIGITS = 16;
+
+function baldsslWasm() {
+  let command = 'serve';
+  const read = feature => {
+    const path = wasmPathOf(feature);
+    try {
+      return readFileSync(path);
+    } catch {
+      throw new Error(`${path} is missing: run make website-wasm first`);
+    }
+  };
+  const name = bytes => {
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    return {
+      sha256,
+      file: `assets/baldssl-${sha256.slice(0, WASM_NAME_DIGITS)}.wasm`,
+    };
+  };
+  const lines = () => {
+    const list = JSON.parse(readFileSync(linesPath, 'utf8')).lines;
+    if (list.filter(l => l.default).length !== 1) {
+      throw new Error('src/lines.json: exactly one line must be the default');
+    }
+    return list;
+  };
+  return {
+    name: 'baldssl-wasm',
+    configResolved(config) {
+      command = config.command;
+    },
+    configureServer(server) {
+      server.watcher.add(linesPath);
+      server.middlewares.use((req, res, next) => {
+        for (const { feature } of lines()) {
+          const bytes = read(feature);
+          if (req.url?.endsWith(`/${name(bytes).file}`)) {
+            res.setHeader('Content-Type', 'application/wasm');
+            res.end(bytes);
+            return;
+          }
+        }
+        next();
+      });
+    },
+    resolveId(id) {
+      return id === WASM_MODULE ? RESOLVED_WASM_MODULE : null;
+    },
+    load(id) {
+      if (id !== RESOLVED_WASM_MODULE) {
+        return null;
+      }
+      const out = lines().map(({ feature, label, default: isDefault }) => {
+        const bytes = read(feature);
+        const { sha256, file } = name(bytes);
+        if (command === 'build') {
+          this.emitFile({ type: 'asset', fileName: file, source: bytes });
+        }
+        return { feature, label, default: isDefault, url: file, sha256 };
+      });
+      return `export const lines = ${JSON.stringify(out)};\n`;
+    },
+  };
+}
+
+// The Content-Security-Policy of each page, as a <meta> element (GitHub
+// Pages sets no headers), in the built site only: the development server
+// injects inline styles and scripts. CSP Level 3,
+// https://www.w3.org/TR/CSP3/, and Trusted Types,
+// https://w3c.github.io/trusted-types/dist/spec/.
+//
+// - Scripts, styles and images come from the site itself (images also as
+//   the data: URLs Vite inlines small files as), with no inline script.
+// - try.html may fetch from the site (its module) and compile WebAssembly
+//   ('wasm-unsafe-eval'); index.html may fetch nothing.
+// - Script sinks take Trusted Types only, and the one policy allowed names
+//   the Worker's script (src/try.ts), so no string becomes a script.
+// - No plugins, no <base>, no form submission anywhere.
+const POLICY = {
+  common: [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ],
+  'index.html': ["connect-src 'none'"],
+  'try.html': [
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "worker-src 'self'",
+    "connect-src 'self'",
+    "require-trusted-types-for 'script'",
+    'trusted-types baldssl-worker',
+  ],
+};
+
+const policyFor = page => {
+  const own = POLICY[page];
+  if (!own) {
+    throw new Error(`no Content-Security-Policy for ${page}`);
+  }
+  const directives = new Map();
+  for (const d of [...POLICY.common, ...own]) {
+    directives.set(d.split(' ')[0], d);
+  }
+  return [...directives.values()].join('; ');
+};
+
+function contentSecurityPolicy() {
+  return {
+    name: 'baldssl-csp',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, { path }) {
+        const page = path.split('/').pop();
+        if (!html.includes('<!-- csp -->')) {
+          throw new Error(`${page}: no <!-- csp --> placeholder`);
+        }
+        return html.replace(
+          '<!-- csp -->',
+          `<meta http-equiv="Content-Security-Policy" content="${policyFor(page)}" />`,
+        );
+      },
+    },
+  };
+}
+
 export default defineConfig({
   // Relative URLs: the site is served from /baldssl/ on GitHub Pages.
   base: './',
+  build: {
+    rolldownOptions: {
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        try: fileURLToPath(new URL('./try.html', import.meta.url)),
+      },
+    },
+    // The polyfill fetches the preloaded modules itself, which index.html's
+    // policy forbids; every browser the site supports preloads natively.
+    modulePreload: { polyfill: false },
+  },
   plugins: [
+    layout(),
+    baldsslWasm(),
+    contentSecurityPolicy(),
     tailwindcss(),
     commandTables(),
     examples(),

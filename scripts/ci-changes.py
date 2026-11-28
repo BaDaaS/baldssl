@@ -92,6 +92,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "*.md",
         ".github/*",
         "website/index.html",
+        "website/try.html",
         "website/vite.config.js",
         "website/src/*",
         "website/test/*",
