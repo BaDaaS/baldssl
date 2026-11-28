@@ -5,11 +5,9 @@ use baldssl_crypto::hash::Algorithm;
 
 /// The digests OpenSSL 3.5 lists that baldssl does not implement
 /// (`openssl list -digest-algorithms`), by the names `-<digest>` takes.
-const UNIMPLEMENTED_DIGESTS: [&str; 14] = [
+const UNIMPLEMENTED_DIGESTS: [&str; 12] = [
     "md5",
     "md4",
-    "sha512-224",
-    "sha512-256",
     "sha3-224",
     "sha3-256",
     "sha3-384",
@@ -64,6 +62,11 @@ mod tests {
             Some(DigestName::Implemented(Algorithm::Sha256))
         );
         assert_eq!(DigestName::from_option_opt("text"), None);
+        // The two lists do not meet: a digest baldssl implements leaves the
+        // list of the ones it does not.
+        for name in UNIMPLEMENTED_DIGESTS {
+            assert_eq!(Algorithm::from_name_opt(name), None, "{name}");
+        }
         for algorithm in Algorithm::ALL {
             assert_eq!(
                 DigestName::from_option_opt(algorithm.name()),
