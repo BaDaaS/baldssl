@@ -19,7 +19,8 @@ use baldssl_core::num::u32_to_usize;
 
 use crate::{
     hash::{
-        Digest, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256,
+        Digest, Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
+        Sha512_256,
     },
     mac::{Hmac, Mac},
     secret::SecretBytes,
@@ -50,6 +51,19 @@ pub trait DrbgHash: Digest {
     const SECURITY_STRENGTH: SecurityStrength;
 }
 
+/// MD5, which [SP 800-90A] table 2 does not list: baldssl's choice, outside
+/// the standard. It is here so that ECDSA can sign with MD5 as `openssl dgst
+/// -md5 -sign` does, deriving its nonce with HMAC_DRBG as RFC 6979 section
+/// 3.3 does with whatever hash signs. There the strength only sets the
+/// shortest entropy input and nonce accepted, and RFC 6979's are the
+/// private key and `bits2octets` of the message hash, both as long as the
+/// group order, longer than any strength here. 128 bits, SHA-1's, the half
+/// of MD5's output; no claim is made that MD5 gives it.
+///
+/// [SP 800-90A]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
+impl DrbgHash for Md5 {
+    const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(128);
+}
 impl DrbgHash for Sha1 {
     const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(128);
 }

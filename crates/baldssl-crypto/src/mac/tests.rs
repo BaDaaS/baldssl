@@ -1,11 +1,12 @@
 //! HMAC against the test cases of the RFCs, and its laws.
 //!
 //! Known answers: [RFC 4231 section 4] for SHA-224, SHA-256, SHA-384 and
-//! SHA-512, and [RFC 2202 section 3] for SHA-1, extracted from the RFC
-//! texts (each key and data length checked against the RFC's own).
+//! SHA-512, and [RFC 2202 sections 2 and 3] for MD5 and SHA-1, extracted
+//! from the RFC texts (each key and data length checked against the RFC's
+//! own).
 //!
 //! [RFC 4231 section 4]: https://www.rfc-editor.org/rfc/rfc4231#section-4
-//! [RFC 2202 section 3]: https://www.rfc-editor.org/rfc/rfc2202#section-3
+//! [RFC 2202 sections 2 and 3]: https://www.rfc-editor.org/rfc/rfc2202#section-2
 
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
@@ -14,8 +15,8 @@ use super::{Hmac, Mac, Tag};
 use crate::{
     ct::CtEq,
     hash::{
-        Algorithm, Digest, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
-        Sha512_256,
+        Algorithm, Digest, Md5, Sha1, Sha224, Sha256, Sha384, Sha512,
+        Sha512_224, Sha512_256,
     },
 };
 
@@ -371,6 +372,73 @@ const RFC4231_SHA512: &[Case] = &[
     },
 ];
 
+/// RFC 2202 section 2, HMAC-MD5.
+const RFC2202_MD5: &[Case] = &[
+    Case {
+        number: 1,
+        key: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+        data: "4869205468657265",
+        tag: "9294727a3638bb1c13f48ef8158bfc9d",
+    },
+    Case {
+        number: 2,
+        key: "4a656665",
+        data: "7768617420646f2079612077616e7420666f72206e6f7468696e673f",
+        tag: "750c783e6ab0b503eaa86e310a5db738",
+    },
+    Case {
+        number: 3,
+        key: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        data: concat!(
+            "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "dddddddddddddddddddddddddddddddddddd",
+        ),
+        tag: "56be34521d144c88dbb8c733f0e8b3f6",
+    },
+    Case {
+        number: 4,
+        key: "0102030405060708090a0b0c0d0e0f10111213141516171819",
+        data: concat!(
+            "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+            "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        ),
+        tag: "697eaf0aca3a3aea3a75164746ffaa79",
+    },
+    Case {
+        number: 5,
+        key: "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+        data: "546573742057697468205472756e636174696f6e",
+        tag: "56461ef2342edc00f9bab995690efd4c",
+    },
+    Case {
+        number: 6,
+        key: concat!(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ),
+        data: concat!(
+            "54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a",
+            "65204b6579202d2048617368204b6579204669727374",
+        ),
+        tag: "6b1ab7fe4bd7bf8f0b62e6ce61b9d0cd",
+    },
+    Case {
+        number: 7,
+        key: concat!(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ),
+        data: concat!(
+            "54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a",
+            "65204b657920616e64204c6172676572205468616e204f6e6520426c6f636b2d",
+            "53697a652044617461",
+        ),
+        tag: "6f630fad67cda0ee1fb1f562db3aa53e",
+    },
+];
+
 /// RFC 2202 section 3, HMAC-SHA-1.
 const RFC2202_SHA1: &[Case] = &[
     Case {
@@ -448,6 +516,7 @@ fn rfc4231() {
 
 #[test]
 fn rfc2202() {
+    check::<Md5>(RFC2202_MD5);
     check::<Sha1>(RFC2202_SHA1);
 }
 
@@ -539,6 +608,7 @@ proptest! {
     ) {
         // An exhaustive match: a new hash is a compile error here.
         let typed = |algorithm| match algorithm {
+            Algorithm::Md5 => Hmac::<Md5>::mac(&key, &message),
             Algorithm::Sha1 => Hmac::<Sha1>::mac(&key, &message),
             Algorithm::Sha224 => Hmac::<Sha224>::mac(&key, &message),
             Algorithm::Sha256 => Hmac::<Sha256>::mac(&key, &message),

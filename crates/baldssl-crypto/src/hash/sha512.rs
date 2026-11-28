@@ -383,7 +383,25 @@ impl Digest for Sha512_256 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Engine, H512, H512_224, H512_256};
+    use proptest::prelude::*;
+
+    use super::{Engine, H512, H512_224, H512_256, Sha512};
+    use crate::Digest;
+
+    /// The padding the standard appends to a message of `len` bytes: the
+    /// byte `0x80`, the fewest zero bytes that bring the length to
+    /// 112 modulo 128, then the length in bits as 128 bits,
+    /// big-endian. Written from the standard's words, not from the code's
+    /// formula.
+    fn padding(len: usize) -> Vec<u8> {
+        let mut pad = vec![0x80];
+        while (len + pad.len()) % 128 != 112 {
+            pad.push(0);
+        }
+        let bits = u128::try_from(len).unwrap() * 8;
+        pad.extend_from_slice(&bits.to_be_bytes()[0..]);
+        pad
+    }
 
     /// The XOR that turns SHA-512's initial value into the one the IV
     /// generation function starts from ([FIPS 180-4][fips180], section
@@ -404,6 +422,34 @@ mod tests {
             let mut engine = Engine::new(masked);
             engine.update(name);
             assert_eq!(engine.finalize(), iv);
+        }
+    }
+
+    proptest! {
+        /// Length extension, the Merkle-Damgard structure itself: the
+        /// digest of `m` is the chaining value after `m` and its padding,
+        /// so resuming from it and absorbing `x` gives the digest of
+        /// `m || padding(m) || x`. This is why a hash is not a MAC, and why
+        /// HMAC hashes twice.
+        #[test]
+        fn digests_extend(
+            m in prop::collection::vec(any::<u8>(), 0..300),
+            x in prop::collection::vec(any::<u8>(), 0..300),
+        ) {
+            let digest = Sha512::digest(&m);
+            let padded = m.len() + padding(m.len()).len();
+            let w = size_of::<u64>();
+            let mut resumed = Sha512(Engine {
+                h: core::array::from_fn(|i| u64::from_be_bytes(
+                    digest[w * i..w * i + w].try_into().unwrap(),
+                )),
+                buf: [0; 128],
+                buf_len: 0,
+                len: u128::try_from(padded).unwrap(),
+            });
+            resumed.update(&x);
+            let extended = [&m[..], &padding(m.len()), &x].concat();
+            prop_assert_eq!(resumed.finalize(), Sha512::digest(&extended));
         }
     }
 }

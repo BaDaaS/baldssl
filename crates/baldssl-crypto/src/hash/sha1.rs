@@ -150,3 +150,54 @@ impl Digest for Sha1 {
         self.h.iter().flat_map(|w| w.to_be_bytes()).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::Sha1;
+    use crate::Digest;
+
+    /// The padding the standard appends to a message of `len` bytes: the
+    /// byte `0x80`, the fewest zero bytes that bring the length to
+    /// 56 modulo 64, then the length in bits as 64 bits,
+    /// big-endian. Written from the standard's words, not
+    /// from the code's formula.
+    fn padding(len: usize) -> Vec<u8> {
+        let mut pad = vec![0x80];
+        while (len + pad.len()) % 64 != 56 {
+            pad.push(0);
+        }
+        let bits = u128::try_from(len).unwrap() * 8;
+        let bytes = bits.to_be_bytes();
+        pad.extend_from_slice(&bytes[8..]);
+        pad
+    }
+
+    proptest! {
+        /// Length extension, the Merkle-Damgard structure itself: the
+        /// digest of `m` is the chaining value after `m` and its padding,
+        /// so resuming from it and absorbing `x` gives the digest of
+        /// `m || padding(m) || x`. This is why a hash is not a MAC, and why
+        /// HMAC hashes twice.
+        #[test]
+        fn digests_extend(
+            m in prop::collection::vec(any::<u8>(), 0..300),
+            x in prop::collection::vec(any::<u8>(), 0..300),
+        ) {
+            let digest = Sha1::digest(&m);
+            let padded = m.len() + padding(m.len()).len();
+            let mut resumed = Sha1 {
+                h: core::array::from_fn(|i| u32::from_be_bytes(
+                    digest[4 * i..4 * i + 4].try_into().unwrap(),
+                )),
+                buf: [0; 64],
+                buf_len: 0,
+                len: u64::try_from(padded).unwrap(),
+            };
+            resumed.update(&x);
+            let extended = [&m[..], &padding(m.len()), &x].concat();
+            prop_assert_eq!(resumed.finalize(), Sha1::digest(&extended));
+        }
+    }
+}

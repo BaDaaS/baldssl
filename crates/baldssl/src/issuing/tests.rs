@@ -67,7 +67,12 @@ fn signing_digests() {
     ] {
         assert_eq!(signing_digest_opt(d), Some(d));
     }
-    for d in [Digest::Sha1, Digest::Sha512_224, Digest::Sha512_256] {
+    for d in [
+        Digest::Md5,
+        Digest::Sha1,
+        Digest::Sha512_224,
+        Digest::Sha512_256,
+    ] {
         assert_eq!(signing_digest_opt(d), None, "{d:?}");
     }
 }

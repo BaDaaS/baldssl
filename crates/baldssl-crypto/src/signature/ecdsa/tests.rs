@@ -25,7 +25,7 @@ use crate::{
     },
     drbg::DrbgHash,
     hash::{
-        Algorithm, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
+        Algorithm, Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
         Sha512_256, WithHash,
     },
     instances::{P256, P384, P521},
@@ -810,6 +810,7 @@ where
         .unwrap();
     // An exhaustive match: a new hash is a compile error here.
     let typed = |hash| match hash {
+        Algorithm::Md5 => Ecdsa::<C, Md5>::sign_encoded(&pair, message),
         Algorithm::Sha1 => Ecdsa::<C, Sha1>::sign_encoded(&pair, message),
         Algorithm::Sha224 => Ecdsa::<C, Sha224>::sign_encoded(&pair, message),
         Algorithm::Sha256 => Ecdsa::<C, Sha256>::sign_encoded(&pair, message),
