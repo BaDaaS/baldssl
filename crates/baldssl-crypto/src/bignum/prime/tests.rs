@@ -32,7 +32,7 @@ const BASES_NONCE: [u8; 16] = [0; 16];
 
 /// A source of bases for the tests: HMAC_DRBG over SHA-256 seeded with
 /// `seed`, so that a case is reproducible from its seed.
-pub(super) fn bases(
+pub(crate) fn bases(
     seed: [u8; 32],
 ) -> impl FnMut(&mut [u8]) -> Result<(), DrbgError> {
     let mut drbg = {
@@ -312,7 +312,7 @@ proptest! {
 
 /// A seed for [`bases`] made from a counter, big-endian in the first eight
 /// bytes, for the tests that draw many generations in a row.
-pub(super) fn counter_seed(i: u64) -> [u8; 32] {
+pub(crate) fn counter_seed(i: u64) -> [u8; 32] {
     let mut seed = [0u8; 32];
     seed.iter_mut()
         .zip(i.to_be_bytes())

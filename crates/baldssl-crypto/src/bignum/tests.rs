@@ -21,6 +21,7 @@ use crate::{
     numeral::{
         BigEndianBytes, FromDecimal, FromHex, InvalidNumeral, ToDecimal, ToHex,
     },
+    secret::Wipe,
 };
 
 fn n(v: u128) -> BigUint {
@@ -477,4 +478,13 @@ proptest! {
         laws::natural_vartime(&a, &b, s);
         laws::euclidean_vartime(&a, &b);
     }
+}
+
+/// A wiped number is the canonical zero.
+#[test]
+fn wipe_gives_zero() {
+    let mut a = BigUint::from(u128::MAX);
+    a.wipe();
+    assert_eq!(a, BigUint::zero());
+    assert_eq!(a.bits(), 0);
 }

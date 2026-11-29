@@ -695,8 +695,11 @@ impl core::fmt::Debug for BigUint {
 
 /// Overwrites the limbs (best effort, as [`crate::secret`] explains).
 impl Wipe for BigUint {
+    /// Overwrites the limbs, then empties them, so that a wiped number is
+    /// the canonical zero (no zero high limb) and compares equal to it.
     fn wipe(&mut self) {
         wipe(&mut self.limbs);
+        self.limbs.clear();
     }
 }
 
