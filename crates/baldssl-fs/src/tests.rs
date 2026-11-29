@@ -6,8 +6,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use baldssl_core::{Result, encoding::Encodable, pem::Pem, text::Text};
 
 use super::{
-    Access, WritePem as _, WriteText as _, create_owner_only, read_if_present,
-    read_input, write_file,
+    Access, FileKind, WritePem as _, WriteText as _, create_owner_only,
+    opened_kind, read_if_present, read_input, write_file,
 };
 
 /// A value whose encoding is fixed bytes.
@@ -93,6 +93,7 @@ fn files_round_trip() {
         write_file(&path, access, b"bytes").unwrap();
         assert_eq!(read_input(Some(&path)).unwrap(), b"bytes");
         assert_eq!(read_if_present(&path).unwrap().unwrap(), b"bytes");
+        assert_eq!(opened_kind(&path).unwrap(), FileKind::Regular);
         #[cfg(unix)]
         if access == Access::OwnerOnly {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
@@ -100,5 +101,13 @@ fn files_round_trip() {
         }
     }
     std::fs::remove_file(&path).unwrap();
+    // A directory opens for reading where it is a file like the others, and
+    // is not a regular file; a missing file does not open.
+    #[cfg(unix)]
+    assert_eq!(opened_kind(&dir).unwrap(), FileKind::Other);
+    assert!(matches!(
+        opened_kind(&path),
+        Err(baldssl_core::Error::NotFound { .. })
+    ));
     std::fs::remove_dir(&dir).unwrap();
 }

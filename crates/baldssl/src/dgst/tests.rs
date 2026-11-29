@@ -8,9 +8,12 @@ use baldssl_core::Error;
 use baldssl_crypto::{hash::Algorithm, secret::SecretBytes};
 use baldssl_x509::Compat;
 
+use baldssl_pkey::{Algorithm as KeyAlgorithm, AnyPrivateKey};
+
 use super::{
-    Encoding, Escape, EscapedName, KeyKind, KeyRole, Labels, Operation,
-    Options, Separator, key_load_line, parse_options, prepare,
+    Encoding, Escape, EscapedName, KeyKind, KeyRole, Labels, MAPPING_FAILED,
+    ONESHOT_MAX, Operation, Options, Outcome, Separator, key_load_line,
+    mapping_failure_opt, parse_options, prepare, process,
 };
 use crate::{
     digest::DigestChoice, line::compat as compat_built, load::LoadFailure,
@@ -216,6 +219,70 @@ fn key_load_lines() {
     for (kind, failure, compat, expected) in cases {
         if compat == compat_built() {
             assert_eq!(key_load_line("k", kind, failure), expected);
+        }
+    }
+}
+
+/// One-shot inputs (Ed25519) by release line, as OpenSSL 3.5.9 and 4.1.0
+/// sign them (`do_fp_oneshot_sign` in `apps/dgst.c`): to 4.0 an input over
+/// 16 MiB is "Read error in <file>"; from 4.1 a named file of any length is
+/// signed, standard input over 16 MiB fails with no message, and a named
+/// file that is not a regular file (`/dev/null`) is refused before it is
+/// read, on Unix systems. OpenSSL 3.0 signs no one-shot input in `dgst`
+/// (`prepare`).
+#[test]
+fn oneshot_inputs() {
+    let key =
+        AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32]).unwrap();
+    let operation = Operation::Sign(key);
+    let o = options(&["-hex"]);
+    let big = vec![0u8; ONESHOT_MAX + 1];
+    let sign = |data: &[u8], file: Option<&str>| {
+        let mut out = Outputs::default();
+        let mut results = Vec::new();
+        let outcome =
+            process(&mut out, &mut results, &o, &operation, data, file)
+                .unwrap();
+        (
+            outcome,
+            !results.is_empty(),
+            String::from_utf8(out.stderr_bytes()).unwrap(),
+        )
+    };
+    let mapped = |path: &str| {
+        let mut out = Outputs::default();
+        let outcome =
+            mapping_failure_opt(&mut out, &operation, &OsString::from(path));
+        (outcome, String::from_utf8(out.stderr_bytes()).unwrap())
+    };
+    assert_eq!(sign(b"abc", Some("f")).0, Outcome::Done);
+    // 4.1 maps files on Unix only, and reads them elsewhere as 4.0 does.
+    match (compat_built(), cfg!(unix)) {
+        (Compat::V30, _) => {}
+        (Compat::V3 | Compat::V36 | Compat::V4, _) | (Compat::V41, false) => {
+            assert_eq!(
+                sign(&big, Some("f")),
+                (Outcome::Failed, false, "Read error in f\n".into())
+            );
+            assert_eq!(
+                sign(&big, None),
+                (Outcome::Failed, false, "Read error in stdin\n".into())
+            );
+            assert_eq!(mapped("/dev/null"), (None, String::new()));
+        }
+        (Compat::V41, true) => {
+            assert_eq!(
+                sign(&big, Some("f")),
+                (Outcome::Done, true, String::new())
+            );
+            assert_eq!(
+                sign(&big, None),
+                (Outcome::Failed, false, String::new())
+            );
+            assert_eq!(
+                mapped("/dev/null"),
+                (Some(Outcome::Failed), format!("{MAPPING_FAILED}\n"))
+            );
         }
     }
 }

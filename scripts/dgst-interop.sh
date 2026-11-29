@@ -248,6 +248,21 @@ while read -r curve _ _ pkcs8; do
 done < <(grep -v '^#' "$ROOT/tests/fixtures/keys/keypairs.txt")
 refuse "key file count" test "$n" -eq 0
 
+# One-shot inputs (Ed25519): over 16 MiB from a file and from standard
+# input, and a named file that is not a regular file, which OpenSSL 4.1
+# maps into memory where the lines before read it.
+if [[ "$OPENSSL_VERSION" != 3.0.* ]]; then
+    unhex "$(grep -v '^#' "$ROOT/tests/fixtures/keys/keypairs.txt" |
+        awk '$1 == "ED25519" {print $4; exit}')" >ed.der
+    "$OPENSSL" pkey -inform DER -in ed.der -out ed.pem
+    head -c 16777217 /dev/zero >big.bin
+    same big.bin dgst -sign ed.pem -hex big.bin
+    same big.bin dgst -sign ed.pem -hex
+    same abc.txt dgst -sign ed.pem -hex /dev/null
+    same abc.txt dgst -sign ed.pem -hex empty.txt
+    same abc.txt dgst -sign ed.pem -hex abc.txt /dev/null abc.txt
+fi
+
 # 3. Malformed signatures and other errors, on a P-256 key.
 unhex "$(grep -v '^#' "$ROOT/tests/fixtures/keys/keypairs.txt" |
     awk '$1 == "P-256" {print $4; exit}')" >ec.der

@@ -194,6 +194,14 @@ pub(crate) trait Apps: Profile {
     /// not supported for this operation"); later lines read the input whole
     /// and sign it in one shot (`do_fp_oneshot_sign`).
     const DGST_ONESHOT: OneshotSigning = OneshotSigning::Supported;
+
+    /// How `openssl dgst` reads the input of a one-shot signature or
+    /// verification (Ed25519), `do_fp_oneshot_sign` in `apps/dgst.c`. To
+    /// 4.0 every input is read into memory, at most 16 MiB. From 4.1 a
+    /// named file is mapped into memory instead (`app_mmap_file` in
+    /// `apps/lib/apps.c`), with no limit, and only standard input is read;
+    /// on Unix systems only, as elsewhere 4.1 reads every input as 4.0.
+    const ONESHOT_INPUT: OneshotInput = OneshotInput::Buffered;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -235,6 +243,10 @@ impl Apps for baldssl_x509::OpenSsl41 {
     const EXTENSIONS_WITHOUT_FILE: ExtensionsWithoutFile =
         ExtensionsWithoutFile::DefaultConfiguration;
     const LOAD_MESSAGE: LoadMessage = LoadMessage::FindOrDecode;
+    // OpenSSL maps files on Unix only (`OPENSSL_SYS_UNIX` with
+    // `_POSIX_MAPPED_FILES`, `apps/dgst.c`), and reads them elsewhere.
+    #[cfg(unix)]
+    const ONESHOT_INPUT: OneshotInput = OneshotInput::MappedFiles;
 }
 
 /// What a second undeclared option does ([`Apps::UNDECLARED_OPTIONS`]).
@@ -374,4 +386,24 @@ pub(crate) enum OneshotSigning {
     Refused,
     /// It signs and verifies in one shot.
     Supported,
+}
+
+/// How `dgst` reads the input of a one-shot signature
+/// ([`Apps::ONESHOT_INPUT`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum OneshotInput {
+    /// Every input is read into memory, at most 16 MiB; a longer one is
+    /// reported as `Read error in <file>` (to 4.0).
+    Buffered,
+    /// A named file is mapped into memory, at any length, and one that is
+    /// not a regular file (a pipe, a directory, `/dev/null`) fails with
+    /// "Error: failed to use memory-mapped file"; standard input is read
+    /// as [`OneshotInput::Buffered`] reads it, and one longer than 16 MiB
+    /// fails with no message (from 4.1).
+    MappedFiles,
 }
