@@ -1,6 +1,7 @@
-//! SHA-3 ([FIPS 202]): SHA3-224, SHA3-256, SHA3-384 and SHA3-512, the
-//! sponge construction (section 4) on the permutation Keccak-f\[1600\]
-//! (section 3).
+//! SHA-3 ([FIPS 202]): SHA3-224, SHA3-256, SHA3-384 and SHA3-512, and the
+//! extendable-output functions SHAKE128 and SHAKE256, the sponge
+//! construction (section 4) on the permutation Keccak-f\[1600\] (section
+//! 3).
 //!
 //! The state is 1600 bits, 25 lanes of 64 bits, lane `(x, y)` at index
 //! `x + 5y`, each lane little-endian in the byte string (section 3.1.2 and
@@ -208,16 +209,99 @@ impl Sha3Params for Bits512 {
     const OUTPUT_LEN: usize = 64;
 }
 
-/// SHA-3 with the parameters `P`: [`Sha3_224`], [`Sha3_256`],
-/// [`Sha3_384`] or [`Sha3_512`].
+/// The sponge (FIPS 202 section 4): the state, and the bytes of a block
+/// not yet absorbed. SHA-3 and SHAKE are this sponge with their rates and
+/// domain bits.
 #[derive(Clone)]
-pub struct Sha3<P> {
+struct Sponge {
     /// The state, lane `(x, y)` at `x + 5y`.
     state: [u64; LANES],
     /// The bytes of a block not yet absorbed.
     buf: [u8; STATE_BYTES],
     /// How many of them.
     buf_len: usize,
+}
+
+impl Sponge {
+    const fn new() -> Self {
+        Sponge {
+            state: [0; LANES],
+            buf: [0; STATE_BYTES],
+            buf_len: 0,
+        }
+    }
+
+    /// XORs a block of `rate` bytes into the state, lane by lane, each
+    /// little-endian, and permutes.
+    fn absorb_block(state: &mut [u64; LANES], block: &[u8]) {
+        for (lane, bytes) in
+            state.iter_mut().zip(block.as_chunks::<LANE_BYTES>().0)
+        {
+            *lane ^= u64::from_le_bytes(*bytes);
+        }
+        keccak_f(state);
+    }
+
+    /// Absorbs `data`, a block of `rate` bytes at a time.
+    fn absorb(&mut self, rate: usize, mut data: &[u8]) {
+        if self.buf_len > 0 {
+            let take = (rate - self.buf_len).min(data.len());
+            self.buf[self.buf_len..self.buf_len + take]
+                .copy_from_slice(&data[..take]);
+            self.buf_len += take;
+            data = &data[take..];
+            if self.buf_len < rate {
+                return;
+            }
+            Self::absorb_block(&mut self.state, &self.buf[..rate]);
+            self.buf_len = 0;
+        }
+        let mut blocks = data.chunks_exact(rate);
+        for block in &mut blocks {
+            Self::absorb_block(&mut self.state, block);
+        }
+        let rest = blocks.remainder();
+        self.buf[..rest.len()].copy_from_slice(rest);
+        self.buf_len = rest.len();
+    }
+
+    /// Pads with the domain bits and `pad10*1` (B.2), absorbs the last
+    /// block, and squeezes `len` bytes: `rate` bytes of the state, then the
+    /// permutation, until there are enough (Algorithm 8, steps 7 to 10).
+    fn squeeze(mut self, rate: usize, domain: u8, len: usize) -> Vec<u8> {
+        self.buf[self.buf_len..rate].fill(0);
+        self.buf[self.buf_len] ^= domain;
+        self.buf[rate - 1] ^= PAD_LAST;
+        let block = self.buf;
+        Self::absorb_block(&mut self.state, &block[..rate]);
+        let mut out = Vec::with_capacity(len);
+        loop {
+            out.extend(
+                self.state
+                    .iter()
+                    .flat_map(|lane| lane.to_le_bytes())
+                    .take(rate.min(len - out.len())),
+            );
+            if out.len() == len {
+                return out;
+            }
+            keccak_f(&mut self.state);
+        }
+    }
+}
+
+impl Drop for Sponge {
+    fn drop(&mut self) {
+        wipe(&mut self.state);
+        wipe(&mut self.buf);
+    }
+}
+
+/// SHA-3 with the parameters `P`: [`Sha3_224`], [`Sha3_256`],
+/// [`Sha3_384`] or [`Sha3_512`].
+#[derive(Clone)]
+pub struct Sha3<P> {
+    sponge: Sponge,
     params: PhantomData<P>,
 }
 
@@ -232,29 +316,6 @@ pub type Sha3_512 = Sha3<Bits512>;
 
 impl<P> crate::sealed::Sealed for Sha3<P> where P: Sha3Params {}
 
-impl<P> Sha3<P>
-where
-    P: Sha3Params,
-{
-    /// XORs a block of `RATE` bytes into the state, lane by lane, each
-    /// little-endian, and permutes.
-    fn absorb(state: &mut [u64; LANES], block: &[u8]) {
-        for (lane, bytes) in
-            state.iter_mut().zip(block.as_chunks::<LANE_BYTES>().0)
-        {
-            *lane ^= u64::from_le_bytes(*bytes);
-        }
-        keccak_f(state);
-    }
-}
-
-impl<P> Drop for Sha3<P> {
-    fn drop(&mut self) {
-        wipe(&mut self.state);
-        wipe(&mut self.buf);
-    }
-}
-
 impl<P> Digest for Sha3<P>
 where
     P: Sha3Params,
@@ -264,51 +325,110 @@ where
 
     fn new() -> Self {
         Sha3 {
-            state: [0; LANES],
-            buf: [0; STATE_BYTES],
-            buf_len: 0,
+            sponge: Sponge::new(),
             params: PhantomData,
         }
     }
 
-    fn update(&mut self, mut data: &[u8]) {
-        let rate = P::RATE;
-        if self.buf_len > 0 {
-            let take = (rate - self.buf_len).min(data.len());
-            self.buf[self.buf_len..self.buf_len + take]
-                .copy_from_slice(&data[..take]);
-            self.buf_len += take;
-            data = &data[take..];
-            if self.buf_len < rate {
-                return;
-            }
-            Self::absorb(&mut self.state, &self.buf[..rate]);
-            self.buf_len = 0;
-        }
-        let mut blocks = data.chunks_exact(rate);
-        for block in &mut blocks {
-            Self::absorb(&mut self.state, block);
-        }
-        let rest = blocks.remainder();
-        self.buf[..rest.len()].copy_from_slice(rest);
-        self.buf_len = rest.len();
+    fn update(&mut self, data: &[u8]) {
+        self.sponge.absorb(P::RATE, data);
     }
 
-    /// Pads with the domain bits and `pad10*1` (FIPS 202 B.2), absorbs the
-    /// last block, and returns the first `OUTPUT_LEN` bytes of the state:
-    /// one squeeze, as `d < r` for every SHA-3 hash.
-    fn finalize(mut self) -> Vec<u8> {
-        let rate = P::RATE;
-        self.buf[self.buf_len..rate].fill(0);
-        self.buf[self.buf_len] ^= DOMAIN_SHA3;
-        self.buf[rate - 1] ^= PAD_LAST;
-        let block = self.buf;
-        Self::absorb(&mut self.state, &block[..rate]);
-        self.state
-            .iter()
-            .flat_map(|lane| lane.to_le_bytes())
-            .take(P::OUTPUT_LEN)
-            .collect()
+    /// Pads with SHA-3's domain bits and `pad10*1` (FIPS 202 B.2), and
+    /// returns the first `OUTPUT_LEN` bytes: one squeeze, as `d < r` for
+    /// every SHA-3 hash.
+    fn finalize(self) -> Vec<u8> {
+        self.sponge.squeeze(P::RATE, DOMAIN_SHA3, P::OUTPUT_LEN)
+    }
+}
+
+/// The bits after the message for SHAKE: the domain bits `1111`, then the
+/// first bit of `pad10*1` (FIPS 202 section 6.2 and B.2).
+const DOMAIN_SHAKE: u8 = 0x1f;
+
+/// An extendable-output function: absorbs any input, then gives any number
+/// of bytes, each output a prefix of every longer one (FIPS 202 section
+/// 6.2). Sealed: SHAKE128 and SHAKE256 are the only instances.
+pub trait Xof: crate::sealed::Sealed + Sized + Clone {
+    /// The rate in bytes, `(1600 - 2c) / 8`, which sets the strength: 128
+    /// bits for SHAKE128, 256 for SHAKE256.
+    const RATE: usize;
+    /// A fresh state.
+    #[must_use]
+    fn new() -> Self;
+    /// Absorbs more input.
+    fn update(&mut self, data: &[u8]);
+    /// Pads and returns `len` bytes of output.
+    #[must_use]
+    fn finalize_xof(self, len: usize) -> Vec<u8>;
+
+    /// `len` bytes of the output on `data`.
+    #[must_use]
+    fn digest_xof(data: &[u8], len: usize) -> Vec<u8> {
+        let mut x = Self::new();
+        x.update(data);
+        x.finalize_xof(len)
+    }
+}
+
+/// The parameters of a SHAKE function: its rate in bytes.
+pub trait ShakeParams: crate::sealed::Sealed + Clone {
+    /// The rate `r / 8`: `200 - 2 * (c / 8)`.
+    const RATE: usize;
+}
+
+/// The parameters of SHAKE128: `c = 256`, `r = 1344`.
+#[derive(Debug, Clone)]
+pub struct Capacity256;
+/// The parameters of SHAKE256: `c = 512`, `r = 1088`.
+#[derive(Debug, Clone)]
+pub struct Capacity512;
+
+impl crate::sealed::Sealed for Capacity256 {}
+impl crate::sealed::Sealed for Capacity512 {}
+
+impl ShakeParams for Capacity256 {
+    const RATE: usize = STATE_BYTES - 256 / 8;
+}
+impl ShakeParams for Capacity512 {
+    const RATE: usize = STATE_BYTES - 512 / 8;
+}
+
+/// SHAKE with the parameters `P`: [`Shake128`] or [`Shake256`].
+#[derive(Clone)]
+pub struct Shake<P> {
+    sponge: Sponge,
+    params: PhantomData<P>,
+}
+
+/// SHAKE128.
+pub type Shake128 = Shake<Capacity256>;
+/// SHAKE256.
+pub type Shake256 = Shake<Capacity512>;
+
+impl<P> crate::sealed::Sealed for Shake<P> where P: ShakeParams {}
+
+impl<P> Xof for Shake<P>
+where
+    P: ShakeParams,
+{
+    const RATE: usize = P::RATE;
+
+    fn new() -> Self {
+        Shake {
+            sponge: Sponge::new(),
+            params: PhantomData,
+        }
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        self.sponge.absorb(P::RATE, data);
+    }
+
+    /// Pads with SHAKE's domain bits and `pad10*1` (FIPS 202 B.2), and
+    /// squeezes `len` bytes.
+    fn finalize_xof(self, len: usize) -> Vec<u8> {
+        self.sponge.squeeze(P::RATE, DOMAIN_SHAKE, len)
     }
 }
 
@@ -346,5 +466,7 @@ mod tests {
         assert_eq!(Sha3_256::BLOCK_LEN, 136);
         assert_eq!(Sha3_384::BLOCK_LEN, 104);
         assert_eq!(Sha3_512::BLOCK_LEN, 72);
+        assert_eq!(Shake128::RATE, 168);
+        assert_eq!(Shake256::RATE, 136);
     }
 }
