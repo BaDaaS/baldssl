@@ -6,7 +6,7 @@ use std::{cell::Cell, collections::VecDeque};
 
 use proptest::prelude::*;
 
-use super::{EcKeyPair, EdDsaKeyPair};
+use super::{EcKeyPair, EdDsaKeyPair, KeyPair};
 use crate::{
     algebra::{
         curve::{Curve, ShortWeierstrass},
@@ -154,4 +154,33 @@ fn no_secret_in_debug() {
     assert!(!shown.to_lowercase().contains("12345678"), "{shown}");
     let ed = EdDsaKeyPair::<Ed25519Parameters>::from_seed([0xab; 32]);
     assert!(!format!("{ed:?}").contains("171, 171"), "seed bytes");
+}
+
+/// A deterministic source (xorshift64), for comparing two generations.
+fn stream(seed: u64) -> impl FnMut(&mut [u8]) -> Result<(), ()> {
+    let mut state = seed | 1;
+    move |buf: &mut [u8]| {
+        for byte in buf.iter_mut() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            *byte = state.to_le_bytes()[0];
+        }
+        Ok(())
+    }
+}
+
+proptest! {
+    /// The [`KeyPair`] of the curve keys is their own generation: from the
+    /// same randomness, the same pair.
+    #[test]
+    fn key_pair_is_the_typed_generation(seed in any::<u64>()) {
+        let typed = EcKeyPair::<P256>::generate(stream(seed)).unwrap();
+        let through = EcKeyPair::<P256>::generate_vartime(&(), stream(seed)).unwrap();
+        prop_assert_eq!(typed.public(), through.public());
+        let typed = EdDsaKeyPair::<Ed25519Parameters>::generate(stream(seed)).unwrap();
+        let through =
+            EdDsaKeyPair::<Ed25519Parameters>::generate_vartime(&(), stream(seed)).unwrap();
+        prop_assert_eq!(typed.seed(), through.seed());
+    }
 }
