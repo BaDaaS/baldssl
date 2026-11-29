@@ -137,8 +137,8 @@
     {
       "id": "primes",
       "name": "Primality testing and prime generation",
-      "purpose": "Miller-Rabin and random and safe primes, for RSA keys, DSA and DH parameters, and openssl prime.",
-      "status": "planned",
+      "purpose": "Miller-Rabin and random and safe primes, for RSA keys, DSA and DH parameters, and openssl prime. The probable-prime test of BN_check_prime (OpenSSL's trial divisions and rounds) is in the library; random and safe primes are next.",
+      "status": "in-progress",
       "link": ""
     },
     {
