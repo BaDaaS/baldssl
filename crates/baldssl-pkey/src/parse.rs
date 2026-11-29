@@ -69,6 +69,11 @@ pub(crate) enum PrivateKeyLabel {
     ///
     /// [rfc5915-4]: https://www.rfc-editor.org/rfc/rfc5915#section-4
     Sec1,
+    /// `RSA PRIVATE KEY`, PKCS#1's `RSAPrivateKey` ([RFC 8017] appendix
+    /// A.1.2), OpenSSL's traditional form of RSA keys.
+    ///
+    /// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
+    Rsa,
     /// `ENCRYPTED PRIVATE KEY`, PKCS#8's `EncryptedPrivateKeyInfo` ([RFC
     /// 7468, section 11][rfc7468-11]).
     ///
@@ -78,9 +83,10 @@ pub(crate) enum PrivateKeyLabel {
 
 impl PrivateKeyLabel {
     /// Every label.
-    const ALL: [PrivateKeyLabel; 3] = [
+    const ALL: [PrivateKeyLabel; 4] = [
         PrivateKeyLabel::Pkcs8,
         PrivateKeyLabel::Sec1,
+        PrivateKeyLabel::Rsa,
         PrivateKeyLabel::Encrypted,
     ];
 
@@ -89,12 +95,13 @@ impl PrivateKeyLabel {
         match self {
             PrivateKeyLabel::Pkcs8 => "PRIVATE KEY",
             PrivateKeyLabel::Sec1 => "EC PRIVATE KEY",
+            PrivateKeyLabel::Rsa => "RSA PRIVATE KEY",
             PrivateKeyLabel::Encrypted => "ENCRYPTED PRIVATE KEY",
         }
     }
 
     /// The label a PEM block has, when it is one of a private key.
-    fn from_label_opt(label: &str) -> Option<Self> {
+    pub(crate) fn from_label_opt(label: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|l| l.label() == label)
     }
 }
@@ -457,6 +464,7 @@ impl TryFrom<&PemBlock> for AnyPrivateKey {
                 let version = small_integer(&mut seq, "version")?;
                 sec1(version, seq, None)
             }
+            PrivateKeyLabel::Rsa => Err(Error::unsupported("RSA private keys")),
             PrivateKeyLabel::Encrypted => Err(Error::unsupported(
                 "encrypted private keys (ENCRYPTED PRIVATE KEY)",
             )),

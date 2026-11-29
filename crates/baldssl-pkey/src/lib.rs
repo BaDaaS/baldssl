@@ -148,10 +148,13 @@
 
 mod asn1;
 mod parse;
+mod rsa;
 mod sign;
 mod text;
 
+pub use asn1::PrivateKeyRecord;
 pub use parse::{Ed25519PublicKey, PublicKey};
+pub use rsa::{RsaPrivateKey, RsaPrivateKeyRecord};
 pub use sign::{SignatureCheck, Signing};
 pub use text::{
     BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT, SubjectPublicKeyView,
@@ -184,7 +187,7 @@ use crate::{
     asn1::{
         AlgorithmIdentifierValue, CURVE_PRIVATE_KEY, EC_PRIVATE_KEY,
         EC_PRIVATE_KEY_VERSION, ID_EC_PUBLIC_KEY, ID_ED25519, PRIME256V1,
-        PRIVATE_KEY_INFO, PRIVATE_KEY_INFO_VERSION, SECP384R1, SECP521R1,
+        SECP384R1, SECP521R1,
     },
     parse::PrivateKeyLabel,
 };
@@ -619,14 +622,11 @@ fn private_key_info(
     algorithm: AlgorithmIdentifierValue,
     private_key: &SecretBytes,
 ) -> SecretBytes {
-    let record = (
-        PRIVATE_KEY_INFO_VERSION,
-        (algorithm, (private_key.expose().to_vec(), ())),
-    );
-    let der = SecretBytes::new(encode_with(&PRIVATE_KEY_INFO, &record));
-    let (_, (_, (copy, ()))) = record;
-    wipe(copy);
-    der
+    PrivateKeyRecord::new(
+        algorithm,
+        SecretBytes::new(private_key.expose().to_vec()),
+    )
+    .to_der()
 }
 
 /// The `ECPrivateKey` of a pair, with the curve as `[0]` parameters when
