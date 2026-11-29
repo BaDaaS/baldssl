@@ -3,6 +3,10 @@
 //! OpenSSL), and the law that a chain verifies exactly at the times every
 //! certificate is valid.
 
+use baldssl_core::der::{
+    syntax::{ObjectId, RawTlv},
+    tag,
+};
 use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use proptest::prelude::*;
 
@@ -377,6 +381,7 @@ fn error_numbers() {
         (VerifyError::KeyUsageNoCertSign, 32),
         (VerifyError::UnhandledCriticalExtension, 34),
         (VerifyError::InvalidCa, 79),
+        (VerifyError::DuplicateExtension, 104),
     ] {
         assert_eq!(error.code(), code, "{error:?}");
     }
@@ -399,4 +404,64 @@ fn not_yet_valid_message() {
             "{compat:?}"
         );
     }
+}
+
+/// A trusted root with two extensions of one type, 1.2.3.4: OpenSSL 4.1
+/// refuses it with error 104 at depth 0, and the lines before verify it
+/// (OpenSSL 3.5.9 and 4.1.0 on such a root made with `openssl req -x509`,
+/// whose second extension was renamed in the DER). The rename breaks the
+/// signature, which is not checked on a trust anchor.
+#[test]
+fn duplicate_extensions() {
+    let (rk, span) = (key(1), (DAY, 100 * DAY));
+    let other = |dotted: &str| {
+        Extension::new(ExtensionValue::Other {
+            oid: ObjectId::from_dotted_opt(dotted).unwrap(),
+            der: RawTlv::from_tag_and_contents(tag::IA5_STRING, b"a"),
+        })
+    };
+    let mut template = CertificateTemplate::self_signed::<AnyProfile>(
+        &name("/CN=Root"),
+        &PublicKey::from(&rk),
+        SerialNumber::new_opt(&[1]).unwrap(),
+        Validity::from_unix_seconds(span.0, span.1),
+    );
+    template.extensions = template.extensions.override_with(
+        &[other("1.2.3.4"), other("1.2.3.5")].into_iter().collect(),
+    );
+    let mut der = template.sign(&rk, SignatureAlgorithm::Ed25519).unwrap();
+    let (first, second) = (
+        [0x06, 0x03, 0x2a, 0x03, 0x04],
+        [0x06, 0x03, 0x2a, 0x03, 0x05],
+    );
+    let at = der.windows(second.len()).position(|w| w == second).unwrap();
+    der.get_mut(at..at + second.len())
+        .unwrap()
+        .copy_from_slice(&first);
+    assert!(
+        Certificate::from_der(&der)
+            .unwrap()
+            .has_duplicate_extensions()
+    );
+    assert!(
+        !Certificate::from_der(&root(&rk, span.0, span.1))
+            .unwrap()
+            .has_duplicate_extensions()
+    );
+    let now = i64::try_from(10 * DAY).unwrap();
+    for compat in lines() {
+        let expected: Errors = match compat {
+            Compat::V41 => &[(104, 0)],
+            Compat::V30 | Compat::V3 | Compat::V36 | Compat::V4 => &[],
+        };
+        assert_eq!(
+            errors_as(&der, &[&der], &[], now, compat),
+            expected,
+            "{compat:?}"
+        );
+    }
+    assert_eq!(
+        message(VerifyError::DuplicateExtension, Compat::default()),
+        "Certificate includes more than one instance of a particular extension"
+    );
 }

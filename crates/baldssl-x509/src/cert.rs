@@ -110,6 +110,21 @@ impl<'a> ExtensionViews<'a> {
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+
+    /// Whether two of the extensions have one type (`extnID`), which
+    /// [RFC 5280 section 4.2] forbids: "A certificate MUST NOT include more
+    /// than one instance of a particular extension." OpenSSL 4.1 finds them
+    /// in `scan_ext_flags` (`crypto/x509/v3_purp.c`), comparing the OIDs.
+    ///
+    /// [RFC 5280 section 4.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2
+    pub(crate) fn has_duplicates(&self) -> bool {
+        self.0.iter().enumerate().any(|(i, e)| {
+            self.0
+                .iter()
+                .skip(i.saturating_add(1))
+                .any(|f| f.oid == e.oid)
+        })
+    }
 }
 
 impl<'v, 'a> IntoIterator for &'v ExtensionViews<'a> {
@@ -251,6 +266,13 @@ impl<'a> Certificate<'a> {
     ///
     /// [RFC 7468 section 5.1]: https://www.rfc-editor.org/rfc/rfc7468#section-5.1
     pub const LABEL: &'static str = "CERTIFICATE";
+
+    /// Whether two of its extensions have one type, which RFC 5280 forbids
+    /// (OpenSSL 4.1's `X509_V_ERR_DUPLICATE_EXTENSION`).
+    #[must_use]
+    pub fn has_duplicate_extensions(&self) -> bool {
+        self.extensions.has_duplicates()
+    }
 
     /// Whether `key` is the private key of this certificate's public key,
     /// as OpenSSL's `X509_check_private_key` asks.

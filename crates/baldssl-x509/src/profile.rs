@@ -111,6 +111,19 @@ pub enum DefaultKeyIdentifiers {
     FromConfiguration,
 }
 
+/// Whether path validation refuses a certificate with two extensions of one
+/// type ([`Profile::DUPLICATE_EXTENSIONS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuplicateExtensions {
+    /// Not checked (OpenSSL 3.0 to 4.0).
+    Unchecked,
+    /// Refused with `X509_V_ERR_DUPLICATE_EXTENSION` (error 104), the
+    /// first check of each certificate in `check_extensions`
+    /// (`crypto/x509/x509_vfy.c`), from the flag `scan_ext_flags`
+    /// (`crypto/x509/v3_purp.c`) sets (OpenSSL 4.1).
+    Refused,
+}
+
 /// The layout items of a key block, which baldssl-pkey's printer reads:
 /// whether a bignum gets its sign byte ([`Profile::BN_SIGN_BYTE`]), and
 /// what an EC key's header gives as its size ([`Profile::EC_KEY_SIZE`]).
@@ -176,6 +189,12 @@ pub trait Profile: sealed::Sealed + 'static {
     /// How the release line prints names: in the older escaped style in
     /// OpenSSL 3.0 (`XN_FLAG_ONELINE`), in UTF-8 from 3.2.
     const NAME_STYLE: NameStyle = NameStyle::Utf8;
+
+    /// Whether path validation refuses a certificate that has two
+    /// extensions of one type: OpenSSL 4.1 does, with error 104, which RFC
+    /// 5280 section 4.2 asks for; the lines before do not check it.
+    const DUPLICATE_EXTENSIONS: DuplicateExtensions =
+        DuplicateExtensions::Unchecked;
 }
 
 /// OpenSSL 3.0.
@@ -275,6 +294,8 @@ impl Profile for OpenSsl41 {
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
     const EC_KEY_SIZE: EcKeySize = EcKeySize::BitsAndSecurity;
+    const DUPLICATE_EXTENSIONS: DuplicateExtensions =
+        DuplicateExtensions::Refused;
 }
 
 /// A release line compiled in, for tests whose subject does not depend on

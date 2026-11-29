@@ -6,7 +6,8 @@
 # chains that fail one check each (a missing intermediate, a leaf not yet
 # valid or expired, an expired intermediate, a bad signature, an issuer
 # that is not a CA or lacks keyCertSign, a path length exceeded, an
-# unhandled critical extension, untrusted self-signed certificates, and a
+# unhandled critical extension, two extensions of one type, untrusted
+# self-signed certificates, and a
 # trusted intermediate without its root). baldssl and OpenSSL must give the
 # same exit code, the same standard output, and the same report on
 # standard error, every error included (after it OpenSSL may print its
@@ -146,6 +147,29 @@ same "path length exceeded" -CAfile root.pem -untrusted mid0.pem \
 issue "$k" "/CN=Crit" mid.pem "$k" crit.pem -days 30 -extfile crit.cnf
 same "unhandled critical extension" -CAfile root.pem -untrusted mid.pem \
     crit.pem
+# Two extensions of one type (1.2.3.4), which RFC 5280 section 4.2 forbids:
+# written as 1.2.3.5, then renamed in the DER, which breaks the signatures
+# OpenSSL does not check on a trust anchor. OpenSSL 4.1 reports error 104,
+# the lines before do not check it.
+printf '1.2.3.4=DER:0500\n1.2.3.5=DER:0500\n' >dup.cnf
+issue "$k" "/CN=Dup" mid.pem "$k" dup-leaf.pem -days 30 -extfile dup.cnf
+"$OPENSSL" req -x509 -new -key "$k" -keyform DER -subj /CN=DupRoot \
+    -days 30 -outform DER -out dup-root-5.der -addext 1.2.3.4=DER:0500 \
+    -addext 1.2.3.5=DER:0500 2>/dev/null
+"$OPENSSL" x509 -in dup-leaf.pem -outform DER -out dup-leaf-5.der
+for f in dup-root dup-leaf; do
+    perl -e 'local $/; my $d = <STDIN>;
+        $d =~ s/\x06\x03\x2a\x03\x05/\x06\x03\x2a\x03\x04/; print $d' \
+        <"$f-5.der" >"$f.der"
+done
+# PEM written by hand: OpenSSL 3.0 reads -CAfile as PEM only, and 4.1's
+# x509 refuses to convert these certificates.
+perl -MMIME::Base64 -e 'local $/; my $d = <STDIN>;
+    print "-----BEGIN CERTIFICATE-----\n", encode_base64($d, ""),
+        "\n-----END CERTIFICATE-----\n"' <dup-root.der >dup-root.pem
+same "duplicate extension, trusted root" -CAfile dup-root.pem dup-root.pem
+same "duplicate extension, leaf" -CAfile root.pem -untrusted mid.pem \
+    dup-leaf.der
 
 # -attime: around the bounds of every certificate of the chain (OpenSSL 3
 # counts a certificate expired at its notAfter, OpenSSL 4 includes it), at
