@@ -42,10 +42,13 @@ fn choice_is_a_retraction() {
     retraction::<Ed25519>(&[()]);
 }
 
-/// A typed signature verifies under its choice and under no other
-/// algorithm, fits [`Signing::MAX_SIGNATURE_LEN`], is a signature, and
-/// the run-time key signs the same bytes; `check_signature` agrees with
-/// `verify` on everything that is a signature.
+/// A typed signature verifies under its choice, fits
+/// [`Signing::MAX_SIGNATURE_LEN`], is a signature, and the run-time key
+/// signs the same bytes; `check_signature` agrees with `verify` on
+/// everything that is a signature. That it verifies under no other
+/// algorithm is [`verifies_under_its_algorithm_only`], once per key: it is
+/// quadratic in the algorithms, which is too slow per random message in an
+/// instrumented build.
 fn signs<A>(key: &PrivateKey<A>, any: &AnyPrivateKey, message: &[u8])
 where
     A: Signing,
@@ -69,16 +72,43 @@ where
                     public.check_signature(a, &other, &typed),
                     Ok(SignatureCheck::Failed)
                 );
-                for b in all_algorithms() {
-                    assert_eq!(
-                        public.verify(b, message, &typed),
-                        a == b,
-                        "{a:?} as {b:?}"
-                    );
-                }
             }
             None => assert!(any.sign(a, message).is_err(), "{a:?}"),
         }
+    }
+}
+
+/// A signature verifies under the algorithm that made it and under no
+/// other: the pairs of algorithms, all of them, on one message per key.
+fn verifies_under_its_algorithm_only(any: &AnyPrivateKey) {
+    let public = PublicKey::from(any);
+    let message = b"abc";
+    for a in all_algorithms() {
+        let Ok(signature) = any.sign(a, message) else {
+            continue;
+        };
+        for b in all_algorithms() {
+            assert_eq!(
+                public.verify(b, message, &signature),
+                a == b,
+                "{a:?} as {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn signatures_verify_under_their_algorithm_only() {
+    let mut d = [7u8; 66];
+    d[0] = 0;
+    for (algorithm, secret) in [
+        (Algorithm::P256, &[7u8; 32][..]),
+        (Algorithm::P384, &[7; 48][..]),
+        (Algorithm::P521, &d[..]),
+        (Algorithm::Ed25519, &[7; 32][..]),
+    ] {
+        let key = AnyPrivateKey::from_secret(algorithm, secret).unwrap();
+        verifies_under_its_algorithm_only(&key);
     }
 }
 
