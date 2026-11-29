@@ -22,6 +22,7 @@ use crate::{
         model::ProjectiveModel,
     },
     ct::{Choice, CtOption},
+    models::edwards::coefficient::AMinusOne,
 };
 
 /// The base field of Curve25519 and Ed25519, $p = 2^{255} - 19$.
@@ -86,6 +87,7 @@ impl Sqrt for Field25519 {
 }
 
 impl TwistedEdwards for Edwards25519 {
+    type A = AMinusOne;
     /// $d = -121665 / 121666$ ([RFC 8032, section 5.1][rfc8032-5.1]; the
     /// tests recompute it).
     ///
