@@ -143,6 +143,20 @@ fn rsa_sizes() {
         rsa(&["rsa_keygen_bits:1073741568"]),
         Err(KeygenError::Reported(Report::GeneratingRsa))
     ));
+    // The other generation's boundary, from its first prime (e = 3): OpenSSL
+    // 3.5.9 and 4.1.0 take 1073741696 bits and refuse 1073741697.
+    let e3 = "rsa_keygen_pubexp:3";
+    assert!(rsa(&[e3, "rsa_keygen_bits:1073741696"]).is_ok());
+    assert!(matches!(
+        rsa(&[e3, "rsa_keygen_bits:1073741697"]),
+        Err(KeygenError::Reported(Report::GeneratingRsa))
+    ));
+    assert_eq!(bits_of(rsa(&["rsa_keygen_bits:1024"])), 1024);
+    assert_eq!(bits_of(rsa(&[e3])), 2048);
+    assert!(matches!(
+        rsa(&["rsa_keygen_primes:3"]),
+        Err(KeygenError::Error(Error::Unsupported(_)))
+    ));
     assert_eq!(RsaOptions::default().primes, 2);
 }
 

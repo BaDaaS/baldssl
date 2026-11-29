@@ -126,7 +126,8 @@ rsa_mask() {
         sed -E 's/(INTEGER +):[0-9A-F]+ *$/\1/'
 }
 for spec in "EC ec_paramgen_curve:P-256" "EC ec_paramgen_curve:P-384" \
-    "EC ec_paramgen_curve:P-521" "ED25519" "RSA" "RSA rsa_keygen_bits:3072"; do
+    "EC ec_paramgen_curve:P-521" "ED25519" "RSA" "RSA rsa_keygen_bits:3072" \
+    "RSA rsa_keygen_bits:1024" "RSA rsa_keygen_pubexp:3"; do
     read -r alg opt <<<"$spec"
     args=(-algorithm "$alg")
     [[ -n "$opt" ]] && args+=(-pkeyopt "$opt")
