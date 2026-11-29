@@ -481,6 +481,7 @@ impl Text for AnyPrivateKey {
 
 #[cfg(test)]
 mod tests {
+    use baldssl_crypto::bignum::BigUint;
     use baldssl_test_utils::strategies::{bytes, sign_magnitude};
     use proptest::prelude::*;
 
@@ -497,6 +498,59 @@ mod tests {
             bn_sign_byte,
             ec_key_size: EcKeySize::Bits,
             indent: PKEY_INDENT,
+        }
+    }
+
+    /// A natural number of any size prints through the DER `INTEGER` it
+    /// converts to, as OpenSSL prints the same number: the modulus and
+    /// exponent of a 512-bit RSA key OpenSSL generated, as `openssl pkey
+    /// -text_pub` prints them in 3.5.9 (the sign byte, 15 bytes a line) and
+    /// 4.1.0 (no sign byte, 16).
+    #[test]
+    fn big_integers_print_as_openssl() {
+        let modulus = BigUint::from_be_bytes(&baldssl_test_utils::hex(
+            concat!(
+                "c1e19b3a757f91ed81382814935654958aebefff2e389a0c3b987dc19d952190",
+                "be779ecc64fd0e1af54afd42a5e0e458634e07a900a0538059e066b3d1d606c1",
+            ),
+        ));
+        let cases = [
+            (
+                layout(BnSignByte::Printed),
+                concat!(
+                    "Modulus:\n",
+                    "    00:c1:e1:9b:3a:75:7f:91:ed:81:38:28:14:93:56:\n",
+                    "    54:95:8a:eb:ef:ff:2e:38:9a:0c:3b:98:7d:c1:9d:\n",
+                    "    95:21:90:be:77:9e:cc:64:fd:0e:1a:f5:4a:fd:42:\n",
+                    "    a5:e0:e4:58:63:4e:07:a9:00:a0:53:80:59:e0:66:\n",
+                    "    b3:d1:d6:06:c1\n",
+                ),
+            ),
+            (
+                KeyLayout {
+                    bytes_per_line: 16,
+                    ..layout(BnSignByte::Omitted)
+                },
+                concat!(
+                    "Modulus:\n",
+                    "    c1:e1:9b:3a:75:7f:91:ed:81:38:28:14:93:56:54:95:\n",
+                    "    8a:eb:ef:ff:2e:38:9a:0c:3b:98:7d:c1:9d:95:21:90:\n",
+                    "    be:77:9e:cc:64:fd:0e:1a:f5:4a:fd:42:a5:e0:e4:58:\n",
+                    "    63:4e:07:a9:00:a0:53:80:59:e0:66:b3:d1:d6:06:c1\n",
+                ),
+            ),
+        ];
+        for (layout, expected) in cases {
+            let mut out = Vec::new();
+            bn_print(&mut out, "Modulus:", &Integer::from(&modulus), 0, layout);
+            assert_eq!(String::from_utf8(out).unwrap(), expected);
+            let mut out = Vec::new();
+            let e = BigUint::from_u64(65_537);
+            bn_print(&mut out, "Exponent:", &Integer::from(&e), 0, layout);
+            assert_eq!(
+                String::from_utf8(out).unwrap(),
+                "Exponent: 65537 (0x10001)\n"
+            );
         }
     }
 

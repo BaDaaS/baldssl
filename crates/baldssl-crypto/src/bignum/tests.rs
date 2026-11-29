@@ -2,7 +2,12 @@
 
 use proptest::prelude::*;
 
-use super::{BigUint, DivisionByZero};
+use baldssl_core::der::{
+    Integer,
+    syntax::{Natural, Unsigned, decode, encode},
+};
+
+use super::{BigUint, DivisionByZero, NegativeInteger};
 
 fn n(v: u128) -> BigUint {
     BigUint::from(v)
@@ -271,4 +276,34 @@ proptest! {
 fn remainder_by_zero() {
     assert_eq!(n(7).rem_vartime(&BigUint::zero()), Err(DivisionByZero));
     assert_eq!(n(7).rem_vartime(&n(3)), Ok(n(1)));
+}
+
+/// A negative DER `INTEGER` is no natural number; zero converts.
+#[test]
+fn integers() {
+    let minus = Integer::from(-5i64);
+    assert_eq!(BigUint::try_from(&minus), Err(NegativeInteger));
+    assert_eq!(NegativeInteger.to_string(), "negative integer");
+    assert_eq!(BigUint::try_from(&Integer::from(0i64)), Ok(BigUint::zero()));
+    assert_eq!(Natural::from(&BigUint::zero()), Natural::from_be_bytes(&[]));
+}
+
+proptest! {
+    /// The conversions with the DER types are a bijection on the naturals:
+    /// round trips through `Natural`, through `Integer`, and through the
+    /// DER encoding of an unsigned `INTEGER`, give the number back, and
+    /// they commute with the encoding (the square of AGENTS.md).
+    #[test]
+    fn der_round_trips(a in natural(20)) {
+        let nat = Natural::from(&a);
+        prop_assert_eq!(nat.as_be_bytes(), &a.to_be_bytes()[..]);
+        prop_assert_eq!(BigUint::from(&nat), a.clone());
+        let int = Integer::from(&a);
+        prop_assert!(!int.is_negative());
+        prop_assert_eq!(int.magnitude(), &a.to_be_bytes()[..]);
+        prop_assert_eq!(BigUint::try_from(&int), Ok(a.clone()));
+        let der = encode(&Unsigned, &nat);
+        let back: Natural = decode(&Unsigned, &der).unwrap();
+        prop_assert_eq!(BigUint::from(&back), a);
+    }
 }
