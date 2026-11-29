@@ -242,8 +242,9 @@ fn refusals() {
 #[test]
 fn generation_errors_and_debug() {
     let e = BigUint::from_u64(65_537);
+    // Below OpenSSL's RSA_MIN_MODULUS_BITS, on either generation.
     let too_small = RsaKeyParameters {
-        bits: 1024,
+        bits: 511,
         e: e.clone(),
     };
     assert!(
