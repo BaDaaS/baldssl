@@ -42,6 +42,7 @@ use baldssl_core::num::{low_u64, u64_to_u128};
 
 use super::{BigUint, LIMB_BITS};
 use crate::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
     ct::{Choice, select},
     secret::wipe,
 };
