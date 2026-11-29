@@ -1,0 +1,363 @@
+//! RSA keys against OpenSSL's and NIST's, the laws of their parts, and the
+//! errors.
+
+use core::convert::Infallible;
+
+use proptest::prelude::*;
+
+use super::{Derivation, RsaKeyError, RsaKeyPair};
+use crate::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
+    bignum::{
+        BigUint,
+        modular::{Modulus, ResidueVartime},
+        prime::{
+            Primality, PrimeKind, check_prime_vartime,
+            fips186::{MIN_KEY_BITS, RsaPrimesError},
+            generate_prime_vartime,
+        },
+    },
+};
+
+/// A deterministic source of randomness (xorshift64).
+fn stream(seed: u64) -> impl FnMut(&mut [u8]) -> Result<(), Infallible> {
+    let mut state = seed | 1;
+    move |buf: &mut [u8]| {
+        for byte in buf.iter_mut() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            *byte = state.to_le_bytes()[0];
+        }
+        Ok(())
+    }
+}
+
+fn from_hex(h: &str) -> BigUint {
+    let bytes: Vec<u8> = (0..h.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
+        .collect();
+    BigUint::from_be_bytes(&bytes)
+}
+
+/// An RSA private key's parts, RFC 8017's names in OpenSSL's order.
+struct Key {
+    n: &'static str,
+    e: &'static str,
+    d: &'static str,
+    p: &'static str,
+    q: &'static str,
+    dp: &'static str,
+    dq: &'static str,
+    qinv: &'static str,
+}
+
+/// A 2048-bit key `openssl genpkey -algorithm RSA` generated (3.5.9), as
+/// `openssl rsa -text` prints its parts.
+const OPENSSL_3_5_9: Key = Key {
+    n: concat!(
+        "c527f887ae53fb0526b333bfb3bb1fe20a74a7455f31d77dc3246983d83df3c8",
+        "555787fdc2a6d1b1a9f3692aa9fc3f860dd5703e88e27141c6717b1da7b0dbc5",
+        "48c073bf88067462a0bc64c37e6a310d548be557dec94475e50e25c6dbaf20da",
+        "1e767e7a21f34e8e885da7641c766c14700add200a383fa92a1f819c5312d119",
+        "a51b811582f83f2e9e6732e7ebf3b9e811d8e542ae19ce701f36f56a52259ab4",
+        "dcf86bf1a1299d90826cda8df3d3a888b16d34f94458292d547aae91f60b129a",
+        "39bb2e2051ed7a7011ffbd83d9fe0dfcb3f76cd369d38fffcacf7d49697bd861",
+        "270dd4b73fdd9bb0faf4869a2ee8dff44ebc8a99293b3d4e00bfb79c3c8af9c1",
+    ),
+    e: "010001",
+    d: concat!(
+        "918df0ee3ac5c58d0805452f4281e407fdb021ce1579b69e2273bf72973325c7",
+        "c139de2c7a88ae477c313873470bf3da045c8f819b8d920ffd71ca731a5a77e6",
+        "2ecfe6a480c843248d8688ddcb769ac03cab0ba6d3d3c3b746642b7fa4b0a690",
+        "61ed1973119d8f61ab4b79496fb9fe1118a6ec99baf1cc0e180b2aa53eafa5ae",
+        "fb4601ebf3d1addf5ed04b0c3584e4ac826ab6528d16e42b67abd85dfce8eba7",
+        "ab604619a5725071fc2cdfd5d9c39ea5d3ce69d86d2355029d7a61f075e6c5fe",
+        "e63deb3c2f9c1dde8c2d93837abd173514e3d593ce5f595eaa897f764ed30c5f",
+        "8b541be4d1f6875a62662ff0fae983631b65589b2555f910a37cf161210a05",
+    ),
+    p: concat!(
+        "fc29bbb1cadaae15a1d139581f069b2f0bd80e76695a4de7ad31bd1d2cb4183c",
+        "8a06aecaa731653de09fd47778d75f484e777a5ce7a32ca93d8c3209af3f7604",
+        "321b602109ead2c50da37fec8d85f239eb81cdb08c35e23f70637f8f20d2dc73",
+        "c7cda0937c1ff1cb3b1c375db2e23245cded4104de012753a0785c61f17683db",
+    ),
+    q: concat!(
+        "c827f73dd8f97e8d68042517ecaa9c6dfb0b5ff48bfa802ea5b4f73bc38b5e7c",
+        "f160e26edf7e5e6530897d44e7e344a14e0702def31420e2f9d3664b8961a4da",
+        "32a578048ea77e62543625a0b46c80111c4e748385a43dad5e9c87e32e89591e",
+        "af91f177d6e5d375719ea5768049bc2cfc5ce5580794ad238984e025e0dcb993",
+    ),
+    dp: concat!(
+        "0c795c099d8957d7461bfd843874b13490976d8fba02779c205b3789bbee64cc",
+        "89df6ec223a733e4edb9ba5ef6a160db48d66c3d305048234f22224f8c55cd56",
+        "c3cbcae39784004d333185608457bdf5d38aa64c37836adfcc857f87eb0dc34e",
+        "0ef2432148a0a3eb73cf1f8609155b7b4c869212d590a50b6402d03f201cc6c5",
+    ),
+    dq: concat!(
+        "6f7010ef964612779859f66d038f59d8c1d4eb6fb41f9c0e5ca40ca27194bede",
+        "c16537ac9332404c06620624bf1681b76d41ea0f473705b8596fa19c9cb88898",
+        "136a9d0fac7d0498aa5a1b49062b028284480a06cff9497da5177170c3102556",
+        "385a011ebfbee5a495c5c649dbd331b9ba27de68cc8fb275feb2c43952a09191",
+    ),
+    qinv: concat!(
+        "70d5d812c8c40cf0c2d72a454ce834a2078858f73b6c765b942694926c32a8fe",
+        "0377da992c63d2c7d76be5f592d003101c659b2dcf37434d5388fbbc7f3a78bf",
+        "1a12b75282b601f49d4aa2f35d72907ca4c46c8115ad5834a834f37e49bd6f71",
+        "ac1f6525e3a4d46f0346c6664d44bd2d5b03deafeaff8a51b1794904e6a46d40",
+    ),
+};
+
+/// A 2048-bit key `openssl genpkey -algorithm RSA` generated (4.1.0), as
+/// `openssl rsa -text` prints its parts.
+const OPENSSL_4_1_0: Key = Key {
+    n: concat!(
+        "d1a0df7c3208a0de6651727f124333648d94a6345a132dd68a653a8ce206e8df",
+        "776b6f083e2c4d51f4b953d57c047ef591a85d9f082fec9a3dc8f077c8eec481",
+        "b07c28e0e90eed5743295647cced89c5897f51f75335a8b3019b240840c347e2",
+        "ebe85b7c9bf6e63aec66908ed7bed4954dc3644c09f80c4677906a22af488b41",
+        "cd2660aee47cdba703eb302aa4e37099f8f3a0f0e3ea50d519bb904621c98fc6",
+        "b86d083f541a3f8200f08f15ce91bf5dde04b842401016e80c29ae848dca176a",
+        "135d47d64e849cec3c09329843f52fdd712eabe211c19dd2330f9c01faa4768c",
+        "c25b97bfcfd251120e51a6d5658cba40905ee412772b50ebc5a912e2eb223b2f",
+    ),
+    e: "010001",
+    d: concat!(
+        "40e94d3ab26d8c8ec165280ca4158e04ed7861ace5557a04ac6f231dbbe1c2db",
+        "6ba9a74488a8043b4409dd25469547d0f7cd084c75e70d1f47d18070bf15fc60",
+        "624b580728f3b7d7a512d8463c75338ba90375589dfa082681f14dcb866e51c4",
+        "b92306ad43c844cb6b27694cea0e8bda3dadaad186e6b9ba5a4cac28d85920d1",
+        "6c0fa723807f9d7876c5e4302863395013a29f3daff6b4b005e137362c3c1101",
+        "83d0f8a6d84eee1657c67194e808ad9abc509c2e6dfec9b274b1385d08a97c43",
+        "2529ac67c549dc36efcb361c2356907ecc61c7bc49b2104069a3683cbc3d32ed",
+        "ecb2654c5c10817852ca9b30ebd2492e3c356771ca0b03ec333567b7fe295b51",
+    ),
+    p: concat!(
+        "f7cdcd92c002cd1922e1e385567a47fa238a6ecb6d3a0b35bef566cb6181fa71",
+        "f91785f5d41e7d5748028d8b1b42b8ef05196a515f12dd67ae7756a78ce4ad6f",
+        "6fb0790370c5e2d1b47764a38ef1067ea64c0ea289257333ab1df4f039d08469",
+        "51d7edf224560826d9b38d855cbfd92a4ac5844d3e5d14301ca8723504da053f",
+    ),
+    q: concat!(
+        "d88fd4e3648a3ac17887bb846b19373749db392b3eb61df6f869b19ee317fa61",
+        "a9352bcd44e5efa0a10a321e0594f4363ed2f6cf39f8c4e628268cfe73972221",
+        "1f3a3845abf70f045565f81292cef77e27974874d8500c8a156daa2bba41a2ea",
+        "5b088fa30d5f50788ee8d127baccc73ec2be454baf1c42bc29c13ec054d59e11",
+    ),
+    dp: concat!(
+        "531ceecf42a16de2f96524278baab5cb7af22a5906888a4bfb815979eb7969e3",
+        "a23536940e122fddff6403cf5d5452acb05c26e1a5eeb0ddde915e3a12327ccd",
+        "3c7bc70ad55f39c5362f394cf65b76df31ad9ed6fb02d991c1d9e9564d3dd7bb",
+        "6f5cea0ce60d08ece6e5a718ccd3f7e58c709500476376aaf061baf4776d1c87",
+    ),
+    dq: concat!(
+        "7eb8a35d303ec6a4e16fa36597f9d85a8ce82feac3367410494a27ba8eae4040",
+        "17705aa231d7cec1929a51bb498ee0dc4124d771693dcd91d41ac2d43e3548ae",
+        "5304915b0b86750e171ea4ebd166346268ae58a2aed52091487ab462040a5657",
+        "864f5b2591349df4fdc2f468a8211dd1f6c8b9e9d09cdbdc191ed026613de2d1",
+    ),
+    qinv: concat!(
+        "c63998458fe1d625e83ff94c3001345d79b1492ba33660fbcc496cf0d3d51fc4",
+        "709026298cc4ab176810b9aa14f4bf4689f89781b58a746aabed7fa56cde1e37",
+        "4a51086dcf73bd592c88381b18e10154582a6468223e8599a058592cb1de4443",
+        "5ce3baef627b1684d8f00f63821804cc900da3eb4fc3b142b6acb1a26a62b5d7",
+    ),
+};
+
+/// NIST's ACVP key-generation vector (`rsa_keygen0`, OpenSSL's
+/// `test/acvp_test.inc`): its primes, modulus and private exponent. Its `p`
+/// is below its `q`; OpenSSL keeps ACVP's order, and `d` does not depend on
+/// it.
+struct Acvp {
+    p: &'static str,
+    q: &'static str,
+    n: &'static str,
+    d: &'static str,
+}
+
+const ACVP: Acvp = Acvp {
+    p: concat!(
+        "cf721b9afd0d221a7450972276d8c0c2fd088105dd18219996d65c79e30281d7",
+        "0e3f3b34da61c92d8486621e3d5dbf922ecd353d6eb95916c9825041304567aa",
+        "b7beecea4b9ea0c305bc4c01a54bbda420b520d5596f825c8f4fe03a4e7efe44",
+        "f33cc00e142b32e6288b638700c3534a5b717a5b2840c418b6770bab59a4967d",
+    ),
+    q: concat!(
+        "feabf27c164af08d31c60a82e2aebb037e7b204e64b016ad3c011ad354bf2ba4",
+        "029ec30d603d1fb9c00de69768bb8c81d5c154960f99f0a8a2f3c68eecbc3117",
+        "709824a33651a854c444ddf77eda474a67445d4e75f04d0068e14aec1f45f9e6",
+        "ca3895486fdc9d1ba34bfd084b54cdeb3def33116ecee45defa9585c874dc8cf",
+    ),
+    n: concat!(
+        "ce5e8d1aa3087a2db44948f006b6feba2f397c7be05d092d574e54609ce5084b",
+        "e11a73c15e2fb646d781cabc98d2f9ef1c928c8d99852852d6d5ab707e9ea987",
+        "82c89564ebf06c0f3fe902292e6da1ecbfdc23df824fab398dccac215114f8ef",
+        "ec738086a3cf8fd5cf221fcc232fbacbf617cd3a1fd984b988a7780faac90401",
+        "20725d2afe5bdd165aed83029639463730c10d87c2c83338ed3572e529f81f23",
+        "60e12a5b1d6b533f07c4d9bb040c5c3f0bc4d4619694f10f4a49acded2e842b3",
+        "4a0b647a325f2b5b0f8b8be033233464f8b57f6960b871e9ff9242b1f723a8a7",
+        "92043d6bfff7abbb141f4c1097d56b7112fd93a04a3b757240961c5f40405713",
+    ),
+    d: concat!(
+        "4747491d662a4b68f5d84a24fd6cbf56b770f79a21c8809ef484cd880128ea50",
+        "ab1363dfea1438b50742812fdae924027eafef74090e80fafbd11941e5ba0f7c",
+        "0aa41555a2588c3a482cc6de4a76fb72b661e6d210444c33b8d274b19d3bcd2f",
+        "b14fc398bd83b77e75e8a76aeecc518c9917677f27f90d6ab7d4801789399cf3",
+        "d70fdfb055801daf572ed0f04f426955bc83d697837ae6c6306d3db521a7c462",
+        "0a20ce5e5a1798b36f6b9aeb6ba3c475d82bdc5c6fec5d49aca8a42fb88c4f2e",
+        "4621ee726a0e228071c87640446116bfa5f889c7e987dfbd2e4b4ec29753e949",
+        "1c05b00b9b9f211941e9f561d7332e2c94b8a89a3acc6a248d1913eeb9b04861",
+    ),
+};
+
+fn derive(p: &BigUint, q: &BigUint, e: &BigUint, nbits: usize) -> Derivation {
+    RsaKeyPair::from_primes::<Infallible>(p.clone(), q.clone(), e, nbits)
+        .unwrap()
+}
+
+fn key(d: Derivation) -> RsaKeyPair {
+    match d {
+        Derivation::Key(k) => k,
+        Derivation::SmallExponent => panic!("d too small"),
+    }
+}
+
+/// Known answers from OpenSSL: from the primes and the exponent of a key
+/// 3.5.9 and 4.1.0 generated, every other part is OpenSSL's, so `d` is the
+/// inverse modulo `lambda(n)` and `qInv` that of the smaller prime.
+#[test]
+fn openssl_keys() {
+    for k in [OPENSSL_3_5_9, OPENSSL_4_1_0] {
+        let (p, q, e) = (from_hex(k.p), from_hex(k.q), from_hex(k.e));
+        assert!(p > q);
+        let key = key(derive(&p, &q, &e, 2048));
+        assert_eq!(*key.n(), from_hex(k.n));
+        assert_eq!(*key.d(), from_hex(k.d));
+        assert_eq!(*key.dp(), from_hex(k.dp));
+        assert_eq!(*key.dq(), from_hex(k.dq));
+        assert_eq!(*key.qinv(), from_hex(k.qinv));
+        assert_eq!(key.pairwise_test::<Infallible>(), Ok(()));
+    }
+}
+
+/// The known answer from the standard: NIST's `n` and `d`, whichever prime
+/// comes first.
+#[test]
+fn acvp_key() {
+    let (p, q) = (from_hex(ACVP.p), from_hex(ACVP.q));
+    let e = BigUint::from_u64(65_537);
+    for (a, b) in [(&p, &q), (&q, &p)] {
+        let key = key(derive(a, b, &e, 2048));
+        assert_eq!(*key.n(), from_hex(ACVP.n));
+        assert_eq!(*key.d(), from_hex(ACVP.d));
+    }
+}
+
+/// The errors and the small-exponent outcome: `e = 3` divides
+/// `lambda(35) = 12`; a `d` of at most `nbits / 2` bits starts over; a
+/// composite `p = 9` breaks the pairwise test.
+#[test]
+fn edges() {
+    let n = BigUint::from_u64;
+    assert_eq!(
+        RsaKeyPair::from_primes::<Infallible>(n(7), n(5), &n(3), 6),
+        Err(RsaKeyError::NoInverse)
+    );
+    assert_eq!(derive(&n(7), &n(5), &n(5), 2048), Derivation::SmallExponent);
+    let broken = key(derive(&n(9), &n(5), &n(3), 2));
+    assert_eq!(
+        broken.pairwise_test::<Infallible>(),
+        Err(RsaKeyError::PairwiseTestFailure)
+    );
+    assert_eq!(
+        RsaKeyPair::generate_vartime(2047, &n(65_537), stream(1)),
+        Err(RsaKeyError::Primes(RsaPrimesError::KeySizeTooSmall))
+    );
+    for (error, message) in [
+        (RsaKeyError::<&str>::NoInverse, "no inverse"),
+        (RsaKeyError::PairwiseTestFailure, "pairwise test failure"),
+        (
+            RsaKeyError::Primes(RsaPrimesError::KeySizeTooSmall),
+            "key size too small",
+        ),
+    ] {
+        assert_eq!(error.to_string(), message);
+    }
+    assert_eq!(
+        format!("{:?}", key(derive(&n(7), &n(5), &n(5), 2))),
+        "RsaKeyPair(n: 6 bits, e: 3 bits)"
+    );
+}
+
+/// The laws of a generated key: `n` has the key's bits and is `p q` with
+/// `p > q` probable primes; `e d = 1 mod lambda(n)` with `d` above
+/// `2^(nbits/2)`; the CRT parts are `d` reduced, and `q qInv = 1 mod p`.
+#[test]
+fn generated_key() {
+    let one = BigUint::from_u64(1);
+    let e = BigUint::from_u64(65_537);
+    let k = RsaKeyPair::generate_vartime(MIN_KEY_BITS, &e, stream(2)).unwrap();
+    assert_eq!(k.n().bits(), MIN_KEY_BITS);
+    assert_eq!(*k.n(), k.p().mul_vartime(k.q()));
+    assert!(k.p() > k.q());
+    for prime in [k.p(), k.q()] {
+        assert_eq!(
+            check_prime_vartime(prime, stream(3)),
+            Ok(Primality::ProbablyPrime)
+        );
+    }
+    let p1 = k.p().sub_vartime_opt(&one).unwrap();
+    let q1 = k.q().sub_vartime_opt(&one).unwrap();
+    let lambda = p1
+        .mul_vartime(&q1)
+        .div_rem_vartime(&p1.gcd_vartime(&q1))
+        .unwrap()
+        .0;
+    assert_eq!(
+        e.mul_vartime(k.d()).rem_vartime_opt(&lambda),
+        Some(one.clone())
+    );
+    assert!(k.d().bits() > MIN_KEY_BITS / 2);
+    assert_eq!(k.d().rem_vartime_opt(&p1).as_ref(), Some(k.dp()));
+    assert_eq!(k.d().rem_vartime_opt(&q1).as_ref(), Some(k.dq()));
+    assert_eq!(
+        k.q().mul_vartime(k.qinv()).rem_vartime_opt(k.p()),
+        Some(one)
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// On distinct random primes of 16 to 64 bits and e = 65537, wherever a
+    /// key exists: `e d = 1 mod lambda(n)`, the CRT parts are `d` reduced,
+    /// `q qInv = 1 mod p`, and decryption inverts encryption,
+    /// `(x^e)^d = x mod n`, for any `x`, which is the reason for the
+    /// inverse modulo `lambda(n)`.
+    #[test]
+    fn rsa_laws(bits in 16usize..=64, seed in any::<u64>(), x in any::<u128>()) {
+        let one = BigUint::from_u64(1);
+        let e = BigUint::from_u64(65_537);
+        let a = generate_prime_vartime(bits, PrimeKind::Any, stream(seed)).unwrap();
+        let b = generate_prime_vartime(bits, PrimeKind::Any, stream(!seed)).unwrap();
+        prop_assume!(a != b);
+        let (p, q) = if a > b { (a, b) } else { (b, a) };
+        let Ok(Derivation::Key(k)) = RsaKeyPair::from_primes::<Infallible>(p, q, &e, 0) else {
+            // e divides p - 1 or q - 1: no key, as OpenSSL.
+            return Ok(());
+        };
+        let p1 = k.p().sub_vartime_opt(&one).unwrap();
+        let q1 = k.q().sub_vartime_opt(&one).unwrap();
+        let lambda = p1.mul_vartime(&q1).div_rem_vartime(&p1.gcd_vartime(&q1)).unwrap().0;
+        prop_assert_eq!(e.mul_vartime(k.d()).rem_vartime_opt(&lambda), Some(one.clone()));
+        prop_assert!(*k.d() < lambda);
+        prop_assert_eq!(k.d().rem_vartime_opt(&p1), Some(k.dp().clone()));
+        prop_assert_eq!(k.d().rem_vartime_opt(&q1), Some(k.dq().clone()));
+        prop_assert_eq!(k.q().mul_vartime(k.qinv()).rem_vartime_opt(k.p()), Some(one));
+        let m = Modulus::new(k.n()).unwrap();
+        let x = BigUint::from(x).rem_vartime_opt(k.n()).unwrap();
+        let c = m.residue_vartime(&x).pow_vartime(&e);
+        prop_assert_eq!(c.pow_vartime(k.d()).to_biguint_vartime(), x);
+    }
+}
