@@ -20,6 +20,7 @@ use crate::{
     algebra::field::{Field, PrimeField},
     ct::{CtEq, CtSelect},
     instances::{
+        curve448::Curve448Base,
         edwards25519::{Curve25519Base, Ed25519Scalar},
         p256::{P256Base, P256Scalar},
         p384::{P384Base, P384Scalar},
@@ -227,6 +228,9 @@ fn moduli_match_their_definitions() {
     // SEC 2 section 2.4.1: p = 2^256 - 2^32 - 977.
     let k1 = Nat::pow2(256).sub(&Nat::pow2(32)).sub(&Nat::from_u64(977));
     assert_eq!(modulus::<Secp256k1Base, 4>(), k1);
+    // RFC 7748 section 4.2: p = 2^448 - 2^224 - 1.
+    let p448 = Nat::pow2(448).sub(&Nat::pow2(224)).sub(&one);
+    assert_eq!(modulus::<Curve448Base, 7>(), p448);
     assert_eq!(
         modulus::<Curve25519Base, 4>(),
         Nat::pow2(255).sub(&Nat::from_u64(19))
@@ -325,6 +329,7 @@ fn boundary_values() {
     boundaries::<Ed25519Scalar, 4>();
     boundaries::<Secp256k1Base, 4>();
     boundaries::<Secp256k1Scalar, 4>();
+    boundaries::<Curve448Base, 7>();
 }
 
 /// Every operation agrees with the reference on `a` and `b`, given as
@@ -437,6 +442,11 @@ proptest! {
     }
 
     #[test]
+    fn curve448(a in bytes(64), b in bytes(64)) {
+        agrees::<Curve448Base, 7>(&a, &b);
+    }
+
+    #[test]
     fn curve25519(a in bytes(40), b in bytes(40)) {
         agrees::<Curve25519Base, 4>(&a, &b);
         agrees::<Ed25519Scalar, 4>(&a, &b);
@@ -462,5 +472,6 @@ where
         near::<Ed25519Scalar, 4>(k);
         near::<Secp256k1Base, 4>(k);
         near::<Secp256k1Scalar, 4>(k);
+        near::<Curve448Base, 7>(k);
     }
 }
