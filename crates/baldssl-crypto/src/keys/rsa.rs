@@ -131,17 +131,54 @@ pub struct RsaKeyParameters {
 
 impl crate::sealed::Sealed for RsaKeyPair {}
 
-/// A key of `parameters.bits` bits with public exponent `parameters.e`, as
-/// `ossl_rsa_sp800_56b_generate_key` generates it: the FIPS 186-5 primes
-/// ([`rsa_primes_vartime`]), ordered `p > q`, the parts derived from them
-/// (again with new primes while `d` is too small), and the pairwise test.
-/// Variable time.
+/// The size from which OpenSSL generates a key of two primes by FIPS 186-5
+/// (`rsa_keygen`, `crypto/rsa/rsa_gen.c`).
+pub const FIPS_MIN_BITS: usize = 2048;
+/// The bits of the largest public exponent OpenSSL generates by
+/// `rsa_multiprime_keygen` at any size: `e` above `2^16` (`BN_num_bits(e) >
+/// 16`) takes the FIPS 186-5 path.
+pub const SMALL_E_BITS: usize = 16;
+
+/// A key of two primes, of `parameters.bits` bits and public exponent
+/// `parameters.e`, as OpenSSL's `rsa_keygen` chooses (`crypto/rsa/rsa_gen.c`,
+/// the same in 3.5 and 4.x): from [`FIPS_MIN_BITS`] bits with `e` above
+/// `2^16`, as `ossl_rsa_sp800_56b_generate_key` generates it (the FIPS 186-5
+/// primes ordered `p > q`, `d` modulo `lambda(n)`, new primes while `d` is
+/// too small, the pairwise test); otherwise as `rsa_multiprime_keygen` does
+/// with two primes (`d` modulo `phi(n)`): the [`Generation`] OpenSSL
+/// chooses. Variable time.
 ///
 /// # Errors
 ///
 /// [`RsaKeyError::Primes`] with the primes' errors (the key size, the
 /// exponent, the randomness), [`RsaKeyError::NoInverse`] and
 /// [`RsaKeyError::PairwiseTestFailure`] as OpenSSL.
+/// OpenSSL's two generations of a key of two primes, chosen by its size
+/// and its public exponent as `rsa_keygen` chooses (`crypto/rsa/rsa_gen.c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Generation {
+    /// `ossl_rsa_sp800_56b_generate_key`: FIPS 186-5 primes, `d` modulo
+    /// `lambda(n)` above `2^(nbits/2)`, the pairwise test.
+    Fips186,
+    /// `rsa_multiprime_keygen` with two primes: `d` modulo `phi(n)`.
+    Multiprime,
+}
+
+impl Generation {
+    /// The generation OpenSSL uses: [`Generation::Fips186`] from
+    /// [`FIPS_MIN_BITS`] bits with `e` above `2^16`.
+    #[must_use]
+    pub fn of(parameters: &RsaKeyParameters) -> Self {
+        if parameters.bits >= FIPS_MIN_BITS
+            && parameters.e.bits() > SMALL_E_BITS
+        {
+            Generation::Fips186
+        } else {
+            Generation::Multiprime
+        }
+    }
+}
+
 impl KeyPair for RsaKeyPair {
     type Parameters = RsaKeyParameters;
     type Error<E> = RsaKeyError<E>;
@@ -154,21 +191,38 @@ impl KeyPair for RsaKeyPair {
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
         let RsaKeyParameters { bits, e } = parameters;
-        let key = loop {
-            let pair = rsa_primes_vartime(*bits, e, &mut fill)?;
-            let (p, q) = if pair.p < pair.q {
-                (pair.q, pair.p)
-            } else {
-                (pair.p, pair.q)
-            };
-            match Self::from_primes(p, q, e, *bits)? {
-                Derivation::Key(key) => break key,
-                Derivation::SmallExponent => {}
+        match Generation::of(parameters) {
+            Generation::Fips186 => fips_vartime(*bits, e, &mut fill),
+            Generation::Multiprime => {
+                multiprime::two_primes_vartime(*bits, e, &mut fill)
             }
-        };
-        key.pairwise_test()?;
-        Ok(key)
+        }
     }
+}
+
+/// `ossl_rsa_sp800_56b_generate_key`: see [`RsaKeyPair`]'s `KeyPair`.
+fn fips_vartime<F, E>(
+    bits: usize,
+    e: &BigUint,
+    fill: &mut F,
+) -> Result<RsaKeyPair, RsaKeyError<E>>
+where
+    F: FnMut(&mut [u8]) -> Result<(), E>,
+{
+    let key = loop {
+        let pair = rsa_primes_vartime(bits, e, &mut *fill)?;
+        let (p, q) = if pair.p < pair.q {
+            (pair.q, pair.p)
+        } else {
+            (pair.p, pair.q)
+        };
+        match RsaKeyPair::from_primes(p, q, e, bits)? {
+            Derivation::Key(key) => break key,
+            Derivation::SmallExponent => {}
+        }
+    };
+    key.pairwise_test()?;
+    Ok(key)
 }
 
 /// The parts of an RSA private key of two primes, RFC 8017's
@@ -242,6 +296,18 @@ fn carmichael_opt(p1: &BigUint, q1: &BigUint) -> Option<BigUint> {
         .map(|(l, _)| l)
 }
 
+/// The modulus `d` is the inverse of `e` modulo, which is where OpenSSL's
+/// two key generations differ: both give `x^(e d) = x` for every `x`, as
+/// `lambda(n)` divides `phi(n)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExponentModulus {
+    /// Carmichael's `lambda(n) = lcm(p - 1, q - 1)`, the smallest: SP
+    /// 800-56B's, on the FIPS 186-5 path.
+    Carmichael,
+    /// Euler's `phi(n) = (p - 1)(q - 1)`: `rsa_multiprime_keygen`'s.
+    Euler,
+}
+
 /// What deriving a key from its primes gives: SP 800-56B section 6.3.1.1,
 /// step 3, refuses a `d` of at most `nbits / 2` bits, after which OpenSSL
 /// draws new primes.
@@ -255,8 +321,57 @@ pub(crate) enum Derivation {
 }
 
 impl RsaKeyPair {
-    /// `ossl_rsa_sp800_56b_derive_params_from_pq`: `d`, `n` and the CRT
-    /// parts from primes `p > q`.
+    /// The key of primes `p` and `q` (in that order, `p > q` as OpenSSL puts
+    /// them) and `e`: `n = p q`, `d = e^-1` modulo `modulus`, `dP = d mod (p -
+    /// 1)`, `dQ = d mod (q - 1)` and `qInv = q^-1 mod p`. Variable time.
+    ///
+    /// # Errors
+    ///
+    /// [`RsaKeyError::NoInverse`] when `e` or `q` has no inverse, or a prime is
+    /// below 2.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "n, e, d, p, q and m are RFC 8017's names and the modulus"
+    )]
+    pub(crate) fn derive<E>(
+        p: BigUint,
+        q: BigUint,
+        e: &BigUint,
+        modulus: ExponentModulus,
+    ) -> Result<RsaKeyPair, RsaKeyError<E>> {
+        let one = BigUint::one();
+        let p1 = p.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
+        let q1 = q.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
+        let m = match modulus {
+            ExponentModulus::Carmichael => {
+                carmichael_opt(&p1, &q1).ok_or(RsaKeyError::NoInverse)?
+            }
+            ExponentModulus::Euler => p1.mul_vartime(&q1),
+        };
+        let d = e
+            .inverse_mod_vartime_opt(&m)
+            .ok_or(RsaKeyError::NoInverse)?;
+        // Moduli that are zero (p or q of 1) have no remainder: no key.
+        let dp = d.rem_vartime_opt(&p1).ok_or(RsaKeyError::NoInverse)?;
+        let dq = d.rem_vartime_opt(&q1).ok_or(RsaKeyError::NoInverse)?;
+        let qinv = q
+            .inverse_mod_vartime_opt(&p)
+            .ok_or(RsaKeyError::NoInverse)?;
+        Ok(RsaKeyPair {
+            n: p.mul_vartime(&q),
+            e: e.clone(),
+            d,
+            p,
+            q,
+            dp,
+            dq,
+            qinv,
+        })
+    }
+
+    /// `ossl_rsa_sp800_56b_derive_params_from_pq`: the key of primes
+    /// `p > q` with `d` modulo `lambda(n)`, refused when `d` has at most
+    /// `nbits / 2` bits (SP 800-56B section 6.3.1.1, step 3).
     ///
     /// # Errors
     ///
@@ -267,32 +382,11 @@ impl RsaKeyPair {
         e: &BigUint,
         nbits: usize,
     ) -> Result<Derivation, RsaKeyError<E>> {
-        let one = BigUint::from_u64(1);
-        let p1 = p.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
-        let q1 = q.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
-        let lambda = carmichael_opt(&p1, &q1).ok_or(RsaKeyError::NoInverse)?;
-        let d = e
-            .inverse_mod_vartime_opt(&lambda)
-            .ok_or(RsaKeyError::NoInverse)?;
-        if d.bits() <= nbits / 2 {
+        let key = Self::derive(p, q, e, ExponentModulus::Carmichael)?;
+        if key.d.bits() <= nbits / 2 {
             return Ok(Derivation::SmallExponent);
         }
-        // Moduli that are zero (p or q of 1) have no remainder: no key.
-        let dp = d.rem_vartime_opt(&p1).ok_or(RsaKeyError::NoInverse)?;
-        let dq = d.rem_vartime_opt(&q1).ok_or(RsaKeyError::NoInverse)?;
-        let qinv = q
-            .inverse_mod_vartime_opt(&p)
-            .ok_or(RsaKeyError::NoInverse)?;
-        Ok(Derivation::Key(RsaKeyPair {
-            n: p.mul_vartime(&q),
-            e: e.clone(),
-            d,
-            p,
-            q,
-            dp,
-            dq,
-            qinv,
-        }))
+        Ok(Derivation::Key(key))
     }
 
     /// The key with these parts, once they are checked to agree as
@@ -422,6 +516,8 @@ impl RsaKeyPair {
         &self.qinv
     }
 }
+
+mod multiprime;
 
 #[cfg(test)]
 mod tests;
