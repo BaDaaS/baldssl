@@ -22,7 +22,7 @@ use crate::{
 const MESSAGE: &[u8] = b"baldssl signs with RSA";
 
 /// The modulus of a 1024-bit key with `e = 3` OpenSSL 3.5.9 generated.
-const N: &str = concat!(
+pub(super) const N: &str = concat!(
     "b278896625ad3a317996574542c1089161301f893de17ecb01b408d2035e44b8",
     "a658150fcc25b1ecbcca10116ccdcde4fdf7449ed32e08668d4dcede2a170542",
     "1d794b360d23463125794d6adf519aaa35e93e534d3cde4bc5b6e2b47845d8b8",
@@ -122,7 +122,7 @@ fn signature(h: &str) -> Signature {
 
 /// `em^d mod n`, the RSA signature of any encoding `em`: what a signer
 /// that encodes wrongly would produce.
-fn sign_raw(em: &[u8]) -> Signature {
+pub(super) fn sign_raw(em: &[u8]) -> Signature {
     let n = BigUint::from_be_bytes(&hex(N));
     let m = Modulus::new(&n).unwrap();
     let s = m

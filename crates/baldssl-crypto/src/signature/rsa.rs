@@ -259,5 +259,7 @@ where
     }
 }
 
+pub mod pss;
+
 #[cfg(test)]
 mod tests;
