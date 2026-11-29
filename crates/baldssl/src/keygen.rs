@@ -10,7 +10,7 @@ use baldssl_core::{Error, Result, der::syntax::RawTlv, num::low_i32, pem};
 use baldssl_crypto::{
     algebra::natural::{NaturalVartime, SemiringVartime},
     bignum::BigUint,
-    keys::rsa::RsaKeyParameters,
+    keys::rsa::{Generation, RsaKeyParameters},
 };
 use baldssl_pkey::Algorithm;
 
@@ -132,12 +132,6 @@ const RSA_TWO_PRIMES: i32 = 2;
 /// The smallest size `rsa_gen_set_params` and `rsa_multiprime_keygen`
 /// accept, `RSA_MIN_MODULUS_BITS` (`include/openssl/rsa.h`).
 const RSA_MIN_BITS: u64 = 512;
-/// The smallest size of the FIPS 186-5 path (`rsa_keygen`,
-/// `crypto/rsa/rsa_gen.c`), which baldssl implements.
-const RSA_FIPS_MIN_BITS: i32 = 2048;
-/// The bits of the largest exponent that takes the other path: `e` above
-/// `2^16` takes the FIPS path (`BN_num_bits(e) > 16`, `rsa_keygen`).
-const RSA_SMALL_E_BITS: usize = 16;
 /// The most 64-bit words a BIGNUM holds, `INT_MAX / (4 * BN_BITS2)`
 /// (`bn_expand_internal`, `crypto/bn/bn_lib.c`): beyond, `bignum too long`.
 const BN_MAX_WORDS: usize = 8_388_607;
@@ -253,51 +247,74 @@ impl RsaOptions {
     /// the size as a `size_t` and uses its low 32 bits, so `2^32 + 512`
     /// gives a 512-bit key. That is an OpenSSL bug, which baldssl
     /// reproduces. Two primes, at least 2048 bits and `e` above `2^16` take
-    /// the FIPS 186-5 path, which baldssl implements; the others
-    /// `rsa_multiprime_keygen`'s, which it does not.
+    /// the FIPS 186-5 path, the others `rsa_multiprime_keygen`'s: the
+    /// [`Generation`] OpenSSL chooses. baldssl implements both, for two
+    /// primes.
     ///
     /// # Errors
     ///
     /// [`Report::GeneratingRsa`] where OpenSSL's generation fails: on the
     /// FIPS path, an even `e`, or a size whose primes a BIGNUM cannot hold
     /// ("bignum too long"); on the other, a size below 512, `e` even or 1,
-    /// or a count of primes outside `[2, cap]`; and [`Error::Unsupported`]
-    /// for a key of the other path.
+    /// or a count of primes outside `[2, cap]`, or a size whose first prime a
+    /// BIGNUM cannot hold; and [`Error::Unsupported`] for more than two
+    /// primes.
     fn spec(&self) -> std::result::Result<RsaKeyParameters, KeygenError> {
         let bits = low_i32(self.bits);
         let primes = low_i32(self.primes);
         let e = &self.e;
         let odd = e.bit_vartime(0) && *e != BigUint::one();
-        if primes == RSA_TWO_PRIMES
-            && bits >= RSA_FIPS_MIN_BITS
-            && e.bits() > RSA_SMALL_E_BITS
-        {
-            let size =
-                usize::try_from(bits).map_err(|_| Report::GeneratingRsa)?;
-            // The first BIGNUM too long: 1 shifted left by size / 2 bits,
-            // which `BN_lshift` expands to `top + nw + 1` words. So OpenSSL
-            // 3.5.9 and 4.1.0 refuse 1073741568 bits and take 1073741567.
-            let words = ONE_WORDS + (size / 2) / BN_BITS2 + 1;
-            if !odd || words > BN_MAX_WORDS {
-                return Err(Report::GeneratingRsa.into());
+        // A negative size is below 512 bits on either path.
+        let size = usize::try_from(bits).ok();
+        let generation = size.map(|bits| {
+            Generation::of(&RsaKeyParameters { bits, e: e.clone() })
+        });
+        match (primes == RSA_TWO_PRIMES, generation) {
+            (true, Some(Generation::Fips186)) => {
+                // The first BIGNUM too long: 1 shifted left by size / 2
+                // bits, which `BN_lshift` expands to `top + nw + 1` words.
+                // So OpenSSL 3.5.9 and 4.1.0 refuse 1073741568 bits and
+                // take 1073741567.
+                let size = size.unwrap_or_default();
+                let words = ONE_WORDS + (size / 2) / BN_BITS2 + 1;
+                if !odd || words > BN_MAX_WORDS {
+                    return Err(Report::GeneratingRsa.into());
+                }
+                Ok(RsaKeyParameters {
+                    bits: size,
+                    e: e.clone(),
+                })
             }
-            return Ok(RsaKeyParameters {
-                bits: size,
-                e: e.clone(),
-            });
+            (_, Some(Generation::Multiprime) | None)
+            | (false, Some(Generation::Fips186)) => {
+                let refused = bits < low_i32(RSA_MIN_BITS)
+                    || !odd
+                    || primes < RSA_TWO_PRIMES
+                    || primes > multiprime_cap(bits);
+                if refused {
+                    return Err(Report::GeneratingRsa.into());
+                }
+                // Here bits >= 512, so the size is one.
+                let size = size.unwrap_or_default();
+                // The first prime, of ceil(size / primes) bits, drawn as
+                // bytes that `BN_bin2bn` expands to as many words: so
+                // OpenSSL 3.5.9 and 4.1.0 refuse 1073741697 bits with e = 3
+                // and take 1073741696.
+                if size.div_ceil(2).div_ceil(BN_BITS2) > BN_MAX_WORDS {
+                    return Err(Report::GeneratingRsa.into());
+                }
+                if primes != RSA_TWO_PRIMES {
+                    return Err(Error::unsupported(
+                        "RSA keys of more than two primes",
+                    )
+                    .into());
+                }
+                Ok(RsaKeyParameters {
+                    bits: size,
+                    e: e.clone(),
+                })
+            }
         }
-        let refused = bits < low_i32(RSA_MIN_BITS)
-            || !odd
-            || primes < RSA_TWO_PRIMES
-            || primes > multiprime_cap(bits);
-        if refused {
-            return Err(Report::GeneratingRsa.into());
-        }
-        Err(Error::unsupported(
-            "RSA keys below 2048 bits, with e up to 2^16, or of more than two \
-             primes",
-        )
-        .into())
     }
 }
 
