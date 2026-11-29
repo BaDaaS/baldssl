@@ -111,7 +111,8 @@ fn all() -> impl Iterator<Item = SignatureAlgorithm> {
 }
 
 /// The object identifier of an algorithm, when it has one. ECDSA with MD5,
-/// SHA-512/224 or SHA-512/256 has none: RFC 3279 section 2.2.3 and RFC 5758
+/// SHA-512/224, SHA-512/256 or RIPEMD-160 has none (nor has OpenSSL a row
+/// for it in `crypto/objects/obj_xref.txt`): RFC 3279 section 2.2.3 and RFC 5758
 /// section 3.2 name ECDSA with SHA-1 and SHA-224 to SHA-512 only, and
 /// OpenSSL refuses to sign a certificate or a request with the others,
 /// while `dgst` signs with them.
@@ -127,7 +128,7 @@ pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
         SignatureAlgorithm::Ecdsa(Hash::Sha3_384) => Some(ECDSA_WITH_SHA3_384),
         SignatureAlgorithm::Ecdsa(Hash::Sha3_512) => Some(ECDSA_WITH_SHA3_512),
         SignatureAlgorithm::Ecdsa(
-            Hash::Md5 | Hash::Sha512_224 | Hash::Sha512_256,
+            Hash::Md5 | Hash::Sha512_224 | Hash::Sha512_256 | Hash::Ripemd160,
         ) => None,
         SignatureAlgorithm::Ed25519 => Some(ID_ED25519),
     }
@@ -196,7 +197,7 @@ mod tests {
 
     /// Reading an identifier inverts writing it, so the OIDs are distinct;
     /// the algorithms without one are exactly ECDSA with MD5, SHA-512/224
-    /// and SHA-512/256.
+    /// SHA-512/256 and RIPEMD-160.
     #[test]
     fn identifiers_round_trip() {
         for a in all() {
@@ -214,7 +215,10 @@ mod tests {
                         matches!(
                             a,
                             SignatureAlgorithm::Ecdsa(
-                                Hash::Md5 | Hash::Sha512_224 | Hash::Sha512_256
+                                Hash::Md5
+                                    | Hash::Sha512_224
+                                    | Hash::Sha512_256
+                                    | Hash::Ripemd160
                             )
                         ),
                         "{a:?}"
