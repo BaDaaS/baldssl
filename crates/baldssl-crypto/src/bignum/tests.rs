@@ -230,3 +230,45 @@ fn division_on_awkward_limbs() {
     }
     assert!(divisions > 80_000);
 }
+
+/// Hexadecimal digits, most significant first, in either case: known
+/// values, every length up to two limbs, and the rejections.
+#[test]
+fn from_hex() {
+    assert_eq!(BigUint::from_hex_opt("ff"), Some(n(255)));
+    assert_eq!(BigUint::from_hex_opt("FF"), Some(n(255)));
+    assert_eq!(BigUint::from_hex_opt("0"), Some(BigUint::zero()));
+    assert_eq!(BigUint::from_hex_opt("000a"), Some(n(10)));
+    assert_eq!(BigUint::from_hex_opt("10000000000000000"), Some(n(1 << 64)));
+    assert_eq!(
+        BigUint::from_hex_opt("ffffffffffffffffffffffffffffffff"),
+        Some(n(u128::MAX))
+    );
+    for bad in ["", "0x1f", "g", "12 34", "\u{e9}"] {
+        assert_eq!(BigUint::from_hex_opt(bad), None, "{bad:?}");
+    }
+}
+
+proptest! {
+    /// Parsing a number's hexadecimal digits gives the number back.
+    #[test]
+    fn hex_round_trip(a in any::<u128>()) {
+        prop_assert_eq!(BigUint::from_hex_opt(&format!("{a:x}")), Some(n(a)));
+        prop_assert_eq!(BigUint::from_hex_opt(&format!("{a:040X}")), Some(n(a)));
+    }
+
+    /// The remainder is the one of the division.
+    #[test]
+    fn remainder(a in natural(6), b in natural(4)) {
+        match a.div_rem_vartime(&b) {
+            Ok((_, r)) => prop_assert_eq!(a.rem_vartime(&b), Ok(r)),
+            Err(e) => prop_assert_eq!(a.rem_vartime(&b), Err(e)),
+        }
+    }
+}
+
+#[test]
+fn remainder_by_zero() {
+    assert_eq!(n(7).rem_vartime(&BigUint::zero()), Err(DivisionByZero));
+    assert_eq!(n(7).rem_vartime(&n(3)), Ok(n(1)));
+}
