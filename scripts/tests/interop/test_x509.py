@@ -55,7 +55,7 @@ def test_every_certificate_has_its_cases_named_by_its_source(
     assert len(names) == len(set(names))
     generated = x509.generated()
     per = 2 + len(PER_CERTIFICATE)
-    expected = len(generated) * (per + 1) + 2 * per + 7 + 6
+    expected = len(generated) * (per + 1) + 2 * per + len(x509.DIGEST_NAMES) + 6
     assert len(names) == expected
     # One certificate name, two sources: two distinct cases.
     assert "generated/ed25519/text" in names

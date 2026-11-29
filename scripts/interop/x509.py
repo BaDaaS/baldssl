@@ -60,6 +60,8 @@ DIGEST_NAMES = (
     "sha-1",
     "SHA2-512/256",
     "sha512-224",
+    "ripemd160",
+    "RMD160",
 )
 SAME = (SameSuccess(), SameStdout())
 

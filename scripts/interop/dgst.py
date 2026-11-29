@@ -1,5 +1,6 @@
-"""dgst and its shortcuts (`md5` to `sha3-512`, `shake128`, `shake256`):
-digests, MACs and signatures, as OpenSSL computes and reports them.
+"""dgst and its shortcuts (`md5` to `sha3-512`, `rmd160`, `shake128`,
+`shake256`): digests, MACs and signatures, as OpenSSL computes and
+reports them.
 
 1. Every digest on an empty input, `abc` and 100000 bytes, in each output
    form (-hex, -c, -r, -binary), from files and standard input, with HMAC
@@ -79,6 +80,7 @@ DIGESTS = (
     "sha3-256",
     "sha3-384",
     "sha3-512",
+    "rmd160",
 )
 # An HMAC key longer than every digest's block (144 bytes for SHA3-224).
 LONG_KEY = "k" * 200
@@ -129,6 +131,10 @@ DIGEST_NAMES = (
     "SHA-512/224",
     "sha2-512/256",
     "2.16.840.1.101.3.4.2.10",
+    "ripemd160",
+    "RIPEMD",
+    "RIPEMD-160",
+    "1.3.36.3.2.1",
 )
 # The digests a key signs with: every one for ECDSA, and the default ("").
 SIGNING_DIGESTS = (*(f"-{d}" for d in DIGESTS), "")

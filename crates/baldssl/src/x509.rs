@@ -925,7 +925,7 @@ mod tests {
             (DigestChoice::Hash(Algorithm::Sha1), "sha1".into())
         );
         assert!(matches!(
-            parse_options(&os(&["-ripemd160"])),
+            parse_options(&os(&["-sm3"])),
             Err(Error::Unsupported(_))
         ));
         assert!(matches!(

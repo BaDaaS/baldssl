@@ -128,9 +128,10 @@ NEWKEYS = (
     "ec:p384.pem",
     "ed25519",
 )
-# ECDSA with MD5, SHA-512/224 or SHA-512/256 has no algorithm identifier
-# (RFC 3279 and RFC 5758 name SHA-1 and SHA-224 to SHA-512 only).
-UNSIGNABLE = ("-md5", "-sha512-224", "-sha512-256")
+# ECDSA with MD5, SHA-512/224, SHA-512/256 or RIPEMD-160 has no algorithm
+# identifier (RFC 3279 and RFC 5758 name SHA-1 and SHA-224 to SHA-512 only,
+# and OpenSSL's obj_xref.txt has no row for the others).
+UNSIGNABLE = ("-md5", "-sha512-224", "-sha512-256", "-ripemd160")
 # ECDSA with SHA-3 has (id-ecdsa-with-sha3-224 to -512).
 SHA3 = ("-sha3-224", "-sha3-256", "-sha3-384", "-sha3-512")
 # A Latin-1 subject (not UTF-8): é is 0xe9, passed as a surrogate escape.
