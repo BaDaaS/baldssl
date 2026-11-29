@@ -399,12 +399,85 @@ where
     assert_eq!(Fp::select(&a, &b, crate::ct::Choice::FALSE), a);
 }
 
+/// `from_be_digits` on one element, given as `bytes` reduced modulo `p`: its
+/// minimal digits, and those digits with leading zeros up to the field's
+/// length, give it back; `p` and the digits of `p + k` that fit are refused,
+/// as is one digit more than the field has bytes.
+fn digits<M, const N: usize>(bytes: &[u8])
+where
+    M: Modulus<N>,
+{
+    type F<M, const N: usize> = Fp<M, N>;
+    let x = F::<M, N>::from_le_bytes_mod_order(bytes);
+    let full = x.to_bytes_be();
+    let first = full.iter().position(|&b| b != 0).unwrap_or(full.len());
+    let minimal = &full[first..];
+    for zeros in 0..=first {
+        let mut padded = vec![0u8; zeros];
+        padded.extend_from_slice(minimal);
+        assert_eq!(
+            F::<M, N>::from_be_digits(&padded).into_vartime_opt(),
+            Some(x),
+            "{}: {zeros} leading zeros",
+            M::NAME
+        );
+    }
+    let mut longer = vec![0u8];
+    longer.extend_from_slice(&full);
+    assert!(
+        F::<M, N>::from_be_digits(&longer)
+            .into_vartime_opt()
+            .is_none(),
+        "{}: more digits than bytes",
+        M::NAME
+    );
+    let p = modulus::<M, N>();
+    for k in 0..4 {
+        let at = p.add(&Nat::from_u64(k)).to_bytes_be(F::<M, N>::BYTES);
+        if at.len() == F::<M, N>::BYTES {
+            assert!(
+                F::<M, N>::from_be_digits(&at).into_vartime_opt().is_none(),
+                "{}: p + {k}",
+                M::NAME
+            );
+        }
+    }
+}
+
+/// The edges of `from_be_digits`: no digits is zero, and `p - 1` is the
+/// largest accepted.
+#[test]
+fn digits_edges() {
+    type F = Fp<P256Scalar, 4>;
+    assert_eq!(F::from_be_digits(&[]).into_vartime_opt(), Some(F::ZERO));
+    let p_minus_1 = modulus::<P256Scalar, 4>()
+        .sub(&Nat::from_u64(1))
+        .to_bytes_be(F::BYTES);
+    assert_eq!(
+        F::from_be_digits(&p_minus_1).into_vartime_opt(),
+        Some(-F::ONE)
+    );
+}
+
 fn bytes(len: usize) -> impl Strategy<Value = Vec<u8>> {
     prop::collection::vec(any::<u8>(), len)
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Digits round-trip, for every modulus.
+    #[test]
+    fn digits_round_trip(a in bytes(72)) {
+        digits::<P256Base, 4>(&a);
+        digits::<P256Scalar, 4>(&a);
+        digits::<P384Base, 6>(&a);
+        digits::<P384Scalar, 6>(&a);
+        digits::<P521Base, 9>(&a);
+        digits::<P521Scalar, 9>(&a);
+        digits::<Curve25519Base, 4>(&a);
+        digits::<Ed25519Scalar, 4>(&a);
+    }
 
     #[test]
     fn p256(a in bytes(40), b in bytes(40)) {
