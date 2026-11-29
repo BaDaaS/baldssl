@@ -11,8 +11,8 @@
 //! 2. [`models`], the forms of a curve, each generic over the curve: affine,
 //!    projective and Jacobian for short Weierstrass curves; affine and
 //!    extended for twisted Edwards curves.
-//! 3. [`instances`], the curves as data: P-256, P-384, P-521 and
-//!    edwards25519.
+//! 3. [`instances`], the curves as data: P-256, P-384, P-521,
+//!    edwards25519 and edwards448 (with Curve448's field).
 //! 4. The primitives built on them: [`signature`] (EdDSA and ECDSA),
 //!    [`agreement`] (X25519 and X448, [RFC 7748][rfc7748]),
 //!    [`keys`] (key pairs whose public part is derived from the secret),

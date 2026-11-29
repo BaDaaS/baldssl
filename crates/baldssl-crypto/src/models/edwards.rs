@@ -1,10 +1,11 @@
-//! The models of a twisted Edwards curve with $a = -1$, generic over the
-//! curve ([`crate::algebra::curve::TwistedEdwards`]); edwards25519 is an
-//! instance ([`crate::instances::edwards25519`]).
+//! The models of a twisted Edwards curve, generic over the curve
+//! ([`crate::algebra::curve::TwistedEdwards`]) and so over its $a$
+//! ([`coefficient`]: $-1$ or $1$); edwards25519 ($a = -1$) and edwards448
+//! ($a = 1$) are instances ([`crate::instances`]).
 //!
 //! # The curves
 //!
-//! $-x^2 + y^2 = 1 + d x^2 y^2$ over $\mathbb{F}_p$. The identity is the
+//! $a x^2 + y^2 = 1 + d x^2 y^2$ over $\mathbb{F}_p$. The identity is the
 //! affine point $(0, 1)$: unlike the Weierstrass curves, the Edwards model
 //! has no point at infinity to add.
 //!
@@ -12,13 +13,13 @@
 //!
 //! | Model    | Type                   | Equation                                | Affine point     | Identity          |
 //! | -------- | ---------------------- | --------------------------------------- | ---------------- | ----------------- |
-//! | Affine   | [`affine::Affine`]     | $-x^2 + y^2 = 1 + d x^2 y^2$            | $(x, y)$         | $(0, 1)$          |
-//! | Extended | [`extended::Extended`] | $-X^2 + Y^2 = Z^2 + d T^2$, $X Y = T Z$ | $(X / Z, Y / Z)$ | $(0 : 1 : 1 : 0)$ |
+//! | Affine   | [`affine::Affine`]     | $a x^2 + y^2 = 1 + d x^2 y^2$           | $(x, y)$         | $(0, 1)$          |
+//! | Extended | [`extended::Extended`] | $a X^2 + Y^2 = Z^2 + d T^2$, $X Y = T Z$ | $(X / Z, Y / Z)$ | $(0 : 1 : 1 : 0)$ |
 //!
 //! Extended coordinates ([Hisil, Wong, Carter and Dawson][hwcd], *Twisted
 //! Edwards curves revisited*, ASIACRYPT 2008) add $T = x y$ to the
-//! projective coordinates, which makes addition cheaper. For $a = -1$ and
-//! $d$ not a square in $\mathbb{F}_p$, which holds for edwards25519, the
+//! projective coordinates, which makes addition cheaper. For $a$ a square
+//! and $d$ not a square in $\mathbb{F}_p$, which holds for both curves, the
 //! addition is complete: no case for the identity, doubling or opposite
 //! points, so the extended model is a constant-time group.
 //!
@@ -39,6 +40,7 @@
 )]
 
 pub mod affine;
+pub mod coefficient;
 pub mod extended;
 pub mod maps;
 
@@ -54,3 +56,5 @@ where
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests448;

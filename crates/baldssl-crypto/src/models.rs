@@ -6,7 +6,7 @@
 //!   group) and Jacobian (incomplete formulas, a variable-time group), for
 //!   short Weierstrass curves with $a = -3$.
 //! - [`edwards`]: affine and extended (complete formulas, a constant-time
-//!   group), for twisted Edwards curves with $a = -1$.
+//!   group), for twisted Edwards curves with $a = -1$ or $a = 1$.
 //!
 //! The models of one curve represent the same group, and the maps between
 //! them are isomorphisms: see [`crate::algebra::model`] for the hierarchy of
