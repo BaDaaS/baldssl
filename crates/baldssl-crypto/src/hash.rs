@@ -21,6 +21,7 @@
 /// [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
 const PADDING_START: u8 = 0x80;
 
+mod blake2;
 #[cfg(test)]
 mod cavp;
 pub(crate) mod keccak;
@@ -32,6 +33,7 @@ mod sha3;
 mod sha512;
 mod sm3;
 
+pub use blake2::{Blake2b512, Blake2s256};
 pub use md5::Md5;
 pub use ripemd160::Ripemd160;
 pub use sha1::Sha1;
@@ -117,11 +119,15 @@ pub enum Algorithm {
     Ripemd160,
     /// SM3
     Sm3,
+    /// BLAKE2b-512
+    Blake2b512,
+    /// BLAKE2s-256
+    Blake2s256,
 }
 
 impl Algorithm {
     /// Every supported algorithm.
-    pub const ALL: [Algorithm; 14] = [
+    pub const ALL: [Algorithm; 16] = [
         Algorithm::Md5,
         Algorithm::Sha1,
         Algorithm::Sha224,
@@ -136,6 +142,8 @@ impl Algorithm {
         Algorithm::Sha3_512,
         Algorithm::Ripemd160,
         Algorithm::Sm3,
+        Algorithm::Blake2b512,
+        Algorithm::Blake2s256,
     ];
 
     /// The lower-case name OpenSSL accepts as `-<name>`.
@@ -156,6 +164,8 @@ impl Algorithm {
             Algorithm::Sha3_512 => "sha3-512",
             Algorithm::Ripemd160 => "rmd160",
             Algorithm::Sm3 => "sm3",
+            Algorithm::Blake2b512 => "blake2b512",
+            Algorithm::Blake2s256 => "blake2s256",
         }
     }
 
@@ -205,6 +215,12 @@ impl Algorithm {
                 "1.3.36.3.2.1",
             ],
             Algorithm::Sm3 => &["SM3", "1.2.156.10197.1.401"],
+            Algorithm::Blake2b512 => {
+                &["BLAKE2B-512", "BLAKE2b512", "1.3.6.1.4.1.1722.12.2.1.16"]
+            }
+            Algorithm::Blake2s256 => {
+                &["BLAKE2S-256", "BLAKE2s256", "1.3.6.1.4.1.1722.12.2.2.8"]
+            }
         }
     }
 
@@ -254,6 +270,8 @@ impl Algorithm {
             Algorithm::Sha3_512 => computation.run::<Sha3_512>(),
             Algorithm::Ripemd160 => computation.run::<Ripemd160>(),
             Algorithm::Sm3 => computation.run::<Sm3>(),
+            Algorithm::Blake2b512 => computation.run::<Blake2b512>(),
+            Algorithm::Blake2s256 => computation.run::<Blake2s256>(),
         }
     }
 
@@ -429,7 +447,9 @@ mod tests {
                 "SHA3-384",
                 "SHA3-512",
                 "RIPEMD-160",
-                "SM3"
+                "SM3",
+                "BLAKE2B-512",
+                "BLAKE2S-256"
             ]
         );
     }
@@ -616,9 +636,12 @@ mod tests {
                 Algorithm::Sha256
                 | Algorithm::Sm3
                 | Algorithm::Sha512_256
-                | Algorithm::Sha3_256 => 32,
+                | Algorithm::Sha3_256
+                | Algorithm::Blake2s256 => 32,
                 Algorithm::Sha384 | Algorithm::Sha3_384 => 48,
-                Algorithm::Sha512 | Algorithm::Sha3_512 => 64,
+                Algorithm::Sha512
+                | Algorithm::Sha3_512
+                | Algorithm::Blake2b512 => 64,
             };
             assert_eq!(alg.digest(b"x").len(), len);
         }
@@ -651,6 +674,8 @@ mod tests {
             Algorithm::Sha3_512 => stream::<Sha3_512>(data, chunk),
             Algorithm::Ripemd160 => stream::<Ripemd160>(data, chunk),
             Algorithm::Sm3 => stream::<Sm3>(data, chunk),
+            Algorithm::Blake2b512 => stream::<Blake2b512>(data, chunk),
+            Algorithm::Blake2s256 => stream::<Blake2s256>(data, chunk),
         }
     }
 
