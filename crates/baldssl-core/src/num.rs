@@ -111,6 +111,26 @@ pub const fn low_u8(x: u32) -> u8 {
     x as u8
 }
 
+/// The low 32 bits of a `u64` read as a two's-complement `i32`: C's
+/// `(int)` of a `size_t` on an LP64 platform, which OpenSSL applies to some
+/// sizes after checking them as `size_t`s, and baldssl reproduces.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "keeping the low bits is the conversion this function names"
+)]
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "reading the top bit as the sign is C's conversion"
+)]
+#[must_use]
+#[allow(
+    clippy::as_conversions,
+    reason = "the truncation and the wrap are the operation"
+)]
+pub const fn low_i32(x: u64) -> i32 {
+    x as u32 as i32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +156,9 @@ mod tests {
         assert_eq!(low_u64(1 << 64), 0);
         assert_eq!(low_u32(7), 7);
         assert_eq!(low_u8(0x1ff), 0xff);
+        assert_eq!(low_i32((1 << 32) + 512), 512);
+        assert_eq!(low_i32(1 << 31), i32::MIN);
+        assert_eq!(low_i32(u64::from(u32::MAX)), -1);
+        assert_eq!(low_i32(1 << 32), 0);
     }
 }
