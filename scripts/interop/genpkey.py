@@ -3,14 +3,22 @@ structure of one OpenSSL generates, and its file the same mode.
 
 Keys are random, so no two runs write the same bytes: a key is compared
 through what OpenSSL sees of it, `asn1parse` with the hex dumps (its random
-values) masked. The file mode is OpenSSL's for a private key, readable by
-its owner only (`bio_open_owner`, apps/lib/apps.c).
+values) masked. An RSA key's INTEGERs are random in their values and in
+their lengths (d, dP, dQ and qInv may be a byte shorter), so for RSA only
+the depths, the types and their order are compared. The file mode is
+OpenSSL's for a private key, readable by its owner only (`bio_open_owner`,
+apps/lib/apps.c).
 """
 
 from __future__ import annotations
 
+import re
+
 from .cases import Case, Suite
 from .checks import (
+    Compose,
+    Mask,
+    Normalization,
     OpenSSLAccepts,
     OpenSSLPrintsStdoutBack,
     SameExit,
@@ -27,9 +35,33 @@ KEYS = (
     ("EC", "ec_paramgen_curve:P-384"),
     ("EC", "ec_paramgen_curve:P-521"),
     ("ED25519", None),
+    ("RSA", None),
+    ("RSA", "rsa_keygen_bits:3072"),
 )
 PEM = "key.pem"
 DER = "key.der"
+
+
+# An `asn1parse` line's offset, header length and length, before its depth
+# (`   4:d=1  hl=2 l=   1 prim:`), which vary with an RSA key's INTEGERs.
+ASN1_POSITION = re.compile(
+    rb"^ *[0-9]+:d=([0-9]+) +hl= *[0-9]+ l= *[0-9]+", re.M
+)
+# An INTEGER's value, as `asn1parse` prints it: `INTEGER   :0123...`.
+ASN1_INTEGER = re.compile(rb"(INTEGER +):[0-9A-F]+ *$", re.M)
+
+RSA_STRUCTURE = Compose(
+    mask_hex_dumps,
+    Mask(ASN1_POSITION, rb"d=\1"),
+    Mask(ASN1_INTEGER, rb"\1"),
+)
+"""An RSA key's `asn1parse` listing reduced to its depths, types and order:
+neither replacement leaves a match, so it is idempotent."""
+
+
+def _structure(algorithm: str) -> Normalization:
+    """What of a key's `asn1parse` listing is compared."""
+    return RSA_STRUCTURE if algorithm == "RSA" else mask_hex_dumps
 
 
 def _args(algorithm: str, option: str | None) -> tuple[str, ...]:
@@ -51,7 +83,7 @@ def cases() -> list[Case]:
                     SameExit(),
                     OpenSSLAccepts(["pkey", "-in", PEM, "-noout", "-check"]),
                     SameSeenByOpenSSL(
-                        ["asn1parse", "-in", PEM, "-i"], mask_hex_dumps
+                        ["asn1parse", "-in", PEM, "-i"], _structure(algorithm)
                     ),
                 ),
             )
@@ -76,7 +108,7 @@ def cases() -> list[Case]:
                     SameExit(),
                     SameSeenByOpenSSL(
                         ["asn1parse", "-inform", "DER", "-in", DER, "-i"],
-                        mask_hex_dumps,
+                        _structure(algorithm),
                     ),
                 ),
             )
