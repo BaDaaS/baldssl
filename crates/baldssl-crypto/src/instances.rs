@@ -8,8 +8,10 @@ pub mod edwards25519;
 pub mod p256;
 pub mod p384;
 pub mod p521;
+pub mod secp256k1;
 
 pub use edwards25519::Edwards25519;
 pub use p256::P256;
 pub use p384::P384;
 pub use p521::P521;
+pub use secp256k1::Secp256k1;

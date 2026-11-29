@@ -24,6 +24,7 @@ use crate::{
         p256::{P256Base, P256Scalar},
         p384::{P384Base, P384Scalar},
         p521::{P521Base, P521Scalar},
+        secp256k1::{Secp256k1Base, Secp256k1Scalar},
     },
 };
 
@@ -223,6 +224,9 @@ fn moduli_match_their_definitions() {
         .sub(&one);
     assert_eq!(modulus::<P384Base, 6>(), p384);
     assert_eq!(modulus::<P521Base, 9>(), Nat::pow2(521).sub(&one));
+    // SEC 2 section 2.4.1: p = 2^256 - 2^32 - 977.
+    let k1 = Nat::pow2(256).sub(&Nat::pow2(32)).sub(&Nat::from_u64(977));
+    assert_eq!(modulus::<Secp256k1Base, 4>(), k1);
     assert_eq!(
         modulus::<Curve25519Base, 4>(),
         Nat::pow2(255).sub(&Nat::from_u64(19))
@@ -319,6 +323,8 @@ fn boundary_values() {
     boundaries::<P521Scalar, 9>();
     boundaries::<Curve25519Base, 4>();
     boundaries::<Ed25519Scalar, 4>();
+    boundaries::<Secp256k1Base, 4>();
+    boundaries::<Secp256k1Scalar, 4>();
 }
 
 /// Every operation agrees with the reference on `a` and `b`, given as
@@ -425,6 +431,12 @@ proptest! {
     }
 
     #[test]
+    fn secp256k1(a in bytes(40), b in bytes(40)) {
+        agrees::<Secp256k1Base, 4>(&a, &b);
+        agrees::<Secp256k1Scalar, 4>(&a, &b);
+    }
+
+    #[test]
     fn curve25519(a in bytes(40), b in bytes(40)) {
         agrees::<Curve25519Base, 4>(&a, &b);
         agrees::<Ed25519Scalar, 4>(&a, &b);
@@ -448,5 +460,7 @@ where
         near::<P521Base, 9>(k);
         near::<Curve25519Base, 4>(k);
         near::<Ed25519Scalar, 4>(k);
+        near::<Secp256k1Base, 4>(k);
+        near::<Secp256k1Scalar, 4>(k);
     }
 }
