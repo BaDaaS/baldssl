@@ -123,6 +123,36 @@ pub fn check_prime_vartime<F, E>(n: &BigUint, fill: F) -> Result<Primality, E>
 where
     F: FnMut(&mut [u8]) -> Result<(), E>,
 {
+    is_prime_int(
+        n,
+        miller_rabin_rounds(n.bits()),
+        TrialDivision::Performed,
+        fill,
+    )
+}
+
+/// Whether [`is_prime_int`] divides by the small primes first: OpenSSL's
+/// `do_trial_division`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrialDivision {
+    /// It does (`BN_check_prime`).
+    Performed,
+    /// It does not, as the candidate was sieved by them already (prime
+    /// generation).
+    Skipped,
+}
+
+/// OpenSSL's `bn_is_prime_int`: the small cases, trial division when
+/// asked, then `rounds` rounds of Miller-Rabin.
+fn is_prime_int<F, E>(
+    n: &BigUint,
+    rounds: usize,
+    trial: TrialDivision,
+    fill: F,
+) -> Result<Primality, E>
+where
+    F: FnMut(&mut [u8]) -> Result<(), E>,
+{
     let two = BigUint::from_u64(2);
     if *n < two {
         return Ok(Primality::Composite);
@@ -137,19 +167,24 @@ where
     if *n == BigUint::from_u64(3) {
         return Ok(Primality::ProbablyPrime);
     }
-    // The table's first prime is 2, which the parity check covers.
-    for &p in &SMALL_PRIMES[1..trial_divisions(n.bits())] {
-        let p = BigUint::from_u64(u64::from(p));
-        // The divisor is nonzero, so the division cannot fail.
-        if n.div_rem_vartime(&p).is_ok_and(|(_, r)| r.is_zero()) {
-            return Ok(if *n == p {
-                Primality::ProbablyPrime
-            } else {
-                Primality::Composite
-            });
+    match trial {
+        TrialDivision::Performed => {
+            // The table's first prime is 2, which the parity check covers.
+            for &p in &SMALL_PRIMES[1..trial_divisions(n.bits())] {
+                let p = BigUint::from_u64(u64::from(p));
+                // The divisor is nonzero, so the division cannot fail.
+                if n.div_rem_vartime(&p).is_ok_and(|(_, r)| r.is_zero()) {
+                    return Ok(if *n == p {
+                        Primality::ProbablyPrime
+                    } else {
+                        Primality::Composite
+                    });
+                }
+            }
         }
+        TrialDivision::Skipped => {}
     }
-    miller_rabin_vartime(n, miller_rabin_rounds(n.bits()), fill)
+    miller_rabin_vartime(n, rounds, fill)
 }
 
 /// `rounds` rounds of Miller-Rabin on an odd `n > 3`, with uniformly random
@@ -228,6 +263,230 @@ where
         if a >= two && a <= top {
             buf.fill(0);
             return Ok(a);
+        }
+    }
+}
+
+/// Which primes [`generate_prime_vartime`] gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrimeKind {
+    /// Any prime of the size.
+    Any,
+    /// A safe prime: `p` with `(p - 1) / 2` prime as well (OpenSSL's
+    /// `safe`).
+    Safe,
+}
+
+/// Why [`generate_prime_vartime`] gave no prime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GenerateError<E> {
+    /// No prime of this kind and size can be generated: OpenSSL's
+    /// `BN_R_BITS_TOO_SMALL` (`crypto/bn/bn_err.c`).
+    BitsTooSmall,
+    /// The randomness failed.
+    Random(E),
+}
+
+impl<E> core::fmt::Display for GenerateError<E>
+where
+    E: core::fmt::Display,
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            // OpenSSL's reason string for BN_R_BITS_TOO_SMALL.
+            GenerateError::BitsTooSmall => f.write_str("bits too small"),
+            GenerateError::Random(e) => e.fmt(f),
+        }
+    }
+}
+
+/// The smallest size of a prime: there is none of one bit.
+const MIN_BITS: usize = 2;
+/// The size of the smallest safe prime, 7.
+const SAFE_THREE_BITS: usize = 3;
+/// Below this size, no safe prime other than 7 is reachable: 11 and 23 lack
+/// the top two bits `BN_RAND_TOP_TWO` sets (`BN_generate_prime_ex2`).
+const SAFE_MIN_BITS: usize = 6;
+/// Up to this size, the sieve stops at the square root of a one-word
+/// candidate (`probable_prime`'s `bits <= 31`).
+const SMALL_CANDIDATE_BITS: usize = 31;
+/// The sieve's bound on the offset for that shortcut (`delta <=
+/// 0x7fffffff`).
+const SMALL_CANDIDATE_DELTA: u64 = 0x7fff_ffff;
+/// The sieve's step: a candidate stays odd (any prime), or stays 3 mod 4
+/// (safe primes, whose `(p - 1) / 2` must be odd).
+const fn sieve_step(kind: PrimeKind) -> u64 {
+    match kind {
+        PrimeKind::Any => 2,
+        PrimeKind::Safe => 4,
+    }
+}
+
+/// A random prime of exactly `bits` bits, as OpenSSL's
+/// `BN_generate_prime_ex2` without `add` (`crypto/bn/bn_prime.c`): a random
+/// candidate with its top two bits and its bottom bit set (bit 1 too for a
+/// safe prime), moved up to the first one no small prime divides (nor
+/// divides `(p - 1) / 2`, for a safe prime), then Miller-Rabin with
+/// [`miller_rabin_rounds`] rounds. A safe prime runs one round on `p` and
+/// one on `(p - 1) / 2` that many times, as OpenSSL does. Variable time.
+///
+/// # Errors
+///
+/// [`GenerateError::BitsTooSmall`] below 2 bits, and for a safe prime of 2,
+/// 4 or 5 bits, as OpenSSL; [`GenerateError::Random`] when `fill` fails.
+pub fn generate_prime_vartime<F, E>(
+    bits: usize,
+    kind: PrimeKind,
+    mut fill: F,
+) -> Result<BigUint, GenerateError<E>>
+where
+    F: FnMut(&mut [u8]) -> Result<(), E>,
+{
+    let too_small = match kind {
+        PrimeKind::Any => bits < MIN_BITS,
+        PrimeKind::Safe => bits < SAFE_MIN_BITS && bits != SAFE_THREE_BITS,
+    };
+    if too_small {
+        return Err(GenerateError::BitsTooSmall);
+    }
+    let rounds = miller_rabin_rounds(bits);
+    loop {
+        let p = probable_prime(bits, kind, &mut fill)
+            .map_err(GenerateError::Random)?;
+        let passed = match kind {
+            PrimeKind::Any => {
+                is_prime_int(&p, rounds, TrialDivision::Skipped, &mut fill)
+                    .map_err(GenerateError::Random)?
+                    == Primality::ProbablyPrime
+            }
+            PrimeKind::Safe => {
+                // One round on p, then one on (p - 1) / 2, `rounds` times,
+                // stopping at the first composite, as OpenSSL.
+                let q = p.shr_vartime(1);
+                let mut passed = true;
+                'rounds: for _ in 0..rounds {
+                    for n in [&p, &q] {
+                        let verdict = is_prime_int(
+                            n,
+                            1,
+                            TrialDivision::Skipped,
+                            &mut fill,
+                        )
+                        .map_err(GenerateError::Random)?;
+                        if verdict == Primality::Composite {
+                            passed = false;
+                            break 'rounds;
+                        }
+                    }
+                }
+                passed
+            }
+        };
+        if passed {
+            return Ok(p);
+        }
+    }
+}
+
+/// A random number of `bits >= 2` bits as `BN_priv_rand_ex(rnd, bits,
+/// BN_RAND_TOP_TWO, BN_RAND_BOTTOM_ODD)` makes it (`bnrand`,
+/// `crypto/bn/bn_rand.c`): `bits.div_ceil(8)` random bytes, big-endian, the
+/// bits above `bits` cleared, the top two and the bottom bit set.
+fn random_odd<F, E>(bits: usize, fill: &mut F) -> Result<BigUint, E>
+where
+    F: FnMut(&mut [u8]) -> Result<(), E>,
+{
+    let mut buf = vec![0u8; bits.div_ceil(8)];
+    fill(&mut buf)?;
+    let bit = (bits - 1) % 8;
+    if bit == 0 {
+        // The top two bits straddle the first two bytes.
+        if let [first, second, ..] = buf.as_mut_slice() {
+            *first = 1;
+            *second |= 0x80;
+        }
+    } else if let Some(first) = buf.first_mut() {
+        *first |= 3 << (bit - 1);
+    }
+    if let Some(first) = buf.first_mut() {
+        *first &= u8::MAX >> (7 - bit);
+    }
+    if let Some(last) = buf.last_mut() {
+        *last |= 1;
+    }
+    let n = BigUint::from_be_bytes(&buf);
+    buf.fill(0);
+    Ok(n)
+}
+
+/// OpenSSL's `probable_prime`: a random candidate of `bits` bits, moved up
+/// by the sieve's step until no small prime divides it (for a safe prime,
+/// nor its `(p - 1) / 2`), redrawn when the move overflows the step's bound
+/// or the size.
+fn probable_prime<F, E>(
+    bits: usize,
+    kind: PrimeKind,
+    fill: &mut F,
+) -> Result<BigUint, E>
+where
+    F: FnMut(&mut [u8]) -> Result<(), E>,
+{
+    let primes = &SMALL_PRIMES[1..trial_divisions(bits)];
+    // `BN_MASK2 - primes[trial_divisions - 1]`: every sum below fits a word.
+    let max_delta = u64::MAX - primes.last().map_or(0, |&p| u64::from(p));
+    let step = sieve_step(kind);
+    'again: loop {
+        let mut n = random_odd(bits, fill)?;
+        // `BN_set_bit(rnd, 1)` for a safe prime: setting a clear bit 1 adds
+        // 2, without a carry.
+        if kind == PrimeKind::Safe && !n.bit_vartime(1) {
+            n = n.add_vartime(&BigUint::from_u64(2));
+        }
+        let small = (bits <= SMALL_CANDIDATE_BITS)
+            .then(|| n.to_u128_opt())
+            .flatten();
+        let mut mods: Vec<u64> = primes
+            .iter()
+            .map(|&p| {
+                let p = BigUint::from_u64(u64::from(p));
+                // The divisor is nonzero, and the remainder below it.
+                n.div_rem_vartime(&p)
+                    .ok()
+                    .and_then(|(_, r)| r.to_u128_opt())
+                    .and_then(|r| u64::try_from(r).ok())
+                    .unwrap_or(0)
+            })
+            .collect();
+        let mut delta = 0u64;
+        'sieve: loop {
+            for (&p, &m) in primes.iter().zip(&mods) {
+                let p = u64::from(p);
+                if let Some(v) = small
+                    && delta <= SMALL_CANDIDATE_DELTA
+                    && u128::from(p * p) > v + u128::from(delta)
+                {
+                    break;
+                }
+                let r = (m + delta) % p;
+                let divides = match kind {
+                    PrimeKind::Any => r == 0,
+                    PrimeKind::Safe => r <= 1,
+                };
+                if divides {
+                    delta += step;
+                    if delta > max_delta {
+                        mods.fill(0);
+                        continue 'again;
+                    }
+                    continue 'sieve;
+                }
+            }
+            break;
+        }
+        mods.fill(0);
+        let candidate = n.add_vartime(&BigUint::from_u64(delta));
+        if candidate.bits() == bits {
+            return Ok(candidate);
         }
     }
 }

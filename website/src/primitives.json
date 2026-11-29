@@ -137,7 +137,7 @@
     {
       "id": "primes",
       "name": "Primality testing and prime generation",
-      "purpose": "Miller-Rabin and random and safe primes, for RSA keys, DSA and DH parameters, and openssl prime. The probable-prime test of BN_check_prime (OpenSSL's trial divisions and rounds) is in the library; random and safe primes are next.",
+      "purpose": "Miller-Rabin and random and safe primes, for RSA keys, DSA and DH parameters, and openssl prime. The probable-prime test of BN_check_prime and the random and safe primes of BN_generate_prime_ex (OpenSSL's sieve, rounds and size errors) are in the library; the FIPS 186-5 generation for RSA is next.",
       "status": "in-progress",
       "link": ""
     },
