@@ -12,8 +12,10 @@ must name an element of the page (`id="..."` or `name="..."`), so a link to
 Exceptions, each with its reason:
 - links rustdoc generates to doc.rust-lang.org are skipped: they are not
   written by hand, and there are thousands;
-- a few hosts answer scripts with 403 although the page exists; for those
-  only, 403 counts as reachable (see BLOCKS_SCRIPTS);
+- a few hosts refuse scripts although the page exists, each page checked
+  by hand: for those only, a refusal (403, 429, a 5xx status, or no answer
+  in time) counts as reachable, and only a status that says the page is
+  gone, such as 404, fails (see BLOCKS_SCRIPTS);
 - fragments on github.com are not checked: GitHub renders anchors such as
   line numbers with JavaScript.
 
@@ -34,10 +36,13 @@ from pathlib import Path
 URL = re.compile(r"https?://[^\s<>\"'`)\]]+")
 HREF = re.compile(r"""href=["'](https?://[^"']+)["']""")
 SKIP_HOSTS = ("doc.rust-lang.org",)
-# Hosts that return 403 to automated clients for pages that exist.
+# Hosts that refuse automated clients for pages that exist: 403, or 503
+# and time-outs (the AMS answers both ways).
 BLOCKS_SCRIPTS = {
     "https://doi.org/10.1090/": "the AMS blocks scripts (checked by hand)",
 }
+# What such a host answers a script with, rather than the page.
+REFUSALS = {403, 429, 500, 502, 503, 504}
 NO_FRAGMENT_CHECK = ("https://github.com/",)
 TEXT_SUFFIXES = {".md", ".json", ".yml", ".yaml", ".sh", ".py", ".toml"}
 SKIP_DIRS = {"node_modules", ".git", "dist", "src-static", "static.files"}
@@ -119,10 +124,11 @@ def check(url: str) -> str | None:
     """None if fine, else the problem."""
     base, _, fragment = url.partition("#")
     status, body, error = fetch(base)
+    refuses_scripts = any(base.startswith(p) for p in BLOCKS_SCRIPTS)
+    if refuses_scripts and (error or status in REFUSALS):
+        return None
     if error:
         return error
-    if status == 403 and any(base.startswith(p) for p in BLOCKS_SCRIPTS):
-        return None
     if status is None or status >= 400:
         return f"HTTP {status}"
     if fragment and body is not None and not url.startswith(NO_FRAGMENT_CHECK):

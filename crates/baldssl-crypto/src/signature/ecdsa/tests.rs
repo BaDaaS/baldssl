@@ -25,8 +25,8 @@ use crate::{
     },
     drbg::DrbgHash,
     hash::{
-        Algorithm, Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
-        Sha512_256, WithHash,
+        Algorithm, Md5, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224,
+        Sha256, Sha384, Sha512, Sha512_224, Sha512_256, WithHash,
     },
     instances::{P256, P384, P521},
     keys::EcKeyPair,
@@ -723,23 +723,51 @@ where
     assert_eq!(Signature::<C>::decode(&signature.encode()), Ok(signature));
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(6))]
+/// The curves the laws run on, by index, for the property below to draw
+/// one.
+const LAW_CURVES: usize = 3;
 
-    /// Every curve with every hash: hashes longer than $n$ (truncated) and
-    /// shorter (padded) included.
+/// The laws for `hash` on curve number `curve` (of [`LAW_CURVES`]).
+fn laws_on(hash: Algorithm, curve: usize, run: Laws<'_>) {
+    match curve {
+        0 => hash.with(LawsOn::<P256>(run, core::marker::PhantomData)),
+        1 => hash.with(LawsOn::<P384>(run, core::marker::PhantomData)),
+        _ => hash.with(LawsOn::<P521>(run, core::marker::PhantomData)),
+    }
+}
+
+/// Every curve with every hash, once each on fixed inputs: hashes longer
+/// than $n$ (truncated) and shorter (padded) included. The pairs are not
+/// all run for every random input below: that is quadratic in the hashes
+/// and the curves, too slow in an instrumented build.
+#[test]
+fn signature_laws_for_every_hash_and_curve() {
+    let run = Laws {
+        secret: &[0x5a; 40],
+        message: b"sample",
+        other: b"test",
+    };
+    for hash in Algorithm::ALL {
+        for curve in 0..LAW_CURVES {
+            laws_on(hash, curve, run);
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
+    /// The laws on random inputs, for a hash and a curve drawn with them.
     #[test]
     fn signature_laws(
         secret in prop::collection::vec(any::<u8>(), 1..66),
         message in prop::collection::vec(any::<u8>(), 0..200),
         other in prop::collection::vec(any::<u8>(), 0..200),
+        hash in prop::sample::select(Algorithm::ALL.to_vec()),
+        curve in 0..LAW_CURVES,
     ) {
-        for hash in Algorithm::ALL {
-            let run = Laws { secret: &secret, message: &message, other: &other };
-            hash.with(LawsOn::<P256>(run, core::marker::PhantomData));
-            hash.with(LawsOn::<P384>(run, core::marker::PhantomData));
-            hash.with(LawsOn::<P521>(run, core::marker::PhantomData));
-        }
+        let run = Laws { secret: &secret, message: &message, other: &other };
+        laws_on(hash, curve, run);
     }
 
     /// The DER decoder of signatures, and the decoder of public keys, are
@@ -821,6 +849,18 @@ where
         }
         Algorithm::Sha512_256 => {
             Ecdsa::<C, Sha512_256>::sign_encoded(&pair, message)
+        }
+        Algorithm::Sha3_224 => {
+            Ecdsa::<C, Sha3_224>::sign_encoded(&pair, message)
+        }
+        Algorithm::Sha3_256 => {
+            Ecdsa::<C, Sha3_256>::sign_encoded(&pair, message)
+        }
+        Algorithm::Sha3_384 => {
+            Ecdsa::<C, Sha3_384>::sign_encoded(&pair, message)
+        }
+        Algorithm::Sha3_512 => {
+            Ecdsa::<C, Sha3_512>::sign_encoded(&pair, message)
         }
     };
     for hash in Algorithm::ALL {

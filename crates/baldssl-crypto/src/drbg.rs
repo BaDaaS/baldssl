@@ -19,8 +19,8 @@ use baldssl_core::num::u32_to_usize;
 
 use crate::{
     hash::{
-        Digest, Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
-        Sha512_256,
+        Digest, Md5, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224,
+        Sha256, Sha384, Sha512, Sha512_224, Sha512_256,
     },
     mac::{Hmac, Mac},
     secret::SecretBytes,
@@ -83,6 +83,29 @@ impl DrbgHash for Sha512_224 {
     const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(192);
 }
 impl DrbgHash for Sha512_256 {
+    const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(256);
+}
+
+/// SHA-3, which [SP 800-90A] table 2 does not list: baldssl's choice,
+/// outside the standard, the strength of the SHA-2 hash of the same output
+/// length (192 bits for 224 bits of output, 256 above), which [SP 800-57
+/// Part 1] table 3 gives SHA-2 and SHA-3 alike. It is here so that ECDSA can
+/// sign with SHA-3, as OpenSSL does, deriving its nonce with HMAC_DRBG as
+/// RFC 6979 section 3.3 does with whatever hash signs; there the strength
+/// only sets the shortest entropy input and nonce accepted (see MD5's).
+///
+/// [SP 800-90A]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
+/// [SP 800-57 Part 1]: https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final
+impl DrbgHash for Sha3_224 {
+    const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(192);
+}
+impl DrbgHash for Sha3_256 {
+    const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(256);
+}
+impl DrbgHash for Sha3_384 {
+    const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(256);
+}
+impl DrbgHash for Sha3_512 {
     const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(256);
 }
 

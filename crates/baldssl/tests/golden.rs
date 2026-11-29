@@ -133,7 +133,7 @@ fn exit_codes() {
     for bad in [
         &["x509", "-in", cert.to_str().unwrap(), "-nope"][..],
         &["x509", "-in"],
-        &["x509", "-in", cert.to_str().unwrap(), "-sha3-256"],
+        &["x509", "-in", cert.to_str().unwrap(), "-ripemd160"],
         &["frobnicate"],
     ] {
         assert_eq!(baldssl(bad).status.code(), Some(1), "{bad:?}");
