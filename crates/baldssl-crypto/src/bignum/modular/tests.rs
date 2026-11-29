@@ -4,7 +4,10 @@
 use proptest::prelude::*;
 
 use super::{Modulus, ModulusError};
-use crate::bignum::BigUint;
+use crate::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
+    bignum::BigUint,
+};
 
 /// The 2048-bit MODP prime of [RFC 3526, section 3][rfc3526-3],
 /// `2^2048 - 2^1984 - 1 + 2^64 (floor(2^1918 pi) + 124476)`, as the RFC
