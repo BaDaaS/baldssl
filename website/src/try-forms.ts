@@ -167,17 +167,39 @@ const newKey = (type: string): string[] =>
     ? ['-newkey', ED25519]
     : ['-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${type}`];
 
+/**
+ * The key types `genpkey` makes: those of `req`, and RSA, which `req`
+ * cannot sign with yet.
+ */
+const RSA_2048 = 'rsa-2048';
+const GENKEY_TYPES = [
+  ...KEY_TYPES,
+  { value: RSA_2048, label: 'RSA, 2048 bits' },
+] as const;
+
 /** `genpkey`'s arguments for a key type. */
-const genKey = (type: string): string[] =>
-  type === ED25519
-    ? ['-algorithm', 'ED25519']
-    : ['-algorithm', 'EC', '-pkeyopt', `ec_paramgen_curve:${type}`];
+const genKey = (type: string): string[] => {
+  if (type === ED25519) {
+    return ['-algorithm', 'ED25519'];
+  }
+  if (type === RSA_2048) {
+    return ['-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048'];
+  }
+  return ['-algorithm', 'EC', '-pkeyopt', `ec_paramgen_curve:${type}`];
+};
 
 const keyType: ChoiceField = {
   id: 'keyType',
   type: 'choice',
   label: 'Key type',
   options: KEY_TYPES,
+  initial: 'P-256',
+};
+const keyAlgorithm: ChoiceField = {
+  id: 'keyAlgorithm',
+  type: 'choice',
+  label: 'Key type',
+  options: GENKEY_TYPES,
   initial: 'P-256',
 };
 const commonName: TextField = {
@@ -426,10 +448,10 @@ export const TASKS: readonly Task[] = [
     id: 'key',
     title: 'Make a private key',
     description: 'A new private key, in PKCS #8 PEM. The file is a secret.',
-    fields: [keyType, output('out', 'Write it to', KEY)],
+    fields: [keyAlgorithm, output('out', 'Write it to', KEY)],
     build: v => [
       'genpkey',
-      ...genKey(get(v, 'keyType')),
+      ...genKey(get(v, 'keyAlgorithm')),
       '-out',
       get(v, 'out'),
     ],

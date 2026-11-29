@@ -379,6 +379,22 @@ test('other names: DNS names and IPv4 addresses, checked', () => {
   );
 });
 
+test('the key task makes RSA keys, which req does not take', () => {
+  const none: Catalog = new Map();
+  const key = task('key');
+  const values = { ...initialValues(key, none), keyAlgorithm: 'rsa-2048' };
+  assert.deepEqual(key.build(values).slice(0, 5), [
+    'genpkey',
+    '-algorithm',
+    'RSA',
+    '-pkeyopt',
+    'rsa_keygen_bits:2048',
+  ]);
+  const keyType = task('self-signed').fields.find(f => f.id === 'keyType');
+  assert.ok(keyType !== undefined);
+  assert.notEqual(problem(keyType, 'rsa-2048', none), null);
+});
+
 test('outputsOf: the files after -out and -keyout', () => {
   assert.deepEqual(
     outputsOf([

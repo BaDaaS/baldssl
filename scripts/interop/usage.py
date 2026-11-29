@@ -27,6 +27,21 @@ OPTION_ERRORS = (
     "-a -b",
     "-nosuch -in",
 )
+# RSA's key generation options, refused: too small, negative, not a
+# number, no value, above 64 bits, above 32 bits (which OpenSSL truncates
+# after checking), an even or too small exponent, no primes, an unknown name.
+RSA_OPTION_ERRORS = (
+    "rsa_keygen_bits:511",
+    "rsa_keygen_bits:-5",
+    "rsa_keygen_bits:abc",
+    "rsa_keygen_bits",
+    "rsa_keygen_bits:18446744073709551616",
+    "rsa_keygen_bits:4294967296",
+    "rsa_keygen_pubexp:4",
+    "rsa_keygen_pubexp:65538",
+    "rsa_keygen_primes:0",
+    "foo:1",
+)
 # A certificate, for the cases that read one.
 CERTIFICATE = ROOT / "tests" / "fixtures" / "certs" / "ed25519.crt"
 CERT = "cert.crt"
@@ -80,6 +95,14 @@ def cases() -> list[Case]:
         )
     )
     out.append(_case("genpkey", "genpkey"))
+    # RSA's option and generation errors: OpenSSL's line and exit code.
+    for opt in RSA_OPTION_ERRORS:
+        out.append(
+            _case(
+                f"genpkey -algorithm RSA -pkeyopt {opt}",
+                *("genpkey", "-algorithm", "RSA", "-pkeyopt", opt),
+            )
+        )
     # A digest is an undeclared option too.
     out.append(
         _case(
