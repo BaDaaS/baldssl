@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Differential tests of `dgst` (and its shortcuts `md5` to `sha512-256`)
+# Differential tests of `dgst` (and its shortcuts `md5` to `sha3-512`,
+# `shake128` and `shake256`)
 # against a real OpenSSL:
 #
 # - every digest, on an empty file, "abc", and 100000 random bytes, in each
@@ -115,6 +116,53 @@ for d in md5 sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 \
     done
     same abc.txt dgst "-$d" abc.txt empty.txt random.bin
 done
+# SHAKE128 and SHAKE256: the output at lengths across their rates (168 and
+# 136 bytes) and their multiples, with every printing option; without
+# -xoflen (no default length since OpenSSL 3.4); and what refuses them.
+for d in shake128 shake256; do
+    for n in 1 16 32 64 135 136 137 167 168 169 272 336 337 1000; do
+        for f in empty.txt abc.txt random.bin; do
+            same "$f" dgst "-$d" -xoflen "$n" "$f"
+        done
+    done
+    # OpenSSL 3.0 gives SHAKE a default length (16 and 32 bytes), which 3.4
+    # dropped; baldssl does not imitate 3.0 in new behaviour, so the cases
+    # without a length (and 0x10, which atoi reads as none) start at 3.5.
+    shake_default=no
+    [[ "$OPENSSL_VERSION" == 3.0.* ]] && shake_default=yes
+    for f in empty.txt abc.txt random.bin; do
+        same "$f" dgst "-$d" -xoflen 40 -c "$f"
+        same "$f" dgst "-$d" -xoflen 40 -r "$f"
+        same "$f" dgst "-$d" -xoflen 40 -binary "$f"
+        same "$f" dgst "-$d" -xoflen 40
+        same "$f" "$d" -xoflen 40 "$f"
+        same "$f" dgst -xoflen 40 "-$d" "$f"
+        [[ "$shake_default" == yes ]] && continue
+        same "$f" dgst "-$d" "$f"
+        same "$f" "$d" "$f"
+    done
+    same abc.txt dgst "-$d" -xoflen 9 abc.txt empty.txt random.bin
+    same abc.txt dgst "-$d" -xoflen 9 abc.txt missing.txt
+    [[ "$shake_default" == no ]] && same abc.txt dgst "-$d" abc.txt missing.txt
+    for n in 0 -1 x 2147483647x 2147483648 99999999999 " 9" +9; do
+        same abc.txt dgst "-$d" -xoflen "$n" abc.txt
+    done
+    # 3.0 to 4.0 check -xoflen in any base, then read it with atoi: 0x10
+    # is no length, 010 is 10. 4.1 reads 16 and 8; it shares baldssl's
+    # profile for 4 with 4.0, which baldssl imitates here.
+    if [[ "$OPENSSL_VERSION" != 4.1.* && "$shake_default" == no ]]; then
+        for n in 0x10 010 0X1F 0007; do
+            same abc.txt dgst "-$d" -xoflen "$n" abc.txt
+        done
+    fi
+    same abc.txt dgst "-$d" -xoflen 8 -hmac secret abc.txt
+done
+for d in -sha256 -md5 -sha3-256 ""; do
+    same abc.txt dgst $d -xoflen 8 abc.txt
+done
+if [[ "$OPENSSL_VERSION" != 4.1.* ]]; then
+    same abc.txt dgst -sha256 -xoflen 0x10 abc.txt
+fi
 same abc.txt dgst abc.txt
 same abc.txt dgst -hmac secret abc.txt
 # The key is the argument's bytes, not text: a byte that is not UTF-8 is

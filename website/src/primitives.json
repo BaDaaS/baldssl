@@ -219,9 +219,16 @@
       "link": ""
     },
     {
+      "id": "shake",
+      "name": "SHAKE",
+      "purpose": "SHAKE128 and SHAKE256 (FIPS 202), the extendable-output functions on the SHA-3 sponge: dgst -xoflen and the shake128 and shake256 commands.",
+      "status": "implemented",
+      "link": ""
+    },
+    {
       "id": "more-digests",
       "name": "More digests",
-      "purpose": "SHAKE, BLAKE2, RIPEMD-160 and SM3, for dgst and their shortcut commands.",
+      "purpose": "BLAKE2, RIPEMD-160 and SM3, for dgst and their shortcut commands.",
       "status": "in-progress",
       "link": ""
     },

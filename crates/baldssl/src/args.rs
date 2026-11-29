@@ -66,6 +66,12 @@ mod message {
     ];
     /// `opt_number_error`: a refused value without one of those prefixes.
     pub(super) const A_NUMBER: &str = "a";
+    /// `opt_int`: a value that does not fit an `int`, after `Value` and
+    /// the value quoted.
+    pub(super) const OUTSIDE_INT_RANGE: &str = "outside integer range";
+    /// `opt_next`: a value of a positive option (type `p`) that is not,
+    /// before the value quoted.
+    pub(super) const NON_POSITIVE: &str = "Non-positive number";
 }
 
 /// The white-space characters of the POSIX ("C") locale, which
@@ -102,6 +108,69 @@ pub(crate) fn intmax(command: &str, value: &OsStr) -> Result<i64> {
             )),
         )
     })
+}
+
+/// A positive number, as OpenSSL reads the value of an option of type
+/// `p` (`opt_next` in `apps/lib/opt.c`): `opt_int`, which is `opt_long`
+/// (`strtol` in base 0, as [`intmax`] reads on LP64) narrowed to an `int`,
+/// then above zero. `option` is the option's name, without its dash.
+///
+/// # Errors
+///
+/// [`Error::Usage`] with OpenSSL's message: [`intmax`]'s for a value that
+/// is not a number, `Value "<v>" outside integer range` for one that does
+/// not fit an `int`, `Non-positive number "<v>" for option -<option>`
+/// otherwise.
+pub(crate) fn positive_int(
+    command: &str,
+    option: &str,
+    value: &OsStr,
+) -> Result<u32> {
+    let text = value.to_string_lossy();
+    let Ok(n) = i32::try_from(intmax(command, value)?) else {
+        return Err(opthelp(
+            command,
+            Some(&format!("Value \"{text}\" {}", message::OUTSIDE_INT_RANGE)),
+        ));
+    };
+    u32::try_from(n).ok().filter(|&n| n > 0).ok_or_else(|| {
+        opthelp(
+            command,
+            Some(&format!(
+                "{} \"{text}\" for option -{option}",
+                message::NON_POSITIVE
+            )),
+        )
+    })
+}
+
+/// What C's `atoi` reads of a value [`positive_int`] accepted: white
+/// space, a sign, then the longest run of decimal digits, so `0x10` is 0
+/// and the octal `010` is 10. `apps/dgst.c` reads `-xoflen` this way from
+/// OpenSSL 3.0 to 4.0, after `opt_next` checked the value in any base
+/// (OpenSSL's bug, fixed in 4.1 by "apps: remove atoi() calls.").
+///
+/// `None` when the decimal reading does not fit an `int`, for which `atoi`
+/// is undefined (C17 section 7.22.1: "If the value of the result cannot be
+/// represented, the behavior is undefined"), and for a negative reading,
+/// which no accepted value has.
+pub(crate) fn atoi_of_accepted_opt(value: &OsStr) -> Option<u32> {
+    let s = value.as_encoded_bytes();
+    let start = s.iter().position(|b| !C_SPACE.contains(b))?;
+    let s = s.get(start..)?;
+    let s = match s.split_first() {
+        Some((b'+', rest)) => rest,
+        Some((b'-', _)) => return None,
+        Some(_) | None => s,
+    };
+    let digits = s.iter().take_while(|b| b.is_ascii_digit()).count();
+    let digits = core::str::from_utf8(s.get(..digits)?).ok()?;
+    // No digits is 0, as `atoi` reads it.
+    if digits.is_empty() {
+        return Some(0);
+    }
+    let n: u64 = digits.parse().ok()?;
+    u32::try_from(n).ok().filter(|&n| i32::try_from(n).is_ok())
 }
 
 /// A usage error as OpenSSL's applications end one (`goto opthelp`): the
@@ -642,6 +711,46 @@ mod tests {
         }
     }
 
+    /// `-xoflen`'s values as OpenSSL 3.5.9 and 4.1.0 read them: in any
+    /// base, and refused when not a number.
+    #[test]
+    fn positive_int_known_answers() {
+        for (v, n) in [("5", 5), ("0x10", 16), ("010", 8), (" 7", 7)] {
+            assert_eq!(
+                positive_int("dgst", "xoflen", OsStr::new(v)).unwrap(),
+                n,
+                "{v:?}"
+            );
+        }
+        let Err(Error::Usage(m)) =
+            positive_int("dgst", "xoflen", OsStr::new("x"))
+        else {
+            panic!("x accepted");
+        };
+        assert_eq!(
+            m,
+            "Can't parse \"x\" as a number\ndgst: Use -help for summary."
+        );
+    }
+
+    /// `atoi` on accepted values, as OpenSSL 3.5.9's `dgst -xoflen` reads
+    /// them: `010` gives 10 bytes, ` 7` gives 7, `0x10` no length.
+    #[test]
+    fn atoi_known_answers() {
+        for (v, n) in [
+            ("16", Some(16)),
+            ("010", Some(10)),
+            (" 7", Some(7)),
+            ("+5", Some(5)),
+            ("0x10", Some(0)),
+            ("0X1f", Some(0)),
+            ("017777777777", None),
+            ("2147483647", Some(2_147_483_647)),
+        ] {
+            assert_eq!(atoi_of_accepted_opt(OsStr::new(v)), n, "{v:?}");
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum Opt {
         In(OsString),
@@ -948,6 +1057,63 @@ mod tests {
             prop_assert!(intmax("x", OsStr::new(&v)).is_err());
             let v = format!("-{}", u128::from(over) + 1);
             prop_assert!(intmax("x", OsStr::new(&v)).is_err());
+        }
+
+        /// `positive_int` is `opt_int` and the positive check: a value is
+        /// accepted exactly when it is in 1 to `i32::MAX`, refused as
+        /// outside the range of an `int` beyond it, and as not positive
+        /// from `i32::MIN` to 0, with OpenSSL's messages.
+        #[test]
+        fn positive_int_is_opt_int(n in any::<i64>()) {
+            let v = n.to_string();
+            let got = positive_int("dgst", "xoflen", OsStr::new(&v));
+            match i32::try_from(n) {
+                Ok(i) if i > 0 => {
+                    prop_assert_eq!(got.ok(), u32::try_from(i).ok());
+                }
+                Ok(_) => {
+                    let Err(Error::Usage(m)) = got else {
+                        panic!("{v} accepted");
+                    };
+                    prop_assert_eq!(m, format!(
+                        "Non-positive number \"{v}\" for option -xoflen\n\
+                         dgst: Use -help for summary."
+                    ));
+                }
+                Err(_) => {
+                    let Err(Error::Usage(m)) = got else {
+                        panic!("{v} accepted");
+                    };
+                    prop_assert_eq!(m, format!(
+                        "Value \"{v}\" outside integer range\n\
+                         dgst: Use -help for summary."
+                    ));
+                }
+            }
+        }
+
+        /// On a decimal spelling, `atoi` reads what `opt_int` read; on a
+        /// hexadecimal one, 0; on an octal one, its digits in decimal.
+        #[test]
+        fn atoi_against_opt_int(n in 1..=i32::MAX, ws in "[ \t]{0,2}") {
+            let n = u32::try_from(n).unwrap();
+            let decimal = format!("{ws}{n}");
+            prop_assert_eq!(
+                atoi_of_accepted_opt(OsStr::new(&decimal)),
+                Some(n)
+            );
+            prop_assert_eq!(
+                positive_int("dgst", "xoflen", OsStr::new(&decimal)).ok(),
+                Some(n)
+            );
+            let hex = format!("{ws}0x{n:x}");
+            prop_assert_eq!(atoi_of_accepted_opt(OsStr::new(&hex)), Some(0));
+            let octal = format!("0{n:o}");
+            let read = format!("{n:o}").parse::<u64>().unwrap();
+            prop_assert_eq!(
+                atoi_of_accepted_opt(OsStr::new(&octal)),
+                u32::try_from(read).ok().filter(|&r| i32::try_from(r).is_ok())
+            );
         }
 
         /// Order and multiplicity of flags are preserved.
