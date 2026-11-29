@@ -21,6 +21,7 @@ use crate::{
         model::{CurveModel, ProjectiveModel},
     },
     ct::Choice,
+    models::weierstrass::coefficient::CoefficientA,
 };
 
 /// A curve: its fields, its base point and its cofactor.
@@ -72,11 +73,13 @@ pub trait Curve: crate::sealed::Sealed + 'static {
 
 /// Sealed through [`Curve`].
 ///
-/// A short Weierstrass curve $y^2 = x^3 + a x + b$ with $a = -3$, as all the
-/// NIST curves are; the models' formulas assume it. Its base field has square
-/// roots, for decoding compressed points. A curve with another
-/// $a$ (secp256k1 has $a = 0$) needs its own formulas.
+/// A short Weierstrass curve $y^2 = x^3 + a x + b$, its $a$ a type
+/// ([`CoefficientA`]): $-3$, as the NIST curves have, or $0$, as secp256k1
+/// has, each with its formulas. Its base field has square roots, for
+/// decoding compressed points.
 pub trait ShortWeierstrass: Curve<Base: Sqrt> {
+    /// The coefficient $a$.
+    type A: CoefficientA;
     /// The constant $b$, big-endian hexadecimal.
     const B: &'static str;
 }

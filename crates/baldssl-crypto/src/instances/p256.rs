@@ -21,6 +21,7 @@ use crate::{
         model::ProjectiveModel,
     },
     ct::{Choice, CtOption},
+    models::weierstrass::coefficient::AMinus3,
 };
 
 /// The base field of P-256, $p = 2^{256} - 2^{224} + 2^{192} + 2^{96} - 1$.
@@ -74,6 +75,7 @@ impl Curve for P256 {
 }
 
 impl ShortWeierstrass for P256 {
+    type A = AMinus3;
     const B: &'static str =
         "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b";
 }
