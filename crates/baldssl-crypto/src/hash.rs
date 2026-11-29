@@ -33,6 +33,8 @@ pub use sha1::Sha1;
 pub use sha256::{Sha224, Sha256};
 pub use sha512::{Sha384, Sha512, Sha512_224, Sha512_256};
 
+use baldssl_core::der::syntax::ObjectId;
+
 use crate::drbg::DrbgHash;
 
 /// A hash function with incremental input. A state is a value: a clone
@@ -190,7 +192,7 @@ impl WithHash for Hashing<'_> {
 
     fn run<H>(self) -> Vec<u8>
     where
-        H: DrbgHash,
+        H: DrbgHash + HashOid,
     {
         H::digest(self.0)
     }
@@ -205,7 +207,94 @@ pub trait WithHash {
     /// The computation with the hash `H`.
     fn run<H>(self) -> Self::Output
     where
-        H: DrbgHash;
+        H: DrbgHash + HashOid;
+}
+
+/// A hash's object identifier, which an `AlgorithmIdentifier` names it by:
+/// in a PKCS#1 v1.5 `DigestInfo` ([RFC 8017] appendix B.1), and in CMS and
+/// time-stamp structures. Sealed through [`Digest`].
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+pub trait HashOid: Digest {
+    /// The object identifier.
+    const OID: ObjectId;
+}
+
+/// `id-md5`, 1.2.840.113549.2.5 ([RFC 8017] appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Md5 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x05,
+    ]);
+}
+
+/// `id-sha1`, 1.3.14.3.2.26 ([RFC 8017] appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha1 {
+    const OID: ObjectId =
+        ObjectId::from_static(&[0x2b, 0x0e, 0x03, 0x02, 0x1a]);
+}
+
+/// `id-sha224`, 2.16.840.1.101.3.4.2.4 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha224 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x04,
+    ]);
+}
+
+/// `id-sha256`, 2.16.840.1.101.3.4.2.1 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha256 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
+    ]);
+}
+
+/// `id-sha384`, 2.16.840.1.101.3.4.2.2 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha384 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02,
+    ]);
+}
+
+/// `id-sha512`, 2.16.840.1.101.3.4.2.3 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha512 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03,
+    ]);
+}
+
+/// `id-sha512-224`, 2.16.840.1.101.3.4.2.5 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha512_224 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x05,
+    ]);
+}
+
+/// `id-sha512-256`, 2.16.840.1.101.3.4.2.6 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha512_256 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x06,
+    ]);
 }
 
 #[cfg(test)]
@@ -461,7 +550,7 @@ mod tests {
 
         fn run<H>(self) -> Result<(), String>
         where
-            H: DrbgHash,
+            H: DrbgHash + HashOid,
         {
             let check = |holds: bool, law: &str| {
                 if holds { Ok(()) } else { Err(law.to_owned()) }

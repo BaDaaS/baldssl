@@ -59,7 +59,7 @@ use crate::{
         AdditionalInput, Drbg, DrbgError, DrbgHash, Entropy, HmacDrbg, Nonce,
         Personalization,
     },
-    hash::{Algorithm, WithHash},
+    hash::{Algorithm, HashOid, WithHash},
     keys::EcKeyPair,
     models::weierstrass::{affine::Affine, projective::Projective},
     secret::{SecretBytes, SecretScalar},
@@ -568,7 +568,7 @@ where
 
     fn run<H>(self) -> Self::Output
     where
-        H: DrbgHash,
+        H: DrbgHash + HashOid,
     {
         Ecdsa::<C, H>::sign_encoded(self.pair, self.message)
     }
@@ -592,7 +592,7 @@ where
 
     fn run<H>(self) -> bool
     where
-        H: DrbgHash,
+        H: DrbgHash + HashOid,
     {
         Ecdsa::<C, H>::verify_encoded(self.key, self.message, self.signature)
     }
