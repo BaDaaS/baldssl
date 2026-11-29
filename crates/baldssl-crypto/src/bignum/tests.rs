@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 
-use super::BigUint;
+use super::{BigUint, DivisionByZero};
 
 fn n(v: u128) -> BigUint {
     BigUint::from(v)
@@ -153,4 +153,80 @@ proptest! {
         let first = bytes.iter().position(|&b| b != 0).unwrap_or(bytes.len());
         prop_assert_eq!(&minimal[..], &bytes[first..]);
     }
+
+    /// Division against `u128`.
+    #[test]
+    fn division_against_u128(a in any::<u128>(), b in any::<u128>()) {
+        let got = n(a).div_rem_vartime(&n(b));
+        if let (Some(q), Some(r)) = (a.checked_div(b), a.checked_rem(b)) {
+            let (bq, br) = got.unwrap();
+            prop_assert_eq!(bq.to_u128_opt(), Some(q));
+            prop_assert_eq!(br.to_u128_opt(), Some(r));
+        } else {
+            prop_assert_eq!(got, Err(DivisionByZero));
+        }
+    }
+
+    /// The division law on numbers of several limbs: `a = q b + r` and
+    /// `r < b`, which determine `q` and `r`.
+    #[test]
+    fn division_law(a in natural(8), b in natural(5)) {
+        prop_assume!(!b.is_zero());
+        let (q, r) = a.div_rem_vartime(&b).unwrap();
+        prop_assert!(r < b);
+        prop_assert_eq!(q.mul_vartime(&b).add_vartime(&r), a);
+    }
+}
+
+/// Division by zero is an error, whatever the dividend.
+#[test]
+fn division_by_zero() {
+    for a in [
+        BigUint::zero(),
+        BigUint::from_u64(7),
+        BigUint::from(u128::MAX),
+    ] {
+        assert_eq!(a.div_rem_vartime(&BigUint::zero()), Err(DivisionByZero));
+    }
+    assert_eq!(DivisionByZero.to_string(), "division by zero");
+}
+
+/// The division law on every number of these limbs: dividends of up to
+/// four limbs and divisors of two or three, each limb one of the values
+/// where Algorithm D's estimate and its add-back step (D6) happen, which
+/// random limbs almost never reach (Knuth puts the add-back's
+/// probability near `2 / 2^64`).
+#[test]
+fn division_on_awkward_limbs() {
+    const LIMBS: [u64; 5] = [0, 1, 1 << 63, (1 << 63) - 1, u64::MAX];
+    let number = |digits: &[usize]| {
+        let bytes: Vec<u8> = digits
+            .iter()
+            .flat_map(|&i| LIMBS[i].to_be_bytes())
+            .collect();
+        BigUint::from_be_bytes(&bytes)
+    };
+    let mut divisions = 0;
+    for a in 0..LIMBS.len().pow(4) {
+        let a_digits: Vec<usize> = (0..4)
+            .map(|k| (a / LIMBS.len().pow(k)) % LIMBS.len())
+            .collect();
+        let dividend = number(&a_digits);
+        for len in [2, 3] {
+            for b in 0..LIMBS.len().pow(len) {
+                let b_digits: Vec<usize> = (0..len)
+                    .map(|k| (b / LIMBS.len().pow(k)) % LIMBS.len())
+                    .collect();
+                let divisor = number(&b_digits);
+                if divisor.is_zero() {
+                    continue;
+                }
+                let (q, r) = dividend.div_rem_vartime(&divisor).unwrap();
+                assert!(r < divisor);
+                assert_eq!(q.mul_vartime(&divisor).add_vartime(&r), dividend);
+                divisions += 1;
+            }
+        }
+    }
+    assert!(divisions > 80_000);
 }
