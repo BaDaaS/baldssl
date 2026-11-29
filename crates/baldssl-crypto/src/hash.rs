@@ -23,6 +23,7 @@ const PADDING_START: u8 = 0x80;
 
 #[cfg(test)]
 mod cavp;
+pub(crate) mod keccak;
 mod md5;
 mod sha1;
 mod sha256;
@@ -32,8 +33,9 @@ mod sha512;
 pub use md5::Md5;
 pub use sha1::Sha1;
 pub use sha3::{
-    Bits224, Bits256, Bits384, Bits512, Sha3, Sha3_224, Sha3_256, Sha3_384,
-    Sha3_512, Sha3Params,
+    Bits224, Bits256, Bits384, Bits512, Capacity256, Capacity512, Sha3,
+    Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha3Params, Shake, Shake128,
+    Shake256, ShakeParams, Xof,
 };
 pub use sha256::{Sha224, Sha256};
 pub use sha512::{Sha384, Sha512, Sha512_224, Sha512_256};
@@ -209,6 +211,100 @@ impl Algorithm {
     pub fn digest(self, data: &[u8]) -> Vec<u8> {
         self.with(Hashing(data))
     }
+}
+
+/// The extendable-output functions the CLI can select by name: they take
+/// an output length, so they are not an [`Algorithm`] (FIPS 202 section
+/// 6.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XofAlgorithm {
+    /// SHAKE128
+    Shake128,
+    /// SHAKE256
+    Shake256,
+}
+
+impl XofAlgorithm {
+    /// Every supported function.
+    pub const ALL: [XofAlgorithm; 2] =
+        [XofAlgorithm::Shake128, XofAlgorithm::Shake256];
+
+    /// The lower-case name OpenSSL accepts as `-<name>`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            XofAlgorithm::Shake128 => "shake128",
+            XofAlgorithm::Shake256 => "shake256",
+        }
+    }
+
+    /// The name OpenSSL 3 prints for it when it fetched it by name
+    /// (`EVP_MD_get0_name`): `-shake128` prints as `SHAKE-128`.
+    #[must_use]
+    pub fn fetched_name(self) -> &'static str {
+        match self {
+            XofAlgorithm::Shake128 => "SHAKE-128",
+            XofAlgorithm::Shake256 => "SHAKE-256",
+        }
+    }
+
+    /// Looks a function up by its OpenSSL name, ignoring ASCII case.
+    #[must_use]
+    pub fn from_name_opt(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|a| a.name().eq_ignore_ascii_case(name))
+    }
+
+    /// Runs `computation` on the function this name names: the only place
+    /// a run-time XOF name becomes a type, as [`Algorithm::with`] is for
+    /// the hashes.
+    pub fn with<W>(self, computation: W) -> W::Output
+    where
+        W: WithXof,
+    {
+        match self {
+            XofAlgorithm::Shake128 => computation.run::<Shake128>(),
+            XofAlgorithm::Shake256 => computation.run::<Shake256>(),
+        }
+    }
+
+    /// `len` bytes of output on `data`.
+    #[must_use]
+    pub fn digest(self, data: &[u8], len: usize) -> Vec<u8> {
+        self.with(Squeezing { data, len })
+    }
+}
+
+/// `len` bytes of output on `data`, with any extendable-output function.
+struct Squeezing<'a> {
+    /// The input.
+    data: &'a [u8],
+    /// The output length in bytes.
+    len: usize,
+}
+
+impl WithXof for Squeezing<'_> {
+    type Output = Vec<u8>;
+
+    fn run<X>(self) -> Vec<u8>
+    where
+        X: Xof,
+    {
+        X::digest_xof(self.data, self.len)
+    }
+}
+
+/// A computation generic over the extendable-output function, which
+/// [`XofAlgorithm::with`] runs on the function a run-time name names.
+pub trait WithXof {
+    /// What the computation gives.
+    type Output;
+
+    /// The computation with the function `X`.
+    fn run<X>(self) -> Self::Output
+    where
+        X: Xof;
 }
 
 /// Hashing bytes, with any hash.
@@ -609,5 +705,88 @@ mod tests {
                 prop_assert_eq!(alg.digest(&data), stream_alg(alg, &data, chunk), "{:?}", alg);
             }
         }
+    }
+
+    /// SHAKE's output for `data` cut into `chunk`-byte updates.
+    fn stream_xof<X>(data: &[u8], chunk: usize, len: usize) -> Vec<u8>
+    where
+        X: Xof,
+    {
+        let mut x = X::new();
+        for c in data.chunks(chunk.max(1)) {
+            x.update(c);
+        }
+        x.finalize_xof(len)
+    }
+
+    /// Lengths up to three blocks of SHAKE128, so that outputs cross
+    /// several permutations.
+    const XOF_MAX_LEN: usize = 3 * 168 + 2;
+
+    proptest! {
+        /// The laws of an extendable-output function (FIPS 202 section
+        /// 6.2), for both: a shorter output is a prefix of a longer one;
+        /// how the input is cut into updates cannot matter (the action of
+        /// the free monoid of byte strings); the output has the length
+        /// asked; a cloned state continues on its own; the run-time name
+        /// is the typed function; and SHAKE256 is separated from SHA3-256.
+        #[test]
+        fn every_xof_obeys_the_laws(
+            data in prop::collection::vec(any::<u8>(), 0..400),
+            chunk in 0usize..200,
+            a in 0usize..XOF_MAX_LEN,
+            b in 0usize..XOF_MAX_LEN,
+        ) {
+            let (short, long) = (a.min(b), a.max(b));
+            for xof in XofAlgorithm::ALL {
+                let full = xof.digest(&data, long);
+                prop_assert_eq!(full.len(), long);
+                prop_assert_eq!(&xof.digest(&data, short)[..], &full[..short]);
+                let typed = match xof {
+                    XofAlgorithm::Shake128 => {
+                        stream_xof::<Shake128>(&data, chunk, long)
+                    }
+                    XofAlgorithm::Shake256 => {
+                        stream_xof::<Shake256>(&data, chunk, long)
+                    }
+                };
+                prop_assert_eq!(&typed, &full);
+            }
+            // Domain separation (FIPS 202 sections 6.1 and 6.2): SHA3-256
+            // and SHAKE256 are the same sponge, Keccak[512], with the same
+            // rate, told apart only by the bits after the message (`01`
+            // and `1111`), so their outputs differ. A wrong domain byte
+            // makes them equal.
+            prop_assert_ne!(
+                XofAlgorithm::Shake256.digest(&data, Sha3_256::OUTPUT_LEN),
+                Algorithm::Sha3_256.digest(&data)
+            );
+            let mut x = Shake256::new();
+            x.update(&data);
+            let fork = x.clone();
+            x.update(b"more");
+            prop_assert_eq!(
+                fork.finalize_xof(long),
+                XofAlgorithm::Shake256.digest(&data, long)
+            );
+        }
+    }
+
+    /// The names: `-shake128` and `-shake256`, printed `SHAKE-128` and
+    /// `SHAKE-256` as OpenSSL 3.5 and 4.1 print them; and the empty input
+    /// against FIPS 202's examples as NIST's vectors give them
+    /// (`SHAKE128ShortMsg.rsp`, `Len = 0`).
+    #[test]
+    fn xof_names() {
+        assert_eq!(
+            XofAlgorithm::from_name_opt("SHAKE128"),
+            Some(XofAlgorithm::Shake128)
+        );
+        assert_eq!(XofAlgorithm::from_name_opt("sha256"), None);
+        assert_eq!(XofAlgorithm::Shake256.fetched_name(), "SHAKE-256");
+        assert_eq!(
+            XofAlgorithm::Shake128.digest(b"", 16),
+            hex("7f9c2ba4e88f827d616045507605853e")
+        );
     }
 }

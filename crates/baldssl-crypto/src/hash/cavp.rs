@@ -18,9 +18,12 @@
 //! [cavp]: https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing
 //! [sha3vs]: https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/sha3/sha3vs.pdf
 
-use baldssl_test_utils::{fixture, hex};
+use baldssl_test_utils::{
+    cavp::{BITS_PER_BYTE, fields, header, whole_bytes},
+    fixture, hex,
+};
 
-use super::Algorithm;
+use super::{Algorithm, XofAlgorithm};
 
 /// The validation system a hash's files come from, which sets two things:
 /// the unit of the `[L = n]` header, and the Monte Carlo test.
@@ -34,15 +37,12 @@ enum Family {
     Sha3,
 }
 
-/// Bits per byte, for the SHA3VS headers.
-const BITS_PER_BYTE: usize = 8;
-
 impl Family {
     /// The digest length in bytes a header's `L` gives.
     fn digest_len(self, l: usize) -> usize {
         match self {
             Family::Sha2 => l,
-            Family::Sha3 => l / BITS_PER_BYTE,
+            Family::Sha3 => whole_bytes(l),
         }
     }
 }
@@ -109,25 +109,6 @@ const STEPS: usize = 1000;
 /// The fewest long messages a file has.
 const LONG_MESSAGES: usize = 64;
 
-/// The `name = value` fields of a response file, in order, without its
-/// comments, its `[L = n]` header and its blank lines.
-fn fields(text: &str) -> Vec<(&str, &str)> {
-    text.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('['))
-        .filter_map(|l| l.split_once(" = "))
-        .collect()
-}
-
-/// The `[L = n]` header, in its family's unit.
-fn digest_len(text: &str) -> usize {
-    text.lines()
-        .map(str::trim)
-        .find_map(|l| l.strip_prefix("[L = ")?.strip_suffix(']'))
-        .and_then(|n| n.parse().ok())
-        .unwrap()
-}
-
 /// Every `Len`, `Msg`, `MD` record of a message file: the message, its
 /// length checked against `Len`, and the digest.
 fn messages(text: &str) -> Vec<(Vec<u8>, Vec<u8>)> {
@@ -153,7 +134,7 @@ fn check_messages(f: &Files, kind: &str) -> usize {
     let (stem, algorithm) = (f.stem, f.algorithm);
     let text = fixture(&format!("cavp/{}/{stem}{kind}.rsp", f.dir));
     assert_eq!(
-        f.family.digest_len(digest_len(&text)),
+        f.family.digest_len(header(&text, "L")),
         algorithm.digest(b"").len(),
         "{stem}"
     );
@@ -213,6 +194,129 @@ fn monte_carlo() {
             };
             assert_eq!(last, hex(expected), "{stem} COUNT = {count}");
             seed = last;
+            checkpoints += 1;
+        }
+        assert_eq!(checkpoints, CHECKPOINTS, "{stem}");
+    }
+}
+
+// SHAKE128 and SHAKE256, from `shakebytetestvectors.zip` (`cavp/shake/`):
+// the output length in the files is in bits, and every one is a whole
+// number of bytes in these byte-oriented files.
+
+/// The XOFs NIST has vectors for, with the stem of their files and their
+/// rate in bytes (FIPS 202 section 6.2).
+const SHAKE_FILES: [(&str, XofAlgorithm, usize); 2] = [
+    ("SHAKE128", XofAlgorithm::Shake128, 168),
+    ("SHAKE256", XofAlgorithm::Shake256, 136),
+];
+
+/// `Len`, `Msg`, `Output` records at the file's `[Outputlen]`: the
+/// message of every length from 0 to two blocks, then the long ones.
+#[test]
+fn shake_messages() {
+    for (stem, xof, rate) in SHAKE_FILES {
+        for (kind, at_least) in [("ShortMsg", 2 * rate + 1), ("LongMsg", 100)] {
+            let text = fixture(&format!("cavp/shake/{stem}{kind}.rsp"));
+            let len = whole_bytes(header(&text, "Outputlen"));
+            let mut fields = fields(&text).into_iter();
+            let mut count = 0;
+            while let Some(("Len", bits)) = fields.next() {
+                let (Some(("Msg", msg)), Some(("Output", output))) =
+                    (fields.next(), fields.next())
+                else {
+                    panic!("{stem}{kind}: a Len without its Msg and Output");
+                };
+                let msg = if bits == "0" { Vec::new() } else { hex(msg) };
+                assert_eq!(msg.len() * BITS_PER_BYTE, bits.parse().unwrap());
+                assert_eq!(
+                    xof.digest(&msg, len),
+                    hex(output),
+                    "{stem}{kind} {count}"
+                );
+                count += 1;
+            }
+            assert_eq!(count, at_least, "{stem}{kind}");
+        }
+    }
+}
+
+/// `COUNT`, `Outputlen`, `Msg`, `Output` records: one message, the output
+/// at a length of its own.
+#[test]
+fn shake_variable_output() {
+    for (stem, xof, _) in SHAKE_FILES {
+        let text = fixture(&format!("cavp/shake/{stem}VariableOut.rsp"));
+        let mut fields = fields(&text).into_iter();
+        let mut count = 0;
+        while let Some(("COUNT", _)) = fields.next() {
+            let (
+                Some(("Outputlen", bits)),
+                Some(("Msg", msg)),
+                Some(("Output", output)),
+            ) = (fields.next(), fields.next(), fields.next())
+            else {
+                panic!("{stem}: a COUNT without its fields");
+            };
+            let len = whole_bytes(bits.parse().unwrap());
+            assert_eq!(
+                xof.digest(&hex(msg), len),
+                hex(output),
+                "{stem} {count}"
+            );
+            count += 1;
+        }
+        assert!(count > 1000, "{stem}: {count}");
+    }
+}
+
+/// The bytes of each step's message in the SHAKE Monte Carlo test: 128
+/// bits, the leftmost of the output before (SHA3VS section 6.3.3).
+const MONTE_MSG_BYTES: usize = 16;
+/// The bytes of an output that choose the next length: its rightmost 16
+/// bits, big-endian.
+const MONTE_LEN_BYTES: usize = 2;
+
+/// The Monte Carlo test of SHA3VS section 6.3.3: each step hashes the
+/// leftmost 128 bits of the output before (zero-padded), at a length the
+/// rightmost 16 bits of that output chose, within the file's range; from
+/// the maximum length, 1000 steps a checkpoint.
+#[test]
+fn shake_monte_carlo() {
+    for (stem, xof, _) in SHAKE_FILES {
+        let text = fixture(&format!("cavp/shake/{stem}Monte.rsp"));
+        let min = whole_bytes(header(&text, "Minimum Output Length (bits)"));
+        let max = whole_bytes(header(&text, "Maximum Output Length (bits)"));
+        let range = max - min + 1;
+        let mut fields = fields(&text).into_iter();
+        let Some(("Msg", seed)) = fields.next() else {
+            panic!("{stem}: no seed");
+        };
+        let mut output = hex(seed);
+        let mut len = max;
+        let mut checkpoints = 0;
+        while let (
+            Some(("COUNT", count)),
+            Some(("Outputlen", bits)),
+            Some(("Output", expected)),
+        ) = (fields.next(), fields.next(), fields.next())
+        {
+            for _ in 0..STEPS {
+                let mut msg = [0u8; MONTE_MSG_BYTES];
+                let take = output.len().min(MONTE_MSG_BYTES);
+                msg[..take].copy_from_slice(&output[..take]);
+                output = xof.digest(&msg, len);
+                let tail = &output[output.len() - MONTE_LEN_BYTES..];
+                let rightmost =
+                    usize::from(u16::from_be_bytes([tail[0], tail[1]]));
+                len = min + rightmost % range;
+            }
+            assert_eq!(
+                output.len(),
+                whole_bytes(bits.parse().unwrap()),
+                "{stem} {count}"
+            );
+            assert_eq!(output, hex(expected), "{stem} COUNT = {count}");
             checkpoints += 1;
         }
         assert_eq!(checkpoints, CHECKPOINTS, "{stem}");
