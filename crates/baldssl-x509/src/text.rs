@@ -12,19 +12,12 @@ use std::str::FromStr;
 
 use baldssl_core::{
     Error, Result,
-    der::{
-        BitString, Integer, Oid, Reader, Time, TimeKind, parse_tlv,
-        syntax::{Null, ObjectId, RawTlv},
-        tag,
-    },
+    der::{BitString, Integer, Reader, Time, TimeKind},
     encoding::Encodable,
     hex::{self, Case},
     text::Text,
 };
-use baldssl_crypto::models::weierstrass::{
-    COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED,
-};
-use baldssl_pkey::{AnyPrivateKey, ED25519_KEY_LEN, PublicKey};
+use baldssl_pkey::{KeyLayout, PKEY_INDENT, SubjectPublicKeyView, hex_dump};
 
 use crate::{
     BnSignByte, CertificationRequest, EcKeySize,
@@ -33,10 +26,7 @@ use crate::{
     ext::ExtensionIndent,
     name::NameStyle,
     objects,
-    oid::{
-        ID_EC_PUBLIC_KEY, ID_ED25519, ID_RSASSA_PSS, PRIME256V1,
-        RSA_ENCRYPTION, SECP384R1, SECP521R1, SM2_WITH_SM3,
-    },
+    oid::{ID_RSASSA_PSS, SM2_WITH_SM3},
     version::Version,
 };
 
@@ -44,11 +34,6 @@ use crate::{
 /// request's `Subject Public Key Info:` block (`X509_print_ex` calls
 /// `EVP_PKEY_print_public` with 16).
 const SPKI_KEY_INDENT: usize = 16;
-/// The indentation of a key printed alone (`openssl pkey -text`).
-const PKEY_INDENT: usize = 0;
-/// How much further in than its header a key's hex dump is
-/// (`ASN1_hex_dump(bp, buf, len, off + 4)` in OpenSSL's key printers).
-const DUMP_STEP: usize = 4;
 /// The indentation of the signature's hex dump (`X509_hex_dump(bp,
 /// sig, 8)` in `X509_signature_print`).
 const SIGNATURE_INDENT: usize = 8;
@@ -190,6 +175,21 @@ impl TextLayout {
     }
 }
 
+impl TextLayout {
+    /// The layout of a key block in this release line, for a key printed
+    /// alone ([`PKEY_INDENT`]): the [`Text::Layout`] of baldssl-pkey's
+    /// keys.
+    #[must_use]
+    pub const fn key_layout(self) -> KeyLayout {
+        KeyLayout {
+            bytes_per_line: self.key_bytes_per_line,
+            bn_sign_byte: self.bn_sign_byte,
+            ec_key_size: self.ec_key_size,
+            indent: PKEY_INDENT,
+        }
+    }
+}
+
 /// The layout of the release line a value names, through [`Compat::run`].
 ///
 /// # Errors
@@ -250,71 +250,6 @@ pub fn time_rfc822(t: &Time) -> String {
     )
 }
 
-/// A hex dump as `ASN1_buf_print` (keys, moduli) and `X509_signature_dump`
-/// (signatures) both write it: `per_line` bytes per line, lower-case,
-/// `:`-separated, each line at `indent` spaces.
-fn hex_dump(out: &mut Vec<u8>, bytes: &[u8], indent: usize, per_line: usize) {
-    let pad = " ".repeat(indent);
-    let per_line = per_line.max(1);
-    for (i, b) in bytes.iter().enumerate() {
-        if i % per_line == 0 {
-            if i > 0 {
-                out.push(b'\n');
-            }
-            out.extend_from_slice(pad.as_bytes());
-        }
-        out.extend_from_slice(hex::plain(&[*b], Case::Lower).as_bytes());
-        if i.saturating_add(1) != bytes.len() {
-            out.push(b':');
-        }
-    }
-    out.push(b'\n');
-}
-
-/// `ASN1_bn_print`, with [`BN_BYTES`].
-fn bn_print(
-    out: &mut Vec<u8>,
-    label: &str,
-    n: &Integer,
-    indent: usize,
-    layout: TextLayout,
-) {
-    out.extend_from_slice(" ".repeat(indent).as_bytes());
-    let neg = if n.is_negative() { "-" } else { "" };
-    if n.magnitude().is_empty() {
-        out.extend_from_slice(format!("{label} 0\n").as_bytes());
-        return;
-    }
-    if let Some(v) = n
-        .magnitude_u128_opt()
-        .filter(|_| n.magnitude().len() <= BN_BYTES)
-    {
-        out.extend_from_slice(
-            format!("{label} {neg}{v} ({neg}0x{v:x})\n").as_bytes(),
-        );
-        return;
-    }
-    let tail = if n.is_negative() { " (Negative)" } else { "" };
-    out.extend_from_slice(format!("{label}{tail}\n").as_bytes());
-    let mut buf = Vec::with_capacity(n.magnitude().len().saturating_add(1));
-    let sign_byte = match layout.bn_sign_byte {
-        BnSignByte::Printed => {
-            n.magnitude().first().is_some_and(|b| b & 0x80 != 0)
-        }
-        BnSignByte::Omitted => false,
-    };
-    if sign_byte {
-        buf.push(0);
-    }
-    buf.extend_from_slice(n.magnitude());
-    hex_dump(
-        out,
-        &buf,
-        indent.saturating_add(DUMP_STEP),
-        layout.key_bytes_per_line,
-    );
-}
-
 /// The serial number lines of `X509_print_ex`.
 fn print_serial(out: &mut Vec<u8>, serial: &Integer) {
     out.extend_from_slice(b"        Serial Number:");
@@ -361,248 +296,6 @@ fn signature_name(alg: &AlgorithmIdentifier) -> Result<String> {
         return Err(Error::unsupported("SM2 signatures"));
     }
     objects::long_name(&alg.oid.as_oid())
-}
-
-/// A named curve baldssl supports.
-struct Curve {
-    /// Its identifier.
-    oid: ObjectId,
-    /// OpenSSL short name (`ASN1 OID:`).
-    sn: &'static str,
-    /// `NIST CURVE:`, the name NIST (the National Institute of Standards
-    /// and Technology) gives it.
-    nist: &'static str,
-    /// Order bits, the 3.x `Public-Key: (N bit)`.
-    bits: usize,
-    /// Security level printed by 4.x (NIST SP 800-57 strengths, capped at
-    /// 256).
-    security: usize,
-}
-
-static CURVES: [Curve; 3] = [
-    Curve {
-        oid: PRIME256V1,
-        sn: "prime256v1",
-        nist: "P-256",
-        bits: 256,
-        security: 128,
-    },
-    Curve {
-        oid: SECP384R1,
-        sn: "secp384r1",
-        nist: "P-384",
-        bits: 384,
-        security: 192,
-    },
-    Curve {
-        oid: SECP521R1,
-        sn: "secp521r1",
-        nist: "P-521",
-        bits: 521,
-        security: 256,
-    },
-];
-
-fn field_bytes(bits: usize) -> usize {
-    bits.div_ceil(8)
-}
-
-/// Whether a key block is of a private key or of a public key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum KeyKind {
-    /// A private key, its secret printed.
-    Private,
-    /// A public key.
-    Public,
-}
-
-impl KeyKind {
-    /// The word OpenSSL's headers use (`Private-Key:`, `Public-Key:`).
-    fn as_str(self) -> &'static str {
-        match self {
-            KeyKind::Private => "Private",
-            KeyKind::Public => "Public",
-        }
-    }
-}
-
-/// What every key block shares: the key, the secret, the indentation, and
-/// the release line.
-struct KeyLayout<'a> {
-    /// The public key's bytes.
-    key: &'a [u8],
-    /// The secret, for a private key.
-    secret: Option<&'a [u8]>,
-    /// The header's indentation.
-    pad: String,
-    /// The hex dump's indentation.
-    data: usize,
-    /// Bytes per hex line.
-    per_line: usize,
-    /// Private or public.
-    kind: KeyKind,
-    /// The release line's layout.
-    text: TextLayout,
-}
-
-/// An EC key on a named curve.
-fn print_ec_key(
-    out: &mut Vec<u8>,
-    spki: &SubjectPublicKeyInfo<'_>,
-    key_layout: &KeyLayout<'_>,
-) -> Result<()> {
-    let KeyLayout {
-        key,
-        secret,
-        pad: pad16,
-        data,
-        per_line,
-        kind,
-        text: layout,
-    } = key_layout;
-    let (key, secret, data, per_line, layout) =
-        (*key, *secret, *data, *per_line, *layout);
-    let kind = kind.as_str();
-    let params = spki
-        .algorithm
-        .parameters
-        .as_ref()
-        .ok_or_else(|| Error::invalid("EC key without parameters"))?;
-    let (params, _) = parse_tlv(params.as_bytes())?;
-    if params.octet_opt() != Some(tag::OID) {
-        return Err(Error::unsupported(
-            "explicit or implicit EC domain parameters",
-        ));
-    }
-    let curve_oid = Oid::parse(params.value())?;
-    let Some(c) = CURVES.iter().find(|c| curve_oid == c.oid) else {
-        return Err(Error::unsupported(format!(
-            "EC curve {} ({})",
-            curve_oid.to_dotted()?,
-            objects::short_name(&curve_oid)?
-        )));
-    };
-    let len = field_bytes(c.bits);
-    // SEC 1 section 2.3.3: the prefix octet, then x, then y for an
-    // uncompressed point.
-    let well_formed = match key.first() {
-        Some(&UNCOMPRESSED) => {
-            key.len() == len.saturating_mul(2).saturating_add(1)
-        }
-        Some(&(COMPRESSED_EVEN | COMPRESSED_ODD)) => {
-            key.len() == len.saturating_add(1)
-        }
-        _ => false,
-    };
-    // The encoding is checked, not whether the point is on the curve:
-    // OpenSSL refuses a point off the curve, which baldssl prints.
-    if !well_formed {
-        return Err(Error::invalid("EC point encoding"));
-    }
-    let size = match layout.ec_key_size {
-        EcKeySize::Bits => format!("{} bit", c.bits),
-        EcKeySize::BitsAndSecurity => {
-            format!("{} bit field, {} bit security level", c.bits, c.security)
-        }
-    };
-    out.extend_from_slice(format!("{pad16}{kind}-Key: ({size})\n").as_bytes());
-    // EC_KEY_priv2buf: the scalar at the full length of the order, leading
-    // zeros kept, no sign byte, in every release line.
-    if let Some(secret) = secret {
-        out.extend_from_slice(format!("{pad16}priv:\n").as_bytes());
-        hex_dump(out, secret, data, per_line);
-    }
-    out.extend_from_slice(format!("{pad16}pub:\n").as_bytes());
-    hex_dump(out, key, data, per_line);
-    out.extend_from_slice(
-        format!("{pad16}ASN1 OID: {}\n{pad16}NIST CURVE: {}\n", c.sn, c.nist)
-            .as_bytes(),
-    );
-    Ok(())
-}
-
-/// A key as OpenSSL's text printers write it, at `indent` spaces (16 in a
-/// certificate, 0 for `pkey`): a header, the secret when there is one
-/// (`priv:`, at its full length), then the public
-/// key (`pub:`) and the curve.
-fn print_key(
-    out: &mut Vec<u8>,
-    spki: &SubjectPublicKeyInfo<'_>,
-    secret: Option<&[u8]>,
-    indent: usize,
-    layout: TextLayout,
-) -> Result<()> {
-    let per_line = layout.key_bytes_per_line;
-    let kind = if secret.is_some() {
-        KeyKind::Private
-    } else {
-        KeyKind::Public
-    };
-    let data = indent.saturating_add(DUMP_STEP);
-    let alg = &spki.algorithm.oid;
-    let key = spki.public_key.bytes();
-    if spki.public_key.unused() != 0 {
-        return Err(Error::invalid("public key BIT STRING with unused bits"));
-    }
-    let pad16 = " ".repeat(indent);
-    let key_layout = KeyLayout {
-        key,
-        secret,
-        pad: pad16.clone(),
-        data,
-        per_line,
-        kind,
-        text: layout,
-    };
-    if *alg == RSA_ENCRYPTION {
-        // RSAPublicKey ::= SEQUENCE { n INTEGER, e INTEGER }, RFC 8017
-        // appendix A.1.1:
-        // https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.1
-        if secret.is_some() {
-            return Err(Error::unsupported("RSA private keys"));
-        }
-        if let Some(p) = &spki.algorithm.parameters
-            && *p != RawTlv::encode(&Null, &())
-        {
-            return Err(Error::invalid("rsaEncryption parameters"));
-        }
-        let mut outer = Reader::new(key);
-        let mut seq = outer.sequence()?;
-        outer.finish()?;
-        let n = Integer::parse(seq.expect(tag::INTEGER)?.value())?;
-        let e = Integer::parse(seq.expect(tag::INTEGER)?.value())?;
-        seq.finish()?;
-        out.extend_from_slice(
-            format!("{pad16}Public-Key: ({} bit)\n", n.bits()).as_bytes(),
-        );
-        bn_print(out, "Modulus:", &n, indent, layout);
-        bn_print(out, "Exponent:", &e, indent, layout);
-    } else if *alg == ID_EC_PUBLIC_KEY {
-        print_ec_key(out, spki, &key_layout)?;
-    } else if *alg == ID_ED25519 {
-        // No parameters, and the 32-byte key, RFC 8410 section 3:
-        // https://www.rfc-editor.org/rfc/rfc8410#section-3
-        if spki.algorithm.parameters.is_some() || key.len() != ED25519_KEY_LEN {
-            return Err(Error::invalid("Ed25519 public key"));
-        }
-        let kind = kind.as_str();
-        out.extend_from_slice(
-            format!("{pad16}ED25519 {kind}-Key:\n").as_bytes(),
-        );
-        if let Some(secret) = secret {
-            out.extend_from_slice(format!("{pad16}priv:\n").as_bytes());
-            hex_dump(out, secret, data, per_line);
-        }
-        out.extend_from_slice(format!("{pad16}pub:\n").as_bytes());
-        hex_dump(out, key, data, per_line);
-    } else {
-        return Err(Error::unsupported(format!(
-            "public key algorithm {} ({})",
-            alg.to_dotted()?,
-            objects::long_name(&alg.as_oid())?
-        )));
-    }
-    Ok(())
 }
 
 /// The version line, as OpenSSL prints it: `n+1 (0xn)` for v1 to v3,
@@ -676,30 +369,24 @@ fn print_subject_public_key_info(
         objects::long_name(&spki.algorithm.oid.as_oid())?.as_bytes(),
     );
     out.push(b'\n');
-    print_key(out, spki, None, SPKI_KEY_INDENT, layout)
-}
-
-/// `openssl pkey -text`: a private key as OpenSSL prints it, by release
-/// line.
-///
-/// # Errors
-///
-/// As for a certificate's key (the [`Text`] of [`Certificate`]).
-pub fn print_private_key_text(
-    key: &AnyPrivateKey,
-    layout: TextLayout,
-) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let der = PublicKey::from(key).encode();
-    let spki = spki_view(&der)?;
-    let secret = key.secret();
-    print_key(&mut out, &spki, Some(secret.expose()), PKEY_INDENT, layout)?;
-    Ok(out)
+    if spki.public_key.unused() != 0 {
+        return Err(Error::invalid("public key BIT STRING with unused bits"));
+    }
+    let view = SubjectPublicKeyView {
+        algorithm: &spki.algorithm.oid,
+        parameters: spki.algorithm.parameters.as_ref(),
+        key: spki.public_key.bytes(),
+    };
+    out.extend(view.to_text(KeyLayout {
+        indent: SPKI_KEY_INDENT,
+        ..layout.key_layout()
+    })?);
+    Ok(())
 }
 
 /// The view of a key's `SubjectPublicKeyInfo` encoding. The key printer
 /// reads that view, which a certificate gives as it is (malformed and
-/// unsupported keys included, which a [`PublicKey`] cannot hold); a key
+/// unsupported keys included, which a [`PublicKey`](baldssl_pkey::PublicKey) cannot hold); a key
 /// that is already a value is printed through the view of its encoding,
 /// so that one printer serves both, at the cost of this second decoding.
 fn spki_view(der: &[u8]) -> Result<SubjectPublicKeyInfo<'_>> {
@@ -707,22 +394,6 @@ fn spki_view(der: &[u8]) -> Result<SubjectPublicKeyInfo<'_>> {
     let spki = SubjectPublicKeyInfo::try_from(r.read()?)?;
     r.finish()?;
     Ok(spki)
-}
-
-/// `openssl pkey -text_pub` (or `-pubin -text`): a public key as OpenSSL
-/// prints it, by release line.
-///
-/// # Errors
-///
-/// As for a certificate's key (the [`Text`] of [`Certificate`]).
-pub fn print_public_key_text(
-    key: &PublicKey,
-    layout: TextLayout,
-) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let der = key.encode();
-    print_key(&mut out, &spki_view(&der)?, None, PKEY_INDENT, layout)?;
-    Ok(out)
 }
 
 /// The outer part of X.509's `SIGNED{ToBeSigned}` ([X.509] section 6.2),
@@ -878,37 +549,22 @@ mod tests {
         assert_eq!(time_rfc822(&t), "Jan  1 00:00:00.25 2050 GMT");
     }
 
+    /// Each release line compiled in gives its key layout: OpenSSL 3
+    /// prints a bignum's sign byte and an EC key's size in bits, OpenSSL 4
+    /// neither; and the release lines' names parse back.
     #[test]
-    fn dumps() {
-        let mut out = Vec::new();
-        hex_dump(&mut out, &[0xab; 16], 2, 15);
-        assert_eq!(
-            out,
-            b"  ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:ab:\n  ab\n"
-        );
-        let mut out = Vec::new();
-        hex_dump(&mut out, &[0x01; 19], 1, 18);
-        assert_eq!(out.iter().filter(|&&b| b == b'\n').count(), 2);
-        let any = TextLayout::of::<crate::profile::AnyProfile>();
-        let mut out = Vec::new();
-        bn_print(&mut out, "Exponent:", &int(&[0x01, 0x00, 0x01]), 0, any);
-        assert_eq!(out, b"Exponent: 65537 (0x10001)\n");
-        let mut out = Vec::new();
-        bn_print(&mut out, "Modulus:", &int(&[0x00]), 0, any);
-        assert_eq!(out, b"Modulus: 0\n");
-        // The sign byte, in the lines compiled in.
-        let mut big = vec![0x00];
-        big.extend([0x80; 9]);
-        for (compat, start) in [
-            (Compat::V30, &b"Modulus:\n    00:80:"[..]),
-            (Compat::V3, b"Modulus:\n    00:80:"),
-            (Compat::V36, b"Modulus:\n    00:80:"),
-            (Compat::V4, b"Modulus:\n    80:80:"),
+    fn layouts() {
+        for (compat, sign, size) in [
+            (Compat::V30, BnSignByte::Printed, EcKeySize::Bits),
+            (Compat::V3, BnSignByte::Printed, EcKeySize::Bits),
+            (Compat::V36, BnSignByte::Printed, EcKeySize::Bits),
+            (Compat::V4, BnSignByte::Omitted, EcKeySize::BitsAndSecurity),
         ] {
             if let Ok(layout) = TextLayout::try_from(compat) {
-                let mut out = Vec::new();
-                bn_print(&mut out, "Modulus:", &int(&big), 0, layout);
-                assert!(out.starts_with(start), "{compat:?}");
+                let key = layout.key_layout();
+                assert_eq!(key.bn_sign_byte, sign, "{compat:?}");
+                assert_eq!(key.ec_key_size, size, "{compat:?}");
+                assert_eq!(key.indent, PKEY_INDENT, "{compat:?}");
             }
         }
         let parse = |s: &str| s.parse::<Compat>().ok();

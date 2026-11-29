@@ -12,7 +12,7 @@ baldssl-core.workspace = true
 baldssl-crypto.workspace = true
 
 [dev-dependencies]
-baldssl-test-utils.workspace = true
+baldssl-test-utils = { workspace = true, features = ["proptest"] }
 proptest.workspace = true
 
 [lints]

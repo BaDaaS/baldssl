@@ -86,12 +86,6 @@ pub(crate) const ID_PE_AUTONOMOUS_SYS_IDS: ObjectId =
 pub(crate) const ID_PE_PROXY_CERT_INFO: ObjectId =
     ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x0e]);
 
-/// `rsaEncryption`, 1.2.840.113549.1.1.1 ([RFC 8017 appendix C]).
-///
-/// [RFC 8017 appendix C]: https://www.rfc-editor.org/rfc/rfc8017#appendix-C
-pub(crate) const RSA_ENCRYPTION: ObjectId = ObjectId::from_static(&[
-    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01,
-]);
 /// `id-RSASSA-PSS`, 1.2.840.113549.1.1.10 ([RFC 8017 appendix C]).
 ///
 /// [RFC 8017 appendix C]: https://www.rfc-editor.org/rfc/rfc8017#appendix-C
@@ -102,32 +96,11 @@ pub(crate) const ID_RSASSA_PSS: ObjectId = ObjectId::from_static(&[
 /// `NID_SM2_with_SM3`, `crypto/objects/objects.txt`).
 pub(crate) const SM2_WITH_SM3: ObjectId =
     ObjectId::from_static(&[0x2a, 0x81, 0x1c, 0xcf, 0x55, 0x01, 0x83, 0x75]);
-/// `id-ecPublicKey`, 1.2.840.10045.2.1 ([RFC 5480 section 2.1.1]).
-///
-/// [RFC 5480 section 2.1.1]: https://www.rfc-editor.org/rfc/rfc5480#section-2.1.1
-pub(crate) const ID_EC_PUBLIC_KEY: ObjectId =
-    ObjectId::from_static(&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01]);
 /// `id-Ed25519`, 1.3.101.112 ([RFC 8410 section 3]).
 ///
 /// [RFC 8410 section 3]: https://www.rfc-editor.org/rfc/rfc8410#section-3
 pub(crate) const ID_ED25519: ObjectId =
     ObjectId::from_static(&[0x2b, 0x65, 0x70]);
-/// `prime256v1` (`secp256r1`), 1.2.840.10045.3.1.7
-/// ([RFC 5480 section 2.1.1.1]).
-///
-/// [RFC 5480 section 2.1.1.1]: https://www.rfc-editor.org/rfc/rfc5480#section-2.1.1.1
-pub(crate) const PRIME256V1: ObjectId =
-    ObjectId::from_static(&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]);
-/// `secp384r1`, 1.3.132.0.34 ([RFC 5480 section 2.1.1.1]).
-///
-/// [RFC 5480 section 2.1.1.1]: https://www.rfc-editor.org/rfc/rfc5480#section-2.1.1.1
-pub(crate) const SECP384R1: ObjectId =
-    ObjectId::from_static(&[0x2b, 0x81, 0x04, 0x00, 0x22]);
-/// `secp521r1`, 1.3.132.0.35 ([RFC 5480 section 2.1.1.1]).
-///
-/// [RFC 5480 section 2.1.1.1]: https://www.rfc-editor.org/rfc/rfc5480#section-2.1.1.1
-pub(crate) const SECP521R1: ObjectId =
-    ObjectId::from_static(&[0x2b, 0x81, 0x04, 0x00, 0x23]);
 
 /// `pkcs-9-at-extensionRequest`, 1.2.840.113549.1.9.14
 /// ([RFC 2985 section 5.4.2]).
@@ -161,14 +134,9 @@ mod tests {
             (&ID_PE_IP_ADDR_BLOCKS, "1.3.6.1.5.5.7.1.7"),
             (&ID_PE_AUTONOMOUS_SYS_IDS, "1.3.6.1.5.5.7.1.8"),
             (&ID_PE_PROXY_CERT_INFO, "1.3.6.1.5.5.7.1.14"),
-            (&RSA_ENCRYPTION, "1.2.840.113549.1.1.1"),
             (&ID_RSASSA_PSS, "1.2.840.113549.1.1.10"),
             (&SM2_WITH_SM3, "1.2.156.10197.1.501"),
-            (&ID_EC_PUBLIC_KEY, "1.2.840.10045.2.1"),
             (&ID_ED25519, "1.3.101.112"),
-            (&PRIME256V1, "1.2.840.10045.3.1.7"),
-            (&SECP384R1, "1.3.132.0.34"),
-            (&SECP521R1, "1.3.132.0.35"),
             (&EXTENSION_REQUEST, "1.2.840.113549.1.9.14"),
         ] {
             assert_eq!(oid.to_dotted().unwrap(), dotted);
