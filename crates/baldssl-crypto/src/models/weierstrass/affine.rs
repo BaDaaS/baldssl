@@ -1,4 +1,4 @@
-//! The affine chart: points $(x, y)$ with $y^2 = x^3 - 3x + b$.
+//! The affine chart: points $(x, y)$ with $y^2 = x^3 + a x + b$.
 //!
 //! The chart misses the identity $O$, the point at infinity, so a point
 //! carries a flag for it; the coordinates of the identity are stored as
@@ -12,6 +12,7 @@ use core::{marker::PhantomData, ops::Neg};
 
 use super::{IDENTITY, UNCOMPRESSED, projective::Projective};
 
+use super::coefficient::CoefficientA;
 use crate::{
     algebra::{
         curve::{ShortWeierstrass, constant},
@@ -65,12 +66,12 @@ where
     constant(C::B)
 }
 
-/// $x^3 - 3x + b$, the right-hand side of the equation.
+/// $x^3 + a x + b$, the right-hand side of the equation.
 pub(crate) fn rhs<C>(x: C::Base) -> C::Base
 where
     C: ShortWeierstrass,
 {
-    x.square() * x - (x.double() + x) + b::<C>()
+    x.square() * x + C::A::times(x) + b::<C>()
 }
 
 /// The affine point $(x, y)$, not the identity, without checking it.
@@ -158,7 +159,7 @@ where
         point(constant(C::GX), constant(C::GY))
     }
 
-    /// $y^2 = x^3 - 3x + b$, or the identity.
+    /// $y^2 = x^3 + a x + b$, or the identity.
     fn is_on_curve(&self) -> Choice {
         self.y.square().ct_eq(&rhs::<C>(self.x)) | self.infinity
     }

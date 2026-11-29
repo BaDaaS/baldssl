@@ -21,6 +21,7 @@ use crate::{
         model::ProjectiveModel,
     },
     ct::{Choice, CtOption},
+    models::weierstrass::coefficient::AMinus3,
 };
 
 /// The base field of P-384, $p = 2^{384} - 2^{128} - 2^{96} + 2^{32} - 1$.
@@ -74,6 +75,7 @@ impl Curve for P384 {
 }
 
 impl ShortWeierstrass for P384 {
+    type A = AMinus3;
     const B: &'static str = "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe814112\
         0314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef";
 }

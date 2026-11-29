@@ -28,7 +28,7 @@ use crate::{
         Algorithm, Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
         Sha512_256, WithHash,
     },
-    instances::{P256, P384, P521},
+    instances::{P256, P384, P521, Secp256k1},
     keys::EcKeyPair,
     secret::SecretScalar,
     signature::{SignEncoded, Signer, Verifier},
@@ -739,6 +739,7 @@ proptest! {
             hash.with(LawsOn::<P256>(run, core::marker::PhantomData));
             hash.with(LawsOn::<P384>(run, core::marker::PhantomData));
             hash.with(LawsOn::<P521>(run, core::marker::PhantomData));
+            hash.with(LawsOn::<Secp256k1>(run, core::marker::PhantomData));
         }
     }
 
@@ -842,6 +843,69 @@ fn run_time_hashes() {
     run_time_hash::<P256>(b"sample");
     run_time_hash::<P384>(b"");
     run_time_hash::<P521>(b"test");
+    run_time_hash::<Secp256k1>(b"abc");
+}
+
+/// Signatures OpenSSL 3.5.9 made over secp256k1 with SHA-256 (`openssl
+/// dgst -sha256 -sign` with a key from `genpkey -algorithm EC -pkeyopt
+/// ec_paramgen_curve:secp256k1`, random nonces), each verified by OpenSSL
+/// itself: they verify here, re-encode to the same bytes, and do not verify
+/// on another message. The messages are the empty one, `abc`, `message
+/// digest`, and 200 bytes of `x`.
+#[test]
+fn openssl_secp256k1() {
+    let key = PublicKey::<Secp256k1>::decode_opt(&hex(concat!(
+        "046aef011c334fa9f1500718bec23844cab572c887bab09d4f400ae5e203c254a2",
+        "881b9e43ed0ac7705553b4387b8ec0b97adbff6dd2ba5402778834158648efaf",
+    )))
+    .unwrap();
+    let long = "x".repeat(200);
+    let cases: [(&[u8], &str); 4] = [
+        (
+            b"",
+            concat!(
+                "3045022100d5fe20f3c81ddefae31370b71dfde87c42980bcb1c1e19991a62",
+                "1e42fe7eb31c022062e02fc695ae14241cdfc596321ed41b43c259e24df643",
+                "a52acf583b7033e7fd",
+            ),
+        ),
+        (
+            b"abc",
+            concat!(
+                "3046022100fd3dc6c7b253a07caf032828266e1d1ef7d7b288330499376e1a",
+                "8ffa5e41da4a022100d501b1f6ff736fd30f4ef9c69ad25d99baf0cd0a3453",
+                "a53597020b61c9b38d74",
+            ),
+        ),
+        (
+            b"message digest",
+            concat!(
+                "3046022100b46d49fb0044f2236c543755e736014ad3b8cdf9c0981796a688",
+                "b824e421e2d1022100ab88004780b0db31a85e1ad17585ce3f164d7b755c98",
+                "3bb317164b5c4a00736d",
+            ),
+        ),
+        (
+            long.as_bytes(),
+            concat!(
+                "3045022100cbc0901a5189286fac91878c659543485b0977e0fde606a2d506",
+                "955ce2c9f5a70220602332fdfb18be56940bbdc0324f5d355de8dcca8b01f4",
+                "49bb82fa3c0c5949bd",
+            ),
+        ),
+    ];
+    for (message, der) in cases {
+        let signature = Signature::<Secp256k1>::decode(&hex(der)).unwrap();
+        assert!(Ecdsa::<Secp256k1, Sha256>::verify(
+            &key, message, &signature
+        ));
+        assert_eq!(signature.encode(), hex(der));
+        let mut other = message.to_vec();
+        other.push(0);
+        assert!(!Ecdsa::<Secp256k1, Sha256>::verify(
+            &key, &other, &signature
+        ));
+    }
 }
 
 /// The empty message, and the secret scalars 1 and $n - 1$.
