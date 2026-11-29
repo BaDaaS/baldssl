@@ -3,9 +3,12 @@
 use std::ffi::OsStr;
 
 use baldssl_core::Error;
+use baldssl_crypto::bignum::BigUint;
 use baldssl_pkey::Algorithm;
 
-use super::KeyParameters;
+use super::{
+    KeyParameters, KeySpec, KeygenError, Report, RsaOptions, bn_text_opt,
+};
 
 /// `-newkey` names the algorithm, case-insensitively, and an EC key takes
 /// its curve from `-pkeyopt` or from a parameters file.
@@ -15,7 +18,8 @@ fn newkey_values() {
         let mut p = KeyParameters::default();
         p.set_newkey(OsStr::new(v))?;
         for o in opts {
-            p.pkeyopt("req", OsStr::new(o))?;
+            p.pkeyopt("req", OsStr::new(o))
+                .map_err(super::KeygenError::unreported)?;
         }
         p.algorithm()
     };
@@ -76,4 +80,76 @@ fn parameters_file() {
     assert_eq!(p.algorithm().unwrap(), Algorithm::P384);
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_dir(&dir).unwrap();
+}
+
+/// `BN_asc2bn` as `params_from_text` applies it, as OpenSSL 3.5.9 and
+/// 4.1.0 read `rsa_keygen_bits` and `rsa_keygen_pubexp`: the leading
+/// digits, hexadecimal after `0x`, nothing without a digit or negative.
+#[test]
+fn bn_text() {
+    let n = |v: u64| Some(BigUint::from_u64(v));
+    for (text, value) in [
+        ("2048", n(2048)),
+        ("2048abc", n(2048)),
+        ("0x800", n(2048)),
+        ("0X10001", n(65_537)),
+        ("00065537", n(65_537)),
+        ("-0", n(0)),
+        ("abc", None),
+        ("", None),
+        (" 2048", None),
+        ("+2048", None),
+        ("0x", None),
+        ("-5", None),
+    ] {
+        assert_eq!(bn_text_opt(text), value, "{text:?}");
+    }
+}
+
+fn rsa(options: &[&str]) -> Result<KeySpec, KeygenError> {
+    let mut p = KeyParameters::default();
+    p.set_algorithm(OsStr::new("RSA")).unwrap();
+    for o in options {
+        p.pkeyopt("genpkey", OsStr::new(o))?;
+    }
+    p.key_spec()
+}
+
+fn bits_of(spec: Result<KeySpec, KeygenError>) -> usize {
+    match spec {
+        Ok(KeySpec::Rsa(p)) => p.bits,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The size is checked as given and used truncated to 32 bits, as OpenSSL
+/// does (an OpenSSL bug, reproduced): `2^32 + 2048` is a 2048-bit key,
+/// `2^33 + 4096` a 4096-bit one, `2^32` none; odd sizes are kept (the
+/// primes have half of it).
+#[test]
+fn rsa_sizes() {
+    assert_eq!(bits_of(rsa(&[])), 2048);
+    assert_eq!(bits_of(rsa(&["rsa_keygen_bits:3073"])), 3073);
+    assert_eq!(bits_of(rsa(&["rsa_keygen_bits:4294969344"])), 2048);
+    assert_eq!(bits_of(rsa(&["rsa_keygen_bits:8589938688"])), 4096);
+    assert!(matches!(
+        rsa(&["rsa_keygen_bits:4294967296"]),
+        Err(KeygenError::Reported(Report::GeneratingRsa))
+    ));
+    // The largest size OpenSSL 3.5.9 and 4.1.0 start generating, and the
+    // smallest whose range a BIGNUM cannot hold ("bignum too long").
+    assert!(rsa(&["rsa_keygen_bits:1073741567"]).is_ok());
+    assert!(matches!(
+        rsa(&["rsa_keygen_bits:1073741568"]),
+        Err(KeygenError::Reported(Report::GeneratingRsa))
+    ));
+    assert_eq!(RsaOptions::default().primes, 2);
+}
+
+/// `req` cannot use an RSA key: it signs with its key.
+#[test]
+fn rsa_in_req() {
+    let mut p = KeyParameters::default();
+    p.set_newkey(OsStr::new("rsa")).unwrap();
+    assert!(matches!(p.algorithm(), Err(Error::Unsupported(_))));
 }
