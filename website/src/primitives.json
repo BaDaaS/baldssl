@@ -88,8 +88,8 @@
     {
       "id": "rsa-verify",
       "name": "RSA signature verification",
-      "purpose": "PKCS#1 v1.5 and PSS (RFC 8017), to verify the RSA-signed chains found in practice.",
-      "status": "planned",
+      "purpose": "PKCS#1 v1.5 and PSS (RFC 8017), to verify the RSA-signed chains found in practice. PKCS#1 v1.5 verification is in the library (the encoding recomputed and compared, as OpenSSL does, refusing Bleichenbacher's e = 3 forgery and BERserk); PSS and the commands are next.",
+      "status": "in-progress",
       "link": ""
     },
     {
