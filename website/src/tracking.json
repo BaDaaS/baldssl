@@ -166,7 +166,7 @@
     "rsa-verify": [27],
     "rsa-keygen": [41],
     "aes": [42, 34],
-    "more-curves": [35],
+    "more-curves": [35, 309, 310, 311, 313],
     "sha-crypt": [43],
     "tls13": [44],
     "bignum": [160],
