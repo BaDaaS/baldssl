@@ -11,6 +11,11 @@ practices" says what the project does; this file says how to work in it.
   each, CI green before the next. Every pull request closes an issue
   (`Closes #N`) and updates the website (`website/src/*.json`) when it changes
   what baldssl does.
+- A new command goes on the website in the same pull request that adds it:
+  its entry in `website/src/commands.json` (status and note), and every
+  Common task it makes possible in `website/src/examples.json`, which CI
+  executes. The same holds for a new option, algorithm or input form of a
+  command that is already there.
 - When a pull request below in the stack merges, rebase the next one onto
   `main`: drop the commits already merged (they come back with other hashes),
   retarget its base, remove its "Stacked on" line, and run `make interop`
