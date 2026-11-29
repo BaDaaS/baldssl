@@ -5,7 +5,10 @@ use core::convert::Infallible;
 
 use proptest::prelude::*;
 
-use super::{Derivation, RsaKeyError, RsaKeyPair};
+use super::{
+    Derivation, RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters,
+    RsaParts,
+};
 use crate::{
     algebra::natural::{NaturalVartime, SemiringVartime},
     bignum::{
@@ -17,6 +20,7 @@ use crate::{
             generate_prime_vartime,
         },
     },
+    keys::KeyPair,
 };
 
 /// A deterministic source of randomness (xorshift64).
@@ -271,7 +275,13 @@ fn edges() {
         Err(RsaKeyError::PairwiseTestFailure)
     );
     assert_eq!(
-        RsaKeyPair::generate_vartime(2047, &n(65_537), stream(1)),
+        RsaKeyPair::generate_vartime(
+            &RsaKeyParameters {
+                bits: 2047,
+                e: n(65_537)
+            },
+            stream(1),
+        ),
         Err(RsaKeyError::Primes(RsaPrimesError::KeySizeTooSmall))
     );
     for (error, message) in [
@@ -297,7 +307,14 @@ fn edges() {
 fn generated_key() {
     let one = BigUint::from_u64(1);
     let e = BigUint::from_u64(65_537);
-    let k = RsaKeyPair::generate_vartime(MIN_KEY_BITS, &e, stream(2)).unwrap();
+    let k = RsaKeyPair::generate_vartime(
+        &RsaKeyParameters {
+            bits: MIN_KEY_BITS,
+            e: e.clone(),
+        },
+        stream(2),
+    )
+    .unwrap();
     assert_eq!(k.n().bits(), MIN_KEY_BITS);
     assert_eq!(*k.n(), k.p().mul_vartime(k.q()));
     assert!(k.p() > k.q());
@@ -325,6 +342,153 @@ fn generated_key() {
         k.q().mul_vartime(k.qinv()).rem_vartime_opt(k.p()),
         Some(one)
     );
+}
+
+fn parts(k: &Key) -> RsaParts {
+    RsaParts {
+        n: from_hex(k.n),
+        e: from_hex(k.e),
+        d: from_hex(k.d),
+        p: from_hex(k.p),
+        q: from_hex(k.q),
+        dp: from_hex(k.dp),
+        dq: from_hex(k.dq),
+        qinv: from_hex(k.qinv),
+    }
+}
+
+/// OpenSSL's keys read back as written, and equal to the key derived from
+/// their primes.
+#[test]
+fn openssl_keys_from_parts() {
+    for k in [OPENSSL_3_5_9, OPENSSL_4_1_0] {
+        let read = RsaKeyPair::from_parts(parts(&k)).unwrap();
+        let derived =
+            key(derive(&from_hex(k.p), &from_hex(k.q), &from_hex(k.e), 2048));
+        assert_eq!(read, derived);
+    }
+}
+
+/// Keys other tools write are accepted and kept as written: another `d`
+/// congruent modulo `lambda(n)` (`d + lambda(n)`, which the inverse modulo
+/// `phi(n)` is when `gcd(p - 1, q - 1) > 2` and half the time otherwise;
+/// `dP` and `dQ` are unchanged, as `p - 1` and `q - 1` divide `lambda(n)`),
+/// and the primes in the other order (with the CRT parts of that order).
+#[test]
+fn other_writers() {
+    let one = BigUint::from_u64(1);
+    let k = parts(&OPENSSL_3_5_9);
+    let p1 = k.p.sub_vartime_opt(&one).unwrap();
+    let q1 = k.q.sub_vartime_opt(&one).unwrap();
+    let lambda = p1
+        .mul_vartime(&q1)
+        .div_rem_vartime(&p1.gcd_vartime(&q1))
+        .unwrap()
+        .0;
+    let d = k.d.add_vartime(&lambda);
+    let larger = RsaParts {
+        d: d.clone(),
+        ..parts(&OPENSSL_3_5_9)
+    };
+    assert_eq!(*RsaKeyPair::from_parts(larger).unwrap().d(), d);
+    let k = parts(&OPENSSL_3_5_9);
+    let swapped = RsaParts {
+        qinv: k.p.inverse_mod_vartime_opt(&k.q).unwrap(),
+        p: k.q.clone(),
+        q: k.p.clone(),
+        dp: k.dq.clone(),
+        dq: k.dp.clone(),
+        ..parts(&OPENSSL_3_5_9)
+    };
+    let read = RsaKeyPair::from_parts(swapped).unwrap();
+    assert!(read.p() < read.q());
+}
+
+/// Each check, by one part broken, with OpenSSL's reason string.
+#[test]
+fn checks() {
+    let one = BigUint::from_u64(1);
+    let k = || parts(&OPENSSL_4_1_0);
+    let bump = |v: &BigUint| v.add_vartime(&one);
+    let cases: [(RsaParts, RsaKeyCheck, &str); 9] = [
+        (
+            RsaParts {
+                e: one.clone(),
+                ..k()
+            },
+            RsaKeyCheck::BadE,
+            "bad e value",
+        ),
+        (
+            RsaParts {
+                e: BigUint::from_u64(65_536),
+                ..k()
+            },
+            RsaKeyCheck::BadE,
+            "bad e value",
+        ),
+        (
+            RsaParts {
+                p: one.clone(),
+                ..k()
+            },
+            RsaKeyCheck::PNotPrime,
+            "p not prime",
+        ),
+        (
+            RsaParts {
+                q: BigUint::zero(),
+                ..k()
+            },
+            RsaKeyCheck::QNotPrime,
+            "q not prime",
+        ),
+        (
+            RsaParts {
+                n: bump(&k().n),
+                ..k()
+            },
+            RsaKeyCheck::NDoesNotEqualPq,
+            "n does not equal p q",
+        ),
+        (
+            RsaParts {
+                d: bump(&k().d),
+                ..k()
+            },
+            RsaKeyCheck::DeNotCongruentTo1,
+            "d e not congruent to 1",
+        ),
+        (
+            RsaParts {
+                dp: bump(&k().dp),
+                ..k()
+            },
+            RsaKeyCheck::Dmp1NotCongruentToD,
+            "dmp1 not congruent to d",
+        ),
+        (
+            RsaParts {
+                dq: bump(&k().dq),
+                ..k()
+            },
+            RsaKeyCheck::Dmq1NotCongruentToD,
+            "dmq1 not congruent to d",
+        ),
+        // An inverse plus p: right modulo p, but not reduced.
+        (
+            RsaParts {
+                qinv: k().qinv.add_vartime(&k().p),
+                ..k()
+            },
+            RsaKeyCheck::IqmpNotInverseOfQ,
+            "iqmp not inverse of q",
+        ),
+    ];
+    for (broken, check, message) in cases {
+        assert_eq!(RsaKeyPair::from_parts(broken), Err(check));
+        assert_eq!(check.to_string(), message);
+    }
 }
 
 proptest! {
