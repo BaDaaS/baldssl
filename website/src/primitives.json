@@ -130,8 +130,8 @@
     {
       "id": "bignum",
       "name": "Arbitrary-precision integers",
-      "purpose": "Integers of thousands of bits and modular arithmetic on them (Montgomery multiplication, exponentiation), constant time for secrets: the base of RSA, DSA and Diffie-Hellman.",
-      "status": "planned",
+      "purpose": "Integers of thousands of bits and modular arithmetic on them (Montgomery multiplication, exponentiation), constant time for secrets: the base of RSA, DSA and Diffie-Hellman. The natural-number type with its ring arithmetic, shifts and encoding is in the library; division and Montgomery arithmetic are next.",
+      "status": "in-progress",
       "link": ""
     },
     {

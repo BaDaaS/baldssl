@@ -169,7 +169,7 @@
     "more-curves": [35],
     "sha-crypt": [43],
     "tls13": [44],
-    "bignum": [160],
+    "bignum": [160, 320, 321, 322, 323],
     "primes": [161],
     "rsa-crypt": [162],
     "dsa": [163],

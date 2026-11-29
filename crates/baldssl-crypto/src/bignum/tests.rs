@@ -1,0 +1,156 @@
+//! `BigUint` against `u128` on small values, and its laws on large ones.
+
+use proptest::prelude::*;
+
+use super::BigUint;
+
+fn n(v: u128) -> BigUint {
+    BigUint::from(v)
+}
+
+/// A natural of up to `limbs` random limbs, given as big-endian bytes.
+fn natural(limbs: usize) -> impl Strategy<Value = BigUint> {
+    prop::collection::vec(any::<u8>(), 0..=8 * limbs)
+        .prop_map(|b| BigUint::from_be_bytes(&b))
+}
+
+/// The edge values: zero, one, a limb of ones, and carries across every
+/// limb (`2^(64 k) - 1` plus one is `2^(64 k)`).
+#[test]
+fn edges() {
+    assert!(BigUint::zero().is_zero());
+    assert_eq!(BigUint::zero().bits(), 0);
+    assert_eq!(BigUint::zero().to_be_bytes(), Vec::<u8>::new());
+    assert_eq!(BigUint::from_u64(1).bits(), 1);
+    for k in 1..6 {
+        let ones = BigUint::from_be_bytes(&vec![0xff; 8 * k]);
+        let carried = ones.add_vartime(&BigUint::from_u64(1));
+        let mut expected = vec![1u8];
+        expected.extend(vec![0u8; 8 * k]);
+        assert_eq!(carried.to_be_bytes(), expected, "{k} limbs");
+        assert_eq!(carried.bits(), 64 * k + 1);
+        assert_eq!(carried.sub_vartime_opt(&BigUint::from_u64(1)), Some(ones));
+    }
+    // (2^k - 1)^2 = 2^(2k) - 2^(k + 1) + 1, for k not a multiple of 64:
+    // a product whose carries run through every limb.
+    let one = BigUint::from_u64(1);
+    for k in [197, 521, 1023] {
+        let m = one.shl_vartime(k).sub_vartime_opt(&one).unwrap();
+        let square = m.mul_vartime(&m);
+        let expected = one
+            .shl_vartime(2 * k)
+            .sub_vartime_opt(&one.shl_vartime(k + 1))
+            .unwrap()
+            .add_vartime(&one);
+        assert_eq!(square, expected, "k = {k}");
+    }
+    // A leading zero byte is not part of the number.
+    assert_eq!(BigUint::from_be_bytes(&[0, 0, 1, 2]).to_be_bytes(), [1, 2]);
+    assert_eq!(BigUint::from_be_bytes(&[0; 20]), BigUint::zero());
+    assert_eq!(
+        BigUint::from_u64(0x0102).to_be_bytes_padded_opt(4),
+        Some(vec![0, 0, 1, 2])
+    );
+    assert_eq!(BigUint::from_u64(0x0102).to_be_bytes_padded_opt(1), None);
+    assert_eq!(
+        BigUint::from_u64(1).sub_vartime_opt(&BigUint::from_u64(2)),
+        None
+    );
+    assert_eq!(
+        format!("{:?}", BigUint::from_u64(0x1234)),
+        "BigUint(13 bits)",
+        "Debug shows the length only"
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// Against `u128`: every operation, on values whose results fit.
+    #[test]
+    fn against_u128(a in any::<u64>(), b in any::<u64>(), s in 0usize..64) {
+        let (a, b) = (u128::from(a), u128::from(b));
+        prop_assert_eq!(n(a).add_vartime(&n(b)).to_u128_opt(), Some(a + b));
+        prop_assert_eq!(n(a).mul_vartime(&n(b)).to_u128_opt(), Some(a * b));
+        prop_assert_eq!(
+            n(a).sub_vartime_opt(&n(b)).and_then(|d| d.to_u128_opt()),
+            a.checked_sub(b)
+        );
+        prop_assert_eq!(n(a).cmp(&n(b)), a.cmp(&b));
+        prop_assert_eq!(n(a).shl_vartime(s).to_u128_opt(), Some(a << s));
+        prop_assert_eq!(n(a << 64 | b).shr_vartime(s).to_u128_opt(), Some((a << 64 | b) >> s));
+        prop_assert_eq!(n(a).bits(), usize::try_from(128 - a.leading_zeros()).unwrap());
+        for i in 0..128 {
+            prop_assert_eq!(n(a).bit_vartime(i), (a >> i) & 1 == 1);
+        }
+    }
+
+    /// The commutative semiring laws, on numbers of several limbs.
+    #[test]
+    fn semiring(a in natural(5), b in natural(5), c in natural(5)) {
+        let zero = BigUint::zero();
+        let one = BigUint::from_u64(1);
+        prop_assert_eq!(a.add_vartime(&b), b.add_vartime(&a));
+        prop_assert_eq!(a.mul_vartime(&b), b.mul_vartime(&a));
+        prop_assert_eq!(
+            a.add_vartime(&b).add_vartime(&c),
+            a.add_vartime(&b.add_vartime(&c))
+        );
+        prop_assert_eq!(
+            a.mul_vartime(&b).mul_vartime(&c),
+            a.mul_vartime(&b.mul_vartime(&c))
+        );
+        prop_assert_eq!(
+            a.mul_vartime(&b.add_vartime(&c)),
+            a.mul_vartime(&b).add_vartime(&a.mul_vartime(&c))
+        );
+        prop_assert_eq!(&a.add_vartime(&zero), &a);
+        prop_assert_eq!(&a.mul_vartime(&one), &a);
+        prop_assert_eq!(a.mul_vartime(&zero), zero);
+    }
+
+    /// Subtraction inverts addition, and is refused below zero; the order
+    /// agrees with it.
+    #[test]
+    fn subtraction(a in natural(5), b in natural(5)) {
+        let sum = a.add_vartime(&b);
+        prop_assert_eq!(sum.sub_vartime_opt(&b), Some(a.clone()));
+        prop_assert_eq!(sum.sub_vartime_opt(&a), Some(b.clone()));
+        match a.sub_vartime_opt(&b) {
+            Some(d) => {
+                prop_assert!(a >= b);
+                prop_assert_eq!(d.add_vartime(&b), a);
+            }
+            None => prop_assert!(a < b),
+        }
+    }
+
+    /// Shifts are multiplication and floor division by powers of two.
+    #[test]
+    fn shifts(a in natural(4), s in 0usize..200) {
+        let power = BigUint::from_u64(1).shl_vartime(s);
+        prop_assert_eq!(power.bits(), s + 1);
+        prop_assert_eq!(a.shl_vartime(s), a.mul_vartime(&power));
+        prop_assert_eq!(a.shl_vartime(s).shr_vartime(s), a.clone());
+        // a >> s is the floor: (a >> s) 2^s <= a < ((a >> s) + 1) 2^s.
+        let q = a.shr_vartime(s);
+        prop_assert!(q.mul_vartime(&power) <= a);
+        prop_assert!(q.add_vartime(&BigUint::from_u64(1)).mul_vartime(&power) > a);
+    }
+
+    /// The encoding is canonical and round-trips: the minimal bytes give
+    /// the number back, have no leading zero, and are `byte_len` long;
+    /// padding to a length and decoding agree.
+    #[test]
+    fn encoding(bytes in prop::collection::vec(any::<u8>(), 0..80), pad in 0usize..10) {
+        let a = BigUint::from_be_bytes(&bytes);
+        let minimal = a.to_be_bytes();
+        prop_assert_eq!(minimal.first().copied().unwrap_or(1) != 0, true);
+        prop_assert_eq!(minimal.len(), a.byte_len());
+        prop_assert_eq!(BigUint::from_be_bytes(&minimal), a.clone());
+        let padded = a.to_be_bytes_padded_opt(minimal.len() + pad).unwrap();
+        prop_assert_eq!(BigUint::from_be_bytes(&padded), a.clone());
+        let first = bytes.iter().position(|&b| b != 0).unwrap_or(bytes.len());
+        prop_assert_eq!(&minimal[..], &bytes[first..]);
+    }
+}
