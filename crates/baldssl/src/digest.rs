@@ -8,16 +8,9 @@ use baldssl_crypto::hash::{Algorithm, XofAlgorithm};
 /// share (`openssl list -digest-algorithms`, "Provided", from
 /// `PROV_NAMES_*` in `providers/implementations/include/prov/names.h`),
 /// and MD4, of the legacy provider.
-const UNIMPLEMENTED_DIGESTS: [&[&str]; 12] = [
+const UNIMPLEMENTED_DIGESTS: [&[&str]; 11] = [
     &["MD4"],
     &["SM3", "1.2.156.10197.1.401"],
-    &[
-        "RIPEMD-160",
-        "RIPEMD160",
-        "RIPEMD",
-        "RMD160",
-        "1.3.36.3.2.1",
-    ],
     &["BLAKE2S-256", "BLAKE2s256", "1.3.6.1.4.1.1722.12.2.2.8"],
     &["BLAKE2B-512", "BLAKE2b512", "1.3.6.1.4.1.1722.12.2.1.16"],
     &["MD5-SHA1"],
@@ -113,7 +106,7 @@ mod tests {
             Some(DigestName::Unimplemented)
         );
         assert_eq!(
-            DigestName::from_option_opt("ripemd160"),
+            DigestName::from_option_opt("sm3"),
             Some(DigestName::Unimplemented)
         );
         assert_eq!(
@@ -158,8 +151,11 @@ mod tests {
                 DigestName::Implemented(Algorithm::Sha512_256),
             ),
             ("shake-128", DigestName::Xof(XofAlgorithm::Shake128)),
-            ("rmd160", DigestName::Unimplemented),
-            ("1.3.36.3.2.1", DigestName::Unimplemented),
+            ("rmd160", DigestName::Implemented(Algorithm::Ripemd160)),
+            (
+                "1.3.36.3.2.1",
+                DigestName::Implemented(Algorithm::Ripemd160),
+            ),
             ("blake2b-512", DigestName::Unimplemented),
         ] {
             assert_eq!(

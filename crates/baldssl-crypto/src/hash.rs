@@ -25,12 +25,14 @@ const PADDING_START: u8 = 0x80;
 mod cavp;
 pub(crate) mod keccak;
 mod md5;
+mod ripemd160;
 mod sha1;
 mod sha256;
 mod sha3;
 mod sha512;
 
 pub use md5::Md5;
+pub use ripemd160::Ripemd160;
 pub use sha1::Sha1;
 pub use sha3::{
     Bits224, Bits256, Bits384, Bits512, Capacity256, Capacity512, Sha3,
@@ -109,11 +111,13 @@ pub enum Algorithm {
     Sha3_384,
     /// SHA3-512
     Sha3_512,
+    /// RIPEMD-160
+    Ripemd160,
 }
 
 impl Algorithm {
     /// Every supported algorithm.
-    pub const ALL: [Algorithm; 12] = [
+    pub const ALL: [Algorithm; 13] = [
         Algorithm::Md5,
         Algorithm::Sha1,
         Algorithm::Sha224,
@@ -126,6 +130,7 @@ impl Algorithm {
         Algorithm::Sha3_256,
         Algorithm::Sha3_384,
         Algorithm::Sha3_512,
+        Algorithm::Ripemd160,
     ];
 
     /// The lower-case name OpenSSL accepts as `-<name>`.
@@ -144,6 +149,9 @@ impl Algorithm {
             Algorithm::Sha3_256 => "sha3-256",
             Algorithm::Sha3_384 => "sha3-384",
             Algorithm::Sha3_512 => "sha3-512",
+            // The shortcut command OpenSSL lists (`openssl list
+            // -digest-commands`); `-ripemd160` is one of its names.
+            Algorithm::Ripemd160 => "rmd160",
         }
     }
 
@@ -185,6 +193,13 @@ impl Algorithm {
             Algorithm::Sha3_256 => &["SHA3-256", "2.16.840.1.101.3.4.2.8"],
             Algorithm::Sha3_384 => &["SHA3-384", "2.16.840.1.101.3.4.2.9"],
             Algorithm::Sha3_512 => &["SHA3-512", "2.16.840.1.101.3.4.2.10"],
+            Algorithm::Ripemd160 => &[
+                "RIPEMD-160",
+                "RIPEMD160",
+                "RIPEMD",
+                "RMD160",
+                "1.3.36.3.2.1",
+            ],
         }
     }
 
@@ -232,6 +247,7 @@ impl Algorithm {
             Algorithm::Sha3_256 => computation.run::<Sha3_256>(),
             Algorithm::Sha3_384 => computation.run::<Sha3_384>(),
             Algorithm::Sha3_512 => computation.run::<Sha3_512>(),
+            Algorithm::Ripemd160 => computation.run::<Ripemd160>(),
         }
     }
 
@@ -405,7 +421,8 @@ mod tests {
                 "SHA3-224",
                 "SHA3-256",
                 "SHA3-384",
-                "SHA3-512"
+                "SHA3-512",
+                "RIPEMD-160"
             ]
         );
     }
@@ -585,7 +602,7 @@ mod tests {
         for alg in Algorithm::ALL {
             let len = match alg {
                 Algorithm::Md5 => 16,
-                Algorithm::Sha1 => 20,
+                Algorithm::Sha1 | Algorithm::Ripemd160 => 20,
                 Algorithm::Sha224
                 | Algorithm::Sha512_224
                 | Algorithm::Sha3_224 => 28,
@@ -624,6 +641,7 @@ mod tests {
             Algorithm::Sha3_256 => stream::<Sha3_256>(data, chunk),
             Algorithm::Sha3_384 => stream::<Sha3_384>(data, chunk),
             Algorithm::Sha3_512 => stream::<Sha3_512>(data, chunk),
+            Algorithm::Ripemd160 => stream::<Ripemd160>(data, chunk),
         }
     }
 
