@@ -95,7 +95,7 @@
     {
       "id": "rsa-keygen",
       "name": "RSA key generation",
-      "purpose": "Probable primes as in FIPS 186-5, for `genpkey -algorithm RSA`. The key pair as OpenSSL derives it (d modulo lambda(n), p > q, the CRT parts, the pairwise test) is in the library; PKCS#8 and the command are next.",
+      "purpose": "Probable primes as in FIPS 186-5, for `genpkey -algorithm RSA`. The key pair as OpenSSL derives it (d modulo lambda(n), p > q, the CRT parts, the pairwise test), its PKCS#8 and PKCS#1 encodings and its pkey -text are in the library; the command is next.",
       "status": "in-progress",
       "link": ""
     },
