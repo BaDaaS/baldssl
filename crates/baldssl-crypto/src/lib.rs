@@ -14,7 +14,7 @@
 //! 3. [`instances`], the curves as data: P-256, P-384, P-521 and
 //!    edwards25519.
 //! 4. The primitives built on them: [`signature`] (EdDSA and ECDSA),
-//!    [`agreement`] (X25519, [RFC 7748][rfc7748]),
+//!    [`agreement`] (X25519 and X448, [RFC 7748][rfc7748]),
 //!    [`keys`] (key pairs whose public part is derived from the secret),
 //!    [`hash`] (SHA-1, SHA-2, [FIPS 180-4][fips180]), [`mac`] (HMAC, [RFC
 //!    2104][rfc2104]) and [`drbg`] (HMAC_DRBG, [NIST SP

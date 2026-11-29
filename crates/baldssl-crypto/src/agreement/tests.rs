@@ -1,12 +1,12 @@
-//! X25519 against [RFC 7748]: the vectors of sections 5.2 and 6.1, and its
-//! laws as properties.
+//! X25519 and X448 against [RFC 7748]: the vectors of sections 5.2, 6.1
+//! and 6.2, and their laws as properties.
 //!
 //! [RFC 7748]: https://www.rfc-editor.org/rfc/rfc7748
 
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
-use super::{MontgomeryKeyPair, X25519, x_opt};
+use super::{MontgomeryKeyPair, X448, X25519, x_opt};
 
 /// `X25519(k, u)`, hexadecimal in.
 fn x(k: &str, u: &str) -> Vec<u8> {
@@ -154,6 +154,174 @@ fn p_le() -> [u8; 32] {
     p
 }
 
+/// `X448(k, u)`, hexadecimal in.
+fn x448(k: &str, u: &str) -> Vec<u8> {
+    x_opt::<X448>(&hex(k), &hex(u)).unwrap().expose().to_vec()
+}
+
+/// The two X448 vectors of section 5.2.
+#[test]
+fn rfc7748_x448_vectors() {
+    assert_eq!(
+        x448(
+            concat!(
+                "3d262fddf9ec8e88495266fea19a34d28882acef045104d0d1aae121",
+                "700a779c984c24f8cdd78fbff44943eba368f54b29259a4f1c600ad3",
+            ),
+            concat!(
+                "06fce640fa3487bfda5f6cf2d5263f8aad88334cbd07437f020f08f9",
+                "814dc031ddbdc38c19c6da2583fa5429db94ada18aa7a7fb4ef8a086",
+            ),
+        ),
+        hex(concat!(
+            "ce3e4ff95a60dc6697da1db1d85e6afbdf79b50a2412d7546d5f239f",
+            "e14fbaadeb445fc66a01b0779d98223961111e21766282f73dd96b6f",
+        ))
+    );
+    assert_eq!(
+        x448(
+            concat!(
+                "203d494428b8399352665ddca42f9de8fef600908e0d461cb021f8c5",
+                "38345dd77c3e4806e25f46d3315c44e0a5b4371282dd2c8d5be3095f",
+            ),
+            concat!(
+                "0fbcc2f993cd56d3305b0b7d9e55d4c1a8fb5dbb52f8e9a1e9b6201b",
+                "165d015894e56c4d3570bee52fe205e28a78b91cdfbde71ce8d157db",
+            ),
+        ),
+        hex(concat!(
+            "884a02576239ff7a2f2f63b2db6a9ff37047ac13568e1e30fe63c4a7",
+            "ad1b3ee3a5700df34321d62077e63633c575c1c954514e99da7c179d",
+        ))
+    );
+}
+
+/// The iterated X448 vectors of section 5.2, from `k = u = 5`, after 1
+/// and 1,000 steps (the 1,000,000-step vector is left out).
+#[test]
+fn rfc7748_x448_iterated() {
+    let mut k = vec![0u8; 56];
+    k[0] = 5;
+    let mut u = k.clone();
+    for step in 1..=1000 {
+        let next = x_opt::<X448>(&k, &u).unwrap().expose().to_vec();
+        u = core::mem::replace(&mut k, next);
+        if step == 1 {
+            assert_eq!(
+                k,
+                hex(concat!(
+                    "3f482c8a9f19b01e6c46ee9711d9dc14fd4bf67af30765c2ae2b846a",
+                    "4d23a8cd0db897086239492caf350b51f833868b9bc2b3bca9cf4113",
+                ))
+            );
+        }
+    }
+    assert_eq!(
+        k,
+        hex(concat!(
+            "aa3b4749d55b9daf1e5b00288826c467274ce3ebbdd5c17b975e09d4",
+            "af6c67cf10d087202db88286e2b79fceea3ec353ef54faa26e219f38",
+        ))
+    );
+}
+
+/// The X448 Diffie-Hellman example of section 6.2.
+#[test]
+fn rfc7748_x448_diffie_hellman() {
+    let alice = MontgomeryKeyPair::<X448>::from_secret_opt(&hex(concat!(
+        "9a8f4925d1519f5775cf46b04b5800d4ee9ee8bae8bc5565d498c28d",
+        "d9c9baf574a9419744897391006382a6f127ab1d9ac2d8c0a598726b",
+    )))
+    .unwrap();
+    let bob = MontgomeryKeyPair::<X448>::from_secret_opt(&hex(concat!(
+        "1c306a7ac2a0e2e0990b294470cba339e6453772b075811d8fad0d1d",
+        "6927c120bb5ee8972b0d3e21374c9c921b09d1b0366f10b65173992d",
+    )))
+    .unwrap();
+    assert_eq!(
+        alice.public(),
+        hex(concat!(
+            "9b08f7cc31b7e3e67d22d5aea121074a273bd2b83de09c63faa73d2c",
+            "22c5d9bbc836647241d953d40c5b12da88120d53177f80e532c41fa0",
+        ))
+    );
+    assert_eq!(
+        bob.public(),
+        hex(concat!(
+            "3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b430",
+            "27d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609",
+        ))
+    );
+    let shared = hex(concat!(
+        "07fff4181ac6cc95ec1c16a94a0f74d12da232ce40a77552281d282b",
+        "b60c0b56fd2464c335543936521c24403085d59a449a5037514a879d",
+    ));
+    assert_eq!(alice.agree_opt(bob.public()).unwrap().expose(), shared);
+    assert_eq!(bob.agree_opt(alice.public()).unwrap().expose(), shared);
+}
+
+/// An X448 key agreement OpenSSL 3.5.9 made (`genpkey -algorithm X448`
+/// twice, `pkeyutl -derive` both ways, which agreed).
+#[test]
+fn openssl_x448_agreement() {
+    let a = MontgomeryKeyPair::<X448>::from_secret_opt(&hex(concat!(
+        "045ae545d1bf3813d68df7264de1d8dd474cad9a49b0ec41c9e80ecf",
+        "fb208066757638e34e6d6bb2f1d14cbec6148793c6ae732a1ff27091",
+    )))
+    .unwrap();
+    let b = MontgomeryKeyPair::<X448>::from_secret_opt(&hex(concat!(
+        "006ab3f6e84ea120c76b0cf7b78d50fa0dd49944dc1873210f6b7655",
+        "f5138fe67f70ae0523f7dea8754df991ebf5aa92791d7d1088cc1dfd",
+    )))
+    .unwrap();
+    assert_eq!(
+        a.public(),
+        hex(concat!(
+            "bb7612999120121820d530c7b4ba8b1972421999ee86607823d2c157",
+            "f6ba1fc821ae16b576b6772b8eca376ed7d331df70b2c1477098b7f8",
+        ))
+    );
+    assert_eq!(
+        b.public(),
+        hex(concat!(
+            "b10732a3bccbc66a173c54a1b665b1ac855ae056998454949550432e",
+            "f9ee5e092ebd3189a777ff5b8555b4271d6cd96d14e8ed6376ddd23a",
+        ))
+    );
+    let shared = hex(concat!(
+        "4eb8df935b06f18659c444430fde1dac8d429ae8fa7591d6152d7d54",
+        "9c15888436c4b8f1cb8cacef3d027bd3387f21cc0f2112f40cd0816e",
+    ));
+    assert_eq!(a.agree_opt(b.public()).unwrap().expose(), shared);
+    assert_eq!(b.agree_opt(a.public()).unwrap().expose(), shared);
+}
+
+/// X448's small-order peers, `u = 0` and `u = 1`: the clamped scalar is a
+/// multiple of the cofactor 4, so the secret is all zeros and refused.
+#[test]
+fn x448_small_order_peers() {
+    let pair = MontgomeryKeyPair::<X448>::from_secret_opt(&[0x42; 56]).unwrap();
+    for u in [0u8, 1] {
+        let mut peer = [0u8; 56];
+        peer[0] = u;
+        assert_eq!(xb448(&[0x42; 56], &peer), [0; 56]);
+        assert!(pair.agree_opt(&peer).is_none(), "u = {u}");
+    }
+}
+
+/// `X448(k, u)` as owned bytes.
+fn xb448(k: &[u8], u: &[u8]) -> Vec<u8> {
+    x_opt::<X448>(k, u).unwrap().expose().to_vec()
+}
+
+/// `p = 2^448 - 2^224 - 1`, little-endian: 28 bytes of `ff`, then `fe`
+/// and 27 more of `ff`.
+fn p448_le() -> [u8; 56] {
+    let mut p = [0xff; 56];
+    p[28] = 0xfe;
+    p
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(24))]
 
@@ -206,5 +374,54 @@ proptest! {
             xb(&k, &u),
             xb(&k, &plus_p)
         );
+    }
+
+    /// X448's Diffie-Hellman commutes.
+    #[test]
+    fn x448_diffie_hellman_commutes(
+        a in prop::collection::vec(any::<u8>(), 56),
+        b in prop::collection::vec(any::<u8>(), 56),
+    ) {
+        let alice = MontgomeryKeyPair::<X448>::from_secret_opt(&a).unwrap();
+        let bob = MontgomeryKeyPair::<X448>::from_secret_opt(&b).unwrap();
+        let ab = alice.agree_opt(bob.public()).unwrap();
+        let ba = bob.agree_opt(alice.public()).unwrap();
+        prop_assert_eq!(ab.expose(), ba.expose());
+    }
+
+    /// X448's clamping: the two low bits of the first byte and the top bit
+    /// of the last do not change the result.
+    #[test]
+    fn x448_clamping(
+        k in prop::collection::vec(any::<u8>(), 56),
+        u in prop::collection::vec(any::<u8>(), 56),
+        low in 0u8..4,
+        top in any::<bool>(),
+    ) {
+        let mut other = k.clone();
+        other[0] = (other[0] & 0xfc) | low;
+        other[55] = (other[55] & 0x7f) | if top { 0x80 } else { 0 };
+        prop_assert_eq!(xb448(&k, &u), xb448(&other, &u));
+    }
+
+    /// X448's non-canonical u-coordinates are reduced: `u + p` acts as `u`,
+    /// for a small `u` (p's low byte is 0xff, so `u + p` for `u` in 1..=255
+    /// carries into byte 28, the `fe`, which becomes `ff` and stops).
+    #[test]
+    fn x448_non_canonical_reduced(
+        k in prop::collection::vec(any::<u8>(), 56),
+        small in 0u8..=255,
+    ) {
+        let mut u = [0u8; 56];
+        u[0] = small;
+        let mut plus_p = p448_le();
+        if small > 0 {
+            plus_p[0] = small - 1;
+            for byte in &mut plus_p[1..28] {
+                *byte = 0;
+            }
+            plus_p[28] = 0xff;
+        }
+        prop_assert_eq!(xb448(&k, &u), xb448(&k, &plus_p));
     }
 }
