@@ -551,6 +551,7 @@ impl Drop for BigUint {
 }
 
 pub mod modular;
+pub mod prime;
 
 #[cfg(test)]
 mod tests;
