@@ -265,3 +265,45 @@ proptest! {
         prop_assert_eq!(BigUint::from(&back), a);
     }
 }
+
+/// Euclid's edges: `gcd(a, 0) = a`, coprime and non-coprime inverses, and
+/// the inverse modulo 1 and 0.
+#[test]
+fn gcd_and_inverse_edges() {
+    let n = BigUint::from_u64;
+    assert_eq!(n(0).gcd_vartime(&n(0)), n(0));
+    assert_eq!(n(12).gcd_vartime(&n(0)), n(12));
+    assert_eq!(n(0).gcd_vartime(&n(12)), n(12));
+    assert_eq!(n(12).gcd_vartime(&n(18)), n(6));
+    assert_eq!(n(3).inverse_mod_vartime_opt(&n(7)), Some(n(5)));
+    assert_eq!(n(6).inverse_mod_vartime_opt(&n(9)), None);
+    assert_eq!(n(5).inverse_mod_vartime_opt(&n(1)), Some(n(0)));
+    assert_eq!(n(5).inverse_mod_vartime_opt(&n(0)), None);
+    assert_eq!(n(0).inverse_mod_vartime_opt(&n(7)), None);
+}
+
+proptest! {
+    /// The gcd divides both and is the largest such: `a / g` and `b / g`
+    /// are coprime. An inverse exists exactly when the gcd is 1, and is
+    /// one.
+    #[test]
+    fn gcd_and_inverse(a in natural(6), b in natural(6)) {
+        let g = a.gcd_vartime(&b);
+        prop_assert_eq!(g.clone(), b.gcd_vartime(&a));
+        if !g.is_zero() {
+            let (qa, ra) = a.div_rem_vartime(&g).unwrap();
+            let (qb, rb) = b.div_rem_vartime(&g).unwrap();
+            prop_assert!(ra.is_zero() && rb.is_zero());
+            prop_assert_eq!(qa.gcd_vartime(&qb), BigUint::from_u64(1));
+        }
+        let one = BigUint::from_u64(1);
+        match a.inverse_mod_vartime_opt(&b) {
+            Some(x) => {
+                prop_assert!(g == one || b == one);
+                prop_assert!(x < b);
+                prop_assert_eq!(a.mul_vartime(&x).rem_vartime_opt(&b), one.rem_vartime_opt(&b));
+            }
+            None => prop_assert!(b.is_zero() || (g != one && b != one)),
+        }
+    }
+}

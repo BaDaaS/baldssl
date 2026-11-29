@@ -388,31 +388,76 @@ where
     }
 }
 
-/// A random number of `bits >= 2` bits as `BN_priv_rand_ex(rnd, bits,
-/// BN_RAND_TOP_TWO, BN_RAND_BOTTOM_ODD)` makes it (`bnrand`,
-/// `crypto/bn/bn_rand.c`): `bits.div_ceil(8)` random bytes, big-endian, the
-/// bits above `bits` cleared, the top two and the bottom bit set.
-fn random_odd<F, E>(bits: usize, fill: &mut F) -> Result<BigUint, E>
+/// The top bits `bnrand` sets (`BN_RAND_TOP_*`, `crypto/bn/bn_rand.c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Top {
+    /// None (`BN_RAND_TOP_ANY`): a number below `2^bits`.
+    Any,
+    /// The top one (`BN_RAND_TOP_ONE`): exactly `bits` bits.
+    One,
+    /// The top two (`BN_RAND_TOP_TWO`): a product of two such numbers has
+    /// exactly twice the bits.
+    Two,
+}
+
+/// The bottom bit `bnrand` sets (`BN_RAND_BOTTOM_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Bottom {
+    /// None (`BN_RAND_BOTTOM_ANY`).
+    Any,
+    /// It (`BN_RAND_BOTTOM_ODD`): an odd number.
+    Odd,
+}
+
+/// A random number of `bits` bits as `bnrand` makes it
+/// (`crypto/bn/bn_rand.c`): `bits.div_ceil(8)` random bytes, big-endian, the
+/// bits above `bits` cleared, then the `top` and `bottom` bits set. Zero
+/// bits give zero; callers ask [`Top::Two`] only of at least 2 bits and
+/// [`Top::One`] of at least 1, which `bnrand` requires.
+pub(crate) fn bnrand<F, E>(
+    bits: usize,
+    top: Top,
+    bottom: Bottom,
+    fill: &mut F,
+) -> Result<BigUint, E>
 where
     F: FnMut(&mut [u8]) -> Result<(), E>,
 {
+    let Some(bit) = bits.checked_sub(1).map(|b| b % 8) else {
+        return Ok(BigUint::zero());
+    };
     let mut buf = vec![0u8; bits.div_ceil(8)];
     fill(&mut buf)?;
-    let bit = (bits - 1) % 8;
-    if bit == 0 {
-        // The top two bits straddle the first two bytes.
-        if let [first, second, ..] = buf.as_mut_slice() {
-            *first = 1;
-            *second |= 0x80;
+    match top {
+        Top::Any => {}
+        Top::One => {
+            if let Some(first) = buf.first_mut() {
+                *first |= 1 << bit;
+            }
         }
-    } else if let Some(first) = buf.first_mut() {
-        *first |= 3 << (bit - 1);
+        Top::Two if bit == 0 => {
+            // The top two bits straddle the first two bytes.
+            if let [first, second, ..] = buf.as_mut_slice() {
+                *first = 1;
+                *second |= 0x80;
+            }
+        }
+        Top::Two => {
+            if let Some(first) = buf.first_mut() {
+                *first |= 3 << (bit - 1);
+            }
+        }
     }
     if let Some(first) = buf.first_mut() {
         *first &= u8::MAX >> (7 - bit);
     }
-    if let Some(last) = buf.last_mut() {
-        *last |= 1;
+    match bottom {
+        Bottom::Any => {}
+        Bottom::Odd => {
+            if let Some(last) = buf.last_mut() {
+                *last |= 1;
+            }
+        }
     }
     let n = BigUint::from_be_bytes(&buf);
     buf.fill(0);
@@ -436,7 +481,7 @@ where
     let max_delta = u64::MAX - primes.last().map_or(0, |&p| u64::from(p));
     let step = sieve_step(kind);
     'again: loop {
-        let mut n = random_odd(bits, fill)?;
+        let mut n = bnrand(bits, Top::Two, Bottom::Odd, fill)?;
         // `BN_set_bit(rnd, 1)` for a safe prime: setting a clear bit 1 adds
         // 2, without a carry.
         if kind == PrimeKind::Safe && !n.bit_vartime(1) {
@@ -490,6 +535,8 @@ where
         }
     }
 }
+
+pub mod fips186;
 
 #[cfg(test)]
 mod tests;
