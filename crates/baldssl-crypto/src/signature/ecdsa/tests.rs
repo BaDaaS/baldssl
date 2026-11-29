@@ -26,7 +26,7 @@ use crate::{
     drbg::DrbgHash,
     hash::{
         Algorithm, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384,
-        Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256,
+        Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, Sm3,
         WithHash,
     },
     instances::{P256, P384, P521},
@@ -866,6 +866,7 @@ where
         Algorithm::Ripemd160 => {
             Ecdsa::<C, Ripemd160>::sign_encoded(&pair, message)
         }
+        Algorithm::Sm3 => Ecdsa::<C, Sm3>::sign_encoded(&pair, message),
     };
     for hash in Algorithm::ALL {
         let typed = typed(hash);
