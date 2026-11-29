@@ -6,7 +6,11 @@ use proptest::prelude::*;
 use super::{
     Modulus, ModulusError, ModulusMismatch, ResidueCt, ResidueVartime,
 };
-use crate::{bignum::BigUint, ct::CtEq};
+use crate::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
+    bignum::BigUint,
+    ct::CtEq,
+};
 
 /// The 2048-bit MODP prime of [RFC 3526, section 3][rfc3526-3],
 /// `2^2048 - 2^1984 - 1 + 2^64 (floor(2^1918 pi) + 124476)`, as the RFC
@@ -190,12 +194,12 @@ proptest! {
     fn isomorphism(n in odd_modulus(6), a in natural(8), b in natural(8)) {
         let m = Modulus::new(&n).unwrap();
         let (x, y) = (m.residue_vartime(&a), m.residue_vartime(&b));
-        prop_assert_eq!(x.to_biguint_vartime(), a.rem_vartime(&n).unwrap());
-        prop_assert_eq!(x.mul_ct(&y).unwrap().to_biguint_vartime(), a.mul_vartime(&b).rem_vartime(&n).unwrap());
-        prop_assert_eq!(x.add_ct(&y).unwrap().to_biguint_vartime(), a.add_vartime(&b).rem_vartime(&n).unwrap());
+        prop_assert_eq!(x.to_biguint_vartime(), a.rem_vartime_opt(&n).unwrap());
+        prop_assert_eq!(x.mul_ct(&y).unwrap().to_biguint_vartime(), a.mul_vartime(&b).rem_vartime_opt(&n).unwrap());
+        prop_assert_eq!(x.add_ct(&y).unwrap().to_biguint_vartime(), a.add_vartime(&b).rem_vartime_opt(&n).unwrap());
         // a - b = a + (n - b mod n), in the naturals.
-        let neg_b = n.sub_vartime_opt(&b.rem_vartime(&n).unwrap()).unwrap();
-        prop_assert_eq!(x.sub_ct(&y).unwrap().to_biguint_vartime(), a.add_vartime(&neg_b).rem_vartime(&n).unwrap());
+        let neg_b = n.sub_vartime_opt(&b.rem_vartime_opt(&n).unwrap()).unwrap();
+        prop_assert_eq!(x.sub_ct(&y).unwrap().to_biguint_vartime(), a.add_vartime(&neg_b).rem_vartime_opt(&n).unwrap());
     }
 
     /// Exponentiation: `x^(a + b) = x^a x^b`, and the constant-time ladder

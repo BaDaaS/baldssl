@@ -49,6 +49,7 @@ use baldssl_core::num::{low_u64, u64_to_u128};
 
 use super::{BigUint, LIMB_BITS};
 use crate::{
+    algebra::natural::NaturalVartime,
     ct::{Choice, CtEq, is_zero, select},
     secret::{Wipe, wipe},
 };
@@ -183,7 +184,7 @@ impl Modulus {
         // at least 3, so the zero of a division by zero is never reached.
         let r2 = BigUint::from_u64(1)
             .shl_vartime(2 * LIMB_BITS * k)
-            .rem_vartime(n)
+            .rem_vartime_opt(n)
             .unwrap_or_default();
         let mut r2_limbs = r2.limbs.clone();
         r2_limbs.resize(k, 0);
@@ -206,7 +207,7 @@ impl Modulus {
     #[must_use]
     pub fn residue_vartime(&self, a: &BigUint) -> Residue<'_> {
         // The modulus is at least 3, so the division cannot fail.
-        let reduced = a.rem_vartime(&self.value).unwrap_or_default();
+        let reduced = a.rem_vartime_opt(&self.value).unwrap_or_default();
         let mut limbs = reduced.limbs.clone();
         limbs.resize(self.n.len(), 0);
         let out = self.residue_of(self.mont_mul(&limbs, &self.r2));

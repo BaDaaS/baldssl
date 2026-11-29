@@ -42,3 +42,4 @@ pub mod group;
 #[cfg(test)]
 pub(crate) mod laws;
 pub mod model;
+pub mod natural;

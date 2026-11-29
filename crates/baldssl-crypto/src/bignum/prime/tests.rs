@@ -9,7 +9,10 @@ use super::{
     Bottom, GenerateError, NUMPRIMES, Primality, PrimeKind, SMALL_PRIMES, Top,
     bnrand, check_prime_vartime, generate_prime_vartime, miller_rabin_rounds,
 };
-use crate::bignum::BigUint;
+use crate::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
+    bignum::BigUint,
+};
 
 /// A deterministic source of bases for the tests (xorshift64): the test's
 /// verdict on a composite must not depend on its bases, and on a prime it
