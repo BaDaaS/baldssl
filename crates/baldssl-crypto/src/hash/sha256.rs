@@ -92,7 +92,7 @@ const K: [u32; 64] = [
 /// 5.3.3).
 ///
 /// [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
-const H256: [u32; 8] = [
+pub(super) const H256: [u32; 8] = [
     0x6a09_e667,
     0xbb67_ae85,
     0x3c6e_f372,

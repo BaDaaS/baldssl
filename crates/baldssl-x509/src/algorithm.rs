@@ -111,7 +111,7 @@ fn all() -> impl Iterator<Item = SignatureAlgorithm> {
 }
 
 /// The object identifier of an algorithm, when it has one. ECDSA with MD5,
-/// SHA-512/224, SHA-512/256, RIPEMD-160 or SM3 has none (nor has OpenSSL a
+/// SHA-512/224, SHA-512/256, RIPEMD-160, SM3 or BLAKE2 has none (nor has OpenSSL a
 /// row for it in `crypto/objects/obj_xref.txt`, which pairs SM3 with SM2
 /// only): RFC 3279 section 2.2.3 and RFC 5758
 /// section 3.2 name ECDSA with SHA-1 and SHA-224 to SHA-512 only, and
@@ -133,7 +133,9 @@ pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
             | Hash::Sha512_224
             | Hash::Sha512_256
             | Hash::Ripemd160
-            | Hash::Sm3,
+            | Hash::Sm3
+            | Hash::Blake2b512
+            | Hash::Blake2s256,
         ) => None,
         SignatureAlgorithm::Ed25519 => Some(ID_ED25519),
     }
@@ -202,7 +204,7 @@ mod tests {
 
     /// Reading an identifier inverts writing it, so the OIDs are distinct;
     /// the algorithms without one are exactly ECDSA with MD5, SHA-512/224
-    /// SHA-512/256, RIPEMD-160 and SM3.
+    /// SHA-512/256, RIPEMD-160, SM3 and BLAKE2.
     #[test]
     fn identifiers_round_trip() {
         for a in all() {
@@ -225,6 +227,8 @@ mod tests {
                                     | Hash::Sha512_256
                                     | Hash::Ripemd160
                                     | Hash::Sm3
+                                    | Hash::Blake2b512
+                                    | Hash::Blake2s256
                             )
                         ),
                         "{a:?}"

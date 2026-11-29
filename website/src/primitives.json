@@ -240,10 +240,10 @@
       "link": ""
     },
     {
-      "id": "more-digests",
-      "name": "More digests",
-      "purpose": "BLAKE2, for dgst and their shortcut commands.",
-      "status": "in-progress",
+      "id": "blake2",
+      "name": "BLAKE2",
+      "purpose": "BLAKE2b-512 and BLAKE2s-256 (RFC 7693), one engine over 64- and 32-bit words: digests, HMAC, fingerprints and ECDSA signatures in dgst and x509, and the blake2b512 and blake2s256 commands.",
+      "status": "implemented",
       "link": ""
     },
     {

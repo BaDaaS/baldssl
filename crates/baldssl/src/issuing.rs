@@ -303,9 +303,9 @@ impl SerialSource {
 
 /// The digest a certificate or a request can be signed with: SHA-2 and
 /// SHA-3, every digest baldssl has but SHA-1, which baldssl does not sign
-/// with, and MD5, SHA-512/224, SHA-512/256, RIPEMD-160 and SM3, with which ECDSA
-/// has no algorithm
-/// identifier, so that OpenSSL refuses to sign with them too (exit code 1).
+/// with, and MD5, SHA-512/224, SHA-512/256, RIPEMD-160, SM3 and BLAKE2,
+/// with which ECDSA has no algorithm identifier, so that OpenSSL refuses to
+/// sign with them too (exit code 1).
 /// `None` for those.
 #[must_use]
 pub(crate) fn signing_digest_opt(digest: Digest) -> Option<Digest> {
@@ -315,7 +315,9 @@ pub(crate) fn signing_digest_opt(digest: Digest) -> Option<Digest> {
         | Digest::Sha512_224
         | Digest::Sha512_256
         | Digest::Ripemd160
-        | Digest::Sm3 => None,
+        | Digest::Sm3
+        | Digest::Blake2b512
+        | Digest::Blake2s256 => None,
         d @ (Digest::Sha224
         | Digest::Sha256
         | Digest::Sha384
