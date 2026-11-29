@@ -46,6 +46,8 @@ pub use sha256::{Sha224, Sha256};
 pub use sha512::{Sha384, Sha512, Sha512_224, Sha512_256};
 pub use sm3::Sm3;
 
+use baldssl_core::der::syntax::ObjectId;
+
 use crate::drbg::DrbgHash;
 
 /// A hash function with incremental input. A state is a value: a clone
@@ -417,12 +419,186 @@ pub trait WithHash {
         H: DrbgHash;
 }
 
+/// A hash's object identifier, which an `AlgorithmIdentifier` names it by:
+/// in a PKCS#1 v1.5 `DigestInfo` ([RFC 8017] appendix B.1), and in CMS and
+/// time-stamp structures. Sealed through [`Digest`].
+///
+/// The hashes that have one are those OpenSSL writes a `DigestInfo` for
+/// (`crypto/rsa/rsa_sign.c`): RFC 8017's, SHA-3, RIPEMD-160 and SM3. The
+/// BLAKE2 digests have none there, so OpenSSL refuses them in a PKCS#1
+/// v1.5 signature, and they do not implement this trait.
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+pub trait HashOid: Digest {
+    /// The object identifier.
+    const OID: ObjectId;
+
+    /// The identifier OpenSSL writes in a PKCS#1 v1.5 `DigestInfo`
+    /// (`crypto/rsa/rsa_sign.c`), which baldssl writes too: [`Self::OID`],
+    /// except for SM3, where OpenSSL writes another (see [`Sm3`]'s impl).
+    const DIGEST_INFO_OID: ObjectId = Self::OID;
+}
+
+/// `id-md5`, 1.2.840.113549.2.5 ([RFC 8017] appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Md5 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x05,
+    ]);
+}
+
+/// `id-sha1`, 1.3.14.3.2.26 ([RFC 8017] appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha1 {
+    const OID: ObjectId =
+        ObjectId::from_static(&[0x2b, 0x0e, 0x03, 0x02, 0x1a]);
+}
+
+/// `id-sha224`, 2.16.840.1.101.3.4.2.4 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha224 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x04,
+    ]);
+}
+
+/// `id-sha256`, 2.16.840.1.101.3.4.2.1 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha256 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
+    ]);
+}
+
+/// `id-sha384`, 2.16.840.1.101.3.4.2.2 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha384 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02,
+    ]);
+}
+
+/// `id-sha512`, 2.16.840.1.101.3.4.2.3 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha512 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03,
+    ]);
+}
+
+/// `id-sha512-224`, 2.16.840.1.101.3.4.2.5 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha512_224 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x05,
+    ]);
+}
+
+/// `id-sha512-256`, 2.16.840.1.101.3.4.2.6 ([RFC 8017]
+/// appendix B.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.1
+impl HashOid for Sha512_256 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x06,
+    ]);
+}
+
+/// `id-sha3-224`, 2.16.840.1.101.3.4.2.7: NIST's hash algorithm arc, as
+/// OpenSSL names it (`OBJ_sha3_224`, include/openssl/obj_mac.h).
+impl HashOid for Sha3_224 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x07,
+    ]);
+}
+
+/// `id-sha3-256`, 2.16.840.1.101.3.4.2.8: NIST's hash algorithm arc, as
+/// OpenSSL names it (`OBJ_sha3_256`, include/openssl/obj_mac.h).
+impl HashOid for Sha3_256 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x08,
+    ]);
+}
+
+/// `id-sha3-384`, 2.16.840.1.101.3.4.2.9: NIST's hash algorithm arc, as
+/// OpenSSL names it (`OBJ_sha3_384`, include/openssl/obj_mac.h).
+impl HashOid for Sha3_384 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x09,
+    ]);
+}
+
+/// `id-sha3-512`, 2.16.840.1.101.3.4.2.10: NIST's hash algorithm arc, as
+/// OpenSSL names it (`OBJ_sha3_512`, include/openssl/obj_mac.h).
+impl HashOid for Sha3_512 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x0a,
+    ]);
+}
+
+/// `ripemd160`, 1.3.36.3.2.1, as OpenSSL's `DigestInfo` names it
+/// (`digestinfo_ripemd160_der`, `crypto/rsa/rsa_sign.c`).
+impl HashOid for Ripemd160 {
+    const OID: ObjectId =
+        ObjectId::from_static(&[0x2b, 0x24, 0x03, 0x02, 0x01]);
+}
+
+/// `sm3`, 1.2.156.10197.1.401 (`OBJ_sm3`, include/openssl/obj_mac.h).
+///
+/// In a `DigestInfo` OpenSSL writes 1.2.156.10197.1.504 instead,
+/// `sm3WithRSAEncryption`, the signature algorithm's identifier: its
+/// `digestinfo_sm3_der` (`crypto/rsa/rsa_sign.c`, 3.5.9 and 4.1.0) says
+/// "SM3 (1 2 156 10197 1 401)" in its comment, but its bytes `0x83 0x78`
+/// encode the arc 504. That is a bug in OpenSSL, which baldssl reproduces
+/// so that its PKCS#1 v1.5 signatures with SM3 are OpenSSL's, byte for
+/// byte, and verify against OpenSSL's.
+impl HashOid for Sm3 {
+    const OID: ObjectId = ObjectId::from_static(&[
+        0x2a, 0x81, 0x1c, 0xcf, 0x55, 0x01, 0x83, 0x11,
+    ]);
+    const DIGEST_INFO_OID: ObjectId = ObjectId::from_static(&[
+        0x2a, 0x81, 0x1c, 0xcf, 0x55, 0x01, 0x83, 0x78,
+    ]);
+}
+
 #[cfg(test)]
 mod tests {
     use baldssl_test_utils::hex;
     use proptest::prelude::*;
 
     use super::*;
+
+    /// The identifiers RFC 8017 does not list, as OpenSSL gives them: the
+    /// SHA-3 digests' (obj_mac.h, `OBJ_nist_hashalgs` 7 to 10, beside
+    /// SHA-256's 1), and RIPEMD-160's and SM3's (`crypto/rsa/rsa_sign.c`).
+    #[test]
+    fn oids_beyond_rfc_8017() {
+        for (oid, dotted) in [
+            (Sha3_224::OID, "2.16.840.1.101.3.4.2.7"),
+            (Sha3_256::OID, "2.16.840.1.101.3.4.2.8"),
+            (Sha3_384::OID, "2.16.840.1.101.3.4.2.9"),
+            (Sha3_512::OID, "2.16.840.1.101.3.4.2.10"),
+            (Sha256::OID, "2.16.840.1.101.3.4.2.1"),
+            (Ripemd160::OID, "1.3.36.3.2.1"),
+            (Sm3::OID, "1.2.156.10197.1.401"),
+            (Sm3::DIGEST_INFO_OID, "1.2.156.10197.1.504"),
+            (Sha256::DIGEST_INFO_OID, "2.16.840.1.101.3.4.2.1"),
+        ] {
+            assert_eq!(oid.to_dotted().unwrap(), dotted);
+        }
+    }
 
     /// The names OpenSSL 3 prints for fetched digests.
     #[test]

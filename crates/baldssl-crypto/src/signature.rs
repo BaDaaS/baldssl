@@ -31,6 +31,7 @@
 
 pub mod ecdsa;
 pub mod eddsa;
+pub mod rsa;
 
 use crate::{
     Algorithm,
