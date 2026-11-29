@@ -18,12 +18,14 @@ use baldssl_core::{
     der::{
         DerError,
         syntax::{
-            Any, BitString, Explicit, ObjectId, ObjectIdentifier, OctetString,
-            Optional, OptionalLast, RawTlv, Sequence, Small, decode, encode,
+            Any, BitString, Explicit, Natural, ObjectId, ObjectIdentifier,
+            OctetString, Optional, OptionalLast, RawTlv, Sequence, Small,
+            Unsigned, decode, encode,
         },
     },
     encoding::{Decodable, Encodable},
 };
+use baldssl_crypto::secret::SecretBytes;
 
 /// `PrivateKeyInfo`'s version, `v1(0)` ([RFC 5958] section 2), the one
 /// OpenSSL writes.
@@ -212,6 +214,150 @@ pub(crate) const EC_PRIVATE_KEY: EcPrivateKey = Sequence((
 ///
 /// [RFC 8410]: https://www.rfc-editor.org/rfc/rfc8410#section-7
 pub(crate) const CURVE_PRIVATE_KEY: OctetString = OctetString;
+
+/// `RSAPrivateKey`'s version for two primes, `two-prime(0)` ([RFC 8017]
+/// appendix A.1.2); `multi(1)` keys are not supported.
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
+pub(crate) const RSA_PRIVATE_KEY_VERSION: u64 = 0;
+
+/// `RSAPrivateKey ::= SEQUENCE { version Version, modulus INTEGER,
+/// publicExponent INTEGER, privateExponent INTEGER, prime1 INTEGER, prime2
+/// INTEGER, exponent1 INTEGER, exponent2 INTEGER, coefficient INTEGER,
+/// otherPrimeInfos OtherPrimeInfos OPTIONAL }` ([RFC 8017] appendix
+/// A.1.2), of two primes, so without `otherPrimeInfos`; every INTEGER
+/// non-negative.
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
+pub(crate) type RsaPrivateKeySyntax = Sequence<(
+    Small,
+    (
+        Unsigned,
+        (
+            Unsigned,
+            (
+                Unsigned,
+                (Unsigned, (Unsigned, (Unsigned, (Unsigned, (Unsigned, ()))))),
+            ),
+        ),
+    ),
+)>;
+
+pub(crate) const RSA_PRIVATE_KEY: RsaPrivateKeySyntax = Sequence((
+    Small,
+    (
+        Unsigned,
+        (
+            Unsigned,
+            (
+                Unsigned,
+                (Unsigned, (Unsigned, (Unsigned, (Unsigned, (Unsigned, ()))))),
+            ),
+        ),
+    ),
+));
+
+/// The value of an [`RSA_PRIVATE_KEY`]: the version, then `n`, `e`, `d`,
+/// `p`, `q`, `dP`, `dQ`, `qInv`.
+pub(crate) type RsaPrivateKeyValue = (
+    u64,
+    (
+        Natural,
+        (
+            Natural,
+            (
+                Natural,
+                (Natural, (Natural, (Natural, (Natural, (Natural, ()))))),
+            ),
+        ),
+    ),
+);
+
+/// A `PrivateKeyInfo` as the DER holds it, before any check of the key
+/// (the record of `PRIVATE_KEY_INFO`): the version, the
+/// AlgorithmIdentifier, and the contents of the private key's OCTET
+/// STRING, in memory that is wiped. A key type turns it into its key, and
+/// back, by `TryFrom` and `From`.
+pub struct PrivateKeyRecord {
+    /// The version, 0 in what OpenSSL writes.
+    version: u64,
+    /// The key type and its parameters.
+    algorithm: AlgorithmIdentifierValue,
+    /// The private key, as the algorithm encodes it.
+    private_key: SecretBytes,
+}
+
+impl PrivateKeyRecord {
+    /// The record of version 0 OpenSSL writes, of this algorithm and key.
+    pub(crate) fn new(
+        algorithm: AlgorithmIdentifierValue,
+        private_key: SecretBytes,
+    ) -> Self {
+        PrivateKeyRecord {
+            version: PRIVATE_KEY_INFO_VERSION,
+            algorithm,
+            private_key,
+        }
+    }
+
+    /// The version.
+    pub(crate) fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The AlgorithmIdentifier.
+    pub(crate) fn algorithm(&self) -> &AlgorithmIdentifierValue {
+        &self.algorithm
+    }
+
+    /// The private key's encoding.
+    pub(crate) fn private_key(&self) -> &SecretBytes {
+        &self.private_key
+    }
+
+    /// The DER, written with `PRIVATE_KEY_INFO`, in memory that is wiped
+    /// (best effort: the writer's own buffers are not).
+    #[must_use]
+    pub fn to_der(&self) -> SecretBytes {
+        let record = (
+            self.version,
+            (
+                self.algorithm.clone(),
+                (self.private_key.expose().to_vec(), ()),
+            ),
+        );
+        let der = SecretBytes::new(encode(&PRIVATE_KEY_INFO, &record));
+        let (_, (_, (copy, ()))) = record;
+        drop(SecretBytes::new(copy));
+        der
+    }
+}
+
+/// The version and the algorithm; the private key is not shown.
+impl core::fmt::Debug for PrivateKeyRecord {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PrivateKeyRecord")
+            .field("version", &self.version)
+            .field("algorithm", &self.algorithm)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Read with `PRIVATE_KEY_INFO`, the inverse of
+/// [`PrivateKeyRecord::to_der`]: no `[0]` attributes, no trailing bytes.
+impl Decodable for PrivateKeyRecord {
+    type Error = Error;
+
+    fn decode(der: &[u8]) -> Result<Self, Error> {
+        let (version, (algorithm, (private_key, ()))) =
+            decode(&PRIVATE_KEY_INFO, der)?;
+        Ok(PrivateKeyRecord {
+            version,
+            algorithm,
+            private_key: SecretBytes::new(private_key),
+        })
+    }
+}
 
 #[cfg(test)]
 mod tests {
