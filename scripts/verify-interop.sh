@@ -170,6 +170,25 @@ perl -MMIME::Base64 -e 'local $/; my $d = <STDIN>;
 same "duplicate extension, trusted root" -CAfile dup-root.pem dup-root.pem
 same "duplicate extension, leaf" -CAfile root.pem -untrusted mid.pem \
     dup-leaf.der
+# OpenSSL 4.1's x509 verifies the certificate it writes against itself
+# (check_cert_might_be_valid in apps/lib/apps.c), and refuses these, after
+# the printing options, with the error on its output.
+for f in dup-root dup-leaf leaf; do
+    for args in "-noout -subject" "-subject -outform DER" "-noout"; do
+        read -r -a words <<<"$args"
+        ro=0 rb=0
+        "$OPENSSL" x509 -in "$f.der" -inform DER "${words[@]}" >o.out \
+            2>/dev/null || ro=$?
+        "$BALDSSL" x509 -in "$f.der" -inform DER "${words[@]}" >b.out \
+            2>/dev/null || rb=$?
+        if [[ "$ro" -eq "$rb" ]] && cmp -s o.out b.out; then
+            interop_pass "x509 $f $args"
+        else
+            echo "FAIL x509 $f $args: exit $ro/$rb"
+            fail=$((fail + 1))
+        fi
+    done
+done
 
 # -attime: around the bounds of every certificate of the chain (OpenSSL 3
 # counts a certificate expired at its notAfter, OpenSSL 4 includes it), at

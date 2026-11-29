@@ -228,6 +228,16 @@ pub(crate) trait Apps: Profile {
     /// compare the times; from 3.2 it refuses it, "Error: end date before
     /// start date".
     const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Refused;
+
+    /// What `openssl x509` checks of the certificate before it writes it.
+    /// To 4.0, `check_cert_attributes` (`apps/lib/apps.c`) checks only
+    /// `-checkhost`, `-checkemail` and `-checkip`, so nothing without them.
+    /// 4.1 replaced it with `check_cert_might_be_valid`, which verifies the
+    /// certificate against itself, trusted, whatever the options (with
+    /// `X509_V_FLAG_NO_CHECK_TIME`, `X509_V_FLAG_PARTIAL_CHAIN`,
+    /// `X509_V_FLAG_IGNORE_CRITICAL` and any purpose), and fails, after the
+    /// printing options, on any error but a rejection.
+    const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::None;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -277,6 +287,7 @@ impl Apps for baldssl_x509::OpenSsl41 {
     const DAYS_VALUE: NumberReading = NumberReading::Checked;
     const XOFLEN_VALUE: NumberReading = NumberReading::Checked;
     const X509_DAYS: IntKind = IntKind::Positive;
+    const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::MightVerify;
 }
 
 /// What a second undeclared option does ([`Apps::UNDECLARED_OPTIONS`]).
@@ -467,4 +478,22 @@ pub(crate) enum EndBeforeStart {
     Accepted,
     /// It is refused (from 3.2).
     Refused,
+}
+
+/// What `x509` checks of a certificate ([`Apps::CERTIFICATE_CHECK`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum CertificateCheck {
+    /// Nothing, without `-checkhost`, `-checkemail` or `-checkip` (to 4.0).
+    None,
+    /// That it might verify, trusted by itself: an error is written on the
+    /// output, `Certificate may not verify: error <message>`, and `x509`
+    /// fails (from 4.1). Of the errors such a verification finds, baldssl
+    /// finds two extensions of one type
+    /// ([`Profile::DUPLICATE_EXTENSIONS`]).
+    MightVerify,
 }
