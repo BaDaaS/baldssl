@@ -98,8 +98,23 @@ const CASES: &[(Credential, &str, LoadFailure, Compat, &str)] = &[
     (
         Credential::Certificate,
         TARGET,
+        LoadFailure::Missing,
+        Compat::V41,
+        "Could not open file or uri for loading certificate file from f: \
+             No such file or directory",
+    ),
+    (
+        Credential::Certificate,
+        TARGET,
         LoadFailure::Undecoded,
         Compat::V4,
+        "Could not find or decode certificate file from f",
+    ),
+    (
+        Credential::Certificate,
+        TARGET,
+        LoadFailure::Undecoded,
+        Compat::V41,
         "Could not find or decode certificate file from f",
     ),
     (
@@ -113,8 +128,23 @@ const CASES: &[(Credential, &str, LoadFailure, Compat, &str)] = &[
     (
         Credential::Certificates,
         UNTRUSTED,
+        LoadFailure::Missing,
+        Compat::V41,
+        "Could not open file or uri for loading untrusted certificates \
+             from f: No such file or directory",
+    ),
+    (
+        Credential::Certificates,
+        UNTRUSTED,
         LoadFailure::Undecoded,
         Compat::V4,
+        "Could not find or decode untrusted certificates from f",
+    ),
+    (
+        Credential::Certificates,
+        UNTRUSTED,
+        LoadFailure::Undecoded,
+        Compat::V41,
         "Could not find or decode untrusted certificates from f",
     ),
 ];

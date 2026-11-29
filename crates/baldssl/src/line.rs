@@ -1,9 +1,9 @@
 //! The OpenSSL release line this build of baldssl imitates.
 //!
 //! The line is chosen when baldssl is built, by exactly one of its Cargo
-//! features, `openssl-3-0`, `openssl-3-5` (the default), `openssl-3-6` or
-//! `openssl-4`: a binary imitates one release line, and [`Line`] is its
-//! [`Profile`]. The library, `baldssl-x509`, can compile several lines at
+//! features, `openssl-3-0`, `openssl-3-5` (the default), `openssl-3-6`,
+//! `openssl-4` (OpenSSL 4.0) or `openssl-4-1`: a binary imitates one
+//! release line, and [`Line`] is its [`Profile`]. The library, `baldssl-x509`, can compile several lines at
 //! once (its tests check each); the binary is a leaf, so its features are
 //! not unified with any other crate's and can exclude each other.
 
@@ -12,30 +12,42 @@
         feature = "openssl-3-0",
         not(feature = "openssl-3-5"),
         not(feature = "openssl-3-6"),
-        not(feature = "openssl-4")
+        not(feature = "openssl-4"),
+        not(feature = "openssl-4-1")
     ),
     all(
         feature = "openssl-3-5",
         not(feature = "openssl-3-0"),
         not(feature = "openssl-3-6"),
-        not(feature = "openssl-4")
+        not(feature = "openssl-4"),
+        not(feature = "openssl-4-1")
     ),
     all(
         feature = "openssl-3-6",
         not(feature = "openssl-3-0"),
         not(feature = "openssl-3-5"),
-        not(feature = "openssl-4")
+        not(feature = "openssl-4"),
+        not(feature = "openssl-4-1")
     ),
     all(
         feature = "openssl-4",
         not(feature = "openssl-3-0"),
         not(feature = "openssl-3-5"),
-        not(feature = "openssl-3-6")
+        not(feature = "openssl-3-6"),
+        not(feature = "openssl-4-1")
+    ),
+    all(
+        feature = "openssl-4-1",
+        not(feature = "openssl-3-0"),
+        not(feature = "openssl-3-5"),
+        not(feature = "openssl-3-6"),
+        not(feature = "openssl-4")
     ),
 )))]
 compile_error!(
     "baldssl imitates one OpenSSL release line: enable exactly one of the \
-     features openssl-3-0, openssl-3-5, openssl-3-6 and openssl-4"
+     features openssl-3-0, openssl-3-5, openssl-3-6, openssl-4 and \
+     openssl-4-1"
 );
 
 use baldssl_pkey::PrivateKeyDer;
@@ -57,7 +69,7 @@ pub(crate) type Line = baldssl_x509::OpenSsl35;
 ))]
 pub(crate) type Line = baldssl_x509::OpenSsl36;
 
-/// The release line this build imitates: OpenSSL 4.
+/// The release line this build imitates: OpenSSL 4.0.
 #[cfg(all(
     feature = "openssl-4",
     not(feature = "openssl-3-0"),
@@ -65,6 +77,16 @@ pub(crate) type Line = baldssl_x509::OpenSsl36;
     not(feature = "openssl-3-6")
 ))]
 pub(crate) type Line = baldssl_x509::OpenSsl4;
+
+/// The release line this build imitates: OpenSSL 4.1.
+#[cfg(all(
+    feature = "openssl-4-1",
+    not(feature = "openssl-3-0"),
+    not(feature = "openssl-3-5"),
+    not(feature = "openssl-3-6"),
+    not(feature = "openssl-4")
+))]
+pub(crate) type Line = baldssl_x509::OpenSsl41;
 
 /// The release line as a value, for the tests that pick their known answer
 /// by line.
@@ -206,6 +228,15 @@ impl Apps for baldssl_x509::OpenSsl4 {
     const LOAD_MESSAGE: LoadMessage = LoadMessage::FindOrDecode;
 }
 
+#[cfg(feature = "openssl-4-1")]
+impl Apps for baldssl_x509::OpenSsl41 {
+    const PRIVATE_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
+    const GENERATED_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
+    const EXTENSIONS_WITHOUT_FILE: ExtensionsWithoutFile =
+        ExtensionsWithoutFile::DefaultConfiguration;
+    const LOAD_MESSAGE: LoadMessage = LoadMessage::FindOrDecode;
+}
+
 /// What a second undeclared option does ([`Apps::UNDECLARED_OPTIONS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(
@@ -310,7 +341,8 @@ pub(crate) enum LoadMessage {
     /// "Could not find", the full names, and the reason for a file that
     /// does not open (3.2 to 3.6).
     Find,
-    /// "Could not find or decode", otherwise as [`LoadMessage::Find`] (4).
+    /// "Could not find or decode", otherwise as [`LoadMessage::Find`] (4.0
+    /// and 4.1).
     FindOrDecode,
 }
 

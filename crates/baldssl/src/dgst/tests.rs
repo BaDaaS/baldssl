@@ -206,6 +206,12 @@ fn key_load_lines() {
             Compat::V4,
             "Could not find or decode private key from k",
         ),
+        (
+            KeyKind::Private,
+            LoadFailure::Undecoded,
+            Compat::V41,
+            "Could not find or decode private key from k",
+        ),
     ];
     for (kind, failure, compat, expected) in cases {
         if compat == compat_built() {

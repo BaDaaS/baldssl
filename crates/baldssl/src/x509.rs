@@ -930,6 +930,11 @@ mod tests {
                 format!("{} v3\n", message::EXTENSION_SECTION),
                 true,
             ),
+            (
+                Compat::V41,
+                format!("{} v3\n", message::EXTENSION_SECTION),
+                true,
+            ),
         ] {
             if compat != crate::line::compat() {
                 continue;

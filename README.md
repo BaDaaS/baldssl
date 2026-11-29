@@ -40,16 +40,17 @@ imitates exactly one, chosen when it is built by its Cargo feature
 | `openssl-3-0` | OpenSSL 3.0  | names in the older escaped style (`CN = x`, `\XX` escapes, quoted values)                                                                   |
 | `openssl-3-5` | OpenSSL 3.5  | the default                                                                                                                                 |
 | `openssl-3-6` | OpenSSL 3.6  | as 3.5, except that `pkey -outform DER` writes private keys as PKCS#8                                                                       |
-| `openssl-4`   | OpenSSL 4.x  | hex dump geometry, no RSA modulus sign byte, EC key header with the security level; no authority key identifier in `req -x509` certificates |
+| `openssl-4`   | OpenSSL 4.0  | hex dump geometry, no RSA modulus sign byte, EC key header with the security level; no authority key identifier in `req -x509` certificates |
+| `openssl-4-1` | OpenSSL 4.1  | as 4.0, with the differences of 4.1 (also used for the later 4.x releases)                                                                  |
 
 ```sh
-cargo build -p baldssl --no-default-features --features openssl-4
+cargo build -p baldssl --no-default-features --features openssl-4-1
 ```
 
-The library, `baldssl-x509`, compiles all four by default and tests each;
+The library, `baldssl-x509`, compiles all five by default and tests each;
 `make check-profiles` builds and tests each line alone. Golden files exist per
 line (`golden/v30`, `v3`, `v4` in the fixtures, recorded from OpenSSL 3.0.22,
-3.5.9 and 4.1.0; 3.6 prints certificates as 3.5 does), and
+3.5.9 and 4.1.0; 3.6 prints certificates as 3.5 does, and 4.0 as 4.1), and
 `make interop OPENSSL=...` builds baldssl for the line of the OpenSSL under test
 (`make build-for-openssl`). CI requires 3.0.22, 3.5.9, 3.6.5, 4.0.3 and 4.1.0 to
 pass. One exception is documented in the script: OpenSSL 3.0's `x509` silently

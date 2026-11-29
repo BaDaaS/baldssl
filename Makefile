@@ -109,7 +109,7 @@ lint: ## Run clippy, warnings as errors
 
 # The OpenSSL release lines, one Cargo feature each (see baldssl-x509's
 # profile module).
-PROFILES := openssl-3-0 openssl-3-5 openssl-3-6 openssl-4
+PROFILES := openssl-3-0 openssl-3-5 openssl-3-6 openssl-4 openssl-4-1
 
 .PHONY: check-profiles
 check-profiles: fixtures ## Lint and test each OpenSSL release line compiled alone

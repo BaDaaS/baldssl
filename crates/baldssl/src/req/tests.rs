@@ -314,6 +314,11 @@ fn verified_stream() {
             b"Certificate request self-signature verify OK\n",
             b"",
         ),
+        (
+            Compat::V41,
+            b"Certificate request self-signature verify OK\n",
+            b"",
+        ),
     ] {
         if compat != crate::line::compat() {
             continue;
