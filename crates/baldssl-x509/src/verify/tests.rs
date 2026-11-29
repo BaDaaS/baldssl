@@ -391,7 +391,7 @@ fn not_yet_valid_message() {
     for compat in lines() {
         let expected = match compat {
             Compat::V30 | Compat::V3 => short,
-            Compat::V36 | Compat::V4 => long,
+            Compat::V36 | Compat::V4 | Compat::V41 => long,
         };
         assert_eq!(
             message(VerifyError::CertNotYetValid, compat),

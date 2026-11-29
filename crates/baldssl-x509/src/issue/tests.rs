@@ -27,6 +27,8 @@ use crate::OpenSsl30;
 use crate::OpenSsl35;
 #[cfg(feature = "openssl-3-6")]
 use crate::OpenSsl36;
+#[cfg(feature = "openssl-4-1")]
+use crate::OpenSsl41;
 use crate::{
     Certificate, CertificationRequest, Profile, SignatureAlgorithm,
     cert::Validity,
@@ -159,6 +161,15 @@ fn authority_key_identifier_by_release() {
             validity(),
         )
     ));
+    #[cfg(feature = "openssl-4-1")]
+    assert!(!has_authority(
+        CertificateTemplate::self_signed::<OpenSsl41>(
+            &subject,
+            &public,
+            serial(),
+            validity(),
+        )
+    ));
 }
 
 /// baldssl's certificate for a request against the one `openssl x509 -req`
@@ -173,6 +184,8 @@ fn issued_matches_openssl() {
     issued_matches::<OpenSsl35>("x509-req/issued-v3.txt");
     #[cfg(feature = "openssl-4")]
     issued_matches::<OpenSsl4>("x509-req/issued-v4.txt");
+    #[cfg(feature = "openssl-4-1")]
+    issued_matches::<OpenSsl41>("x509-req/issued-v4.txt");
 }
 
 /// The certificates of the fixture `file`, recorded from the release line
@@ -337,6 +350,15 @@ fn issued_needs_a_ca_key_identifier() {
     )));
     #[cfg(feature = "openssl-4")]
     assert!(refused(CertificateTemplate::issued::<OpenSsl4>(
+        &request,
+        &ca,
+        &ca_key,
+        serial(),
+        validity(),
+        &extensions,
+    )));
+    #[cfg(feature = "openssl-4-1")]
+    assert!(refused(CertificateTemplate::issued::<OpenSsl41>(
         &request,
         &ca,
         &ca_key,

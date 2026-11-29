@@ -48,7 +48,7 @@ const SERIAL_BYTES_PER_LINE: usize = 35;
 /// [`Profile`](crate::Profile) names its line ([`Profile::COMPAT`]), and
 /// [`Compat::run`] goes back from a value to its profile. The lines differ
 /// in the style of names (3.0), the hex-dump geometry and the EC key header
-/// (4), how `pkey` writes a private key in DER (3.6 and 4), and the
+/// (4.0 and 4.1), how `pkey` writes a private key in DER (from 3.6), and the
 /// differences the profile holds; everything else is shared.
 /// `scripts/interop.sh` checks each line against real binaries of it.
 ///
@@ -64,8 +64,11 @@ pub enum Compat {
     /// as PKCS#8; `genpkey` does not (the CLI's `Apps::PRIVATE_KEY_DER` and
     /// `Apps::GENERATED_KEY_DER`).
     V36,
-    /// OpenSSL 4.0 and later.
+    /// OpenSSL 4.0.
     V4,
+    /// OpenSSL 4.1, and the later 4.x releases until one differs from it:
+    /// as 4.0, except for the differences its profile holds.
+    V41,
 }
 
 /// The line used when none is named: OpenSSL 3.5 when it is compiled in,
@@ -78,6 +81,8 @@ impl Default for Compat {
             Compat::V4
         } else if cfg!(feature = "openssl-3-6") {
             Compat::V36
+        } else if cfg!(feature = "openssl-4-1") {
+            Compat::V41
         } else {
             Compat::V30
         }
@@ -86,20 +91,27 @@ impl Default for Compat {
 
 impl Compat {
     /// The short name of the line: the release, or its major version when
-    /// the line covers several minor ones.
+    /// the line covers several minor ones (`3` for 3.2 to 3.5, `4` for 4.1
+    /// and later 4.x).
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Compat::V30 => "3.0",
             Compat::V3 => "3",
             Compat::V36 => "3.6",
-            Compat::V4 => "4",
+            Compat::V4 => "4.0",
+            Compat::V41 => "4",
         }
     }
 
     /// Every profile, oldest first.
-    pub const ALL: [Compat; 4] =
-        [Compat::V30, Compat::V3, Compat::V36, Compat::V4];
+    pub const ALL: [Compat; 5] = [
+        Compat::V30,
+        Compat::V3,
+        Compat::V36,
+        Compat::V4,
+        Compat::V41,
+    ];
 
     /// Whether `version` is this profile's name or an OpenSSL version of
     /// its line (`3.0.22` for `3.0`, `3.5.9` for `3`).
@@ -112,9 +124,10 @@ impl Compat {
     }
 }
 
-/// A profile name (`3.0`, `3`, `3.6`, `4`, [`Compat::name`]) or an OpenSSL
-/// version (`3.0.22`, `3.5.9`, `4.1.0`): the profile with the longest name
-/// that covers it, so that `3.6.1` is `3.6` and not `3`.
+/// A profile name (`3.0`, `3`, `3.6`, `4.0`, `4`, [`Compat::name`]) or an
+/// OpenSSL version (`3.0.22`, `3.5.9`, `4.0.3`, `4.1.0`): the profile with the
+/// longest name that covers it, so that `3.6.1` is `3.6` and not `3`, and
+/// `4.0.3` is `4.0` and not `4`.
 ///
 /// # Errors
 ///
@@ -559,6 +572,7 @@ mod tests {
             (Compat::V3, BnSignByte::Printed, EcKeySize::Bits),
             (Compat::V36, BnSignByte::Printed, EcKeySize::Bits),
             (Compat::V4, BnSignByte::Omitted, EcKeySize::BitsAndSecurity),
+            (Compat::V41, BnSignByte::Omitted, EcKeySize::BitsAndSecurity),
         ] {
             if let Ok(layout) = TextLayout::try_from(compat) {
                 let key = layout.key_layout();
@@ -568,7 +582,10 @@ mod tests {
             }
         }
         let parse = |s: &str| s.parse::<Compat>().ok();
-        assert_eq!(parse("4.1.0"), Some(Compat::V4));
+        assert_eq!(parse("4.1.0"), Some(Compat::V41));
+        assert_eq!(parse("4.2.0"), Some(Compat::V41));
+        assert_eq!(parse("4.0.3"), Some(Compat::V4));
+        assert_eq!(parse("4.0"), Some(Compat::V4));
         assert_eq!(parse("3"), Some(Compat::V3));
         assert_eq!(parse("1.1.1"), None);
         assert_eq!(parse("30"), None);
@@ -584,7 +601,7 @@ mod tests {
         let Err(Error::Usage(message)) = "2".parse::<Compat>() else {
             panic!("2 is no profile")
         };
-        assert!(message.contains("3.0, 3, 3.6, 4"), "{message}");
+        assert!(message.contains("3.0, 3, 3.6, 4.0, 4"), "{message}");
     }
 
     /// `req -noout -text` against what each release line of OpenSSL prints
@@ -597,6 +614,7 @@ mod tests {
             ("req/text-v30.txt", Compat::V30),
             ("req/text-v3.txt", Compat::V3),
             ("req/text-v4.txt", Compat::V4),
+            ("req/text-v4.txt", Compat::V41),
         ] {
             let Ok(layout) = TextLayout::try_from(compat) else {
                 continue;

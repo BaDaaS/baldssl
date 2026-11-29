@@ -27,6 +27,7 @@ fn run_is_the_named_profile() {
             Compat::V3 => cfg!(feature = "openssl-3-5"),
             Compat::V36 => cfg!(feature = "openssl-3-6"),
             Compat::V4 => cfg!(feature = "openssl-4"),
+            Compat::V41 => cfg!(feature = "openssl-4-1"),
         };
         match compat.run(Line) {
             Ok(seen) => assert!(compiled && seen == compat, "{compat:?}"),

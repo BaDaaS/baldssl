@@ -95,6 +95,8 @@ pub use profile::OpenSsl30;
 pub use profile::OpenSsl35;
 #[cfg(feature = "openssl-3-6")]
 pub use profile::OpenSsl36;
+#[cfg(feature = "openssl-4-1")]
+pub use profile::OpenSsl41;
 pub use profile::{
     BnSignByte, CertificateTimes, DefaultKeyIdentifiers, EcKeySize, Profile,
     SelfSignedAuthorityKeyId, WithProfile,
