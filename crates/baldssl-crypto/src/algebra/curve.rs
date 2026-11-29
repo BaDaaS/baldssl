@@ -101,13 +101,12 @@ where
     if !digits.len().is_multiple_of(2) {
         return None;
     }
-    let padding = F::BYTES.checked_sub(digits.len() / 2)?;
-    let mut bytes = vec![0u8; padding];
+    let mut bytes = Vec::with_capacity(digits.len() / 2);
     for pair in digits.chunks(2) {
         let s = core::str::from_utf8(pair).ok()?;
         bytes.push(u8::from_str_radix(s, 16).ok()?);
     }
-    F::from_bytes_be(&bytes).into_vartime_opt()
+    F::from_be_digits(&bytes).into_vartime_opt()
 }
 
 /// [`element_opt`], with zero for a constant that is not canonical (which the
