@@ -20,7 +20,7 @@ use baldssl_core::num::u32_to_usize;
 use crate::{
     hash::{
         Digest, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512,
-        Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256,
+        Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, Sm3,
     },
     mac::{Hmac, Mac},
     secret::SecretBytes,
@@ -95,6 +95,17 @@ impl DrbgHash for Sha512_256 {
 /// [SP 800-90A]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
 impl DrbgHash for Ripemd160 {
     const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(128);
+}
+
+/// SM3, which [SP 800-90A] table 2 does not list: baldssl's choice, outside
+/// the standard, SHA-256's 256 bits, the hash of the same output and block
+/// length. It is here so that ECDSA can sign with SM3, as `openssl dgst
+/// -sm3 -sign` does; the strength only sets the shortest entropy input and
+/// nonce accepted (see MD5's).
+///
+/// [SP 800-90A]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
+impl DrbgHash for Sm3 {
+    const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(256);
 }
 
 /// SHA-3, which [SP 800-90A] table 2 does not list: baldssl's choice,
