@@ -21,6 +21,8 @@
 /// [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
 const PADDING_START: u8 = 0x80;
 
+#[cfg(test)]
+mod cavp;
 mod md5;
 mod sha1;
 mod sha256;
