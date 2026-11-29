@@ -32,8 +32,10 @@
 //! signature ("Error verifying data").
 //!
 //! SHAKE128 and SHAKE256 take their output length from `-xoflen`, a positive
-//! `int` in any base that `atoi` then reads again, as OpenSSL 3.0 to 4.0
-//! read it (`0x10` is no length, `010` is 10; 4.1 reads 16 and 8); as in OpenSSL 3.4 and later, they have no
+//! `int` in any base, read as the release line does
+//! ([`Apps::XOFLEN_VALUE`](crate::line::Apps::XOFLEN_VALUE): `0x10` is no
+//! length and `010` is 10 to 4.0, 16 and 8 from 4.1); as in OpenSSL 3.4
+//! and later, they have no
 //! default length, so without `-xoflen` each input fails with nothing
 //! reported but OpenSSL's error stack, and they cannot be set on a MAC or
 //! a signing key ("Error setting context"). `-xoflen` with any other
@@ -54,10 +56,13 @@ use baldssl_pkey::{AnyPrivateKey, PublicKey, SignatureCheck};
 use baldssl_x509::Format;
 
 use crate::{
-    args::{self, Kind, Spec, Unknown},
+    args::{self, IntKind, Kind, Spec, Unknown},
     digest::{DigestChoice, DigestName},
     input::{format_value, read_input},
-    line::{Apps as _, Line, OneshotInput, OneshotSigning, PublicKeyLoading},
+    line::{
+        Apps as _, Line, NumberReading, OneshotInput, OneshotSigning,
+        PublicKeyLoading,
+    },
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
 };
@@ -211,6 +216,9 @@ fn digest_option_opt(name: &str) -> Option<Opt> {
         DigestName::Unimplemented => Opt::UnimplementedDigest,
     })
 }
+
+/// The option `-xoflen`, as OpenSSL names it in its messages.
+const XOFLEN_OPTION: &str = "xoflen";
 
 /// A `-xoflen` as a length: a `u32` fits a `usize` on every target
 /// baldssl builds for (32 and 64 bits).
@@ -426,17 +434,16 @@ fn parse_options(
             }
             Opt::Hmac(v) => o.hmac = Some(v),
             // `opt_next` checks the value in any base, then `apps/dgst.c`
-            // reads it again with `atoi` (3.0 to 4.0): a length of 0 is no
-            // length at all.
+            // reads it as `Apps::XOFLEN_VALUE` says: a length of 0 (or
+            // below, from `atoi`) is no length at all.
             Opt::Xoflen(v) => {
-                args::positive_int(command, "xoflen", &v)?;
-                let Some(len) = args::atoi_of_accepted_opt(&v) else {
-                    return Err(Error::unsupported(format!(
-                        "-xoflen {}: atoi is undefined beyond an int",
-                        v.to_string_lossy()
-                    )));
+                let checked =
+                    args::int(command, XOFLEN_OPTION, &v, IntKind::Positive)?;
+                let len = match Line::XOFLEN_VALUE {
+                    NumberReading::Atoi => args::atoi(&v),
+                    NumberReading::Checked => checked,
                 };
-                o.xoflen = (len > 0).then_some(len);
+                o.xoflen = u32::try_from(len).ok().filter(|&n| n > 0);
             }
             Opt::Digest(algorithm) => o.digest = Some(algorithm),
             Opt::UnimplementedDigest => {

@@ -487,7 +487,9 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
             Opt::SetSerial(v) => {
                 o.signing.serial = Some(set_serial(&v)?);
             }
-            Opt::Days(v) => o.signing.lifetime.set_days(&v)?,
+            Opt::Days(v) => {
+                o.signing.lifetime.set_days(COMMAND, &v, Line::X509_DAYS)?;
+            }
             Opt::NotBefore(v) => {
                 o.signing.lifetime.not_before =
                     Some(validity_time("not_before", &v)?);
@@ -659,7 +661,7 @@ fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
         &ca,
         &ca_key,
         serial_source(s).next(out)?,
-        s.lifetime.validity()?,
+        s.lifetime.validity(out)?,
         &IssuedExtensions {
             extensions: s
                 .copy

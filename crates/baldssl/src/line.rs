@@ -53,6 +53,8 @@ compile_error!(
 use baldssl_pkey::PrivateKeyDer;
 use baldssl_x509::Profile;
 
+use crate::args::IntKind;
+
 /// The release line this build imitates: OpenSSL 3.0.
 #[cfg(feature = "openssl-3-0")]
 pub(crate) type Line = baldssl_x509::OpenSsl30;
@@ -202,6 +204,30 @@ pub(crate) trait Apps: Profile {
     /// `apps/lib/apps.c`), with no limit, and only standard input is read;
     /// on Unix systems only, as elsewhere 4.1 reads every input as 4.0.
     const ONESHOT_INPUT: OneshotInput = OneshotInput::Buffered;
+
+    /// How `x509` and `req` read the value of `-days`, once `opt_next`
+    /// has checked it: `days = atoi(opt_arg())` in `apps/x509.c` and
+    /// `apps/req.c` to 4.0, which reads the decimal digits at the start (so
+    /// `0x10` is 0 days and `010` is 10); `days = opt_int_arg()` from 4.1,
+    /// the value checked (16 and 8).
+    const DAYS_VALUE: NumberReading = NumberReading::Atoi;
+
+    /// How `dgst` reads the value of `-xoflen`, once `opt_next` has checked
+    /// it as a positive `int`: `xoflen = atoi(opt_arg())` in `apps/dgst.c`
+    /// to 4.0 (`0x10` is 0, no length, and `010` is 10); `xoflen =
+    /// opt_int_arg()` from 4.1, the value checked (16 and 8).
+    const XOFLEN_VALUE: NumberReading = NumberReading::Atoi;
+
+    /// What `x509 -days` takes (its entry in `x509_options`, `apps/x509.c`):
+    /// any `int` (`'n'`) to 4.0, which lets 0 and -1 through; a positive
+    /// one (`'p'`) from 4.1. `req -days` takes a positive one in every line.
+    const X509_DAYS: IntKind = IntKind::Any;
+
+    /// What `req` and `x509` do with a validity that ends before it starts
+    /// (`-days -1`): 3.0's `set_cert_times` (`apps/lib/apps.c`) does not
+    /// compare the times; from 3.2 it refuses it, "Error: end date before
+    /// start date".
+    const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Refused;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -217,6 +243,7 @@ impl Apps for baldssl_x509::OpenSsl30 {
     const CERTIFICATE_LOAD_SUMMARY: CertificateLoadSummary =
         CertificateLoadSummary::Printed;
     const DGST_ONESHOT: OneshotSigning = OneshotSigning::Refused;
+    const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Accepted;
 }
 
 #[cfg(feature = "openssl-3-5")]
@@ -247,6 +274,9 @@ impl Apps for baldssl_x509::OpenSsl41 {
     // `_POSIX_MAPPED_FILES`, `apps/dgst.c`), and reads them elsewhere.
     #[cfg(unix)]
     const ONESHOT_INPUT: OneshotInput = OneshotInput::MappedFiles;
+    const DAYS_VALUE: NumberReading = NumberReading::Checked;
+    const XOFLEN_VALUE: NumberReading = NumberReading::Checked;
+    const X509_DAYS: IntKind = IntKind::Positive;
 }
 
 /// What a second undeclared option does ([`Apps::UNDECLARED_OPTIONS`]).
@@ -406,4 +436,35 @@ pub(crate) enum OneshotInput {
     /// as [`OneshotInput::Buffered`] reads it, and one longer than 16 MiB
     /// fails with no message (from 4.1).
     MappedFiles,
+}
+
+/// How an application reads a number after `opt_next` checked it
+/// ([`Apps::DAYS_VALUE`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum NumberReading {
+    /// With `atoi`, the decimal digits at its start
+    /// ([`atoi`](crate::args::atoi)).
+    Atoi,
+    /// As checked, in base 0 (`opt_int_arg`).
+    Checked,
+}
+
+/// What a validity that ends before it starts gives
+/// ([`Apps::END_BEFORE_START`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum EndBeforeStart {
+    /// The certificate is written (3.0).
+    Accepted,
+    /// It is refused (from 3.2).
+    Refused,
 }
