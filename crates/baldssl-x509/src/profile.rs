@@ -124,6 +124,16 @@ pub enum DuplicateExtensions {
     Refused,
 }
 
+/// What a configuration's field given twice does
+/// ([`Profile::REPEATED_FIELDS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatedFields {
+    /// The last one is used (OpenSSL 3.0 to 4.0).
+    LastWins,
+    /// It is refused, `X509V3_R_DUPLICATE_FIELD` (OpenSSL 4.1).
+    Refused,
+}
+
 /// The layout items of a key block, which baldssl-pkey's printer reads:
 /// whether a bignum gets its sign byte ([`Profile::BN_SIGN_BYTE`]), and
 /// what an EC key's header gives as its size ([`Profile::EC_KEY_SIZE`]).
@@ -195,6 +205,12 @@ pub trait Profile: sealed::Sealed + 'static {
     /// 5280 section 4.2 asks for; the lines before do not check it.
     const DUPLICATE_EXTENSIONS: DuplicateExtensions =
         DuplicateExtensions::Unchecked;
+
+    /// What a field of an extension's configuration given twice does, as
+    /// in `basicConstraints = CA:TRUE, CA:FALSE`: the last one is used up
+    /// to OpenSSL 4.0; 4.1 refuses it (`v2i_BASIC_CONSTRAINTS` in
+    /// `crypto/x509/v3_bcons.c`, which raises `X509V3_R_DUPLICATE_FIELD`).
+    const REPEATED_FIELDS: RepeatedFields = RepeatedFields::LastWins;
 }
 
 /// OpenSSL 3.0.
@@ -296,6 +312,7 @@ impl Profile for OpenSsl41 {
     const EC_KEY_SIZE: EcKeySize = EcKeySize::BitsAndSecurity;
     const DUPLICATE_EXTENSIONS: DuplicateExtensions =
         DuplicateExtensions::Refused;
+    const REPEATED_FIELDS: RepeatedFields = RepeatedFields::Refused;
 }
 
 /// A release line compiled in, for tests whose subject does not depend on

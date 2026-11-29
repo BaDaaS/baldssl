@@ -602,7 +602,7 @@ fn extension_file(s: &Signing, out: &mut Outputs) -> Result<Extensions> {
         .as_deref()
         .or_else(|| config.value_opt("default", "extensions"))
         .unwrap_or("default");
-    config.extensions(section).inspect_err(|_| {
+    config.extensions::<Line>(section).inspect_err(|_| {
         out.diagnostic(format!("{} {section}", message::EXTENSION_SECTION));
     })
 }

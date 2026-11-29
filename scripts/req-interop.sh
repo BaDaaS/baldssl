@@ -228,6 +228,22 @@ for bad in "keyUsage=badName" "fooBar=x" "keyUsage=critical ,digitalSignature" \
             -out "$WORK/x.csr"
     done
 done
+# A field of basicConstraints given twice: the last one up to OpenSSL 4.0,
+# refused from 4.1. Either way, baldssl does as OpenSSL does.
+for line in "basicConstraints=CA:TRUE,CA:FALSE" \
+    "basicConstraints=CA:TRUE,pathlen:1,pathlen:2"; do
+    for who in OPENSSL BALDSSL; do
+        r=0
+        "${!who}" req -new -key "$WORK/ed.der" -keyform DER -subj /CN=x \
+            -addext "$line" -outform DER -out "$WORK/$who.der" \
+            2>/dev/null || r=$?
+        echo "exit $r" >"$WORK/$who.rc"
+        if [[ "$r" -eq 0 ]]; then
+            cat "$WORK/$who.der" >>"$WORK/$who.rc"
+        fi
+    done
+    same "-addext $line: twice" "$WORK/OPENSSL.rc" "$WORK/BALDSSL.rc"
+done
 for who in OPENSSL BALDSSL; do
     refuse "$who refuses a duplicate -addext" "${!who}" req -new \
         -key "$WORK/ed.der" -keyform DER -subj /CN=x \

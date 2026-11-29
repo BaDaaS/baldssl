@@ -522,7 +522,7 @@ fn add_extension(
         return Err(Error::Usage(format!("{DUPLICATE_EXTENSION}: {name}")));
     }
     names.push(name.to_string());
-    extensions.push_new(line.parse::<Extension>()?)
+    extensions.push_new(Extension::from_line::<Line>(line)?)
 }
 
 /// The digest of a `-<digest>` option: one OpenSSL's `opt_md` knows, to

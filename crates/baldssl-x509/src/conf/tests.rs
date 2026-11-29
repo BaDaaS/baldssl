@@ -8,7 +8,10 @@ use baldssl_core::Error;
 use proptest::prelude::*;
 
 use super::{ConfValue, Config, replace_push};
-use crate::extension::{Extension, ExtensionValue, GeneralName, Ia5String};
+use crate::{
+    extension::{Extension, ExtensionValue, GeneralName, Ia5String},
+    profile::AnyProfile,
+};
 
 #[test]
 fn sections_and_values() {
@@ -46,7 +49,7 @@ fn sections_and_values() {
     assert_eq!(config.section_opt("none"), None);
 
     // @alt lists the section's values, DNS.1 and DNS.2 both naming DNS.
-    let server = config.extensions("server").unwrap();
+    let server = config.extensions::<AnyProfile>("server").unwrap();
     let dns = |n: &str| GeneralName::Dns(Ia5String::from_str(n).unwrap());
     assert_eq!(
         server.as_slice()[0],
@@ -55,7 +58,10 @@ fn sections_and_values() {
             dns("b.example")
         ]))
     );
-    assert!(matches!(config.extensions("missing"), Err(Error::Usage(_))));
+    assert!(matches!(
+        config.extensions::<AnyProfile>("missing"),
+        Err(Error::Usage(_))
+    ));
 }
 
 /// A name given twice keeps the later value, which moves to the end, as
@@ -98,7 +104,7 @@ fn refusals() {
         );
     }
     let config = Config::from_str("subjectAltName = @none\n").unwrap();
-    assert!(config.extensions("default").is_err());
+    assert!(config.extensions::<AnyProfile>("default").is_err());
 }
 
 /// The fold law of `replace_push`, stated directly: folding a list keeps,
