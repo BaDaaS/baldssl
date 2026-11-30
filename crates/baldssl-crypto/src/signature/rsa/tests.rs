@@ -4,7 +4,7 @@
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
-use super::{PublicKey, RsaPkcs1v15, Signature};
+use super::{PublicKey, RsaPkcs1v15, Signature, SigningError};
 use crate::{
     algebra::natural::{NaturalVartime, SemiringVartime},
     bignum::{
@@ -15,7 +15,11 @@ use crate::{
         HashOid, Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
         Sha512_256,
     },
-    signature::{Verifier, VerifyEncoded},
+    keys::{
+        KeyPair,
+        rsa::{RsaKeyPair, RsaKeyParameters, RsaParts},
+    },
+    signature::{Signer, Verifier, VerifyEncoded},
 };
 
 /// The message OpenSSL signed.
@@ -111,6 +115,43 @@ const FORGERY_MD5: &str = concat!(
     "0000000000000000000000000000000000000000000142546f0c953574b36513",
     "f96271332127fdbc401f34beca7ef8bea306bacf162179d70e75911b645efc01",
 );
+
+/// The key's other parts, for signing.
+const P: &str = concat!(
+    "e29a85ca05a1defbbf0f9b418827606c1643a38c1b33ebdcbae87ecac3156ad4",
+    "9cd99f6c3bdd3dfe4ffc1f334023db830274762e753137f9a68f77fe65e0281f",
+);
+const Q: &str = concat!(
+    "c99f87ff41df3ba715da1315275b60ba373d6eaf1472eb76700f65cf128e8918",
+    "7ae3991ae4dd912c672abe59c28474bb883c55d111cbf76f3257a1a876cb4c5f",
+);
+const DP: &str = concat!(
+    "9711ae86ae6be9fd2a0a6781056f959d642d17b2bccd47e87c9aff31d7639c8d",
+    "bde66a4827e8d3fedffd6a222ac2925756f84ec9a376255119b4faa999401abf",
+);
+const DQ: &str = concat!(
+    "866a5aaa2bea27c4b93c0cb8c4e795d17a28f474b84c9cf9a00a43df61b45b65",
+    "a7426611ede90b72ef71d43bd702f87d057d8e8b6132a4f4cc3a6bc5a487883f",
+);
+const QINV: &str = concat!(
+    "6ea00e51f14be79c2b3ef1b9bf6db8179058c7e6502da19e32e24fac8a73c742",
+    "c856177f11def8ca655ff198074317352070b186752656ccc892c01e8f3fa201",
+);
+
+fn key_pair() -> RsaKeyPair {
+    let b = |h: &str| BigUint::from_be_bytes(&hex(h));
+    RsaKeyPair::from_parts(RsaParts {
+        n: b(N),
+        e: BigUint::from_u64(3),
+        d: b(D),
+        p: b(P),
+        q: b(Q),
+        dp: b(DP),
+        dq: b(DQ),
+        qinv: b(QINV),
+    })
+    .unwrap()
+}
 
 fn key() -> PublicKey {
     PublicKey::new(BigUint::from_be_bytes(&hex(N)), BigUint::from_u64(3))
@@ -391,6 +432,82 @@ fn key_limits() {
     ));
 }
 
+/// Known answers from OpenSSL: a PKCS#1 v1.5 signature is deterministic,
+/// so baldssl's, blinded and by the CRT, is OpenSSL's byte for byte, under
+/// every hash.
+#[test]
+fn signs_as_openssl() {
+    let k = key_pair();
+    let sign =
+        |s: Result<Signature, SigningError>| s.unwrap().as_bytes().to_vec();
+    assert_eq!(sign(RsaPkcs1v15::<Md5>::sign(&k, MESSAGE)), hex(SIG_MD5));
+    assert_eq!(sign(RsaPkcs1v15::<Sha1>::sign(&k, MESSAGE)), hex(SIG_SHA1));
+    assert_eq!(
+        sign(RsaPkcs1v15::<Sha224>::sign(&k, MESSAGE)),
+        hex(SIG_SHA224)
+    );
+    assert_eq!(
+        sign(RsaPkcs1v15::<Sha256>::sign(&k, MESSAGE)),
+        hex(SIG_SHA256)
+    );
+    assert_eq!(
+        sign(RsaPkcs1v15::<Sha384>::sign(&k, MESSAGE)),
+        hex(SIG_SHA384)
+    );
+    assert_eq!(
+        sign(RsaPkcs1v15::<Sha512>::sign(&k, MESSAGE)),
+        hex(SIG_SHA512)
+    );
+    assert_eq!(
+        sign(RsaPkcs1v15::<Sha512_224>::sign(&k, MESSAGE)),
+        hex(SIG_SHA512_224)
+    );
+    assert_eq!(
+        sign(RsaPkcs1v15::<Sha512_256>::sign(&k, MESSAGE)),
+        hex(SIG_SHA512_256)
+    );
+}
+
+/// The fault check: with a wrong `dP` the CRT gives a wrong signature,
+/// which the check catches, and the signature computed without the CRT is
+/// OpenSSL's.
+#[test]
+fn fault_check() {
+    let faulty = key_pair().with_dp_for_tests(BigUint::from_u64(12_345));
+    let s = RsaPkcs1v15::<Sha256>::sign(&faulty, MESSAGE).unwrap();
+    assert_eq!(s.as_bytes(), &hex(SIG_SHA256)[..]);
+}
+
+/// A key too short for the hash: 512 bits leave 53 bytes for SHA-512's
+/// 83-byte `DigestInfo` and 11 more. And the error's message.
+#[test]
+fn digest_too_big() {
+    let parameters = RsaKeyParameters {
+        bits: 512,
+        e: BigUint::from_u64(65_537),
+    };
+    let mut state = 7u64;
+    let fill = |buf: &mut [u8]| -> Result<(), core::convert::Infallible> {
+        for b in buf.iter_mut() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            *b = state.to_le_bytes()[0];
+        }
+        Ok(())
+    };
+    let small = RsaKeyPair::generate_vartime(&parameters, fill).unwrap();
+    assert_eq!(
+        RsaPkcs1v15::<Sha512>::sign(&small, MESSAGE),
+        Err(SigningError::DigestTooBigForRsaKey)
+    );
+    assert!(RsaPkcs1v15::<Sha256>::sign(&small, MESSAGE).is_ok());
+    assert_eq!(
+        SigningError::DigestTooBigForRsaKey.to_string(),
+        "digest too big for rsa key"
+    );
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
@@ -408,5 +525,19 @@ proptest! {
         let mut other = message.clone();
         other.push(0);
         prop_assert!(!RsaPkcs1v15::<Sha384>::verify(&k, &other, &s));
+    }
+
+    /// Correctness of the signer: what it signs verifies, the same message
+    /// signs the same way (the blinding changes nothing), and another
+    /// message does not verify.
+    #[test]
+    fn signer_then_verifier(message in prop::collection::vec(any::<u8>(), 0..200)) {
+        let k = key_pair();
+        let s = RsaPkcs1v15::<Sha256>::sign(&k, &message).unwrap();
+        prop_assert!(RsaPkcs1v15::<Sha256>::verify(&key(), &message, &s));
+        prop_assert_eq!(RsaPkcs1v15::<Sha256>::sign(&k, &message).unwrap(), s.clone());
+        let mut other = message.clone();
+        other.push(1);
+        prop_assert!(!RsaPkcs1v15::<Sha256>::verify(&key(), &other, &s));
     }
 }

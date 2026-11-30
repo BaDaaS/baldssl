@@ -468,6 +468,14 @@ impl RsaKeyPair {
         }
     }
 
+    /// The key with `dP` replaced, its parts no longer agreeing: for the
+    /// tests of a signer's fault check.
+    #[cfg(test)]
+    pub(crate) fn with_dp_for_tests(mut self, dp: BigUint) -> Self {
+        self.dp = dp;
+        self
+    }
+
     /// The modulus `n = p q`.
     #[must_use]
     pub fn n(&self) -> &BigUint {

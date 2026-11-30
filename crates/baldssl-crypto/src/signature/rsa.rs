@@ -1,5 +1,5 @@
 //! RSASSA-PKCS1-v1_5, the RSA signature scheme of [RFC 8017, section
-//! 8.2][rfc8017-8.2], with the hash as a type: verification.
+//! 8.2][rfc8017-8.2], with the hash as a type: signing and verification.
 //!
 //! # The structure
 //!
@@ -36,6 +36,37 @@
 //!
 //! Verification takes public inputs only, and runs in variable time.
 //!
+//! # Signing
+//!
+//! Signing is RSASP1 on the encoding ([section 8.2.1][rfc8017-8.2.1]),
+//! computed as OpenSSL's `rsa_ossl_private_encrypt` does
+//! (`crypto/rsa/rsa_ossl.c`):
+//!
+//! 1. **Blinding:** `c' = c r^e mod n` for a secret `r` in `[2, n - 1]`.
+//!    A PKCS#1 v1.5 signature is deterministic, so blinding changes nothing
+//!    of the output; it hides `c` from the exponentiation. [`Signer::sign`]
+//!    takes no randomness, so `r` is drawn from HMAC_DRBG with SHA-256
+//!    seeded by `d` and the encoding, in the spirit of RFC 6979: secret,
+//!    and deterministic. OpenSSL draws it at random.
+//! 2. **CRT:** `m1 = c'^dP mod p` and `m2 = c'^dQ mod q` with the
+//!    constant-time Montgomery ladder over the bits of `p` and `q`, then
+//!    `h = qInv (m1 - m2) mod p` and `s' = m2 + h q` (Garner's
+//!    recombination, section 5.1.2, step 2.b).
+//! 3. **Fault check:** `s'^e = c' mod n`, or `s'` is computed again as
+//!    `c'^d mod n` without the CRT, as OpenSSL does when the check fails (a
+//!    fault in the CRT reveals a factor of `n`: Boneh, DeMillo and Lipton,
+//!    [*On the importance of checking cryptographic protocols for
+//!    faults*][bdl], EUROCRYPT 1997).
+//! 4. **Unblinding:** `s = s' r^-1 mod n`, the inverse computed as `r^(phi(n)
+//!    - 1)` with the constant-time ladder, not by Euclid.
+//!
+//! The exponentiations with secret exponents and the arithmetic modulo `p`
+//! and `q` are constant time. The reductions of `c'` modulo `p` and `q` are
+//! divisions, variable time, on a blinded value.
+//!
+//! [rfc8017-8.2.1]: https://www.rfc-editor.org/rfc/rfc8017#section-8.2.1
+//! [bdl]: https://link.springer.com/chapter/10.1007/3-540-69053-0_4
+//!
 //! [rfc8017-8.2]: https://www.rfc-editor.org/rfc/rfc8017#section-8.2
 //! [rfc8017-8.2.2]: https://www.rfc-editor.org/rfc/rfc8017#section-8.2.2
 //! [rfc8017-9.2]: https://www.rfc-editor.org/rfc/rfc8017#section-9.2
@@ -48,14 +79,18 @@ use baldssl_core::der::syntax::{
     Null, ObjectIdentifier, OctetString, Sequence, encode,
 };
 
-use super::{SignatureScheme, Verifier};
+use super::{SignatureScheme, Signer, Verifier};
 use crate::{
-    algebra::natural::NaturalVartime,
+    algebra::natural::{NaturalVartime, SemiringVartime},
     bignum::{
         BigUint,
-        modular::{Modulus, ResidueVartime},
+        modular::{
+            Modulus, ModulusMismatch, Residue, ResidueCt, ResidueVartime,
+        },
     },
-    hash::HashOid,
+    ct::CtEq,
+    drbg::{AdditionalInput, Drbg, Entropy, HmacDrbg, Nonce, Personalization},
+    hash::{HashOid, Sha256},
     keys::rsa::RsaKeyPair,
 };
 
@@ -239,6 +274,140 @@ where
     type SigningKey = RsaKeyPair;
     type VerifyingKey = PublicKey;
     type Signature = Signature;
+}
+
+/// Why a key cannot sign a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SigningError {
+    /// The modulus is too short for the `DigestInfo` and 8 bytes of
+    /// padding (`RSA_R_DIGEST_TOO_BIG_FOR_RSA_KEY`, "digest too big for
+    /// rsa key").
+    DigestTooBigForRsaKey,
+    /// A part of the key cannot be used: a modulus OpenSSL refuses, or a
+    /// prime the Montgomery arithmetic cannot take. A key generated or read
+    /// here has none.
+    InvalidKey,
+}
+
+/// A residue of one of the key's moduli combined with one of another: the
+/// key's parts do not belong together. `sign` combines only residues of the
+/// modulus they were made for, so it never happens there.
+impl From<ModulusMismatch> for SigningError {
+    fn from(_: ModulusMismatch) -> Self {
+        SigningError::InvalidKey
+    }
+}
+
+impl core::fmt::Display for SigningError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            SigningError::DigestTooBigForRsaKey => "digest too big for rsa key",
+            SigningError::InvalidKey => "invalid RSA key",
+        })
+    }
+}
+
+/// The blinding factor `r` in `[2, n - 1]` for `key` and the encoding `em`,
+/// and its inverse modulo `n`, `r^(phi(n) - 1)`: drawn from HMAC_DRBG with
+/// SHA-256, seeded with `d` (the entropy input) and `em` (the nonce), until
+/// `r rinv = 1` (`r` coprime to `n`).
+fn blinding_opt<'m>(
+    key: &RsaKeyPair,
+    modulus: &'m Modulus,
+    em: &[u8],
+) -> Option<(Residue<'m>, Residue<'m>)> {
+    let d = crate::secret::SecretBytes::new(key.d().to_be_bytes());
+    let mut drbg = HmacDrbg::<Sha256>::new(
+        Entropy(d.expose()),
+        Nonce(em),
+        Personalization(&[]),
+    )
+    .ok()?;
+    let n = key.n();
+    let one = BigUint::one();
+    let phi_minus_1 = key
+        .p()
+        .sub_vartime_opt(&one)?
+        .mul_vartime(&key.q().sub_vartime_opt(&one)?)
+        .sub_vartime_opt(&one)?;
+    let mut block = crate::secret::SecretBytes::filled(0, n.byte_len());
+    loop {
+        drbg.generate(block.expose_mut(), AdditionalInput::NONE)
+            .ok()?;
+        let r = BigUint::from_be_bytes(block.expose());
+        if r <= one || r >= *n {
+            continue;
+        }
+        let r = modulus.residue_vartime(&r);
+        let rinv = r.pow_ct(&phi_minus_1, n.bits());
+        // Whether to draw again is public: it reveals only that `r` was not
+        // coprime to `n`.
+        if r.mul_ct(&rinv).ok()?.ct_eq(&r.one()).to_bool_vartime() {
+            return Some((r, rinv));
+        }
+    }
+}
+
+/// RSASSA-PKCS1-V1_5-SIGN ([RFC 8017 section 8.2.1][rfc8017-8.2.1]): the
+/// encoding, then RSASP1 blinded and with the CRT, checked, as the module
+/// documentation describes.
+///
+/// [rfc8017-8.2.1]: https://www.rfc-editor.org/rfc/rfc8017#section-8.2.1
+impl<H> Signer for RsaPkcs1v15<H>
+where
+    H: HashOid,
+{
+    type Error = SigningError;
+
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "k, n, p, q, c, h, r and s are RFC 8017's names"
+    )]
+    fn sign(
+        key: &RsaKeyPair,
+        message: &[u8],
+    ) -> Result<Signature, SigningError> {
+        let public = PublicKey::from(key);
+        if !public.verifies() {
+            return Err(SigningError::InvalidKey);
+        }
+        let k = key.n().byte_len();
+        let em = Self::encode_opt(message, k)
+            .ok_or(SigningError::DigestTooBigForRsaKey)?;
+        let n = Modulus::new(key.n()).map_err(|_| SigningError::InvalidKey)?;
+        let p = Modulus::new(key.p()).map_err(|_| SigningError::InvalidKey)?;
+        let q = Modulus::new(key.q()).map_err(|_| SigningError::InvalidKey)?;
+        let (r, rinv) =
+            blinding_opt(key, &n, &em).ok_or(SigningError::InvalidKey)?;
+        // c' = c r^e mod n.
+        let c = n
+            .residue_vartime(&BigUint::from_be_bytes(&em))
+            .mul_ct(&r.pow_vartime(key.e()))?;
+        let c_value = c.to_biguint_vartime();
+        // m1 = c'^dP mod p, m2 = c'^dQ mod q, constant time.
+        let m1 = p.residue_vartime(&c_value).pow_ct(key.dp(), key.p().bits());
+        let m2 = q.residue_vartime(&c_value).pow_ct(key.dq(), key.q().bits());
+        let m2_value = m2.to_biguint_vartime();
+        // h = qInv (m1 - m2) mod p; s' = m2 + h q.
+        let h = p
+            .residue_vartime(key.qinv())
+            .mul_ct(&m1.sub_ct(&p.residue_vartime(&m2_value))?)?;
+        let crt = h
+            .to_biguint_vartime()
+            .mul_vartime(key.q())
+            .add_vartime(&m2_value);
+        let mut s = n.residue_vartime(&crt);
+        // The fault check, and OpenSSL's fallback without the CRT; whether
+        // it falls back is public, as in OpenSSL.
+        if !s.pow_vartime(key.e()).ct_eq(&c).to_bool_vartime() {
+            s = c.pow_ct(key.d(), key.n().bits());
+        }
+        let signature = s.mul_ct(&rinv)?.to_biguint_vartime();
+        signature
+            .to_be_bytes_padded_opt(k)
+            .map(Signature::new)
+            .ok_or(SigningError::InvalidKey)
+    }
 }
 
 /// RSASSA-PKCS1-V1_5-VERIFY ([RFC 8017 section 8.2.2][rfc8017-8.2.2]):
