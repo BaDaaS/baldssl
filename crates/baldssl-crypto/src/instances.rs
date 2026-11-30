@@ -4,6 +4,7 @@
 //! fields. The models of [`crate::models`] are generic over these traits, so
 //! adding a curve of a supported family adds data, not code.
 
+pub mod curve448;
 pub mod edwards25519;
 pub mod p256;
 pub mod p384;

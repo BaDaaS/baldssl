@@ -1,15 +1,16 @@
-//! Key agreement on Montgomery curves: X25519 ([RFC 7748]).
+//! Key agreement on Montgomery curves: X25519 and X448 ([RFC 7748]).
 //!
 //! The function `X(k, u)` of [RFC 7748 section 5][s5] multiplies the point
 //! whose u-coordinate is `u` by the clamped scalar `k`, with the Montgomery
 //! ladder on the u-coordinate alone. The same ladder serves every
 //! Montgomery curve of the RFC; [`Montgomery`] carries what differs: the
 //! field, the scalar's length and clamping, the constant `a24 = (A - 2) /
-//! 4`, and the base point's u. [`X25519`] is the first instance.
+//! 4`, and the base point's u. [`X25519`] and [`X448`] are its instances.
 //!
-//! Encodings are little-endian, `BYTES` bytes (32 for X25519), as the RFC
-//! defines them. On input, X25519's most significant bit is masked, and
-//! values from `p` to `2^255 - 1` are reduced, as section 5 requires.
+//! Encodings are little-endian, `BYTES` bytes (32 for X25519, 56 for
+//! X448), as the RFC defines them. On input, X25519's most significant bit
+//! is masked (X448 has none to mask), and values from `p` to `2^BITS - 1`
+//! are reduced, as section 5 requires.
 //!
 //! The ladder does the same operations for every scalar: the conditional
 //! swap is a constant-time selection, and the inversion at the end is
@@ -34,7 +35,7 @@
 use crate::{
     algebra::field::{Field, PrimeField},
     ct::{Choice, CtSelect, is_zero},
-    instances::edwards25519::Field25519,
+    instances::{curve448::Field448, edwards25519::Field25519},
     secret::SecretBytes,
 };
 
@@ -88,6 +89,36 @@ impl Montgomery for X25519 {
         if let Some(last) = k.last_mut() {
             *last &= CLAMP_LAST;
             *last |= SET_LAST;
+        }
+    }
+}
+
+/// Curve448's `X` function: `p = 2^448 - 2^224 - 1`, `A = 156326`.
+pub enum X448 {}
+impl crate::sealed::Sealed for X448 {}
+
+/// The bits of the first byte of an X448 scalar that clamping keeps: the
+/// two least significant are cleared, so that the scalar is a multiple of
+/// the cofactor 4 (section 5).
+const CLAMP_FIRST_448: u8 = 0xfc;
+/// The bit of the last byte it sets, so that the scalar is `2^447` plus a
+/// multiple of 4.
+const SET_LAST_448: u8 = 0x80;
+
+impl Montgomery for X448 {
+    type Field = Field448;
+    const NAME: &'static str = "X448";
+    const BYTES: usize = 56;
+    const BITS: usize = 448;
+    const A24: u64 = 39_081;
+    const BASE_U: u64 = 5;
+
+    fn clamp(k: &mut [u8]) {
+        if let Some(first) = k.first_mut() {
+            *first &= CLAMP_FIRST_448;
+        }
+        if let Some(last) = k.last_mut() {
+            *last |= SET_LAST_448;
         }
     }
 }
