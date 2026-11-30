@@ -109,7 +109,7 @@
     {
       "id": "more-curves",
       "name": "secp256k1, X25519, X448 and Ed448",
-      "purpose": "Keys and key agreement beyond the NIST curves and Ed25519 (RFC 7748, RFC 8032). X25519 and X448 (one Montgomery ladder, RFC 7748) are in the library and reproduce OpenSSL's key agreement; their keys in the commands are next.",
+      "purpose": "Keys and key agreement beyond the NIST curves and Ed25519 (RFC 7748, RFC 8032). X25519 and X448 (one Montgomery ladder, RFC 7748) are in the library and reproduce OpenSSL's key agreement, and so is edwards448, the curve of Ed448; the keys in the commands and Ed448's signatures are next.",
       "status": "in-progress",
       "link": ""
     },
