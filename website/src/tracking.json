@@ -127,6 +127,7 @@
     "genpkey-ec": [13],
     "genpkey-ed25519": [13],
     "genpkey-rsa": [41],
+    "pkey-check-rsa": [359],
     "pkey-text": [22],
     "pkey-pubout": [22],
     "req-new": [23],

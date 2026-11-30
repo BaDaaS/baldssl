@@ -2,9 +2,25 @@
 
 use std::ffi::OsString;
 
-use baldssl_core::Error;
+use baldssl_core::{Error, encoding::Decodable};
+use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey};
 
-use super::{Check, Text, Written, parse_options};
+use super::{Check, Checked, Key, Text, Written, parse_options};
+
+/// The `RSAPrivateKey` of `n = 35 * 11`, `e = 3`, whose parts agree and
+/// whose first factor is composite: 0, 385, 3, 57, 35, 11, 23, 7, 16.
+const COMPOSITE_FACTOR: &[u8] = &[
+    0x30, 0x1c, 0x02, 0x01, 0x00, 0x02, 0x02, 0x01, 0x81, 0x02, 0x01, 0x03,
+    0x02, 0x01, 0x39, 0x02, 0x01, 0x23, 0x02, 0x01, 0x0b, 0x02, 0x01, 0x17,
+    0x02, 0x01, 0x07, 0x02, 0x01, 0x10,
+];
+/// The same of `n = 17 * 11`, whose factors are prime: 0, 187, 3, 27, 17,
+/// 11, 11, 7, 14.
+const PRIME_FACTORS: &[u8] = &[
+    0x30, 0x1c, 0x02, 0x01, 0x00, 0x02, 0x02, 0x00, 0xbb, 0x02, 0x01, 0x03,
+    0x02, 0x01, 0x1b, 0x02, 0x01, 0x11, 0x02, 0x01, 0x0b, 0x02, 0x01, 0x0b,
+    0x02, 0x01, 0x07, 0x02, 0x01, 0x0e,
+];
 
 fn os(v: &[&str]) -> Vec<OsString> {
     v.iter().map(OsString::from).collect()
@@ -32,7 +48,58 @@ fn implications() {
     assert_eq!((o.written, o.text), (Written::Public, Text::Public));
     assert_eq!(options(&["-pubin", "-noout"]).written, Written::Nothing);
     assert_eq!(options(&["-pubin"]).text, Text::Nothing);
-    assert_eq!(options(&["-pubcheck"]).check, Check::Reported);
+    assert_eq!(options(&["-pubcheck"]).check, Check::Public);
+    assert_eq!(options(&["-check"]).check, Check::Key);
+}
+
+/// `-check` wins over `-pubcheck` in either order; with `-pubin` the public
+/// key is checked, whichever is given and wherever `-pubin` is.
+#[test]
+fn check_orders() {
+    for (given, exp_check) in [
+        (&["-check", "-pubcheck"][..], Check::Key),
+        (&["-pubcheck", "-check"], Check::Key),
+        (&["-pubin", "-check"], Check::Public),
+        (&["-check", "-pubin"], Check::Public),
+        (&["-pubin", "-pubcheck"], Check::Public),
+        (&["-pubin"], Check::Skipped),
+    ] {
+        let check = options(given).check;
+        assert_eq!(check, exp_check, "{given:?}");
+    }
+}
+
+/// What each check finds of each key: an RSA key's factors are tested, its
+/// public key's check is refused rather than reported valid, and the other
+/// keys are valid once read.
+#[test]
+fn checked() {
+    let composite = Pkey::decode(COMPOSITE_FACTOR).unwrap();
+    let prime = Pkey::decode(PRIME_FACTORS).unwrap();
+    let ec = Pkey::Typed(AnyPrivateKey::generate(Algorithm::P256).unwrap());
+    let rsa_public = Key::Public(prime.public());
+    let ec_public = Key::Public(ec.public());
+    let [composite, prime, ec] = [composite, prime, ec].map(Key::Private);
+
+    for (key, check, exp_checked) in [
+        (&composite, Check::Skipped, Checked::Nothing),
+        (&composite, Check::Key, Checked::Invalid),
+        (&prime, Check::Key, Checked::Valid),
+        (&ec, Check::Key, Checked::Valid),
+        (&ec, Check::Public, Checked::Valid),
+        (&ec_public, Check::Public, Checked::Valid),
+    ] {
+        let checked = key.checked(check).unwrap();
+        assert_eq!(checked, exp_checked, "{check:?}");
+    }
+    for (key, check) in [
+        (&prime, Check::Public),
+        (&rsa_public, Check::Public),
+        (&rsa_public, Check::Key),
+    ] {
+        let refused = key.checked(check);
+        assert!(matches!(refused, Err(Error::Unsupported(_))), "{check:?}");
+    }
 }
 
 /// The sticky options give the same result in every order: the maximum of

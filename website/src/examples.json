@@ -40,6 +40,15 @@
       "verify": ["openssl pkey -in rsa.pem -noout -check"]
     },
     {
+      "id": "pkey-check-rsa",
+      "section": "tasks",
+      "title": "Check an RSA private key",
+      "explanation": "Checks that the key's parts agree and that its two factors are prime, and prints Key is valid.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl pkey -in rsa.pem -noout -check"]
+    },
+    {
       "id": "pkey-text",
       "section": "tasks",
       "title": "Inspect a private key",
