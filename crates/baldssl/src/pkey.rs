@@ -12,23 +12,30 @@
 //! ([`Apps::PRIVATE_KEY_DER`](crate::line::Apps::PRIVATE_KEY_DER)). As in OpenSSL, the check's
 //! "Key is valid" comes first, then the key, then the text, all on the
 //! output; a private key written to a file is created readable by its
-//! owner only (`bio_open_owner`).
+//! owner only (`bio_open_owner`). RSA keys of two primes are read, written
+//! and printed as the others; `-check` of an RSA private key also tests
+//! that its primes are probable primes, as OpenSSL's `RSA_check_key` does,
+//! and writes "Key is invalid" otherwise.
 //!
 //! The keys baldssl reads are checked as they are read (a point on its
 //! curve, a scalar in range, the public key derived from the secret), so a
 //! key that reads is valid. Not supported, and reported as such: encrypted
-//! keys (`-passin`, `-passout`, a cipher), `-traditional`, and RSA keys.
+//! keys (`-passin`, `-passout`, a cipher), `-traditional`, `-pubcheck` of
+//! an RSA key, and RSA keys of more than two primes.
 
 use std::ffi::OsString;
 
 use baldssl_core::{
     Error, Result,
     encoding::{Decodable, Encodable},
-    pem::Pem,
     text::Text as _,
 };
+use baldssl_crypto::{
+    bignum::prime::{Primality, check_prime_vartime},
+    os_rng,
+};
 use baldssl_fs::Access;
-use baldssl_pkey::{AnyPrivateKey, PublicKey};
+use baldssl_pkey::{Pkey, PkeyPublic};
 use baldssl_x509::{Format, TextLayout};
 
 use crate::{
@@ -161,16 +168,16 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
 /// A key read: private, or public only (`-pubin`).
 enum Key {
     /// A private key.
-    Private(AnyPrivateKey),
+    Private(Pkey),
     /// A public key.
-    Public(PublicKey),
+    Public(PkeyPublic),
 }
 
 impl Key {
     /// The public key.
-    fn public(&self) -> PublicKey {
+    fn public(&self) -> PkeyPublic {
         match self {
-            Key::Private(k) => PublicKey::from(k),
+            Key::Private(k) => k.public(),
             Key::Public(p) => p.clone(),
         }
     }
@@ -213,15 +220,23 @@ enum Text {
     Public,
 }
 
-/// Whether the key is checked (`-check`, `-pubcheck`).
+/// Whether the key is checked, and how: "Key is valid" comes first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Check {
     /// It is not.
     #[default]
     Skipped,
-    /// "Key is valid" comes first.
-    Reported,
+    /// The whole key (`-check`).
+    Key,
+    /// The public key only (`-pubcheck`).
+    Public,
 }
+
+/// "Key is invalid", as `apps/pkey.c` writes it on standard error when
+/// `EVP_PKEY_check` fails, before OpenSSL's error stack.
+const KEY_IS_INVALID: &str = "Key is invalid";
+/// `pkey`'s exit code when the check fails (`ret = 1`, `apps/pkey.c`).
+const CHECK_FAILED: u8 = 1;
 
 /// The options, once read.
 #[derive(Debug, Default)]
@@ -256,7 +271,8 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
             Opt::Noout => o.written = o.written.max(Written::Nothing),
             Opt::Text => o.text = o.text.max(Text::AsRead),
             Opt::TextPub => o.text = o.text.max(Text::Public),
-            Opt::Check | Opt::Pubcheck => o.check = Check::Reported,
+            Opt::Check => o.check = Check::Key,
+            Opt::Pubcheck => o.check = Check::Public,
             Opt::Passin(_) | Opt::Passout(_) | Opt::Traditional => {
                 return Err(Error::unsupported(format!(
                     "{COMMAND} -{}",
@@ -285,16 +301,16 @@ fn read_key(o: &Options) -> Result<Key> {
     Ok(
         match (o.key_input, Format::given_or_detected(o.inform, &bytes)) {
             (KeyInput::Public, Format::Pem) => {
-                Key::Public(PublicKey::from_pem(&bytes)?)
+                Key::Public(PkeyPublic::from_pem(&bytes)?)
             }
             (KeyInput::Public, Format::Der) => {
-                Key::Public(PublicKey::decode(&bytes)?)
+                Key::Public(PkeyPublic::decode(&bytes)?)
             }
             (KeyInput::Private, Format::Pem) => {
-                Key::Private(AnyPrivateKey::from_pem(&bytes)?)
+                Key::Private(Pkey::from_pem(&bytes)?)
             }
             (KeyInput::Private, Format::Der) => {
-                Key::Private(AnyPrivateKey::decode(&bytes)?)
+                Key::Private(Pkey::decode(&bytes)?)
             }
         },
     )
@@ -312,9 +328,34 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
     };
     let key = read_key(&o)?;
     let mut out = Vec::new();
-    match o.check {
-        Check::Skipped => {}
-        Check::Reported => out.extend_from_slice(KEY_IS_VALID),
+    match (o.check, &key) {
+        (Check::Skipped, _) => {}
+        // An RSA key is read with its parts checked to agree; RSA_check_key
+        // also tests its primes.
+        (Check::Key, Key::Private(Pkey::Rsa(k))) => {
+            let pair = k.key_pair();
+            let prime = |n| {
+                check_prime_vartime(n, os_rng::fill)
+                    .map(|v| v == Primality::ProbablyPrime)
+            };
+            if !(prime(pair.p())? && prime(pair.q())?) {
+                outputs.diagnostic(KEY_IS_INVALID);
+                return Err(Error::Reported {
+                    code: CHECK_FAILED,
+                    output: Vec::new(),
+                });
+            }
+            out.extend_from_slice(KEY_IS_VALID);
+        }
+        (
+            Check::Public,
+            Key::Private(Pkey::Rsa(_)) | Key::Public(PkeyPublic::Rsa(_)),
+        ) => {
+            return Err(Error::unsupported(format!(
+                "{COMMAND} -pubcheck of an RSA key"
+            )));
+        }
+        (Check::Key | Check::Public, _) => out.extend_from_slice(KEY_IS_VALID),
     }
     // PEM without -outform, as `apps/pkey.c` starts from FORMAT_PEM.
     let outform = o.outform.unwrap_or(Format::Pem);

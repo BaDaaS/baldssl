@@ -27,7 +27,7 @@ use baldssl_crypto::{
 };
 
 use crate::{
-    AnyPrivateKey, ED25519_KEY_LEN, PublicKey, RsaPrivateKey,
+    AnyPrivateKey, ED25519_KEY_LEN, PublicKey, RsaPrivateKey, RsaPublicKey,
     asn1::{
         ID_EC_PUBLIC_KEY, ID_ED25519, OTHER_ALGORITHMS, PRIME256V1,
         RSA_ENCRYPTION, SECP384R1, SECP521R1, SubjectPublicKeyInfo,
@@ -437,6 +437,27 @@ impl Text for SubjectPublicKeyView<'_> {
 ///
 /// As for a [`SubjectPublicKeyView`].
 impl Text for PublicKey {
+    type Layout = KeyLayout;
+
+    fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
+        let spki = SubjectPublicKeyInfo::decode(&self.encode())?;
+        let (algorithm, (parameters, ())) = &spki.algorithm;
+        SubjectPublicKeyView {
+            algorithm,
+            parameters: parameters.as_ref(),
+            key: &spki.key,
+        }
+        .to_text(layout)
+    }
+}
+
+/// `openssl pkey -text_pub` of an RSA public key: the printer of every
+/// public key, on the view of its `SubjectPublicKeyInfo`.
+///
+/// # Errors
+///
+/// As for a [`SubjectPublicKeyView`].
+impl Text for RsaPublicKey {
     type Layout = KeyLayout;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {

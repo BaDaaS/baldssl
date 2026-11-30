@@ -146,15 +146,17 @@
 //! [pkey35]: https://docs.openssl.org/3.5/man1/openssl-pkey/
 //! [pkey41]: https://docs.openssl.org/4.1/man1/openssl-pkey/
 
+mod any;
 mod asn1;
 mod parse;
 mod rsa;
 mod sign;
 mod text;
 
+pub use any::{Pkey, PkeyPublic};
 pub use asn1::PrivateKeyRecord;
 pub use parse::{Ed25519PublicKey, PublicKey};
-pub use rsa::{RsaPrivateKey, RsaPrivateKeyRecord};
+pub use rsa::{RsaPrivateKey, RsaPrivateKeyRecord, RsaPublicKey};
 pub use sign::{SignatureCheck, Signing};
 pub use text::{
     BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT, SubjectPublicKeyView,
