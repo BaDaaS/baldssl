@@ -49,6 +49,16 @@ def test_case_names_are_unique_and_count_as_expected(keypairs: Path) -> None:
     assert (
         "key 1 P-256: [dgst -sign key.pem abc.txt abc.txt] < abc.txt" in names
     )
+    # RSA: six cases per digest, the refusals and -sigopt placements, and
+    # every signature under every -sigopt combination with two digests.
+    rsa = [n for n in names if n.startswith(("RSA ", "RSA:"))]
+    sigopt_cases = len(dgst.SIGOPTS) * len(dgst.RSA_SIGNATURES) * 2
+    assert len(rsa) == len(dgst.RSA_DIGESTS) * 6 + 6 + sigopt_cases + 6
+    assert (
+        "RSA: [dgst -sha256 -verify rsapub.pem -sigopt rsa_padding_mode:pss "
+        "-sigopt rsa_pss_saltlen:32abc -signature pss-max.sig abc.txt] "
+        "< abc.txt" in names
+    )
 
 
 def ran(cases: list[Case], line: Line) -> int:
