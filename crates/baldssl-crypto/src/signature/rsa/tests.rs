@@ -8,14 +8,14 @@ use crate::{
     algebra::natural::{NaturalVartime, SemiringVartime},
     bignum::{BigUint, modular::Modulus},
     hash::{
-        HashOid, Md5, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224,
-        Sha512_256,
+        Algorithm, HashOid, Md5, Sha1, Sha224, Sha256, Sha384, Sha512,
+        Sha512_224, Sha512_256,
     },
     keys::{
         KeyPair,
         rsa::{RsaKeyPair, RsaKeyParameters, RsaParts},
     },
-    signature::{Signer, Verifier, VerifyEncoded},
+    signature::{SignatureAlgorithm, Signer, Verifier, VerifyEncoded},
 };
 
 fn hex(h: &str) -> Vec<u8> {
@@ -506,6 +506,36 @@ fn digest_too_big() {
         SigningError::DigestTooBigForRsaKey.to_string(),
         "digest too big for rsa key"
     );
+}
+
+/// The run-time eliminator is the typed scheme: OpenSSL's signatures under
+/// every hash verify through `PublicKey::verify`, exactly where the typed
+/// scheme accepts them, and the other algorithms are refused.
+#[test]
+fn run_time_dispatch() {
+    let k = key();
+    let sigs = [
+        (Algorithm::Md5, SIG_MD5),
+        (Algorithm::Sha1, SIG_SHA1),
+        (Algorithm::Sha224, SIG_SHA224),
+        (Algorithm::Sha256, SIG_SHA256),
+        (Algorithm::Sha384, SIG_SHA384),
+        (Algorithm::Sha512, SIG_SHA512),
+        (Algorithm::Sha512_224, SIG_SHA512_224),
+        (Algorithm::Sha512_256, SIG_SHA512_256),
+    ];
+    for (hash, sig) in sigs {
+        for (other, _) in sigs {
+            let verified = k.verify(
+                SignatureAlgorithm::RsaPkcs1v15(other),
+                MESSAGE,
+                &hex(sig),
+            );
+            assert_eq!(verified, other == hash, "{hash:?} under {other:?}");
+        }
+        assert!(!k.verify(SignatureAlgorithm::Ecdsa(hash), MESSAGE, &hex(sig)));
+    }
+    assert!(!k.verify(SignatureAlgorithm::Ed25519, MESSAGE, &hex(SIG_SHA256)));
 }
 
 proptest! {
