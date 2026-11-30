@@ -5,12 +5,20 @@
 use std::ffi::OsString;
 
 use baldssl_core::Error;
-use baldssl_crypto::{hash::Algorithm, secret::SecretBytes};
+use baldssl_crypto::{
+    hash::Algorithm,
+    secret::SecretBytes,
+    signature::{
+        SignatureAlgorithm,
+        rsa::pss::{PssParameters, SaltLength},
+    },
+};
 use baldssl_x509::Compat;
 
 use super::{
     Encoding, Escape, EscapedName, KeyKind, KeyRole, Labels, Operation,
-    Options, Separator, key_load_line, parse_options, prepare,
+    Options, PaddingMode, RsaPadding, RsaParameter, Separator, SigoptRefusal,
+    key_load_line, parse_options, prepare,
 };
 use crate::{
     line::compat as compat_built, load::LoadFailure, outputs::Outputs,
@@ -207,4 +215,127 @@ fn key_load_lines() {
             assert_eq!(key_load_line("k", kind, failure), expected);
         }
     }
+}
+
+/// The padding after the `-sigopt`s, or how the first refused one is
+/// refused.
+fn padding(sigopts: &[&str]) -> Result<RsaPadding, SigoptRefusal> {
+    let mut p = RsaPadding::default();
+    for sigopt in sigopts {
+        p.set(sigopt.as_bytes())?;
+    }
+    Ok(p)
+}
+
+/// `-sigopt` on an RSA key, as OpenSSL 3.5 and 4.1 take it (each row run
+/// against both by `dgst-interop.sh`): the padding, which a value it does
+/// not know leaves alone; the salt length and MGF1 digest, which only PSS
+/// takes and which stay set; the parameter names, legacy ones ignoring
+/// case and the provider's exact; and the refusals.
+#[test]
+fn sigopts() {
+    let pss = |salt_length, mgf1| RsaPadding {
+        mode: PaddingMode::Pss,
+        salt_length,
+        mgf1,
+    };
+    assert_eq!(padding(&[]).unwrap(), RsaPadding::default());
+    assert_eq!(padding(&["rsa_padding_mode:pss"]).unwrap(), pss(None, None));
+    assert_eq!(
+        padding(&["rsa_padding_mode:pss", "rsa_pss_saltlen:32"]).unwrap(),
+        pss(Some(SaltLength::Exact(32)), None)
+    );
+    assert_eq!(
+        padding(&["pad-mode:pss", "saltlen:max", "mgf1-digest:SHA-1"]).unwrap(),
+        pss(Some(SaltLength::Max), Some(Algorithm::Sha1))
+    );
+    assert_eq!(
+        padding(&[
+            "RSA_PADDING_MODE:pss",
+            "Rsa_Mgf1_Md:2.16.840.1.101.3.4.2.1"
+        ])
+        .unwrap(),
+        pss(None, Some(Algorithm::Sha256))
+    );
+    // Values that are not a padding's name change nothing.
+    for value in ["oaep", "PSS", "", "pss:x", "1"] {
+        let sigopt = format!("rsa_padding_mode:{value}");
+        assert_eq!(padding(&[&sigopt]).unwrap(), RsaPadding::default());
+    }
+    // The PSS parameters stay when the padding changes and comes back.
+    let back = padding(&[
+        "rsa_padding_mode:pss",
+        "rsa_pss_saltlen:20",
+        "rsa_padding_mode:pkcs1",
+    ])
+    .unwrap();
+    assert_eq!(back.mode, PaddingMode::Pkcs1);
+    assert_eq!(back.salt_length, Some(SaltLength::Exact(20)));
+    assert_eq!(
+        padding(&["rsa_padding_mode:x931"]).unwrap().mode,
+        PaddingMode::X931
+    );
+    for refused in [
+        &["nocolon"][..],
+        &[":pss"],
+        &["foo:1"],
+        &["PAD-MODE:pss"],
+        &["digest:sha1"],
+        &["rsa_padding_mode:none"],
+        &["rsa_pss_saltlen:20"],
+        &["rsa_mgf1_md:sha1"],
+        &["rsa_padding_mode:pss", "rsa_pss_saltlen:-5"],
+        &["rsa_padding_mode:pss", "rsa_mgf1_md:foo"],
+    ] {
+        assert!(
+            matches!(padding(refused), Err(SigoptRefusal::Parameter)),
+            "{refused:?}"
+        );
+    }
+    assert!(matches!(
+        padding(&["rsa_padding_mode:pss", "rsa_mgf1_md:sha3-256"]),
+        Err(SigoptRefusal::Unsupported(Error::Unsupported(_)))
+    ));
+    for (parameter, legacy, provider) in RsaParameter::ALL {
+        assert_eq!(
+            RsaParameter::from_name_opt(legacy.as_bytes()),
+            Some(parameter)
+        );
+        let upper = legacy.to_ascii_uppercase();
+        assert_eq!(
+            RsaParameter::from_name_opt(upper.as_bytes()),
+            Some(parameter)
+        );
+        assert_eq!(
+            RsaParameter::from_name_opt(provider.as_bytes()),
+            Some(parameter)
+        );
+    }
+}
+
+/// The algorithm each padding signs and verifies with: PKCS#1 v1.5 with
+/// the digest, PSS with MGF1 on the digest and the salt length read from
+/// the signature unless set, and X9.31 unsupported.
+#[test]
+fn padding_algorithms() {
+    let d = Algorithm::Sha384;
+    assert_eq!(
+        RsaPadding::default().algorithm(d).unwrap(),
+        SignatureAlgorithm::RsaPkcs1v15(d)
+    );
+    assert_eq!(
+        padding(&["rsa_padding_mode:pss"])
+            .unwrap()
+            .algorithm(d)
+            .unwrap(),
+        SignatureAlgorithm::RsaPss(PssParameters {
+            hash: d,
+            mgf1: d,
+            salt_length: SaltLength::Auto,
+        })
+    );
+    assert!(matches!(
+        padding(&["rsa_padding_mode:x931"]).unwrap().algorithm(d),
+        Err(Error::Unsupported(_))
+    ));
 }

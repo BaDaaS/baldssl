@@ -144,6 +144,38 @@ impl Algorithm {
         }
     }
 
+    /// The names OpenSSL's default provider fetches this digest by, besides
+    /// the dotted OID (`PROV_NAMES_*`,
+    /// `providers/implementations/include/prov/names.h`; the same in 3.5
+    /// and 4.1). The first is [`Algorithm::fetched_name`].
+    #[must_use]
+    pub fn fetch_names(self) -> &'static [&'static str] {
+        match self {
+            Algorithm::Md5 => &["MD5", "SSL3-MD5"],
+            Algorithm::Sha1 => &["SHA1", "SHA-1", "SSL3-SHA1"],
+            Algorithm::Sha224 => &["SHA2-224", "SHA-224", "SHA224"],
+            Algorithm::Sha256 => &["SHA2-256", "SHA-256", "SHA256"],
+            Algorithm::Sha384 => &["SHA2-384", "SHA-384", "SHA384"],
+            Algorithm::Sha512 => &["SHA2-512", "SHA-512", "SHA512"],
+            Algorithm::Sha512_224 => {
+                &["SHA2-512/224", "SHA-512/224", "SHA512-224"]
+            }
+            Algorithm::Sha512_256 => {
+                &["SHA2-512/256", "SHA-512/256", "SHA512-256"]
+            }
+        }
+    }
+
+    /// The digest OpenSSL fetches by `name` (`EVP_MD_fetch`): one of its
+    /// [`Algorithm::fetch_names`], ignoring ASCII case, or its dotted OID.
+    #[must_use]
+    pub fn from_fetch_name_opt(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| {
+            a.fetch_names().iter().any(|n| n.eq_ignore_ascii_case(name))
+                || a.oid().to_dotted().is_ok_and(|d| d == name)
+        })
+    }
+
     /// Looks an algorithm up by its OpenSSL name, ignoring ASCII case.
     #[must_use]
     pub fn from_name_opt(name: &str) -> Option<Self> {
@@ -331,6 +363,27 @@ mod tests {
     use super::*;
 
     /// The names OpenSSL 3 prints for fetched digests.
+    #[test]
+    fn fetch_names() {
+        for a in Algorithm::ALL {
+            assert_eq!(a.fetch_names().first(), Some(&a.fetched_name()));
+            for n in a.fetch_names() {
+                assert_eq!(Algorithm::from_fetch_name_opt(n), Some(a));
+                let lower = n.to_ascii_lowercase();
+                assert_eq!(Algorithm::from_fetch_name_opt(&lower), Some(a));
+            }
+            let dotted = a.oid().to_dotted().unwrap();
+            assert_eq!(Algorithm::from_fetch_name_opt(&dotted), Some(a));
+        }
+        assert_eq!(
+            Algorithm::from_fetch_name_opt("2.16.840.1.101.3.4.2.1"),
+            Some(Algorithm::Sha256)
+        );
+        for name in ["sha3-256", "sha-2-256", "", "SHA2-256 "] {
+            assert_eq!(Algorithm::from_fetch_name_opt(name), None, "{name}");
+        }
+    }
+
     #[test]
     fn fetched_names() {
         let names: Vec<_> = Algorithm::ALL
