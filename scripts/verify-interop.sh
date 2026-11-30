@@ -100,6 +100,42 @@ for i in 1 5 9 13; do
     same "root $i, both trusted" -CAfile both.pem leaf.pem
 done
 
+# RSA: chains of RSA keys signed with RSASSA-PKCS1-v1_5 and RSASSA-PSS (its
+# parameters in the certificate: the hash, MGF1's hash, the salt length),
+# mixed with an EC key, and a corrupted RSA signature. SHA-1 and MD5 are
+# left out: OpenSSL's security levels refuse them, which baldssl does not
+# model.
+for name in rroot rmid rleaf; do
+    "$OPENSSL" genpkey -quiet -algorithm RSA -outform DER -out "$name.der" \
+        2>/dev/null
+done
+"$OPENSSL" req -x509 -new -key rroot.der -keyform DER -subj "/CN=RSA Root" \
+    -days 30 -out rroot.pem 2>/dev/null
+for spec in "sha256" "sha384" "sha512" \
+    "sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32" \
+    "sha384 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:digest" \
+    "sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:max" \
+    "sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_mgf1_md:sha1"; do
+    read -r md more <<<"$spec"
+    read -r -a sigopts <<<"${more:-}"
+    issue rmid.der "/CN=RSA Mid" rroot.pem rroot.der rmid.pem -days 30 \
+        -extfile ca.cnf "-$md" ${sigopts[@]+"${sigopts[@]}"}
+    issue rleaf.der "/CN=RSA Leaf" rmid.pem rmid.der rleaf.pem -days 30 \
+        -extfile leaf.cnf "-$md" ${sigopts[@]+"${sigopts[@]}"}
+    same "RSA $spec" -CAfile rroot.pem -untrusted rmid.pem rleaf.pem
+done
+issue k1.der "/CN=EC Leaf" rmid.pem rmid.der ecleaf.pem -days 30 \
+    -extfile leaf.cnf
+same "RSA mid, EC leaf" -CAfile rroot.pem -untrusted rmid.pem ecleaf.pem
+"$OPENSSL" req -x509 -new -key k1.der -keyform DER -subj "/CN=EC Root" \
+    -days 30 -out ecroot.pem 2>/dev/null
+issue rleaf.der "/CN=RSA Leaf" ecroot.pem k1.der rsa-under-ec.pem -days 30 \
+    -extfile leaf.cnf
+same "EC root, RSA leaf" -CAfile ecroot.pem rsa-under-ec.pem
+"$OPENSSL" x509 -in rleaf.pem -outform DER -out rleaf.der
+perl -e 'local $/; my $d = <STDIN>; substr($d, -1, 1) ^= "\x01"; print $d' \
+    <rleaf.der >rbad.der
+same "RSA bad signature" -CAfile rroot.pem -untrusted rmid.pem rbad.der
 # One root and intermediate for the failures (Ed25519, deterministic).
 ed=$(awk '$1 == "ED25519" {print NR; exit}' <<<"$keys")
 k="k$ed.der"
