@@ -49,6 +49,7 @@ compile_error!(
 mod tests;
 
 use baldssl_core::{Error, Result};
+use baldssl_crypto::signature::rsa::pss::SaltLengthSyntax;
 
 use crate::{Compat, NameStyle};
 
@@ -171,6 +172,16 @@ pub trait Profile: sealed::Sealed + 'static {
     /// How the release line prints names: in the older escaped style in
     /// OpenSSL 3.0 (`XN_FLAG_ONELINE`), in UTF-8 from 3.2.
     const NAME_STYLE: NameStyle = NameStyle::Utf8;
+
+    /// How the RSA signature provider reads a salt length
+    /// (`rsa_pss_saltlen`, in `rsa_set_ctx_params`,
+    /// `providers/implementations/signature/rsa_sig.c`, and `rsa_sig.c.in`
+    /// in 3.6): with `atoi`, and in 3.0 without the name `auto-digestmax`
+    /// (`OSSL_PKEY_RSA_PSS_SALT_LEN_AUTO_DIGEST_MAX`, from 3.1); with
+    /// `ossl_strtoint` from 4.1, which refuses what is not a whole `int`.
+    /// OpenSSL 4.0 still reads with `atoi`, and shares the `openssl-4`
+    /// profile with 4.1, whose reading it takes.
+    const PSS_SALT_LENGTH: SaltLengthSyntax = SaltLengthSyntax::Atoi;
 }
 
 /// OpenSSL 3.0.
@@ -189,6 +200,8 @@ impl Profile for OpenSsl30 {
     const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
         DefaultKeyIdentifiers::AtSigningWithExtensions;
     const NAME_STYLE: NameStyle = NameStyle::Oneline;
+    const PSS_SALT_LENGTH: SaltLengthSyntax =
+        SaltLengthSyntax::AtoiWithoutDigestMax;
 }
 
 /// OpenSSL 3.2 to 3.5, measured on 3.5.
@@ -245,6 +258,7 @@ impl Profile for OpenSsl4 {
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
     const EC_KEY_SIZE: EcKeySize = EcKeySize::BitsAndSecurity;
+    const PSS_SALT_LENGTH: SaltLengthSyntax = SaltLengthSyntax::Strict;
 }
 
 /// A release line compiled in, for tests whose subject does not depend on

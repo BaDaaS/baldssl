@@ -22,6 +22,8 @@
 
 use core::marker::PhantomData;
 
+use baldssl_core::num::low_i32;
+
 use super::{PublicKey, Signature};
 use crate::{
     algebra::natural::NaturalVartime,
@@ -84,6 +86,128 @@ pub enum SaltLength {
     AutoDigestMax,
     /// Exactly this many bytes.
     Exact(usize),
+}
+
+/// `RSA_PSS_SALTLEN_DIGEST` (`include/openssl/rsa.h`).
+const SALTLEN_DIGEST: i32 = -1;
+/// `RSA_PSS_SALTLEN_AUTO`.
+const SALTLEN_AUTO: i32 = -2;
+/// `RSA_PSS_SALTLEN_MAX`.
+const SALTLEN_MAX: i32 = -3;
+/// `RSA_PSS_SALTLEN_AUTO_DIGEST_MAX`.
+const SALTLEN_AUTO_DIGEST_MAX: i32 = -4;
+/// The names `rsa_pss_saltlen` takes (`OSSL_PKEY_RSA_PSS_SALT_LEN_*`,
+/// `include/openssl/core_names.h`), compared exactly.
+const SALTLEN_NAMES: [(&[u8], SaltLength); 4] = [
+    (b"digest", SaltLength::Digest),
+    (b"max", SaltLength::Max),
+    (b"auto", SaltLength::Auto),
+    (b"auto-digestmax", SaltLength::AutoDigestMax),
+];
+
+/// How OpenSSL's RSA signature provider reads a salt length that is not
+/// one of the names (`rsa_set_ctx_params`,
+/// `providers/implementations/signature/rsa_sig.c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaltLengthSyntax {
+    /// As [`SaltLengthSyntax::Atoi`], but without `auto-digestmax` (OpenSSL
+    /// 3.0): its names are `digest`, `max` and `auto`, so `auto-digestmax`
+    /// is read by `atoi` as 0, and -4 is refused with the others below -3.
+    AtoiWithoutDigestMax,
+    /// `atoi` (OpenSSL 3.1 to 4.0): leading white space, a sign and the
+    /// digits that follow, whatever comes after; nothing is 0, and the
+    /// value is C's `long` (saturated at its 64-bit bounds, as `strtol`
+    /// does) cut to its low 32 bits.
+    Atoi,
+    /// `ossl_strtoint` (OpenSSL 4.1): the same, but the whole text, at
+    /// least one digit, and a value of an `int`, or no salt length.
+    Strict,
+}
+
+impl SaltLengthSyntax {
+    /// Whether `auto-digestmax` and -4 are a salt length.
+    const fn has_digest_max(self) -> bool {
+        match self {
+            SaltLengthSyntax::AtoiWithoutDigestMax => false,
+            SaltLengthSyntax::Atoi | SaltLengthSyntax::Strict => true,
+        }
+    }
+}
+
+/// Whether `b` is white space for C's `isspace` in the "C" locale.
+fn is_c_space(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
+impl SaltLength {
+    /// The salt length OpenSSL reads from `text`, the value of
+    /// `rsa_pss_saltlen`: a name, or a number read with `syntax`, where
+    /// -1 to -4 are the names' and the others below are refused (and -4
+    /// too where `syntax` has no `auto-digestmax`). `None` where OpenSSL
+    /// refuses it.
+    #[must_use]
+    pub fn from_text_opt(
+        text: &[u8],
+        syntax: SaltLengthSyntax,
+    ) -> Option<Self> {
+        if let Some((_, named)) = SALTLEN_NAMES.iter().find(|(n, named)| {
+            *n == text
+                && (syntax.has_digest_max()
+                    || *named != SaltLength::AutoDigestMax)
+        }) {
+            return Some(*named);
+        }
+        let start = text.iter().take_while(|&&b| is_c_space(b)).count();
+        let rest = text.get(start..).unwrap_or_default();
+        let (negative, digits) = match rest.split_first() {
+            Some((b'-', d)) => (true, d),
+            Some((b'+', d)) => (false, d),
+            Some(_) | None => (false, rest),
+        };
+        let count = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+        // strtol's value: saturated at the bounds of a 64-bit `long`, as
+        // it does on overflow (with ERANGE, which the strict syntax
+        // refuses).
+        let mut value: i64 = 0;
+        let mut overflow = false;
+        for &d in digits.iter().take(count) {
+            let digit = i64::from(d.saturating_sub(b'0'));
+            let next = value.checked_mul(10).and_then(|v| {
+                if negative {
+                    v.checked_sub(digit)
+                } else {
+                    v.checked_add(digit)
+                }
+            });
+            if let Some(v) = next {
+                value = v;
+            } else {
+                overflow = true;
+                value = if negative { i64::MIN } else { i64::MAX };
+                break;
+            }
+        }
+        let n = match syntax {
+            SaltLengthSyntax::AtoiWithoutDigestMax | SaltLengthSyntax::Atoi => {
+                low_i32(value.cast_unsigned())
+            }
+            SaltLengthSyntax::Strict => {
+                if count == 0 || overflow || count != digits.len() {
+                    return None;
+                }
+                i32::try_from(value).ok()?
+            }
+        };
+        match n {
+            SALTLEN_DIGEST => Some(SaltLength::Digest),
+            SALTLEN_AUTO => Some(SaltLength::Auto),
+            SALTLEN_MAX => Some(SaltLength::Max),
+            SALTLEN_AUTO_DIGEST_MAX if syntax.has_digest_max() => {
+                Some(SaltLength::AutoDigestMax)
+            }
+            n => usize::try_from(n).ok().map(SaltLength::Exact),
+        }
+    }
 }
 
 /// The parameters of RSASSA-PSS that a run-time name carries: the message
