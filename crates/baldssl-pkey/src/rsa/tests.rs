@@ -155,7 +155,7 @@ const LAYOUT_4_1: KeyLayout = KeyLayout {
     indent: PKEY_INDENT,
 };
 
-fn key() -> RsaPrivateKey {
+pub(super) fn key() -> RsaPrivateKey {
     let block = pem::decode_first(PEM.as_bytes(), &["PRIVATE KEY"]).unwrap();
     RsaPrivateKey::try_from(&block).unwrap()
 }
