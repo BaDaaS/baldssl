@@ -20,7 +20,7 @@ use baldssl_crypto::{secret::SecretBytes, signature::SignatureAlgorithm};
 
 use crate::{
     AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey, RsaPrivateKey,
-    RsaPublicKey,
+    RsaPublicKey, SignatureCheck,
     asn1::{PrivateKeyRecord, RSA_ENCRYPTION, SubjectPublicKeyInfo},
     parse::PrivateKeyLabel,
     rsa::RsaPrivateKeyRecord,
@@ -42,6 +42,35 @@ pub enum PkeyPublic {
     Typed(PublicKey),
     /// An RSA key.
     Rsa(RsaPublicKey),
+}
+
+/// A key's type, as OpenSSL names it (`EVP_PKEY_get0_type_name`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PkeyType {
+    /// An EC key, on any curve.
+    Ec,
+    /// An Ed25519 key.
+    Ed25519,
+    /// An RSA key.
+    Rsa,
+}
+
+impl PkeyType {
+    /// OpenSSL's name: `EC`, `ED25519` or `RSA` (the key managers' first
+    /// names, `providers/implementations/include/prov/names.h`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            PkeyType::Ec => "EC",
+            PkeyType::Ed25519 => "ED25519",
+            PkeyType::Rsa => "RSA",
+        }
+    }
+}
+
+/// An algorithm that is not an RSA key's.
+fn not_rsa() -> Error {
+    Error::invalid("the signature algorithm does not match the key")
 }
 
 /// Whether a `PrivateKeyInfo` holds an RSA key.
@@ -70,6 +99,34 @@ impl Pkey {
         match self {
             Pkey::Typed(k) => PkeyPublic::Typed(PublicKey::from(k)),
             Pkey::Rsa(k) => PkeyPublic::Rsa(RsaPublicKey::from(k)),
+        }
+    }
+
+    /// Its type.
+    #[must_use]
+    pub fn key_type(&self) -> PkeyType {
+        self.public().key_type()
+    }
+
+    /// The encoded signature of `message` with `algorithm`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `algorithm` is not one the key signs with,
+    /// or the key cannot sign (an RSA key too short for the hash: "digest
+    /// too big for rsa key"); see [`AnyPrivateKey::sign`].
+    pub fn sign(
+        &self,
+        algorithm: SignatureAlgorithm,
+        message: &[u8],
+    ) -> Result<Vec<u8>> {
+        match self {
+            Pkey::Typed(k) => k.sign(algorithm, message),
+            Pkey::Rsa(k) => k
+                .key_pair()
+                .sign(algorithm, message)
+                .map(|s| s.as_bytes().to_vec())
+                .map_err(|e| Error::invalid(e.to_string())),
         }
     }
 
@@ -182,6 +239,62 @@ impl PkeyPublic {
         match self {
             PkeyPublic::Typed(k) => k.to_pem(),
             PkeyPublic::Rsa(k) => k.to_pem(),
+        }
+    }
+
+    /// Its type.
+    #[must_use]
+    pub fn key_type(&self) -> PkeyType {
+        match self {
+            PkeyPublic::Typed(
+                PublicKey::P256(_) | PublicKey::P384(_) | PublicKey::P521(_),
+            ) => PkeyType::Ec,
+            PkeyPublic::Typed(PublicKey::Ed25519(_)) => PkeyType::Ed25519,
+            PkeyPublic::Rsa(_) => PkeyType::Rsa,
+        }
+    }
+
+    /// The length of the longest signature under this key: the typed key's
+    /// ([`PublicKey::max_signature_len`]), or the modulus's bytes.
+    #[must_use]
+    pub fn max_signature_len(&self) -> usize {
+        match self {
+            PkeyPublic::Typed(k) => k.max_signature_len(),
+            PkeyPublic::Rsa(k) => k.key().n().byte_len(),
+        }
+    }
+
+    /// What the encoded `signature` of `message` is under this key with
+    /// `algorithm` ([`PublicKey::check_signature`]). Any bytes are an RSA
+    /// signature, which verifies or not: OpenSSL reports a signature of
+    /// the wrong length as one that fails.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the algorithm is not one of the key's.
+    pub fn check_signature(
+        &self,
+        algorithm: SignatureAlgorithm,
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<SignatureCheck> {
+        match (self, algorithm) {
+            (PkeyPublic::Typed(k), algorithm) => {
+                k.check_signature(algorithm, message, signature)
+            }
+            (
+                PkeyPublic::Rsa(k),
+                SignatureAlgorithm::RsaPkcs1v15(_)
+                | SignatureAlgorithm::RsaPss(_),
+            ) => Ok(if k.key().verify(algorithm, message, signature) {
+                SignatureCheck::Verified
+            } else {
+                SignatureCheck::Failed
+            }),
+            (
+                PkeyPublic::Rsa(_),
+                SignatureAlgorithm::Ecdsa(_) | SignatureAlgorithm::Ed25519,
+            ) => Err(not_rsa()),
         }
     }
 

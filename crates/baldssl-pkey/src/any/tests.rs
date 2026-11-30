@@ -7,10 +7,18 @@ use baldssl_core::{
     text::Text,
 };
 
-use super::{Pkey, PkeyPublic};
+use baldssl_crypto::{
+    hash::Algorithm as Hash,
+    signature::{
+        SignatureAlgorithm,
+        rsa::pss::{PssParameters, SaltLength},
+    },
+};
+
+use super::{Pkey, PkeyPublic, PkeyType};
 use crate::{
     AnyPrivateKey, BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT,
-    PrivateKeyDer, RsaPrivateKey,
+    PrivateKeyDer, RsaPrivateKey, SignatureCheck,
 };
 
 fn hex(h: &str) -> Vec<u8> {
@@ -141,4 +149,66 @@ fn typed_keys() {
     assert!(Pkey::from_pem(b"no key here").is_err());
     assert!(Pkey::decode(&[0x30, 0x00]).is_err());
     let _: RsaPrivateKey = crate::rsa::tests_support::key();
+}
+
+/// Signing and checking through the sum: an RSA key signs with PKCS#1
+/// v1.5, its public key checks the signature (any bytes are one, which
+/// verifies or not), and each refuses the other keys' algorithms. The
+/// typed keys go through as before; and each key names its type.
+#[test]
+fn signatures_through_the_sum() {
+    let rsa = Pkey::Rsa(crate::rsa::tests_support::key());
+    let public = rsa.public();
+    let message = b"abc";
+    let pkcs1 = SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256);
+    let signature = rsa.sign(pkcs1, message).unwrap();
+    assert_eq!(signature.len(), public.max_signature_len());
+    let check = |algorithm, message: &[u8], signature: &[u8]| {
+        public.check_signature(algorithm, message, signature)
+    };
+    assert_eq!(
+        check(pkcs1, message, &signature),
+        Ok(SignatureCheck::Verified)
+    );
+    assert_eq!(check(pkcs1, b"abd", &signature), Ok(SignatureCheck::Failed));
+    let short = signature.get(..10).unwrap();
+    assert_eq!(check(pkcs1, message, short), Ok(SignatureCheck::Failed));
+    let pss = SignatureAlgorithm::RsaPss(PssParameters {
+        hash: Hash::Sha256,
+        mgf1: Hash::Sha256,
+        salt_length: SaltLength::Auto,
+    });
+    assert_eq!(check(pss, message, &signature), Ok(SignatureCheck::Failed));
+    for other in [
+        SignatureAlgorithm::Ecdsa(Hash::Sha256),
+        SignatureAlgorithm::Ed25519,
+    ] {
+        assert!(check(other, message, &signature).is_err());
+        assert!(rsa.sign(other, message).is_err());
+    }
+    assert!(rsa.sign(pss, message).is_err());
+    assert_eq!(rsa.key_type(), PkeyType::Rsa);
+    assert_eq!(public.key_type(), PkeyType::Rsa);
+
+    for (algorithm, key_type, name) in [
+        (crate::Algorithm::P256, PkeyType::Ec, "EC"),
+        (crate::Algorithm::Ed25519, PkeyType::Ed25519, "ED25519"),
+    ] {
+        let typed = Pkey::Typed(AnyPrivateKey::generate(algorithm).unwrap());
+        let public = typed.public();
+        assert_eq!(typed.key_type(), key_type);
+        assert_eq!(key_type.name(), name);
+        let default = match &typed {
+            Pkey::Typed(k) => k.default_signature_algorithm(),
+            Pkey::Rsa(_) => unreachable!(),
+        };
+        let signature = typed.sign(default, message).unwrap();
+        assert_eq!(
+            public.check_signature(default, message, &signature),
+            Ok(SignatureCheck::Verified)
+        );
+        assert!(public.check_signature(pkcs1, message, &signature).is_err());
+        assert!(signature.len() <= public.max_signature_len());
+    }
+    assert_eq!(PkeyType::Rsa.name(), "RSA");
 }
