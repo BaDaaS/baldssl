@@ -16,9 +16,12 @@
 //! default), `-hmac <key>`, `-sign <key>`, `-verify <public key>`,
 //! `-prverify <private key>` with `-signature <file>`, `-keyform PEM|DER`,
 //! `-out`, `-hex`, `-binary`, `-c` (colons) and `-r` (the coreutils
-//! format). Signatures are ECDSA on the key's curve with the digest, and
-//! Ed25519, which takes no digest (OpenSSL 3.5 and later; 3.0 cannot sign
-//! with it in `dgst`).
+//! format), and `-sigopt` with RSA keys. Signatures are ECDSA on the
+//! key's curve with the digest; Ed25519, which takes no digest (OpenSSL 3.5
+//! and later; 3.0 cannot sign with it in `dgst`); and RSA: RSASSA-PKCS1-v1_5
+//! with the digest, or, to verify, RSASSA-PSS with `-sigopt
+//! rsa_padding_mode:pss`, its salt length (`rsa_pss_saltlen`) and MGF1's
+//! digest (`rsa_mgf1_md`).
 //!
 //! The output is OpenSSL's, byte for byte: `SHA2-256(file)= <hex>` (but
 //! `SHA256` when no digest is named, as OpenSSL's default `EVP_sha256`
@@ -32,18 +35,23 @@
 //! signature ("Error verifying data").
 //!
 //! Not supported, and reported as such: other digests (MD5, SHA-3, ...),
-//! `-mac`, `-macopt`, `-sigopt`, `-passin`, `-list`, `-xoflen` beyond its
-//! error, and RSA keys.
+//! `-mac`, `-macopt`, `-passin`, `-list`, `-xoflen` beyond its error,
+//! signing with RSASSA-PSS, and the X9.31 padding.
 
 use std::{ffi::OsString, fmt::Write as _};
 
 use baldssl_core::{Error, Result, encoding::Decodable as _};
 use baldssl_crypto::{
-    hash::Algorithm, secret::SecretBytes, signature::SignatureAlgorithm,
+    hash::Algorithm,
+    secret::SecretBytes,
+    signature::{
+        SignatureAlgorithm,
+        rsa::pss::{PssParameters, SaltLength},
+    },
 };
 use baldssl_fs::Access;
-use baldssl_pkey::{AnyPrivateKey, PublicKey, SignatureCheck};
-use baldssl_x509::Format;
+use baldssl_pkey::{Pkey, PkeyPublic, PkeyType, SignatureCheck};
+use baldssl_x509::{Format, Profile as _};
 
 use crate::{
     args::{self, Kind, Spec, Unknown},
@@ -174,7 +182,7 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
     Spec {
         name: "sigopt",
         kind: Kind::Value(Opt::Sigopt),
-        help: "Signature parameter in n:v form (not supported)",
+        help: "Signature parameter in n:v form",
     },
     Spec {
         name: "mac",
@@ -218,6 +226,12 @@ const ERROR_VERIFYING: &str = "Error verifying data\n";
 const KEY_TYPE_UNSUPPORTED: &str = "Key type not supported for this operation";
 /// Its error for a digest named with a key that takes none (Ed25519).
 const ERROR_SETTING_CONTEXT: &str = "Error setting context";
+/// Its error, before the quoted `-sigopt`, for a signature parameter the
+/// key does not take.
+const SIGNATURE_PARAMETER_ERROR: &str = "Signature parameter error";
+/// Its error for a signature it cannot compute ("digest too big for rsa
+/// key").
+const ERROR_SIGNING: &str = "Error signing data";
 /// Its error for `-xoflen` with a digest that is not an XOF.
 const XOF_ONLY: &str = "Length can only be specified for XOF";
 /// Its error for `-verify` or `-prverify` without `-signature`.
@@ -241,13 +255,9 @@ const ZERO_SIGNATURE_BUFFER: &str =
 const DEFAULT_DIGEST_NAME: &str = "SHA256";
 /// The label of standard input (`apps/dgst.c`).
 const STDIN_LABEL: &str = "stdin";
-/// The key types OpenSSL prints in front of a result
-/// (`EVP_PKEY_get0_type_name`).
+/// The key type OpenSSL prints in front of an HMAC
+/// (`EVP_PKEY_get0_type_name`); a signing key's is [`PkeyType::name`].
 const HMAC_KEY_TYPE: &str = "HMAC";
-/// See [`HMAC_KEY_TYPE`].
-const EC_KEY_TYPE: &str = "EC";
-/// See [`HMAC_KEY_TYPE`].
-const ED25519_KEY_TYPE: &str = "ED25519";
 /// How OpenSSL describes the key it loads (`load_key` and `load_pubkey` in
 /// `apps/lib/apps.c`): a private key.
 const PRIVATE_KEY_DESC: &str = "private key";
@@ -344,6 +354,8 @@ struct Options {
     hmac: Option<OsString>,
     /// `-xoflen`, which no digest baldssl has accepts.
     xoflen: Option<OsString>,
+    /// `-sigopt`, in the order given.
+    sigopts: Vec<OsString>,
     files: Vec<OsString>,
 }
 
@@ -396,6 +408,7 @@ fn parse_options(
             }
             Opt::Hmac(v) => o.hmac = Some(v),
             Opt::Xoflen(v) => o.xoflen = Some(v),
+            Opt::Sigopt(v) => o.sigopts.push(v),
             Opt::Digest(algorithm) => o.digest = Some(algorithm),
             Opt::UnimplementedDigest => {
                 return Err(Error::unsupported(format!(
@@ -403,11 +416,7 @@ fn parse_options(
                     given.name
                 )));
             }
-            Opt::Passin(_)
-            | Opt::Sigopt(_)
-            | Opt::Mac(_)
-            | Opt::Macopt(_)
-            | Opt::List => {
+            Opt::Passin(_) | Opt::Mac(_) | Opt::Macopt(_) | Opt::List => {
                 return Err(Error::unsupported(format!(
                     "{command} -{}",
                     given.name
@@ -425,60 +434,203 @@ enum Operation {
     /// Its HMAC under this key.
     Hmac(SecretBytes),
     /// Sign it.
-    Sign(AnyPrivateKey),
+    Sign(Pkey),
     /// Verify this signature of it under this key.
-    Verify(PublicKey, Vec<u8>),
+    Verify(PkeyPublic, Vec<u8>),
     /// What OpenSSL does with `-sign` and `-signature` together: it sets
     /// the key up to sign, then asks it to verify the signature read,
     /// which never succeeds.
-    VerifyWhileSigning(AnyPrivateKey),
+    VerifyWhileSigning(Pkey),
 }
 
 /// How a key signs: the message itself, in one shot (Ed25519), or its
-/// digest (ECDSA).
+/// digest (ECDSA, RSA).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Signer {
     /// No key: a digest or a MAC.
     None,
-    /// ECDSA, over the digest.
+    /// ECDSA or RSA, over the digest.
     Digest,
     /// Ed25519, over the message, with no digest.
     Oneshot,
 }
 
 impl Operation {
+    /// The type of its key, if it has one (not an HMAC key).
+    fn key_type_opt(&self) -> Option<PkeyType> {
+        match self {
+            Operation::Digest | Operation::Hmac(_) => None,
+            Operation::Sign(k) | Operation::VerifyWhileSigning(k) => {
+                Some(k.key_type())
+            }
+            Operation::Verify(k, _) => Some(k.key_type()),
+        }
+    }
+
     /// How its key signs.
     fn signer(&self) -> Signer {
-        match self {
-            Operation::Digest | Operation::Hmac(_) => Signer::None,
-            Operation::Sign(AnyPrivateKey::Ed25519(_))
-            | Operation::VerifyWhileSigning(AnyPrivateKey::Ed25519(_))
-            | Operation::Verify(PublicKey::Ed25519(_), _) => Signer::Oneshot,
-            Operation::Sign(
-                AnyPrivateKey::P256(_)
-                | AnyPrivateKey::P384(_)
-                | AnyPrivateKey::P521(_),
-            )
-            | Operation::VerifyWhileSigning(
-                AnyPrivateKey::P256(_)
-                | AnyPrivateKey::P384(_)
-                | AnyPrivateKey::P521(_),
-            )
-            | Operation::Verify(
-                PublicKey::P256(_) | PublicKey::P384(_) | PublicKey::P521(_),
-                _,
-            ) => Signer::Digest,
+        match self.key_type_opt() {
+            None => Signer::None,
+            Some(PkeyType::Ed25519) => Signer::Oneshot,
+            Some(PkeyType::Ec | PkeyType::Rsa) => Signer::Digest,
         }
     }
 
     /// The key type OpenSSL prints in front of a result
     /// (`EVP_PKEY_get0_type_name`).
-    fn key_type_opt(&self) -> Option<&'static str> {
-        match (self, self.signer()) {
-            (Operation::Digest, _) => None,
+    fn key_type_name_opt(&self) -> Option<&'static str> {
+        match (self, self.key_type_opt()) {
             (Operation::Hmac(_), _) => Some(HMAC_KEY_TYPE),
-            (_, Signer::Oneshot) => Some(ED25519_KEY_TYPE),
-            (_, Signer::Digest | Signer::None) => Some(EC_KEY_TYPE),
+            (_, key_type) => key_type.map(PkeyType::name),
+        }
+    }
+}
+
+/// The RSA padding `-sigopt rsa_padding_mode` selects (the names of
+/// `padding_item` in `providers/implementations/signature/rsa_sig.c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum PaddingMode {
+    /// `pkcs1`, RSASSA-PKCS1-v1_5: the default.
+    #[default]
+    Pkcs1,
+    /// `pss`, RSASSA-PSS.
+    Pss,
+    /// `x931`, ANSI X9.31, which baldssl does not have.
+    X931,
+}
+
+/// What `-sigopt` sets on an RSA key's signature context: the padding,
+/// and the salt length and MGF1 digest, which only PSS takes and which
+/// stay set when the padding changes again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct RsaPadding {
+    mode: PaddingMode,
+    /// `rsa_pss_saltlen`; [`SaltLength::Auto`] to verify when not set.
+    salt_length: Option<SaltLength>,
+    /// `rsa_mgf1_md`; the message digest when not set.
+    mgf1: Option<Algorithm>,
+}
+
+/// A signature parameter of an RSA key (`-sigopt <name>:<value>`), by the
+/// names `EVP_PKEY_CTX_ctrl_str` takes: the legacy control names
+/// (`crypto/evp/ctrl_params_translate.c`), compared ignoring ASCII case,
+/// or the provider's parameter names (`OSSL_SIGNATURE_PARAM_*`), compared
+/// exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RsaParameter {
+    /// `rsa_padding_mode`, `pad-mode`.
+    PaddingMode,
+    /// `rsa_pss_saltlen`, `saltlen`.
+    SaltLength,
+    /// `rsa_mgf1_md`, `mgf1-digest`.
+    Mgf1Digest,
+}
+
+impl RsaParameter {
+    /// Every parameter, with its legacy and its provider name.
+    const ALL: [(RsaParameter, &'static str, &'static str); 3] = [
+        (RsaParameter::PaddingMode, "rsa_padding_mode", "pad-mode"),
+        (RsaParameter::SaltLength, "rsa_pss_saltlen", "saltlen"),
+        (RsaParameter::Mgf1Digest, "rsa_mgf1_md", "mgf1-digest"),
+    ];
+
+    /// The parameter `name` names, if any.
+    fn from_name_opt(name: &[u8]) -> Option<Self> {
+        Self::ALL.into_iter().find_map(|(p, legacy, provider)| {
+            (name.eq_ignore_ascii_case(legacy.as_bytes())
+                || name == provider.as_bytes())
+            .then_some(p)
+        })
+    }
+}
+
+/// Why OpenSSL refuses a `-sigopt`.
+#[derive(Debug)]
+enum SigoptRefusal {
+    /// It reports a parameter error.
+    Parameter,
+    /// A value OpenSSL takes and baldssl does not have.
+    Unsupported(Error),
+}
+
+impl RsaPadding {
+    /// The parameters after `sigopt` (`<name>:<value>`, split at the first
+    /// colon, as `pkey_ctrl_string` in `apps/lib/apps.c` does).
+    fn set(
+        &mut self,
+        sigopt: &[u8],
+    ) -> core::result::Result<(), SigoptRefusal> {
+        let colon = sigopt
+            .iter()
+            .position(|&b| b == b':')
+            .ok_or(SigoptRefusal::Parameter)?;
+        let (name, value) = sigopt.split_at(colon);
+        let value = value.get(1..).unwrap_or_default();
+        let parameter = RsaParameter::from_name_opt(name)
+            .ok_or(SigoptRefusal::Parameter)?;
+        match (parameter, self.mode) {
+            (RsaParameter::PaddingMode, _) => {
+                // A value that is none of `padding_item`'s leaves the
+                // padding as it is; "none" is refused with a digest, which
+                // dgst always has.
+                match value {
+                    b"pkcs1" => self.mode = PaddingMode::Pkcs1,
+                    b"pss" => self.mode = PaddingMode::Pss,
+                    b"x931" => self.mode = PaddingMode::X931,
+                    b"none" => return Err(SigoptRefusal::Parameter),
+                    _ => {}
+                }
+            }
+            (RsaParameter::SaltLength, PaddingMode::Pss) => {
+                self.salt_length = Some(
+                    SaltLength::from_text_opt(value, Line::PSS_SALT_LENGTH)
+                        .ok_or(SigoptRefusal::Parameter)?,
+                );
+            }
+            (RsaParameter::Mgf1Digest, PaddingMode::Pss) => {
+                let name = core::str::from_utf8(value)
+                    .map_err(|_| SigoptRefusal::Parameter)?;
+                self.mgf1 = Some(match Algorithm::from_fetch_name_opt(name) {
+                    Some(a) => a,
+                    None => match DigestName::from_option_opt(name) {
+                        Some(DigestName::Unimplemented) => {
+                            return Err(SigoptRefusal::Unsupported(
+                                Error::unsupported(format!(
+                                    "dgst -sigopt rsa_mgf1_md:{name}"
+                                )),
+                            ));
+                        }
+                        Some(DigestName::Implemented(_)) | None => {
+                            return Err(SigoptRefusal::Parameter);
+                        }
+                    },
+                });
+            }
+            // Only PSS takes a salt length or an MGF1 digest.
+            (
+                RsaParameter::SaltLength | RsaParameter::Mgf1Digest,
+                PaddingMode::Pkcs1 | PaddingMode::X931,
+            ) => return Err(SigoptRefusal::Parameter),
+        }
+        Ok(())
+    }
+
+    /// The signature algorithm with the message digest `digest`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for X9.31.
+    fn algorithm(self, digest: Algorithm) -> Result<SignatureAlgorithm> {
+        match self.mode {
+            PaddingMode::Pkcs1 => Ok(SignatureAlgorithm::RsaPkcs1v15(digest)),
+            PaddingMode::Pss => Ok(SignatureAlgorithm::RsaPss(PssParameters {
+                hash: digest,
+                mgf1: self.mgf1.unwrap_or(digest),
+                salt_length: self.salt_length.unwrap_or(SaltLength::Auto),
+            })),
+            PaddingMode::X931 => {
+                Err(Error::unsupported("dgst -sigopt rsa_padding_mode:x931"))
+            }
         }
     }
 }
@@ -515,18 +667,18 @@ fn key_load_line(path: &str, kind: KeyKind, failure: LoadFailure) -> String {
 }
 
 /// A private key, PEM or DER.
-fn private_key(bytes: &[u8], format: Format) -> Result<AnyPrivateKey> {
+fn private_key(bytes: &[u8], format: Format) -> Result<Pkey> {
     match format {
-        Format::Pem => AnyPrivateKey::from_pem(bytes),
-        Format::Der => AnyPrivateKey::decode(bytes),
+        Format::Pem => Pkey::from_pem(bytes),
+        Format::Der => Pkey::decode(bytes),
     }
 }
 
 /// A public key, PEM or DER.
-fn public_key(bytes: &[u8], format: Format) -> Result<PublicKey> {
+fn public_key(bytes: &[u8], format: Format) -> Result<PkeyPublic> {
     match format {
-        Format::Pem => PublicKey::from_pem(bytes),
-        Format::Der => PublicKey::decode(bytes),
+        Format::Pem => PkeyPublic::from_pem(bytes),
+        Format::Der => PkeyPublic::decode(bytes),
     }
 }
 
@@ -561,9 +713,7 @@ fn load_key(
                 }
                 (Err(_), PublicKeyLoading::PrivateFallback) => {
                     private_key(&bytes, format)
-                        .map(|k| {
-                            Operation::Verify(PublicKey::from(&k), Vec::new())
-                        })
+                        .map(|k| Operation::Verify(k.public(), Vec::new()))
                         .map_err(|_| fail(LoadFailure::Undecoded))
                 }
             }
@@ -576,7 +726,7 @@ fn load_key(
 fn read_signature(
     out: &mut Outputs,
     path: &OsString,
-    public: &PublicKey,
+    public: &PkeyPublic,
 ) -> Result<Vec<u8>> {
     let label = path.to_string_lossy();
     let Ok(mut bytes) = read_input(Some(path)) else {
@@ -591,7 +741,11 @@ fn read_signature(
 
 /// Everything to know before reading the inputs, checked in OpenSSL's
 /// order.
-fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
+fn prepare(
+    out: &mut Outputs,
+    command: &str,
+    o: &Options,
+) -> Result<(Operation, RsaPadding)> {
     if o.key_file.is_some() && o.files.len() > 1 {
         return Err(report(out, &format!("{command}: {ONE_FILE_ONLY}")));
     }
@@ -609,7 +763,7 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
         (Some(path), Some(role), _) => {
             match (load_key(out, o, path, role)?, role.purpose()) {
                 (Operation::Sign(private), Purpose::Verifies) => {
-                    Operation::Verify(PublicKey::from(&private), Vec::new())
+                    Operation::Verify(private.public(), Vec::new())
                 }
                 (key, Purpose::Signs | Purpose::Verifies) => key,
             }
@@ -630,6 +784,7 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
         (Signer::Oneshot, OneshotSigning::Supported, None)
         | (Signer::None | Signer::Digest, _, _) => {}
     }
+    let padding = sigopts(out, o, &operation)?;
     // OpenSSL reads `-signature` whenever there is a key, MAC keys too.
     if let Some(path) = &o.signature {
         operation = match operation {
@@ -638,7 +793,7 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
                 Operation::Verify(public, signature)
             }
             Operation::Sign(key) => {
-                read_signature(out, path, &PublicKey::from(&key))?;
+                read_signature(out, path, &key.public())?;
                 Operation::VerifyWhileSigning(key)
             }
             Operation::Hmac(_) => {
@@ -666,7 +821,59 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
     if o.xoflen.is_some() {
         return Err(report(out, XOF_ONLY));
     }
-    Ok(operation)
+    Ok((operation, padding))
+}
+
+/// The `-sigopt`s, applied to the key's signature context as OpenSSL
+/// does after setting it up: ignored without a key, refused by every key
+/// but RSA (an HMAC key too), and refused when signing with PSS or X9.31,
+/// which baldssl does not have.
+fn sigopts(
+    out: &mut Outputs,
+    o: &Options,
+    operation: &Operation,
+) -> Result<RsaPadding> {
+    let mut padding = RsaPadding::default();
+    if matches!(operation, Operation::Digest) {
+        return Ok(padding);
+    }
+    for sigopt in &o.sigopts {
+        let refusal = match operation.key_type_opt() {
+            Some(PkeyType::Rsa) => {
+                match padding.set(sigopt.as_encoded_bytes()) {
+                    Ok(()) => continue,
+                    Err(refusal) => refusal,
+                }
+            }
+            Some(PkeyType::Ec | PkeyType::Ed25519) | None => {
+                SigoptRefusal::Parameter
+            }
+        };
+        return Err(match refusal {
+            SigoptRefusal::Parameter => report(
+                out,
+                &format!(
+                    "{SIGNATURE_PARAMETER_ERROR} \"{}\"",
+                    sigopt.to_string_lossy()
+                ),
+            ),
+            SigoptRefusal::Unsupported(e) => e,
+        });
+    }
+    match (operation, padding.mode) {
+        (Operation::Sign(_), PaddingMode::Pss) => {
+            return Err(Error::unsupported(
+                "dgst -sign with -sigopt rsa_padding_mode:pss",
+            ));
+        }
+        (_, PaddingMode::X931) => {
+            return Err(Error::unsupported(
+                "dgst -sigopt rsa_padding_mode:x931",
+            ));
+        }
+        (_, PaddingMode::Pkcs1 | PaddingMode::Pss) => {}
+    }
+    Ok(padding)
 }
 
 /// What is printed in front of a result: the key type and the digest name,
@@ -799,7 +1006,7 @@ fn process(
     out: &mut Outputs,
     results: &mut Vec<u8>,
     o: &Options,
-    operation: &Operation,
+    (operation, padding): (&Operation, RsaPadding),
     data: &[u8],
     file: Option<&str>,
 ) -> Result<Outcome> {
@@ -820,16 +1027,27 @@ fn process(
     }
     // No digest named is SHA-256, OpenSSL's default; Ed25519 uses none.
     let digest = o.digest.unwrap_or(Algorithm::Sha256);
-    let algorithm = match signer {
-        Signer::Oneshot => SignatureAlgorithm::Ed25519,
-        Signer::None | Signer::Digest => SignatureAlgorithm::Ecdsa(digest),
+    // The algorithm of a key of this type.
+    let algorithm = |key_type| match key_type {
+        PkeyType::Ed25519 => Ok(SignatureAlgorithm::Ed25519),
+        PkeyType::Ec => Ok(SignatureAlgorithm::Ecdsa(digest)),
+        PkeyType::Rsa => padding.algorithm(digest),
     };
     let result = match (operation, signer) {
         (Operation::Digest, _) => digest.digest(data),
         (Operation::Hmac(key), _) => {
             digest.hmac(key.expose(), data).as_bytes().to_vec()
         }
-        (Operation::Sign(key), _) => key.sign(algorithm, data)?,
+        (Operation::Sign(key), _) => {
+            // The only signature baldssl cannot compute is OpenSSL's too:
+            // an RSA key too short for the digest.
+            let Ok(signature) = key.sign(algorithm(key.key_type())?, data)
+            else {
+                out.diagnostic(ERROR_SIGNING);
+                return Ok(Outcome::Failed);
+            };
+            signature
+        }
         (Operation::VerifyWhileSigning(_), Signer::Oneshot) => {
             out.diagnostic(ERROR_VERIFYING);
             return Ok(Outcome::Failed);
@@ -840,7 +1058,11 @@ fn process(
         }
         (Operation::Verify(public, signature), _) => {
             return Ok(
-                match public.check_signature(algorithm, data, signature)? {
+                match public.check_signature(
+                    algorithm(public.key_type())?,
+                    data,
+                    signature,
+                )? {
                     SignatureCheck::Verified => {
                         results.extend_from_slice(VERIFIED_OK.as_bytes());
                         Outcome::Done
@@ -861,7 +1083,7 @@ fn process(
     // The key type is printed for files only, and the digest is printed
     // for everything but Ed25519.
     let labels = Labels {
-        key_type: file.and(operation.key_type_opt()),
+        key_type: file.and(operation.key_type_name_opt()),
         digest: o.digest_label_opt(operation),
     };
     o.print(results, &result, encoding, labels, label);
@@ -887,7 +1109,7 @@ pub(crate) fn run(
         out.stdout(args::usage(command, SPECS));
         return Ok(());
     };
-    let operation = prepare(out, command, &o)?;
+    let (operation, padding) = prepare(out, command, &o)?;
     let mut results = Vec::new();
     let mut outcome = Outcome::Done;
     if o.files.is_empty() {
@@ -896,7 +1118,7 @@ pub(crate) fn run(
             out,
             &mut results,
             &o,
-            &operation,
+            (&operation, padding),
             &data,
             None,
         )?);
@@ -905,7 +1127,14 @@ pub(crate) fn run(
         let step = match read_input(Some(path)) {
             Ok(data) => {
                 let file = path.to_string_lossy();
-                process(out, &mut results, &o, &operation, &data, Some(&file))?
+                process(
+                    out,
+                    &mut results,
+                    &o,
+                    (&operation, padding),
+                    &data,
+                    Some(&file),
+                )?
             }
             Err(e) => {
                 out.diagnostic(e.to_string());

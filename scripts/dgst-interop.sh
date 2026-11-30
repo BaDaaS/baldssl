@@ -13,7 +13,12 @@
 #   its nonces at random, baldssl follows RFC 6979), so they are checked by
 #   verification; Ed25519 signatures are compared byte for byte;
 # - the errors: malformed signatures, keys that do not load, misused
-#   options, and the -signature cases OpenSSL mishandles.
+#   options, and the -signature cases OpenSSL mishandles;
+# - RSA keys: RSASSA-PKCS1-v1_5 signatures, deterministic, compared byte
+#   for byte under every digest; RSASSA-PSS signatures OpenSSL makes,
+#   verified with the -sigopt parameters (padding, salt length, MGF1
+#   digest) and the ways OpenSSL reads or refuses them, which differ
+#   between release lines; a key too short for the digest.
 #
 # baldssl and OpenSSL must give the same exit code, the same standard
 # output, and the same first two lines of standard error that are not
@@ -212,5 +217,104 @@ same abc.txt dgst -hmac k -signature good.sig abc.txt
 same abc.txt dgst -hmac k -signature missing.sig abc.txt
 same abc.txt dgst -sha256 -xoflen 3 abc.txt
 same abc.txt sha256 -sign ec.pem abc.txt abc.txt
+
+# 4. RSA keys.
+"$OPENSSL" genpkey -algorithm RSA -out rsa.pem 2>/dev/null
+"$OPENSSL" pkey -in rsa.pem -pubout -out rsapub.pem
+"$OPENSSL" pkey -in rsa.pem -outform DER -out rsa.der
+"$OPENSSL" genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:512 \
+    -out rsa512.pem 2>/dev/null
+for d in -md5 -sha1 -sha224 -sha256 -sha384 -sha512 -sha512-224 \
+    -sha512-256 ""; do
+    dd=()
+    [[ -n "$d" ]] && dd=("$d")
+    "$OPENSSL" dgst ${dd[@]+"${dd[@]}"} -sign rsa.pem -out o.sig abc.txt
+    "$BALDSSL" dgst ${dd[@]+"${dd[@]}"} -sign rsa.pem -out b.sig abc.txt
+    check "RSA ${d:-default}: the signature is OpenSSL's" cmp b.sig o.sig
+    same abc.txt dgst ${dd[@]+"${dd[@]}"} -sign rsa.pem -hex abc.txt
+    same abc.txt dgst ${dd[@]+"${dd[@]}"} -sign rsa.pem -hex
+    same abc.txt dgst ${dd[@]+"${dd[@]}"} -verify rsapub.pem \
+        -signature o.sig abc.txt
+    same abc.txt dgst ${dd[@]+"${dd[@]}"} -prverify rsa.pem \
+        -signature o.sig abc.txt
+    same abc.txt dgst ${dd[@]+"${dd[@]}"} -verify rsapub.pem \
+        -signature o.sig other.txt
+done
+"$OPENSSL" dgst -sha256 -sign rsa.pem -out pkcs1.sig abc.txt
+head -c 100 pkcs1.sig >rsashort.sig
+same abc.txt dgst -sha384 -verify rsapub.pem -signature pkcs1.sig abc.txt
+same abc.txt dgst -verify rsapub.pem -signature rsashort.sig abc.txt
+same abc.txt dgst -verify rsa.pem -signature pkcs1.sig abc.txt
+same abc.txt dgst -keyform DER -prverify rsa.der -signature pkcs1.sig \
+    abc.txt
+same abc.txt dgst -sign rsa.pem -signature pkcs1.sig abc.txt
+same abc.txt dgst -sha512 -sign rsa512.pem abc.txt
+same abc.txt dgst -sha256 -sign rsa512.pem -hex abc.txt
+# PSS signatures, under the parameters OpenSSL signs with.
+pss=(-sigopt rsa_padding_mode:pss)
+"$OPENSSL" dgst -sha256 -sign rsa.pem "${pss[@]}" -out pss-auto.sig abc.txt
+"$OPENSSL" dgst -sha256 -sign rsa.pem "${pss[@]}" \
+    -sigopt rsa_pss_saltlen:digest -out pss-digest.sig abc.txt
+"$OPENSSL" dgst -sha256 -sign rsa.pem "${pss[@]}" \
+    -sigopt rsa_pss_saltlen:max -out pss-max.sig abc.txt
+"$OPENSSL" dgst -sha256 -sign rsa.pem "${pss[@]}" \
+    -sigopt rsa_pss_saltlen:0 -out pss-0.sig abc.txt
+"$OPENSSL" dgst -sha384 -sign rsa.pem "${pss[@]}" \
+    -sigopt rsa_mgf1_md:sha1 -out pss-mgf1.sig abc.txt
+for so in "" "rsa_padding_mode:pss" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:32" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:20" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:0" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:max" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:auto-digestmax" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:-1" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:-3" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:-5" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:32abc" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:abc" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:+32" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:4294967328" \
+    "rsa_padding_mode:pss rsa_pss_saltlen:2147483648" \
+    "rsa_padding_mode:pss saltlen:32" \
+    "rsa_padding_mode:pss rsa_mgf1_md:sha1" \
+    "rsa_padding_mode:pss rsa_mgf1_md:SHA-256" \
+    "rsa_padding_mode:pss rsa_mgf1_md:2.16.840.1.101.3.4.2.1" \
+    "rsa_padding_mode:pss mgf1-digest:sha1" \
+    "rsa_padding_mode:pss rsa_mgf1_md:foo" \
+    "rsa_padding_mode:pss rsa_padding_mode:pkcs1" \
+    "rsa_padding_mode:pss rsa_padding_mode:oaep" \
+    "rsa_padding_mode:pss rsa_padding_mode:PSS" \
+    "RSA_PADDING_MODE:pss" "pad-mode:pss" "PAD-MODE:pss" \
+    "rsa_padding_mode:" "rsa_padding_mode:pss:x" "rsa_padding_mode:none" \
+    "rsa_pss_saltlen:20" "rsa_mgf1_md:sha1" foo:1 nocolon :pss; do
+    # OpenSSL 4.0 reads a salt length with atoi, 4.1 with ossl_strtoint
+    # (rsa_set_ctx_params, providers/implementations/signature/rsa_sig.c),
+    # and baldssl's openssl-4 profile, which the two share, reads as 4.1:
+    # on 4.0, only the texts both read alike are compared.
+    if [[ "$OPENSSL_VERSION" == 4.0.* ]]; then
+        case "$so" in
+            *saltlen:32abc* | *saltlen:abc* | *saltlen:4294967328*) continue ;;
+        esac
+    fi
+    sigopts=()
+    for x in $so; do
+        sigopts+=(-sigopt "$x")
+    done
+    for sig in pkcs1 pss-auto pss-digest pss-max pss-0 pss-mgf1; do
+        for d in -sha256 -sha384; do
+            same abc.txt dgst "$d" -verify rsapub.pem \
+                ${sigopts[@]+"${sigopts[@]}"} -signature "$sig.sig" abc.txt
+        done
+    done
+done
+# -sigopt without a key, with a MAC key, with an EC key, and before the
+# signature is read.
+same abc.txt dgst -sigopt foo:1 abc.txt
+same abc.txt dgst -hmac k -sigopt rsa_padding_mode:pss abc.txt
+same abc.txt dgst -sign ec.pem -sigopt rsa_padding_mode:pss abc.txt
+same abc.txt dgst -verify rsapub.pem -sigopt foo:1 -signature missing.sig \
+    abc.txt
+same abc.txt dgst -verify rsapub.pem -sigopt foo:1 abc.txt
+same abc.txt dgst -sign rsa.pem -sigopt rsa_pss_saltlen:auto abc.txt
 
 interop_summary dgst-interop "$pass" "$fail"
