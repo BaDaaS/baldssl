@@ -3,7 +3,9 @@
 
 use proptest::prelude::*;
 
-use super::{Mgf1, PssKey, PssParameters, RsaPss, SaltLength};
+use super::{
+    Mgf1, PssKey, PssParameters, RsaPss, SaltLength, SaltLengthSyntax,
+};
 use crate::{
     bignum::{BigUint, modular::Modulus},
     hash::{Algorithm, Digest, Sha1, Sha256, Sha512},
@@ -324,6 +326,80 @@ fn run_time_dispatch() {
         MESSAGE,
         &s
     ));
+}
+
+/// `rsa_pss_saltlen`'s text, as OpenSSL 3.5 (`atoi`) and 4.1
+/// (`ossl_strtoint`) read it: each row was run against both, with the
+/// result each gives (`None` where OpenSSL reports a parameter error).
+#[test]
+fn salt_length_text() {
+    type S = SaltLength;
+    let cases: [(&[u8], Option<SaltLength>, Option<SaltLength>); 22] = [
+        (b"digest", Some(S::Digest), Some(S::Digest)),
+        (b"max", Some(S::Max), Some(S::Max)),
+        (b"auto", Some(S::Auto), Some(S::Auto)),
+        (
+            b"auto-digestmax",
+            Some(S::AutoDigestMax),
+            Some(S::AutoDigestMax),
+        ),
+        (b"MAX", Some(S::Exact(0)), None),
+        (b"32", Some(S::Exact(32)), Some(S::Exact(32))),
+        (b"+32", Some(S::Exact(32)), Some(S::Exact(32))),
+        (b" 32", Some(S::Exact(32)), Some(S::Exact(32))),
+        (b"  7", Some(S::Exact(7)), Some(S::Exact(7))),
+        (b"32 ", Some(S::Exact(32)), None),
+        (b"32abc", Some(S::Exact(32)), None),
+        (b"abc", Some(S::Exact(0)), None),
+        (b"0x20", Some(S::Exact(0)), None),
+        (b"", Some(S::Exact(0)), None),
+        (b"-", Some(S::Exact(0)), None),
+        (b"-0", Some(S::Exact(0)), Some(S::Exact(0))),
+        (b"-1", Some(S::Digest), Some(S::Digest)),
+        (b"-2", Some(S::Auto), Some(S::Auto)),
+        (b"-3", Some(S::Max), Some(S::Max)),
+        (b"-4", Some(S::AutoDigestMax), Some(S::AutoDigestMax)),
+        (b"-5", None, None),
+        // Past an int: 3.5 keeps the low 32 bits.
+        (b"4294967328", Some(S::Exact(32)), None),
+    ];
+    for (text, atoi, strict) in cases {
+        let shown = String::from_utf8_lossy(text);
+        assert_eq!(
+            SaltLength::from_text_opt(text, SaltLengthSyntax::Atoi),
+            atoi,
+            "atoi {shown:?}"
+        );
+        assert_eq!(
+            SaltLength::from_text_opt(text, SaltLengthSyntax::Strict),
+            strict,
+            "strict {shown:?}"
+        );
+    }
+    // 2^31 is INT_MIN for atoi, -2^31 - 1 is INT_MAX, and a long's
+    // overflow saturates before the cut: LONG_MAX's low bits are -1, the
+    // digest's length, as OpenSSL 3.5 verifies.
+    assert_eq!(
+        SaltLength::from_text_opt(b"2147483648", SaltLengthSyntax::Atoi),
+        None
+    );
+    assert_eq!(
+        SaltLength::from_text_opt(b"-2147483649", SaltLengthSyntax::Atoi),
+        Some(S::Exact(2_147_483_647))
+    );
+    assert_eq!(
+        SaltLength::from_text_opt(
+            b"99999999999999999999",
+            SaltLengthSyntax::Atoi
+        ),
+        Some(S::Digest)
+    );
+    for text in [&b"2147483648"[..], b"-2147483649", b"99999999999999999999"] {
+        assert_eq!(
+            SaltLength::from_text_opt(text, SaltLengthSyntax::Strict),
+            None
+        );
+    }
 }
 
 proptest! {
