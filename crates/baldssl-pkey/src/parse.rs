@@ -83,7 +83,7 @@ pub(crate) enum PrivateKeyLabel {
 
 impl PrivateKeyLabel {
     /// Every label.
-    const ALL: [PrivateKeyLabel; 4] = [
+    pub(crate) const ALL: [PrivateKeyLabel; 4] = [
         PrivateKeyLabel::Pkcs8,
         PrivateKeyLabel::Sec1,
         PrivateKeyLabel::Rsa,

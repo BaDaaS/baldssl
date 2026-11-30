@@ -46,7 +46,7 @@ use crate::{
     asn1::{
         AlgorithmIdentifierValue, PRIVATE_KEY_INFO_VERSION, PrivateKeyRecord,
         RSA_ENCRYPTION, RSA_PRIVATE_KEY, RSA_PRIVATE_KEY_VERSION,
-        RsaPrivateKeyValue,
+        RSA_PUBLIC_KEY, RsaPrivateKeyValue, SubjectPublicKeyInfo,
     },
     parse::PrivateKeyLabel,
 };
@@ -240,7 +240,7 @@ impl TryFrom<&RsaPrivateKeyRecord> for RsaPrivateKey {
 
 /// The AlgorithmIdentifier of an RSA key, as OpenSSL writes it:
 /// `rsaEncryption` with NULL parameters.
-fn rsa_encryption() -> AlgorithmIdentifierValue {
+pub(crate) fn rsa_encryption() -> AlgorithmIdentifierValue {
     (RSA_ENCRYPTION, (Some(RawTlv::encode(&Null, &())), ()))
 }
 
@@ -328,5 +328,105 @@ impl Pem for RsaPrivateKey {
     const LABEL: &'static str = PrivateKeyLabel::Pkcs8.label();
 }
 
+/// An RSA public key, as a `SubjectPublicKeyInfo` holds it: `rsaEncryption`
+/// with NULL parameters around an `RSAPublicKey` (RFC 8017 appendix A.1.1),
+/// what `openssl pkey -pubout` writes of an RSA key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RsaPublicKey {
+    /// The modulus and the exponent.
+    key: baldssl_crypto::signature::rsa::PublicKey,
+}
+
+impl RsaPublicKey {
+    /// The key.
+    #[must_use]
+    pub fn key(&self) -> &baldssl_crypto::signature::rsa::PublicKey {
+        &self.key
+    }
+}
+
+/// The public half of a private key.
+impl From<&RsaPrivateKey> for RsaPublicKey {
+    fn from(key: &RsaPrivateKey) -> Self {
+        RsaPublicKey {
+            key: baldssl_crypto::signature::rsa::PublicKey::from(
+                key.key_pair(),
+            ),
+        }
+    }
+}
+
+/// The `SubjectPublicKeyInfo`.
+impl Encodable for RsaPublicKey {
+    type Bytes = Vec<u8>;
+
+    fn encode(&self) -> Vec<u8> {
+        let k = &self.key;
+        let rsa = encode(
+            &RSA_PUBLIC_KEY,
+            &(Natural::from(k.n()), (Natural::from(k.e()), ())),
+        );
+        SubjectPublicKeyInfo {
+            algorithm: rsa_encryption(),
+            key: rsa,
+        }
+        .encode()
+    }
+}
+
+/// The key of a `SubjectPublicKeyInfo` of `rsaEncryption` with NULL
+/// parameters; the inverse of the encoding.
+///
+/// # Errors
+///
+/// [`Error::Der`] for malformed DER, and [`Error::Invalid`] for another
+/// algorithm or parameters.
+impl Decodable for RsaPublicKey {
+    type Error = Error;
+
+    fn decode(der: &[u8]) -> Result<Self> {
+        let spki = SubjectPublicKeyInfo::decode(der)?;
+        RsaPublicKey::try_from(&spki)
+    }
+}
+
+/// The key a `SubjectPublicKeyInfo` holds, when it is `rsaEncryption`.
+///
+/// # Errors
+///
+/// As for [`RsaPublicKey`]'s `Decodable`.
+impl TryFrom<&SubjectPublicKeyInfo> for RsaPublicKey {
+    type Error = Error;
+
+    fn try_from(spki: &SubjectPublicKeyInfo) -> Result<Self> {
+        if spki.algorithm != rsa_encryption() {
+            return Err(Error::invalid(
+                "not an rsaEncryption key with NULL parameters",
+            ));
+        }
+        let (n, (e, ())) = decode(&RSA_PUBLIC_KEY, &spki.key)?;
+        Ok(RsaPublicKey {
+            key: baldssl_crypto::signature::rsa::PublicKey::new(
+                BigUint::from(&n),
+                BigUint::from(&e),
+            ),
+        })
+    }
+}
+
+/// `PUBLIC KEY`, as OpenSSL writes it.
+impl Pem for RsaPublicKey {
+    const LABEL: &'static str = "PUBLIC KEY";
+}
+
 #[cfg(test)]
 mod tests;
+
+/// The key of the tests, for the other modules' tests.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    /// The 512-bit key OpenSSL generated, of `rsa`'s tests.
+    pub(crate) fn key() -> super::RsaPrivateKey {
+        super::tests::key()
+    }
+}
