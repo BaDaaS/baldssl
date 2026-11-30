@@ -49,7 +49,7 @@ use baldssl_core::{
     encoding::Decodable,
 };
 use baldssl_crypto::signature::SignatureAlgorithm;
-use baldssl_pkey::PublicKey;
+use baldssl_pkey::PkeyPublic;
 
 use crate::{
     Certificate, CertificateTimes, Profile,
@@ -419,7 +419,7 @@ impl Certificate<'_> {
 
     /// Whether `issuer`'s key verifies this certificate's signature.
     fn signed_by(&self, issuer: &Certificate<'_>) -> Result<bool> {
-        let key = PublicKey::decode(issuer.spki_der)?;
+        let key = PkeyPublic::decode(issuer.spki_der)?;
         let algorithm =
             SignatureAlgorithm::try_from(&self.signature_algorithm)?;
         if self.signature.unused() != 0 {
