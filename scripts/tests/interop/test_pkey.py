@@ -44,8 +44,15 @@ def test_every_key_has_its_cases(keypairs: Path) -> None:
     del keypairs
     cases = pkey.cases()
     names = [c.name for c in cases]
-    assert len(names) == len(set(names)) == 2 * PER_KEY + 3 + 6
+    # Each RSA key, in four forms with eight argument sets, and its public
+    # key in two forms with three.
+    rsa_cases = len(pkey.RSA_KEYS) * (4 * 8 + 2 * 3)
+    assert len(names) == len(set(names)) == 2 * PER_KEY + 3 + 6 + rsa_cases
     assert "P-256 1 PEM (none)" in names
+    assert "RSA 1025 traditional DER -check -noout" in names
+    assert (
+        "RSA 2048 -pkeyopt rsa_keygen_pubexp:3 -pubin PEM -text -noout" in names
+    )
     assert "ED25519 2 -pubin DER -noout -pubcheck" in names
     assert "P-256 1: -out key file mode" in names
     first = cases[0]

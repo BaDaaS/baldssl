@@ -32,7 +32,8 @@ fn implications() {
     assert_eq!((o.written, o.text), (Written::Public, Text::Public));
     assert_eq!(options(&["-pubin", "-noout"]).written, Written::Nothing);
     assert_eq!(options(&["-pubin"]).text, Text::Nothing);
-    assert_eq!(options(&["-pubcheck"]).check, Check::Reported);
+    assert_eq!(options(&["-pubcheck"]).check, Check::Public);
+    assert_eq!(options(&["-check"]).check, Check::Key);
 }
 
 /// The sticky options give the same result in every order: the maximum of
