@@ -3,12 +3,12 @@
 
 use proptest::prelude::*;
 
-use super::{Mgf1, PssKey, RsaPss, SaltLength};
+use super::{Mgf1, PssKey, PssParameters, RsaPss, SaltLength};
 use crate::{
     bignum::{BigUint, modular::Modulus},
-    hash::{Digest, Sha1, Sha256, Sha512},
+    hash::{Algorithm, Digest, Sha1, Sha256, Sha512},
     signature::{
-        Verifier,
+        SignatureAlgorithm, Verifier,
         rsa::{PublicKey, Signature},
     },
 };
@@ -294,6 +294,35 @@ fn refusals() {
         &[],
         0,
         SaltLength::Auto
+    ));
+}
+
+/// The run-time eliminator for PSS: the parameters' hashes and salt length
+/// select the typed scheme, so OpenSSL's MGF1-SHA-1 signature verifies with
+/// those and not with MGF1-SHA-256.
+#[test]
+fn run_time_dispatch() {
+    let k = key(N, 3, SaltLength::Auto).public;
+    let alg = |mgf1, salt_length| {
+        SignatureAlgorithm::RsaPss(PssParameters {
+            hash: Algorithm::Sha256,
+            mgf1,
+            salt_length,
+        })
+    };
+    let s = hex(PSS_S256_MGF1SHA1);
+    assert!(k.verify(alg(Algorithm::Sha1, SaltLength::Digest), MESSAGE, &s));
+    assert!(k.verify(alg(Algorithm::Sha1, SaltLength::Exact(32)), MESSAGE, &s));
+    assert!(!k.verify(
+        alg(Algorithm::Sha1, SaltLength::Exact(20)),
+        MESSAGE,
+        &s
+    ));
+    assert!(!k.verify(alg(Algorithm::Sha256, SaltLength::Digest), MESSAGE, &s));
+    assert!(!k.verify(
+        SignatureAlgorithm::RsaPkcs1v15(Algorithm::Sha256),
+        MESSAGE,
+        &s
     ));
 }
 

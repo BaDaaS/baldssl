@@ -25,7 +25,7 @@ use core::marker::PhantomData;
 use super::{PublicKey, Signature};
 use crate::{
     algebra::natural::NaturalVartime,
-    hash::Digest,
+    hash::{Algorithm, Digest},
     keys::rsa::RsaKeyPair,
     signature::{SignatureScheme, Verifier},
 };
@@ -84,6 +84,19 @@ pub enum SaltLength {
     AutoDigestMax,
     /// Exactly this many bytes.
     Exact(usize),
+}
+
+/// The parameters of RSASSA-PSS that a run-time name carries: the message
+/// hash, MGF1's hash, and the salt length (RFC 4055's `RSASSA-PSS-params`,
+/// whose trailer field is always 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PssParameters {
+    /// The message hash.
+    pub hash: Algorithm,
+    /// MGF1's hash.
+    pub mgf1: Algorithm,
+    /// The salt length.
+    pub salt_length: SaltLength,
 }
 
 /// What verifying a PSS signature needs: the public key, and the salt

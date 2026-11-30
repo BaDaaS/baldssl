@@ -182,6 +182,32 @@ impl Algorithm {
     pub fn digest(self, data: &[u8]) -> Vec<u8> {
         self.with(Hashing(data))
     }
+
+    /// The hash's object identifier ([`HashOid::OID`]).
+    #[must_use]
+    pub fn oid(self) -> ObjectId {
+        self.with(OidOf)
+    }
+
+    /// The hash an object identifier names, if baldssl has it.
+    #[must_use]
+    pub fn from_oid_opt(oid: &ObjectId) -> Option<Self> {
+        Algorithm::ALL.into_iter().find(|a| a.oid() == *oid)
+    }
+}
+
+/// [`HashOid::OID`] of any hash.
+struct OidOf;
+
+impl WithHash for OidOf {
+    type Output = ObjectId;
+
+    fn run<H>(self) -> ObjectId
+    where
+        H: DrbgHash + HashOid,
+    {
+        H::OID
+    }
 }
 
 /// Hashing bytes, with any hash.
