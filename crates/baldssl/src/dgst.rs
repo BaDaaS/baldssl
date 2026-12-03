@@ -31,9 +31,17 @@
 //! signature that does not verify is told apart from bytes that are not a
 //! signature ("Error verifying data").
 //!
-//! Not supported, and reported as such: other digests (MD5, SHA-3, ...),
-//! `-mac`, `-macopt`, `-sigopt`, `-passin`, `-list`, `-xoflen` beyond its
-//! error, and RSA keys.
+//! SHAKE128 and SHAKE256 take their output length from `-xoflen`, a positive
+//! `int` in any base that `atoi` then reads again, as OpenSSL 3.0 to 4.0
+//! read it (`0x10` is no length, `010` is 10; 4.1 reads 16 and 8); as in OpenSSL 3.4 and later, they have no
+//! default length, so without `-xoflen` each input fails with nothing
+//! reported but OpenSSL's error stack, and they cannot be set on a MAC or
+//! a signing key ("Error setting context"). `-xoflen` with any other
+//! digest is refused ("Length can only be specified for XOF").
+//!
+//! Not supported, and reported as such: other digests (RIPEMD-160, SM3,
+//! BLAKE2, MD4), `-mac`, `-macopt`, `-sigopt`, `-passin`, `-list`, an
+//! `-xoflen` above 16 MiB (OpenSSL allocates up to 2 GiB), and RSA keys.
 
 use std::{ffi::OsString, fmt::Write as _};
 
@@ -47,7 +55,7 @@ use baldssl_x509::Format;
 
 use crate::{
     args::{self, Kind, Spec, Unknown},
-    digest::DigestName,
+    digest::{DigestChoice, DigestName},
     input::{format_value, read_input},
     line::{Apps as _, Line, OneshotSigning, PublicKeyLoading},
     load::{Credential, LoadFailure, load_line},
@@ -94,7 +102,7 @@ pub(crate) enum Opt {
     /// `-list`.
     List,
     /// `-<digest>`, a digest baldssl has.
-    Digest(Algorithm),
+    Digest(DigestChoice),
     /// `-<digest>`, a digest OpenSSL has and baldssl does not.
     UnimplementedDigest,
 }
@@ -196,9 +204,18 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
 /// The option a `-<digest>` names, if any.
 fn digest_option_opt(name: &str) -> Option<Opt> {
     DigestName::from_option_opt(name).map(|digest| match digest {
-        DigestName::Implemented(algorithm) => Opt::Digest(algorithm),
+        DigestName::Implemented(algorithm) => {
+            Opt::Digest(DigestChoice::Hash(algorithm))
+        }
+        DigestName::Xof(xof) => Opt::Digest(DigestChoice::Xof(xof)),
         DigestName::Unimplemented => Opt::UnimplementedDigest,
     })
+}
+
+/// A `-xoflen` as a length: a `u32` fits a `usize` on every target
+/// baldssl builds for (32 and 64 bits).
+fn usize_len(len: u32) -> usize {
+    baldssl_core::num::u32_to_usize(len)
 }
 
 /// The largest input OpenSSL reads for a one-shot signature (Ed25519),
@@ -220,6 +237,12 @@ const KEY_TYPE_UNSUPPORTED: &str = "Key type not supported for this operation";
 const ERROR_SETTING_CONTEXT: &str = "Error setting context";
 /// Its error for `-xoflen` with a digest that is not an XOF.
 const XOF_ONLY: &str = "Length can only be specified for XOF";
+/// The longest `-xoflen` baldssl gives, in bytes: 16 MiB, as for
+/// [`ONESHOT_MAX`]. OpenSSL allocates any positive `int` (`do_fp`), up to
+/// 2 GiB of output, 4 GiB of hexadecimal; baldssl, which builds its
+/// standard output in memory, refuses more as unsupported rather than
+/// write something else.
+const XOF_MAX: u32 = 16 * 1024 * 1024;
 /// Its error for `-verify` or `-prverify` without `-signature`.
 const NO_SIGNATURE: &str = "No signature to verify: use the -signature option";
 /// Its error for `-hmac` with a signing key.
@@ -330,7 +353,7 @@ impl KeyRole {
 #[derive(Debug, Default)]
 struct Options {
     /// The digest named, if any.
-    digest: Option<Algorithm>,
+    digest: Option<DigestChoice>,
     /// `-hex` or `-binary`, the last given.
     encoding: Option<Encoding>,
     separator: Separator,
@@ -342,8 +365,9 @@ struct Options {
     signature: Option<OsString>,
     keyform: Option<Format>,
     hmac: Option<OsString>,
-    /// `-xoflen`, which no digest baldssl has accepts.
-    xoflen: Option<OsString>,
+    /// `-xoflen`: the output length of an extendable-output function, in
+    /// bytes, as `atoi` reads it; `None` when not given or read as 0.
+    xoflen: Option<u32>,
     files: Vec<OsString>,
 }
 
@@ -365,7 +389,7 @@ impl Options {
 /// `None` for `-help`.
 fn parse_options(
     command: &str,
-    preset: Option<Algorithm>,
+    preset: Option<DigestChoice>,
     raw: &[OsString],
 ) -> Result<Option<Options>> {
     let (opts, files) = args::parse_with_operands(
@@ -395,7 +419,19 @@ fn parse_options(
                 o.keyform = Some(format_value(&v, command, "keyform")?);
             }
             Opt::Hmac(v) => o.hmac = Some(v),
-            Opt::Xoflen(v) => o.xoflen = Some(v),
+            // `opt_next` checks the value in any base, then `apps/dgst.c`
+            // reads it again with `atoi` (3.0 to 4.0): a length of 0 is no
+            // length at all.
+            Opt::Xoflen(v) => {
+                args::positive_int(command, "xoflen", &v)?;
+                let Some(len) = args::atoi_of_accepted_opt(&v) else {
+                    return Err(Error::unsupported(format!(
+                        "-xoflen {}: atoi is undefined beyond an int",
+                        v.to_string_lossy()
+                    )));
+                };
+                o.xoflen = (len > 0).then_some(len);
+            }
             Opt::Digest(algorithm) => o.digest = Some(algorithm),
             Opt::UnimplementedDigest => {
                 return Err(Error::unsupported(format!(
@@ -620,6 +656,18 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
         }
         (_, _, None) => Operation::Digest,
     };
+    // An extendable-output function cannot be set on a MAC or a signing
+    // context: OpenSSL fails there, before anything else about the key.
+    if let (
+        Some(DigestChoice::Xof(_)),
+        Operation::Hmac(_)
+        | Operation::Sign(_)
+        | Operation::Verify(..)
+        | Operation::VerifyWhileSigning(_),
+    ) = (o.digest, &operation)
+    {
+        return Err(report(out, ERROR_SETTING_CONTEXT));
+    }
     match (operation.signer(), Line::DGST_ONESHOT, o.digest) {
         (Signer::Oneshot, OneshotSigning::Refused, _) => {
             return Err(report(out, KEY_TYPE_UNSUPPORTED));
@@ -663,8 +711,18 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
             }
         };
     }
-    if o.xoflen.is_some() {
-        return Err(report(out, XOF_ONLY));
+    match (o.xoflen, o.digest) {
+        (Some(len), Some(DigestChoice::Xof(_))) if len > XOF_MAX => {
+            return Err(Error::unsupported(format!(
+                "-xoflen above {XOF_MAX} bytes"
+            )));
+        }
+        (Some(_), Some(DigestChoice::Xof(_)))
+        | (None, Some(DigestChoice::Xof(_) | DigestChoice::Hash(_)) | None) => {
+        }
+        (Some(_), Some(DigestChoice::Hash(_)) | None) => {
+            return Err(report(out, XOF_ONLY));
+        }
     }
     Ok(operation)
 }
@@ -719,7 +777,7 @@ impl Options {
     fn digest_label_opt(&self, operation: &Operation) -> Option<&'static str> {
         match (self.digest, operation.signer()) {
             (_, Signer::Oneshot) => None,
-            (Some(a), Signer::None | Signer::Digest) => Some(a.fetched_name()),
+            (Some(d), Signer::None | Signer::Digest) => Some(d.fetched_name()),
             (None, Signer::Digest) => Some(Algorithm::Sha256.fetched_name()),
             (None, Signer::None) => Some(DEFAULT_DIGEST_NAME),
         }
@@ -819,26 +877,44 @@ fn process(
         Signer::Oneshot | Signer::None | Signer::Digest => {}
     }
     // No digest named is SHA-256, OpenSSL's default; Ed25519 uses none.
-    let digest = o.digest.unwrap_or(Algorithm::Sha256);
+    // An extendable-output function never reaches a MAC or a key, which
+    // [`prepare`] refuses, so the SHA-256 it is given here is never used.
+    let digest = match o.digest {
+        Some(DigestChoice::Hash(algorithm)) => algorithm,
+        Some(DigestChoice::Xof(_)) | None => Algorithm::Sha256,
+    };
     let algorithm = match signer {
         Signer::Oneshot => SignatureAlgorithm::Ed25519,
         Signer::None | Signer::Digest => SignatureAlgorithm::Ecdsa(digest),
     };
-    let result = match (operation, signer) {
-        (Operation::Digest, _) => digest.digest(data),
-        (Operation::Hmac(key), _) => {
+    let result = match (operation, signer, o.digest) {
+        (Operation::Digest, _, Some(DigestChoice::Xof(xof))) => {
+            match o.xoflen {
+                Some(len) => xof.digest(data, usize_len(len)),
+                // SHAKE has no default length since OpenSSL 3.4:
+                // `EVP_DigestFinal` fails, and `do_fp` reports nothing but
+                // OpenSSL's error stack.
+                None => return Ok(Outcome::Failed),
+            }
+        }
+        (Operation::Digest, _, _) => digest.digest(data),
+        (Operation::Hmac(key), _, _) => {
             digest.hmac(key.expose(), data).as_bytes().to_vec()
         }
-        (Operation::Sign(key), _) => key.sign(algorithm, data)?,
-        (Operation::VerifyWhileSigning(_), Signer::Oneshot) => {
+        (Operation::Sign(key), _, _) => key.sign(algorithm, data)?,
+        (Operation::VerifyWhileSigning(_), Signer::Oneshot, _) => {
             out.diagnostic(ERROR_VERIFYING);
             return Ok(Outcome::Failed);
         }
-        (Operation::VerifyWhileSigning(_), Signer::None | Signer::Digest) => {
+        (
+            Operation::VerifyWhileSigning(_),
+            Signer::None | Signer::Digest,
+            _,
+        ) => {
             results.extend_from_slice(VERIFICATION_FAILURE.as_bytes());
             return Ok(Outcome::Failed);
         }
-        (Operation::Verify(public, signature), _) => {
+        (Operation::Verify(public, signature), _, _) => {
             return Ok(
                 match public.check_signature(algorithm, data, signature)? {
                     SignatureCheck::Verified => {
@@ -879,7 +955,7 @@ fn process(
 /// checks), after recording whatever was computed.
 pub(crate) fn run(
     command: &str,
-    preset: Option<Algorithm>,
+    preset: Option<DigestChoice>,
     raw: &[OsString],
     out: &mut Outputs,
 ) -> Result<()> {

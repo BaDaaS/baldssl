@@ -41,10 +41,9 @@ mod x509;
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
 
 use baldssl_core::{Error, Result};
-use baldssl_crypto::hash::Algorithm;
 use baldssl_x509::Profile;
 
-use crate::outputs::Outputs;
+use crate::{digest::DigestChoice, outputs::Outputs};
 
 /// A command of `baldssl`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,8 +65,8 @@ enum Command {
     /// `x509`.
     X509,
     /// A digest shortcut, named after its digest (`sha256` is
-    /// `dgst -sha256`), one for each of [`Algorithm::ALL`].
-    Digest(Algorithm),
+    /// `dgst -sha256`), one for each of [`DigestChoice::all`].
+    Digest(DigestChoice),
 }
 
 /// The other spellings of `help`, as OpenSSL accepts them.
@@ -91,7 +90,7 @@ impl Command {
     fn all() -> Vec<Command> {
         let mut all: Vec<Command> = Command::NAMED
             .into_iter()
-            .chain(Algorithm::ALL.into_iter().map(Command::Digest))
+            .chain(DigestChoice::all().map(Command::Digest))
             .collect();
         all.sort_by_key(|c| c.name());
         all
@@ -254,10 +253,10 @@ mod tests {
         for command in Command::all() {
             assert_eq!(command.name().parse::<Command>().unwrap(), command);
         }
-        for algorithm in Algorithm::ALL {
+        for digest in DigestChoice::all() {
             assert_eq!(
-                algorithm.name().parse::<Command>().unwrap(),
-                Command::Digest(algorithm)
+                digest.name().parse::<Command>().unwrap(),
+                Command::Digest(digest)
             );
         }
         for alias in HELP_ALIASES {
