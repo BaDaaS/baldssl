@@ -8,10 +8,8 @@ use baldssl_crypto::hash::{Algorithm, XofAlgorithm};
 /// share (`openssl list -digest-algorithms`, "Provided", from
 /// `PROV_NAMES_*` in `providers/implementations/include/prov/names.h`),
 /// and MD4, of the legacy provider.
-const UNIMPLEMENTED_DIGESTS: [&[&str]; 10] = [
+const UNIMPLEMENTED_DIGESTS: [&[&str]; 8] = [
     &["MD4"],
-    &["BLAKE2S-256", "BLAKE2s256", "1.3.6.1.4.1.1722.12.2.2.8"],
-    &["BLAKE2B-512", "BLAKE2b512", "1.3.6.1.4.1.1722.12.2.1.16"],
     &["MD5-SHA1"],
     &["SHA2-256/192", "SHA-256/192", "SHA256-192"],
     &["KECCAK-224"],
@@ -105,7 +103,7 @@ mod tests {
             Some(DigestName::Unimplemented)
         );
         assert_eq!(
-            DigestName::from_option_opt("blake2b512"),
+            DigestName::from_option_opt("md5-sha1"),
             Some(DigestName::Unimplemented)
         );
         assert_eq!(
@@ -155,7 +153,10 @@ mod tests {
                 "1.3.36.3.2.1",
                 DigestName::Implemented(Algorithm::Ripemd160),
             ),
-            ("blake2b-512", DigestName::Unimplemented),
+            (
+                "blake2b-512",
+                DigestName::Implemented(Algorithm::Blake2b512),
+            ),
         ] {
             assert_eq!(
                 DigestName::from_option_opt(name),

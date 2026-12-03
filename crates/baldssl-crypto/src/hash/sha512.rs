@@ -116,7 +116,7 @@ const K: [u64; 80] = [
 /// 5.3.5).
 ///
 /// [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
-const H512: [u64; 8] = [
+pub(super) const H512: [u64; 8] = [
     0x6a09_e667_f3bc_c908,
     0xbb67_ae85_84ca_a73b,
     0x3c6e_f372_fe94_f82b,
