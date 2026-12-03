@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="website/res/baldssl-lockup-light.svg" alt="baldssl" width="420">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/res/baldssl-lockup-dark.svg">
+    <img src="website/res/baldssl-lockup-light.svg" alt="baldssl" width="420">
+  </picture>
 </p>
 
 <p align="center">

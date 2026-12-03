@@ -439,6 +439,72 @@ function baldsslWasm() {
   };
 }
 
+// The icons and the link-preview tags of each page, written once. The
+// icons are the set of "How to Favicon in 2021", Evil Martians,
+// https://evilmartians.com/chronicles/how-to-favicon-in-2021-six-files-that-fit-most-needs:
+// an SVG, an ICO marked 32x32 so that Chrome still prefers the SVG, and a
+// 180 by 180 PNG for Apple devices. The previews are the Open Graph
+// protocol, https://ogp.me/, which Slack, Mastodon, LinkedIn and others
+// read, and X's large summary card,
+// https://developer.x.com/en/docs/x-for-websites/cards/overview/summary-card-with-large-image.
+// Their title and description are the page's own <title> and description,
+// so the two cannot differ. The files are in public/, served unhashed at
+// the root of the site; the raster ones were rendered once from the SVGs
+// by scripts/gen-website-icons.sh, and are committed.
+// After Vite's HTML processing, which would otherwise look for them next to
+// the page.
+const SITE = 'https://badaas.be/baldssl/';
+const PUBLIC_DIR = fileURLToPath(new URL('./public/', import.meta.url));
+const ICONS = [
+  '<link rel="icon" href="./favicon.ico" sizes="32x32" />',
+  '<link rel="icon" href="./favicon.svg" type="image/svg+xml" />',
+  '<link rel="apple-touch-icon" href="./apple-touch-icon.png" />',
+];
+/** The preview image: its file in public/ and its size in pixels. */
+const SOCIAL = { file: 'social.png', width: 1200, height: 630 };
+const PUBLIC_FILES = [
+  'favicon.ico',
+  'favicon.svg',
+  'apple-touch-icon.png',
+  SOCIAL.file,
+];
+
+const pageMeta = () => ({
+  name: 'baldssl-page-meta',
+  buildStart() {
+    for (const file of PUBLIC_FILES) {
+      readFileSync(`${PUBLIC_DIR}${file}`);
+    }
+  },
+  transformIndexHtml(html, { path }) {
+    const page = path.split('/').pop();
+    const title = html.match(/<title>([^<]*)<\/title>/)?.[1];
+    const description = html.match(
+      /<meta\s+name="description"\s+content="([^"]*)"/,
+    )?.[1];
+    if (!html.includes('<!-- meta -->') || !title || !description) {
+      throw new Error(
+        `${page}: needs a <title>, a description and <!-- meta -->`,
+      );
+    }
+    const url = page === 'index.html' ? SITE : `${SITE}${page}`;
+    const tags = [
+      ...ICONS,
+      '<meta property="og:type" content="website" />',
+      '<meta property="og:site_name" content="baldssl" />',
+      `<meta property="og:url" content="${url}" />`,
+      `<meta property="og:title" content="${title}" />`,
+      `<meta property="og:description" content="${description}" />`,
+      `<meta property="og:image" content="${SITE}${SOCIAL.file}" />`,
+      `<meta property="og:image:width" content="${SOCIAL.width}" />`,
+      `<meta property="og:image:height" content="${SOCIAL.height}" />`,
+      '<meta property="og:image:alt" content="The baldssl logo" />',
+      '<meta name="twitter:card" content="summary_large_image" />',
+    ];
+    return html.replace('<!-- meta -->', tags.join('\n    '));
+  },
+});
+
 // The Content-Security-Policy of each page, as a <meta> element (GitHub
 // Pages sets no headers), in the built site only: the development server
 // injects inline styles and scripts. CSP Level 3,
@@ -521,6 +587,7 @@ export default defineConfig({
   plugins: [
     layout(),
     baldsslWasm(),
+    pageMeta(),
     contentSecurityPolicy(),
     tailwindcss(),
     commandTables(),
