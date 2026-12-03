@@ -352,6 +352,13 @@ website-wasm: ## Build the WASI modules the website's try page runs, one per rel
 website-build: website-wasm ## Build the static website into website/dist
 	cd website && npx vite build
 
+# The site in headless Chromium (website/e2e), after website-build; the key
+# and certificate the page makes are checked with $(OPENSSL). Chromium is
+# Playwright's (npx playwright install chromium, about 100 MB, in CI too).
+.PHONY: website-e2e
+website-e2e: ## Test the built website in headless Chromium (after website-build)
+	cd website && OPENSSL=$(OPENSSL) npx playwright test
+
 .PHONY: website-test
 website-test: website-wasm ## Test the try page's command line, forms and viewer (every task on every line)
 	node --test website/test/argv.test.ts website/test/forms.test.ts
@@ -359,7 +366,8 @@ website-test: website-wasm ## Test the try page's command line, forms and viewer
 # The website's TypeScript (website/tsconfig.json: strict), and its format,
 # with the prettier pinned in website/package.json (after website-install),
 # so that the check does not change with the newest release.
-WEBSITE_TS = website/src/*.ts website/test/*.ts website/tsconfig.json
+WEBSITE_TS = website/src/*.ts website/test/*.ts website/e2e/*.ts \
+	website/playwright.config.ts website/tsconfig.json
 WEBSITE_PRETTIER = website/node_modules/.bin/prettier
 
 .PHONY: website-typecheck
