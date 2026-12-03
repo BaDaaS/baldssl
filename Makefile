@@ -181,7 +181,8 @@ pkcs8-agreement: fixtures ## Check OPENSSL_3 and OPENSSL_4 write equal PKCS#8
 .PHONY: check-urls
 check-urls: doc ## Check every URL in the sources and the rendered docs
 	python3 scripts/check_urls.py crates fuzz/fuzz_targets scripts README.md \
-		Makefile .github website/index.html website/vite.config.js \
+		Makefile .github website/index.html website/try.html \
+		website/vite.config.js \
 		website/src website/test target/doc
 
 .PHONY: check-unsafe
@@ -327,12 +328,33 @@ website-install: ## Install the website build tools (npm ci)
 	cd website && npm ci
 
 .PHONY: website-dev
-website-dev: ## Serve the website locally with live reload
+website-dev: website-wasm ## Serve the website locally with live reload
 	cd website && npx vite
 
+# The WASI builds the page try.html runs, one per release line of
+# website/src/lines.json, into target/website-wasm/<feature>.wasm;
+# vite.config.js names each by its SHA-256.
+WEBSITE_LINES = $(shell python3 -c 'import json, sys; \
+	print(" ".join(l["feature"] for l in \
+	json.load(open("website/src/lines.json"))["lines"]))')
+
+.PHONY: website-wasm
+website-wasm: ## Build the WASI modules the website's try page runs, one per release line
+	mkdir -p target/website-wasm
+	for feature in $(WEBSITE_LINES); do \
+		cargo build --release --target wasm32-wasip1 -p baldssl \
+			--no-default-features --features "$$feature" && \
+		cp target/wasm32-wasip1/release/baldssl.wasm \
+			"target/website-wasm/$$feature.wasm" || exit 1; \
+	done
+
 .PHONY: website-build
-website-build: ## Build the static website into website/dist
+website-build: website-wasm ## Build the static website into website/dist
 	cd website && npx vite build
+
+.PHONY: website-test
+website-test: website-wasm ## Test the try page's command line, forms and viewer (every task on every line)
+	node --test website/test/argv.test.ts website/test/forms.test.ts
 
 # The website's TypeScript (website/tsconfig.json: strict), and its format,
 # with the prettier pinned in website/package.json (after website-install),
