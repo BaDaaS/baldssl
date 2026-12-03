@@ -42,7 +42,17 @@ def test_lean_follows_every_rust_input_and_the_proofs() -> None:
 
 def test_the_fixture_and_wasm_scripts_need_the_builds() -> None:
     assert {"rust", "interop"} <= on(["scripts/fetch-fixtures.sh"])
-    assert "rust" in on(["scripts/wasmtime-baldssl.sh"])
+    assert "wasm" in on(["scripts/wasmtime-baldssl.sh"])
+    assert "rust" not in on(["scripts/wasmtime-baldssl.sh"])
+
+
+def test_the_wasi_host_needs_the_wasm_job_only() -> None:
+    for path in ["website/src/wasi.ts", "website/test/baldssl-node.ts"]:
+        groups = on([path])
+        assert {"wasm", "website-examples"} <= groups, path
+        assert "rust" not in groups, path
+        assert "lean" not in groups, path
+    assert "wasm" in on(["crates/baldssl/src/main.rs"])
 
 
 def test_os_rng_follows_the_crates_its_tests_build() -> None:

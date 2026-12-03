@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       rust: ${{ steps.changes.outputs.rust }}
+      wasm: ${{ steps.changes.outputs.wasm }}
       os-rng: ${{ steps.changes.outputs.os-rng }}
       format: ${{ steps.changes.outputs.format }}
       hygiene: ${{ steps.changes.outputs.hygiene }}
@@ -380,7 +381,7 @@ jobs:
   # built for WASI, passes the same golden suite as the native binary.
   wasm:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.wasm == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -393,6 +394,10 @@ jobs:
           tool: wasmtime@51.0.0
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - run: make test-wasm
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: website/.nvmrc
+      - run: make test-wasi-js
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: baldssl-wasm32-wasip1
@@ -574,6 +579,13 @@ jobs:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
           INSTALL: ${{ matrix.install }}
         run: make website-examples OPENSSL="$OPENSSL" INSTALL="$INSTALL"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: website/.nvmrc
+      - name: Run them with the WASI build, as the browser does
+        env:
+          OPENSSL: ${{ steps.openssl.outputs.openssl }}
+        run: make website-examples-wasi OPENSSL="$OPENSSL"
 
   # The committed golden files must be exactly what the supported OpenSSL
   # releases print today.

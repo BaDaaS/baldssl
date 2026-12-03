@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Checks that every URL in the sources and in the rendered docs is reachable.
 
-Collects http(s) URLs from the given files and directories: comments of Rust
-files, Markdown, HTML (including the rustdoc output in target/doc), JSON,
-YAML and shell scripts. Each distinct URL is fetched (GET, redirects
-followed, a few retries on 429, 5xx and timeouts); a status below 400 is
-reachable. When the URL has a fragment and the page is HTML, the fragment
-must name an element of the page (`id="..."` or `name="..."`), so a link to
-`rfc8032#section-5.1` fails if the section is renumbered.
+Collects http(s) URLs from the given files and directories: comments of Rust,
+TypeScript and JavaScript files, Markdown, HTML (including the rustdoc output
+in target/doc), JSON, YAML and shell scripts. Each distinct URL is fetched
+(GET, redirects followed, a few retries on 429, 5xx and timeouts); a status
+below 400 is reachable. When the URL has a fragment and the page is HTML,
+the fragment must name an element of the page (an `id` or a `name`
+attribute, quoted or not, as HTML allows: the WHATWG standard leaves its ids
+unquoted), so a link to `rfc8032#section-5.1` fails if the section is
+renumbered.
 
 Exceptions, each with its reason:
 - links rustdoc generates to doc.rust-lang.org are skipped: they are not
@@ -44,7 +46,20 @@ BLOCKS_SCRIPTS = {
 # What such a host answers a script with, rather than the page.
 REFUSALS = {403, 429, 500, 502, 503, 504}
 NO_FRAGMENT_CHECK = ("https://github.com/",)
-TEXT_SUFFIXES = {".md", ".json", ".yml", ".yaml", ".sh", ".py", ".toml"}
+TEXT_SUFFIXES = {
+    ".md",
+    ".json",
+    ".yml",
+    ".yaml",
+    ".sh",
+    ".py",
+    ".toml",
+}
+# TypeScript and JavaScript, whose URLs are read from their whole-line
+# comments only (`//`, and the lines of a `/* */` block): a string in their
+# code is not a citation, and rustdoc's generated JavaScript, one line long,
+# holds escaped URLs in strings.
+SCRIPT_SUFFIXES = {".ts", ".js"}
 SKIP_DIRS = {"node_modules", ".git", "dist", "src-static", "static.files"}
 AGENT = "baldssl-url-check (+https://github.com/BaDaaS/baldssl)"
 
@@ -60,11 +75,37 @@ def urls_in(path: Path) -> set[str]:
             line.split("//", 1)[1] for line in text.splitlines() if "//" in line
         )
         return {clean(u) for u in URL.findall(text)}
+    if path.suffix in SCRIPT_SUFFIXES:
+        return {clean(u) for u in URL.findall(script_comments(text))}
     if path.suffix == ".html":
         return {clean(html.unescape(u)) for u in HREF.findall(text)}
     if path.suffix in TEXT_SUFFIXES or path.name == "Makefile":
         return {clean(u) for u in URL.findall(text)}
     return set()
+
+
+def script_comments(text: str) -> str:
+    """The whole-line comments of a TypeScript or JavaScript file: the lines
+    that start, after their indentation, with `//`, `/*` or `*`."""
+    return "\n".join(
+        line
+        for line in text.splitlines()
+        if line.lstrip().startswith(("//", "/*", "*"))
+    )
+
+
+def has_anchor(page: str, fragment: str) -> bool:
+    """Whether an element of `page` has the id or name `fragment`, its
+    value in double quotes, single quotes, or unquoted (HTML, "Attributes",
+    https://html.spec.whatwg.org/multipage/syntax.html#attributes-2)."""
+    frag = re.escape(fragment)
+    return (
+        re.search(
+            rf"""(?<![\w-])(id|name)=(?:"{frag}"|'{frag}'|{frag}(?=[\s/>]))""",
+            page,
+        )
+        is not None
+    )
 
 
 def clean(url: str) -> str:
@@ -133,8 +174,7 @@ def check(url: str) -> str | None:
         return f"HTTP {status}"
     if fragment and body is not None and not url.startswith(NO_FRAGMENT_CHECK):
         page = body.decode("utf-8", "replace")
-        frag = re.escape(fragment)
-        if not re.search(rf"""(id|name)=["']{frag}["']""", page):
+        if not has_anchor(page, fragment):
             return f"no element #{fragment} on the page"
     return None
 

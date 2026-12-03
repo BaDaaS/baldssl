@@ -60,6 +60,15 @@ test-wasm: build-wasm fixtures ## Run the library tests and the golden suite as 
 	BALDSSL_BIN=$(CURDIR)/scripts/wasmtime-baldssl.sh \
 		cargo test -p baldssl --test golden --test commands
 
+# The website's in-memory WASI host (website/src/wasi.ts), which runs the
+# WASI build in the browser: its own tests, then the golden suite through it
+# with Node, as through wasmtime above.
+.PHONY: test-wasi-js
+test-wasi-js: build-wasm fixtures ## Test the website's WASI host, and run the golden suite through it (needs Node)
+	node --test website/test/wasi.test.ts
+	BALDSSL_BIN=$(CURDIR)/website/test/baldssl-node.ts \
+		cargo test -p baldssl --test golden --test commands </dev/null
+
 .PHONY: check-aeneas
 check-aeneas: ## Check the Lean-extraction subset builds with --cfg aeneas
 	RUSTFLAGS="--cfg aeneas" cargo check -p baldssl-core -p baldssl-crypto \
@@ -172,7 +181,8 @@ pkcs8-agreement: fixtures ## Check OPENSSL_3 and OPENSSL_4 write equal PKCS#8
 .PHONY: check-urls
 check-urls: doc ## Check every URL in the sources and the rendered docs
 	python3 scripts/check_urls.py crates fuzz/fuzz_targets scripts README.md \
-		Makefile .github website/index.html website/src target/doc
+		Makefile .github website/index.html website/vite.config.js \
+		website/src website/test target/doc
 
 .PHONY: check-unsafe
 check-unsafe: ## Fail if unsafe code appears outside baldssl-crypto's os_rng
@@ -324,10 +334,38 @@ website-dev: ## Serve the website locally with live reload
 website-build: ## Build the static website into website/dist
 	cd website && npx vite build
 
+# The website's TypeScript (website/tsconfig.json: strict), and its format,
+# with the prettier pinned in website/package.json (after website-install),
+# so that the check does not change with the newest release.
+WEBSITE_TS = website/src/*.ts website/test/*.ts website/tsconfig.json
+WEBSITE_PRETTIER = website/node_modules/.bin/prettier
+
+.PHONY: website-typecheck
+website-typecheck: ## Type-check the website's TypeScript (after website-install)
+	cd website && npx tsc -p .
+
+.PHONY: website-check-format
+website-check-format: ## Check the format of the website's TypeScript (after website-install)
+	$(WEBSITE_PRETTIER) --check $(WEBSITE_TS)
+
+.PHONY: website-format
+website-format: ## Format the website's TypeScript
+	$(WEBSITE_PRETTIER) --write $(WEBSITE_TS)
+
 .PHONY: website-examples
 website-examples: build-for-openssl ## Run every command shown on the website ($(OPENSSL))
 	scripts/check_website_examples.py --openssl $(OPENSSL) \
 		--baldssl $(BALDSSL) $(if $(INSTALL),--install)
+
+# The same commands with the WASI build in the website's in-memory host, as
+# the browser runs them, built for the release line of $(OPENSSL).
+.PHONY: website-examples-wasi
+website-examples-wasi: ## Run every command shown on the website with the WASI build in the website's host ($(OPENSSL), needs Node)
+	feature=$$(scripts/openssl-feature.sh $(OPENSSL)) && \
+		cargo build --release --target wasm32-wasip1 -p baldssl \
+		--no-default-features --features "$$feature"
+	scripts/check_website_examples.py --openssl $(OPENSSL) \
+		--baldssl website/test/baldssl-node.ts </dev/null
 
 .PHONY: website-commands
 website-commands: ## Regenerate website/src/commands.json from OpenSSL
