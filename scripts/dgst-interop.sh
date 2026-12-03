@@ -102,7 +102,7 @@ printf 'abc!' >other.txt
 # 1. Digests and MACs.
 long_key=$(printf 'k%.0s' $(seq 1 200))
 for d in md5 sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 \
-    sha3-224 sha3-256 sha3-384 sha3-512; do
+    sha3-224 sha3-256 sha3-384 sha3-512 rmd160; do
     for f in empty.txt abc.txt random.bin; do
         same "$f" dgst "-$d" "$f"
         same "$f" dgst "-$d" -c "$f"
@@ -169,7 +169,8 @@ fi
 # baldssl does not have are refused.
 for d in SHA-256 sha2-256 2.16.840.1.101.3.4.2.1 SSL3-MD5 1.2.840.113549.2.5 \
     SHA-1 ssl3-sha1 1.3.14.3.2.26 SHA2-224 SHA-384 sha2-512 SHA-512/224 \
-    sha2-512/256 2.16.840.1.101.3.4.2.10; do
+    sha2-512/256 2.16.840.1.101.3.4.2.10 ripemd160 RIPEMD RIPEMD-160 \
+    1.3.36.3.2.1; do
     same abc.txt dgst "-$d" abc.txt
     same abc.txt dgst "-$d" -hmac secret abc.txt
 done
@@ -202,7 +203,8 @@ while read -r curve _ _ pkcs8; do
         digests=("")
     else
         digests=(-md5 -sha1 -sha224 -sha256 -sha384 -sha512 -sha512-224 \
-            -sha512-256 -sha3-224 -sha3-256 -sha3-384 -sha3-512 "")
+            -sha512-256 -sha3-224 -sha3-256 -sha3-384 -sha3-512 \
+            -ripemd160 "")
     fi
     for d in "${digests[@]}"; do
         dd=()
@@ -235,7 +237,7 @@ while read -r curve _ _ pkcs8; do
             "$BALDSSL" dgst ${dd[@]+"${dd[@]}"} -sign key.pem -hex abc.txt \
                 >b.hex
             check "$label: -hex label" \
-                grep -qE '^EC-(MD5|SHA[0-9/-]*)\(abc.txt\)= ' b.hex
+                grep -qE '^EC-(MD5|SHA[0-9/-]*|RIPEMD-160)\(abc.txt\)= ' b.hex
         fi
     done
     same abc.txt dgst -sign key.pem -verify pub.pem abc.txt
