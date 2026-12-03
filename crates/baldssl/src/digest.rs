@@ -3,10 +3,41 @@
 
 use baldssl_crypto::hash::{Algorithm, XofAlgorithm};
 
-/// The digests OpenSSL 3.5 lists that baldssl does not implement
-/// (`openssl list -digest-algorithms`), by the names `-<digest>` takes.
-const UNIMPLEMENTED_DIGESTS: [&str; 5] =
-    ["md4", "sm3", "ripemd160", "blake2b512", "blake2s256"];
+/// The digests OpenSSL has that baldssl does not implement, each with every
+/// name `-<digest>` takes: the default provider's names that 3.5 and 4.1
+/// share (`openssl list -digest-algorithms`, "Provided", from
+/// `PROV_NAMES_*` in `providers/implementations/include/prov/names.h`),
+/// and MD4, of the legacy provider.
+const UNIMPLEMENTED_DIGESTS: [&[&str]; 12] = [
+    &["MD4"],
+    &["SM3", "1.2.156.10197.1.401"],
+    &[
+        "RIPEMD-160",
+        "RIPEMD160",
+        "RIPEMD",
+        "RMD160",
+        "1.3.36.3.2.1",
+    ],
+    &["BLAKE2S-256", "BLAKE2s256", "1.3.6.1.4.1.1722.12.2.2.8"],
+    &["BLAKE2B-512", "BLAKE2b512", "1.3.6.1.4.1.1722.12.2.1.16"],
+    &["MD5-SHA1"],
+    &["SHA2-256/192", "SHA-256/192", "SHA256-192"],
+    &["KECCAK-224"],
+    &["KECCAK-256"],
+    &["KECCAK-384"],
+    &["KECCAK-512"],
+    &[
+        "KECCAK-KMAC-128",
+        "KECCAK-KMAC128",
+        "KECCAK-KMAC-256",
+        "KECCAK-KMAC256",
+    ],
+];
+
+/// Every name of [`UNIMPLEMENTED_DIGESTS`].
+fn unimplemented_names() -> impl Iterator<Item = &'static str> {
+    UNIMPLEMENTED_DIGESTS.into_iter().flatten().copied()
+}
 
 /// What a `-<digest>` option names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,8 +59,7 @@ impl DigestName {
         }
         match Algorithm::from_name_opt(name) {
             Some(algorithm) => Some(DigestName::Implemented(algorithm)),
-            None => UNIMPLEMENTED_DIGESTS
-                .iter()
+            None => unimplemented_names()
                 .any(|d| d.eq_ignore_ascii_case(name))
                 .then_some(DigestName::Unimplemented),
         }
@@ -93,7 +123,7 @@ mod tests {
         assert_eq!(DigestName::from_option_opt("text"), None);
         // The two lists do not meet: a digest baldssl implements leaves the
         // list of the ones it does not.
-        for name in UNIMPLEMENTED_DIGESTS {
+        for name in unimplemented_names() {
             assert_eq!(Algorithm::from_name_opt(name), None, "{name}");
         }
         for algorithm in Algorithm::ALL {
@@ -109,9 +139,50 @@ mod tests {
             );
             assert_eq!(XofAlgorithm::from_name_opt(xof.name()), Some(xof));
         }
-        for name in UNIMPLEMENTED_DIGESTS {
+        for name in unimplemented_names() {
             assert_eq!(XofAlgorithm::from_name_opt(name), None, "{name}");
         }
+        // Every alias names its digest, in any case: the provider's names,
+        // as `openssl list -digest-algorithms` gives them.
+        for (name, expected) in [
+            ("SHA-256", DigestName::Implemented(Algorithm::Sha256)),
+            ("sha2-256", DigestName::Implemented(Algorithm::Sha256)),
+            (
+                "2.16.840.1.101.3.4.2.1",
+                DigestName::Implemented(Algorithm::Sha256),
+            ),
+            ("ssl3-md5", DigestName::Implemented(Algorithm::Md5)),
+            ("Sha-1", DigestName::Implemented(Algorithm::Sha1)),
+            (
+                "SHA2-512/256",
+                DigestName::Implemented(Algorithm::Sha512_256),
+            ),
+            ("shake-128", DigestName::Xof(XofAlgorithm::Shake128)),
+            ("rmd160", DigestName::Unimplemented),
+            ("1.3.36.3.2.1", DigestName::Unimplemented),
+            ("blake2b-512", DigestName::Unimplemented),
+        ] {
+            assert_eq!(
+                DigestName::from_option_opt(name),
+                Some(expected),
+                "{name}"
+            );
+        }
+        // Not OpenSSL's: the legacy `sha512/256` is not a provider name.
+        assert_eq!(DigestName::from_option_opt("sha512/256"), None);
+        // No name names two digests.
+        let mut all: Vec<String> = Algorithm::ALL
+            .iter()
+            .flat_map(|a| a.names().iter())
+            .chain(XofAlgorithm::ALL.iter().flat_map(|x| x.names().iter()))
+            .copied()
+            .chain(unimplemented_names())
+            .map(str::to_ascii_lowercase)
+            .collect();
+        let count = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), count);
         // The names of the hashes and the functions are distinct.
         let names: Vec<_> =
             DigestChoice::all().map(DigestChoice::name).collect();

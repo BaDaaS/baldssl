@@ -173,6 +173,12 @@ done
 head -c 300 /dev/urandom >"$WORK/garbage.bin"
 printf -- '-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n' \
     >"$WORK/badpem.pem"
+# A digest by any of the default provider's names, in any case: the
+# fingerprint's label is the name as typed.
+for d in SHA-256 sha2-256 2.16.840.1.101.3.4.2.1 SSL3-MD5 sha-1 \
+    SHA2-512/256 sha512-224; do
+    compare "fingerprint -$d" -in "${CERTS[0]}" -noout -fingerprint "-$d"
+done
 compare "err/missing" -in "$WORK/does-not-exist.pem" -noout
 compare "err/garbage" -in "$WORK/garbage.bin" -noout
 compare "err/badpem" -in "$WORK/badpem.pem" -noout
