@@ -233,9 +233,16 @@
       "link": ""
     },
     {
+      "id": "sm3",
+      "name": "SM3",
+      "purpose": "SM3 (GB/T 32905-2016), the Chinese national hash: digests, HMAC, fingerprints and ECDSA signatures in dgst and x509, and the sm3 command.",
+      "status": "implemented",
+      "link": ""
+    },
+    {
       "id": "more-digests",
       "name": "More digests",
-      "purpose": "BLAKE2 and SM3, for dgst and their shortcut commands.",
+      "purpose": "BLAKE2, for dgst and their shortcut commands.",
       "status": "in-progress",
       "link": ""
     },

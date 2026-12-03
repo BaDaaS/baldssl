@@ -29,6 +29,7 @@ mod sha1;
 mod sha256;
 mod sha3;
 mod sha512;
+mod sm3;
 
 pub use md5::Md5;
 pub use ripemd160::Ripemd160;
@@ -40,6 +41,7 @@ pub use sha3::{
 };
 pub use sha256::{Sha224, Sha256};
 pub use sha512::{Sha384, Sha512, Sha512_224, Sha512_256};
+pub use sm3::Sm3;
 
 use crate::drbg::DrbgHash;
 
@@ -112,11 +114,13 @@ pub enum Algorithm {
     Sha3_512,
     /// RIPEMD-160
     Ripemd160,
+    /// SM3
+    Sm3,
 }
 
 impl Algorithm {
     /// Every supported algorithm.
-    pub const ALL: [Algorithm; 13] = [
+    pub const ALL: [Algorithm; 14] = [
         Algorithm::Md5,
         Algorithm::Sha1,
         Algorithm::Sha224,
@@ -130,6 +134,7 @@ impl Algorithm {
         Algorithm::Sha3_384,
         Algorithm::Sha3_512,
         Algorithm::Ripemd160,
+        Algorithm::Sm3,
     ];
 
     /// The lower-case name OpenSSL accepts as `-<name>`.
@@ -151,6 +156,7 @@ impl Algorithm {
             // The shortcut command OpenSSL lists (`openssl list
             // -digest-commands`); `-ripemd160` is one of its names.
             Algorithm::Ripemd160 => "rmd160",
+            Algorithm::Sm3 => "sm3",
         }
     }
 
@@ -199,6 +205,7 @@ impl Algorithm {
                 "RMD160",
                 "1.3.36.3.2.1",
             ],
+            Algorithm::Sm3 => &["SM3", "1.2.156.10197.1.401"],
         }
     }
 
@@ -247,6 +254,7 @@ impl Algorithm {
             Algorithm::Sha3_384 => computation.run::<Sha3_384>(),
             Algorithm::Sha3_512 => computation.run::<Sha3_512>(),
             Algorithm::Ripemd160 => computation.run::<Ripemd160>(),
+            Algorithm::Sm3 => computation.run::<Sm3>(),
         }
     }
 
@@ -380,7 +388,8 @@ mod tests {
                 "SHA3-256",
                 "SHA3-384",
                 "SHA3-512",
-                "RIPEMD-160"
+                "RIPEMD-160",
+                "SM3"
             ]
         );
     }
@@ -565,6 +574,7 @@ mod tests {
                 | Algorithm::Sha512_224
                 | Algorithm::Sha3_224 => 28,
                 Algorithm::Sha256
+                | Algorithm::Sm3
                 | Algorithm::Sha512_256
                 | Algorithm::Sha3_256 => 32,
                 Algorithm::Sha384 | Algorithm::Sha3_384 => 48,
@@ -600,6 +610,7 @@ mod tests {
             Algorithm::Sha3_384 => stream::<Sha3_384>(data, chunk),
             Algorithm::Sha3_512 => stream::<Sha3_512>(data, chunk),
             Algorithm::Ripemd160 => stream::<Ripemd160>(data, chunk),
+            Algorithm::Sm3 => stream::<Sm3>(data, chunk),
         }
     }
 
