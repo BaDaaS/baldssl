@@ -77,9 +77,19 @@
               </fieldset>
 
               <div class="mt-6">
-                <label for="try-command" class="text-sm font-medium"
-                  >Command</label
-                >
+                <div class="flex items-center justify-between gap-4">
+                  <label for="try-command" class="text-sm font-medium"
+                    >Command</label
+                  >
+                  <button
+                    id="try-copy"
+                    type="button"
+                    disabled
+                    class="rounded-md px-2 py-0.5 text-xs font-medium text-muted transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none disabled:opacity-50"
+                  >
+                    Copy
+                  </button>
+                </div>
                 <textarea
                   id="try-command"
                   rows="4"

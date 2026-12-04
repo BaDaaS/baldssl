@@ -253,6 +253,37 @@ test('nothing is fetched but the site, a module once, and no Worker stays', asyn
   expect(seen.problems).toEqual([]);
 });
 
+test('the copy button puts the command, as shown, on the clipboard', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const seen = watch(page);
+  await open(page);
+  const command = page.locator('#try-command');
+  const copy = page.locator('#try-copy');
+  const clipboard = (): Promise<string> =>
+    page.evaluate(() => navigator.clipboard.readText());
+
+  // The command the form writes, backslash continuations included.
+  await expect(copy).toBeEnabled();
+  await copy.click();
+  await expect(copy).toHaveText('Copied');
+  expect(await clipboard()).toBe(await command.inputValue());
+  expect(await clipboard()).toMatch(/^baldssl req \\\n {2}-x509/);
+  await expect(copy).toHaveText('Copy');
+
+  // A command edited by hand is copied as edited.
+  await command.fill('baldssl version');
+  await copy.click();
+  expect(await clipboard()).toBe('baldssl version');
+
+  // Nothing to copy: the button is off.
+  await command.fill('  ');
+  await expect(copy).toBeDisabled();
+  expect(seen.problems).toEqual([]);
+});
+
 test('shell syntax is refused before anything runs', async ({ page }) => {
   const seen = watch(page);
   await open(page);
