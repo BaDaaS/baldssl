@@ -6,8 +6,9 @@ use core::convert::Infallible;
 use proptest::prelude::*;
 
 use super::{
-    NUMPRIMES, Primality, SMALL_PRIMES, check_prime_vartime,
-    miller_rabin_rounds,
+    GenerateError, NUMPRIMES, Primality, PrimeKind, SMALL_PRIMES,
+    check_prime_vartime, generate_prime_vartime, miller_rabin_rounds,
+    random_odd,
 };
 use crate::bignum::BigUint;
 
@@ -153,5 +154,126 @@ proptest! {
             17_989, 18_013, 18_041, 18_043, 18_047];
         let n = BigUint::from_u64(primes[i]).mul_vartime(&BigUint::from_u64(primes[j]));
         prop_assert_eq!(check_prime_vartime(&n, bases(seed)).unwrap(), Primality::Composite);
+    }
+}
+
+fn generate(bits: usize, kind: PrimeKind, seed: u64) -> BigUint {
+    generate_prime_vartime(bits, kind, bases(seed)).unwrap()
+}
+
+/// The sizes OpenSSL refuses, with its error (`openssl prime -generate`
+/// prints "Failed to generate prime." for each).
+#[test]
+fn generation_errors() {
+    for (bits, kind) in [
+        (0, PrimeKind::Any),
+        (1, PrimeKind::Any),
+        (0, PrimeKind::Safe),
+        (1, PrimeKind::Safe),
+        (2, PrimeKind::Safe),
+        (4, PrimeKind::Safe),
+        (5, PrimeKind::Safe),
+    ] {
+        assert_eq!(
+            generate_prime_vartime(bits, kind, bases(1)),
+            Err(GenerateError::BitsTooSmall),
+            "{bits} {kind:?}"
+        );
+    }
+    assert_eq!(
+        GenerateError::<Infallible>::BitsTooSmall.to_string(),
+        "bits too small"
+    );
+    let failing = |_: &mut [u8]| Err("no entropy");
+    assert_eq!(
+        generate_prime_vartime(64, PrimeKind::Any, failing),
+        Err(GenerateError::Random("no entropy"))
+    );
+}
+
+/// The primes OpenSSL 3.5.9 can give for the smallest sizes, as 300 runs of
+/// `openssl prime -generate -bits N` (with `-safe` for the second list)
+/// gave them: baldssl reaches exactly these. The top two bits are set, so a
+/// prime of 2 or 3 bits is 3 or 7, always, and 4 bits give only 13.
+#[test]
+fn reachable_primes_are_openssls() {
+    let cases: [(usize, PrimeKind, &[u64]); 12] = [
+        (2, PrimeKind::Any, &[3]),
+        (3, PrimeKind::Any, &[7]),
+        (4, PrimeKind::Any, &[13]),
+        (5, PrimeKind::Any, &[29, 31]),
+        (6, PrimeKind::Any, &[53, 59, 61]),
+        (7, PrimeKind::Any, &[97, 101, 103, 107, 109, 113, 127]),
+        (
+            8,
+            PrimeKind::Any,
+            &[193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251],
+        ),
+        (3, PrimeKind::Safe, &[7]),
+        (6, PrimeKind::Safe, &[59]),
+        (7, PrimeKind::Safe, &[107]),
+        (8, PrimeKind::Safe, &[227]),
+        (9, PrimeKind::Safe, &[467, 479, 503]),
+    ];
+    for (bits, kind, expected) in cases {
+        let mut seen: Vec<u64> = (0..300u64)
+            .filter_map(|seed| generate(bits, kind, seed).to_u128_opt())
+            .filter_map(|v| u64::try_from(v).ok())
+            .collect();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, expected, "{bits} {kind:?}");
+    }
+}
+
+/// A 1024-bit prime and a 128-bit safe prime pass an independent test.
+#[test]
+fn larger_primes() {
+    let p = generate(1024, PrimeKind::Any, 7);
+    assert_eq!(p.bits(), 1024);
+    assert_eq!(
+        check_prime_vartime(&p, bases(8)),
+        Ok(Primality::ProbablyPrime)
+    );
+    let p = generate(128, PrimeKind::Safe, 7);
+    assert_eq!(p.bits(), 128);
+    let q = p.shr_vartime(1);
+    assert_eq!(
+        check_prime_vartime(&q, bases(8)),
+        Ok(Primality::ProbablyPrime)
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// `bnrand`'s layout: exactly `bits` bits, the top two and the bottom
+    /// bit set.
+    #[test]
+    fn random_odd_layout(bits in 2usize..200, seed in any::<u64>()) {
+        let n = random_odd::<_, Infallible>(bits, &mut bases(seed)).unwrap();
+        prop_assert_eq!(n.bits(), bits);
+        prop_assert!(n.bit_vartime(bits - 1) && n.bit_vartime(bits - 2));
+        prop_assert!(n.bit_vartime(0));
+    }
+
+    /// A generated prime has the size asked for and passes an independent
+    /// test, with other bases.
+    #[test]
+    fn generated_primes_are_prime(bits in 2usize..=160, seed in any::<u64>()) {
+        let p = generate(bits, PrimeKind::Any, seed);
+        prop_assert_eq!(p.bits(), bits);
+        prop_assert_eq!(check_prime_vartime(&p, bases(!seed)), Ok(Primality::ProbablyPrime));
+    }
+
+    /// A safe prime `p` has `(p - 1) / 2` prime, and is 3 mod 4.
+    #[test]
+    fn safe_primes_are_safe(bits in 6usize..=48, seed in any::<u64>()) {
+        let p = generate(bits, PrimeKind::Safe, seed);
+        prop_assert_eq!(p.bits(), bits);
+        prop_assert!(p.bit_vartime(0) && p.bit_vartime(1));
+        for n in [&p, &p.shr_vartime(1)] {
+            prop_assert_eq!(check_prime_vartime(n, bases(!seed)), Ok(Primality::ProbablyPrime));
+        }
     }
 }
