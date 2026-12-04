@@ -6,9 +6,8 @@ use core::convert::Infallible;
 use proptest::prelude::*;
 
 use super::{
-    GenerateError, NUMPRIMES, Primality, PrimeKind, SMALL_PRIMES,
-    check_prime_vartime, generate_prime_vartime, miller_rabin_rounds,
-    random_odd,
+    Bottom, GenerateError, NUMPRIMES, Primality, PrimeKind, SMALL_PRIMES, Top,
+    bnrand, check_prime_vartime, generate_prime_vartime, miller_rabin_rounds,
 };
 use crate::bignum::BigUint;
 
@@ -247,14 +246,19 @@ fn larger_primes() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
-    /// `bnrand`'s layout: exactly `bits` bits, the top two and the bottom
-    /// bit set.
+    /// `bnrand`'s layouts: with the top two bits, exactly `bits` bits, both
+    /// set, and odd; with the top one, exactly `bits`; with none, at most.
     #[test]
     fn random_odd_layout(bits in 2usize..200, seed in any::<u64>()) {
-        let n = random_odd::<_, Infallible>(bits, &mut bases(seed)).unwrap();
+        let mut fill = bases(seed);
+        let n = bnrand::<_, Infallible>(bits, Top::Two, Bottom::Odd, &mut fill).unwrap();
         prop_assert_eq!(n.bits(), bits);
         prop_assert!(n.bit_vartime(bits - 1) && n.bit_vartime(bits - 2));
         prop_assert!(n.bit_vartime(0));
+        let one = bnrand::<_, Infallible>(bits, Top::One, Bottom::Any, &mut fill).unwrap();
+        prop_assert_eq!(one.bits(), bits);
+        let any = bnrand::<_, Infallible>(bits, Top::Any, Bottom::Any, &mut fill).unwrap();
+        prop_assert!(any.bits() <= bits);
     }
 
     /// A generated prime has the size asked for and passes an independent
