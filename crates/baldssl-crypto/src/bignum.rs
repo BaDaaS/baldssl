@@ -13,7 +13,8 @@
 //! write it.
 //!
 //! The operations are schoolbook (Handbook of Applied Cryptography,
-//! [chapter 14][hac14], Algorithms 14.7, 14.9 and 14.12). Their running
+//! [chapter 14][hac14], Algorithms 14.7, 14.9 and 14.12), and division is
+//! Knuth's Algorithm D (HAC Algorithm 14.20). Their running
 //! time depends on the operands' lengths in limbs, never on the limbs'
 //! values beyond that, hence the `_vartime` in their names: the length
 //! of a secret is revealed. Secret values go through the modular types
@@ -268,6 +269,110 @@ impl BigUint {
         Self::from_limbs(out)
     }
 
+    /// `(q, r)` with `self = q other + r` and `r < other`: Knuth's
+    /// Algorithm D ([TAOCP vol. 2, section 4.3.1][knuth]; HAC Algorithm
+    /// 14.20), on 64-bit limbs, with a direct path for a divisor of one
+    /// limb.
+    ///
+    /// # Errors
+    ///
+    /// [`DivisionByZero`] when `other` is zero.
+    ///
+    /// [knuth]: https://www-cs-faculty.stanford.edu/~knuth/taocp.html
+    pub fn div_rem_vartime(
+        &self,
+        other: &Self,
+    ) -> Result<(Self, Self), DivisionByZero> {
+        match other.limbs.as_slice() {
+            [] => Err(DivisionByZero),
+            [d] => Ok(self.div_rem_limb(*d)),
+            _ if self < other => Ok((Self::zero(), self.clone())),
+            _ => Ok(self.div_rem_long(other)),
+        }
+    }
+
+    /// Division by one nonzero limb: each step divides the remainder so far,
+    /// below `d`, followed by the next limb, below `2^128`.
+    fn div_rem_limb(&self, d: u64) -> (Self, Self) {
+        let d = u64_to_u128(d);
+        let mut q = vec![0u64; self.limbs.len()];
+        let mut r = 0u128;
+        for (i, &l) in self.limbs.iter().enumerate().rev() {
+            let num = (r << LIMB_BITS) | u64_to_u128(l);
+            // `r < d`, so the quotient fits a limb.
+            q[i] = low_u64(num / d);
+            r = num % d;
+        }
+        (Self::from_limbs(q), Self::from_limbs(vec![low_u64(r)]))
+    }
+
+    /// Algorithm D for a divisor of two limbs or more, no larger than
+    /// `self`.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "Knuth's names, kept so that the steps read against D1 to D8"
+    )]
+    fn div_rem_long(&self, other: &Self) -> (Self, Self) {
+        let n = other.limbs.len();
+        let m = self.limbs.len() - n;
+        // D1: normalise, so that the divisor's top limb has its top bit set.
+        let s = u32_to_usize(other.limbs[n - 1].leading_zeros());
+        let v = other.shl_vartime(s).limbs.clone();
+        let mut u = self.shl_vartime(s).limbs.clone();
+        u.resize(m + n + 1, 0);
+        let mut q = vec![0u64; m + 1];
+        let base = 1u128 << LIMB_BITS;
+        let (v1, v2) = (u64_to_u128(v[n - 1]), u64_to_u128(v[n - 2]));
+        // D2 to D7: one quotient limb at a time, from the top.
+        for j in (0..=m).rev() {
+            // D3: estimate the quotient limb from the top two limbs, then
+            // correct it with the divisor's second limb; it is then at most
+            // one too large (Knuth, Theorem B).
+            let num = (u64_to_u128(u[j + n]) << LIMB_BITS)
+                | u64_to_u128(u[j + n - 1]);
+            let mut qhat = num / v1;
+            let mut rhat = num % v1;
+            while qhat >= base
+                || qhat * v2 > ((rhat << LIMB_BITS) | u64_to_u128(u[j + n - 2]))
+            {
+                qhat -= 1;
+                rhat += v1;
+                if rhat >= base {
+                    break;
+                }
+            }
+            // `qhat < 2^64` once the loop is done.
+            let mut qhat = low_u64(qhat);
+            // D4: multiply and subtract.
+            let (mut carry, mut borrow) = (0u64, 0u64);
+            for i in 0..n {
+                let (lo, hi) = mac(0, qhat, v[i], carry);
+                carry = hi;
+                let (d, br) = sbb(u[i + j], lo, borrow);
+                u[i + j] = d;
+                borrow = br;
+            }
+            let (top, negative) = sbb(u[j + n], carry, borrow);
+            u[j + n] = top;
+            // D5 and D6: the estimate was one too large; add the divisor back.
+            if negative == 1 {
+                qhat -= 1;
+                let mut c = 0;
+                for i in 0..n {
+                    let (sum, cc) = adc(u[i + j], v[i], c);
+                    u[i + j] = sum;
+                    c = cc;
+                }
+                u[j + n] = u[j + n].wrapping_add(c);
+            }
+            q[j] = qhat;
+        }
+        // D8: the remainder is the low n limbs, unnormalised.
+        u.truncate(n);
+        let r = Self::from_limbs(u).shr_vartime(s);
+        (Self::from_limbs(q), r)
+    }
+
     /// The number as a `u128`, when it fits; for tests and small values.
     #[must_use]
     pub fn to_u128_opt(&self) -> Option<u128> {
@@ -283,6 +388,23 @@ impl BigUint {
     #[must_use]
     pub fn byte_len(&self) -> usize {
         self.bits().div_ceil(8)
+    }
+}
+
+/// A division by zero, which [`BigUint::div_rem_vartime`] refuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DivisionByZero;
+
+impl core::fmt::Display for DivisionByZero {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("division by zero")
+    }
+}
+
+/// An invalid input, with this error's message.
+impl From<DivisionByZero> for baldssl_core::Error {
+    fn from(e: DivisionByZero) -> Self {
+        baldssl_core::Error::invalid(e.to_string())
     }
 }
 
