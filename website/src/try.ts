@@ -54,6 +54,8 @@ const POLICY_NAME = 'baldssl-worker';
 /** Hexadecimal digits per byte. */
 const HEX_DIGITS = 2;
 const HEX = 16;
+/** How long the copy button says it copied, before it reads Copy again. */
+const COPIED_MS = 1500;
 /** The exit code of a command that succeeded. */
 const EXIT_SUCCESS = 0;
 /** The fewest rows of the command box; it grows to fit the command. */
@@ -83,6 +85,7 @@ const taskDescription = element('try-task-description', HTMLParagraphElement);
 const fieldset = element('try-fields', HTMLFieldSetElement);
 const command = element('try-command', HTMLTextAreaElement);
 const edited = element('try-edited', HTMLParagraphElement);
+const copyButton = element('try-copy', HTMLButtonElement);
 const runButton = element('try-run', HTMLButtonElement);
 const status = element('try-status', HTMLParagraphElement);
 const noRun = element('try-no-run', HTMLParagraphElement);
@@ -405,9 +408,35 @@ const writeCommand = (): void => {
   fitCommand();
 };
 
-/** Grows the command box to show the whole command. */
+/**
+ * Grows the command box to show the whole command, and offers to copy it
+ * when there is one.
+ */
 const fitCommand = (): void => {
   command.rows = Math.max(MIN_COMMAND_ROWS, command.value.split('\n').length);
+  copyButton.disabled = command.value.trim() === '';
+};
+
+/** The timer that sets the copy button back to Copy, while it says Copied. */
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Puts the command, as the box shows it, on the clipboard: a command with
+ * backslash continuations stays one shell command when pasted.
+ */
+const copyCommand = async (): Promise<void> => {
+  try {
+    await navigator.clipboard.writeText(command.value);
+  } catch (e) {
+    // The browser may refuse: no permission, or the page not focused.
+    say(`Could not copy the command: ${String(e)}`);
+    return;
+  }
+  copyButton.textContent = 'Copied';
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => {
+    copyButton.textContent = 'Copy';
+  }, COPIED_MS);
 };
 
 /** Draws the fields of the task. */
@@ -756,6 +785,9 @@ form.addEventListener('submit', event => {
 command.addEventListener('input', () => {
   edited.hidden = false;
   fitCommand();
+});
+copyButton.addEventListener('click', () => {
+  void copyCommand();
 });
 command.addEventListener('keydown', event => {
   // Ctrl+Enter or Cmd+Enter runs, as in most code editors; Enter alone
