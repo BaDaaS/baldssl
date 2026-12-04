@@ -52,7 +52,7 @@ use baldssl_x509::{
 
 use crate::{
     args::{self, Kind, Spec, Unknown},
-    digest::DigestName,
+    digest::{DigestChoice, DigestName},
     input::{OutputForm, format_value, read_input, read_key, read_request},
     issuing::{
         Lifetime, MissingSerialFile, SerialSource, default_serial_file,
@@ -68,7 +68,13 @@ const COMMAND: &str = "x509";
 
 /// What OpenSSL's `apps/x509.c` (and, for one, `apps/lib/apps.c`) prints on
 /// standard error, and the prefixes of the printing options' lines.
+/// The exit code of a failure x509 reports itself.
+const X509_FAILED: u8 = 1;
+
 mod message {
+    /// What `apps/x509.c` prints when `X509_digest` fails for a
+    /// fingerprint, whatever the cause (OpenSSL's bug, #290).
+    pub(super) const OUT_OF_MEMORY: &str = "Out of memory";
     /// `-extensions` without `-extfile`, in 3.x.
     pub(super) const EXTENSIONS_IGNORED: &str =
         "Warning: ignoring -extensions option without -extfile";
@@ -148,7 +154,7 @@ pub(crate) enum Opt {
     /// `-key`.
     Key(OsString),
     /// `-<digest>`, a digest baldssl has.
-    Digest(Algorithm),
+    Digest(DigestChoice),
     /// `-<digest>`, a digest OpenSSL has and baldssl does not.
     UnimplementedDigest,
 }
@@ -332,7 +338,7 @@ struct Signing {
     /// `-days`, `-not_before`, `-not_after`.
     lifetime: Lifetime,
     /// The `-<digest>` option, when one is given.
-    digest: Option<Algorithm>,
+    digest: Option<DigestChoice>,
     /// `-extfile`.
     extfile: Option<OsString>,
     /// `-extensions`.
@@ -365,7 +371,7 @@ pub(crate) enum Print {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Fingerprint {
     /// The digest.
-    algorithm: Algorithm,
+    algorithm: DigestChoice,
     /// Its name as typed.
     label: String,
 }
@@ -375,7 +381,7 @@ impl Default for Fingerprint {
     /// documentation).
     fn default() -> Self {
         Fingerprint {
-            algorithm: Algorithm::Sha256,
+            algorithm: DigestChoice::Hash(Algorithm::Sha256),
             label: "sha256".into(),
         }
     }
@@ -406,7 +412,10 @@ impl Options {
 /// The option a `-<digest>` names, if any.
 fn digest_option_opt(name: &str) -> Option<Opt> {
     DigestName::from_option_opt(name).map(|digest| match digest {
-        DigestName::Implemented(algorithm) => Opt::Digest(algorithm),
+        DigestName::Implemented(algorithm) => {
+            Opt::Digest(DigestChoice::Hash(algorithm))
+        }
+        DigestName::Xof(xof) => Opt::Digest(DigestChoice::Xof(xof)),
         DigestName::Unimplemented => Opt::UnimplementedDigest,
     })
 }
@@ -629,11 +638,21 @@ fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
             "CA certificate and CA private key do not match",
         ));
     }
+    // A SHAKE function has no algorithm identifier for ECDSA in this form,
+    // and OpenSSL refuses to sign with it (exit code 1).
     let digest = match s.digest {
         None => None,
-        Some(d) => Some(signing_digest_opt(d).ok_or_else(|| {
-            Error::unsupported(format!("x509 -req: digest {}", d.name()))
-        })?),
+        Some(DigestChoice::Hash(d)) => {
+            Some(signing_digest_opt(d).ok_or_else(|| {
+                Error::unsupported(format!("x509 -req: digest {}", d.name()))
+            })?)
+        }
+        Some(DigestChoice::Xof(x)) => {
+            return Err(Error::unsupported(format!(
+                "x509 -req: digest {}",
+                x.name()
+            )));
+        }
     };
     CertificateTemplate::issued::<Line>(
         &request,
@@ -706,12 +725,27 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
                     format!("{}{t}\n", message::NOT_AFTER).as_bytes(),
                 );
             }
-            Print::Fingerprint => {
-                let Fingerprint { algorithm, label } = &o.fingerprint;
-                out.extend_from_slice(
+            Print::Fingerprint => match &o.fingerprint {
+                Fingerprint {
+                    algorithm: DigestChoice::Hash(algorithm),
+                    label,
+                } => out.extend_from_slice(
                     fingerprint_line(cert.der, *algorithm, label).as_bytes(),
-                );
-            }
+                ),
+                // OpenSSL's bug, reproduced (#290): SHAKE has no default
+                // length, X509_digest fails, and apps/x509.c reports every
+                // failure of it as one of allocation.
+                Fingerprint {
+                    algorithm: DigestChoice::Xof(_),
+                    ..
+                } => {
+                    outputs.diagnostic(message::OUT_OF_MEMORY);
+                    return Err(Error::Reported {
+                        code: X509_FAILED,
+                        output: out,
+                    });
+                }
+            },
             Print::Text => out.extend(cert.to_text(TextLayout::of::<Line>())?),
         }
     }
@@ -778,14 +812,17 @@ mod tests {
             let Fingerprint { algorithm, label } = options(v).fingerprint;
             (algorithm, label)
         };
-        assert_eq!(fp(&["-fingerprint"]), (Algorithm::Sha256, "sha256".into()));
+        assert_eq!(
+            fp(&["-fingerprint"]),
+            (DigestChoice::Hash(Algorithm::Sha256), "sha256".into())
+        );
         assert_eq!(
             fp(&["-SHA384", "-fingerprint"]),
-            (Algorithm::Sha384, "SHA384".into())
+            (DigestChoice::Hash(Algorithm::Sha384), "SHA384".into())
         );
         assert_eq!(
             fp(&["-fingerprint", "sha1"]),
-            (Algorithm::Sha1, "sha1".into())
+            (DigestChoice::Hash(Algorithm::Sha1), "sha1".into())
         );
         assert!(matches!(
             parse_options(&os(&["-ripemd160"])),
@@ -822,7 +859,10 @@ mod tests {
         let o = options(&["-req", "-CA", "ca.crt", "-days", "90", "-sha384"]);
         assert_eq!(o.source, Source::Request);
         assert_eq!(o.signing.lifetime.days, 90);
-        assert_eq!(o.signing.digest, Some(Algorithm::Sha384));
+        assert_eq!(
+            o.signing.digest,
+            Some(DigestChoice::Hash(Algorithm::Sha384))
+        );
         assert_eq!(serial_source(&o.signing), SerialSource::Random);
         let o = options(&["-req", "-CA", "ca.crt", "-CAcreateserial"]);
         assert_eq!(

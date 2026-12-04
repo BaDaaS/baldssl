@@ -1,5 +1,6 @@
 //! Helpers shared by the baldssl test suites: decoding the hexadecimal of
-//! test vectors, and reading the fixtures under `tests/fixtures`.
+//! test vectors, reading the fixtures under `tests/fixtures`, and reading
+//! NIST's CAVP response files in them ([`cavp`]).
 //!
 //! Used only as a dev-dependency and never published. Without dependencies
 //! of its own, except proptest for the generators of `strategies`, behind
@@ -14,6 +15,7 @@
 
 use std::path::PathBuf;
 
+pub mod cavp;
 #[cfg(feature = "proptest")]
 pub mod strategies;
 

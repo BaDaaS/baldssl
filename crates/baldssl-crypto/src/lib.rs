@@ -15,19 +15,25 @@
 //!    edwards25519.
 //! 4. The primitives built on them: [`signature`] (EdDSA and ECDSA),
 //!    [`keys`] (key pairs whose public part is derived from the secret),
-//!    [`hash`] (SHA-1, SHA-2, [FIPS 180-4][fips180]), [`mac`] (HMAC, [RFC
-//!    2104][rfc2104]) and [`drbg`] (HMAC_DRBG, [NIST SP
-//!    800-90A][sp800-90a]).
+//!    [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
+//!    [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
+//!    [`drbg`] (HMAC_DRBG, [NIST SP 800-90A][sp800-90a]).
 //!
 //! [`ct`] (constant-time building blocks), [`secret`] (byte strings
 //! overwritten on drop) and [`os_rng`] (randomness from the operating
 //! system, the only module allowed to use `unsafe`) support all of them.
+//! So does the sponge construction (FIPS 202 section 4), a mode of
+//! operation generic over its permutation, of which SHA-3 and SHAKE are
+//! instances on Keccak-f\[1600\]; it is crate-private.
 //!
 //! # Terms
 //!
 //! - **SHA**, Secure Hash Algorithm; **FIPS**, Federal Information
 //!   Processing Standard; **NIST**, the US National Institute of Standards
 //!   and Technology, which publishes both.
+//! - **XOF**, extendable-output function, a hash whose output has any
+//!   length ([FIPS 202][fips202] section 6.2); **SHAKE**, the Secure Hash
+//!   Algorithm KECCAK XOFs, SHAKE128 and SHAKE256.
 //! - **MAC**, message authentication code; **HMAC**, the keyed-hash MAC of
 //!   [RFC 2104][rfc2104].
 //! - **DRBG**, deterministic random bit generator; **HMAC_DRBG**, the one
@@ -57,6 +63,7 @@
 //! [sp800-90a]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
 //! [rfc8032]: https://www.rfc-editor.org/rfc/rfc8032
 //! [fips186]: https://csrc.nist.gov/pubs/fips/186-5/final
+//! [fips202]: https://csrc.nist.gov/pubs/fips/202/final
 //! [rfc6979]: https://www.rfc-editor.org/rfc/rfc6979
 //! [rfc-editor]: https://www.rfc-editor.org/
 //! [sec1]: https://www.secg.org/sec1-v2.pdf
@@ -79,6 +86,7 @@ pub mod models;
 pub mod os_rng;
 pub mod secret;
 pub mod signature;
+mod sponge;
 
 pub use hash::{
     Algorithm, Digest, Sha1, Sha224, Sha256, Sha384, Sha512, WithHash,

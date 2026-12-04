@@ -13,7 +13,8 @@ use super::{
     Options, Separator, key_load_line, parse_options, prepare,
 };
 use crate::{
-    line::compat as compat_built, load::LoadFailure, outputs::Outputs,
+    digest::DigestChoice, line::compat as compat_built, load::LoadFailure,
+    outputs::Outputs,
 };
 
 fn os(v: &[&str]) -> Vec<OsString> {
@@ -130,9 +131,13 @@ fn digest_labels() {
     );
     let hmac = Operation::Hmac(SecretBytes::new(Vec::new()));
     assert_eq!(options(&[]).digest_label_opt(&hmac), Some("SHA256"));
-    let preset = parse_options("sha1", Algorithm::from_name_opt("sha1"), &[])
-        .unwrap()
-        .unwrap();
+    let preset = parse_options(
+        "sha1",
+        Algorithm::from_name_opt("sha1").map(DigestChoice::Hash),
+        &[],
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(preset.digest_label_opt(&Operation::Digest), Some("SHA1"));
 }
 
