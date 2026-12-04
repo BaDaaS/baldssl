@@ -155,7 +155,7 @@ jobs:
           APT: ${{ matrix.apt }}
           LINKER: ${{ matrix.linker }}
           SYSROOT: ${{ matrix.sysroot }}
-          QEMU_VERSION: 1:10.2.1+ds-1ubuntu3.3
+          QEMU_VERSION: 1:10.2.1+ds-1ubuntu3.4
         run: |
           sudo apt-get update
           # shellcheck disable=SC2086 # APT is a package list
