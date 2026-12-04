@@ -147,34 +147,63 @@ impl Algorithm {
         }
     }
 
-    /// The name OpenSSL 3 prints for this digest when it fetched it by
-    /// name (`EVP_MD_get0_name`, the names of
-    /// `providers/implementations/include/prov/names.h`): `-sha256` prints
-    /// as `SHA2-256`.
+    /// Every name OpenSSL's default provider gives this digest, in its
+    /// order: `PROV_NAMES_*` in
+    /// `providers/implementations/include/prov/names.h`, the same in 3.5
+    /// and 4.1 (`openssl list -digest-algorithms`), the object identifier
+    /// last. Any of them, in any case, names it as `-<digest>`.
     #[must_use]
-    pub fn fetched_name(self) -> &'static str {
+    pub fn names(self) -> &'static [&'static str] {
         match self {
-            Algorithm::Md5 => "MD5",
-            Algorithm::Sha1 => "SHA1",
-            Algorithm::Sha224 => "SHA2-224",
-            Algorithm::Sha256 => "SHA2-256",
-            Algorithm::Sha384 => "SHA2-384",
-            Algorithm::Sha512 => "SHA2-512",
-            Algorithm::Sha512_224 => "SHA2-512/224",
-            Algorithm::Sha512_256 => "SHA2-512/256",
-            Algorithm::Sha3_224 => "SHA3-224",
-            Algorithm::Sha3_256 => "SHA3-256",
-            Algorithm::Sha3_384 => "SHA3-384",
-            Algorithm::Sha3_512 => "SHA3-512",
+            Algorithm::Md5 => &["MD5", "SSL3-MD5", "1.2.840.113549.2.5"],
+            Algorithm::Sha1 => &["SHA1", "SHA-1", "SSL3-SHA1", "1.3.14.3.2.26"],
+            Algorithm::Sha224 => {
+                &["SHA2-224", "SHA-224", "SHA224", "2.16.840.1.101.3.4.2.4"]
+            }
+            Algorithm::Sha256 => {
+                &["SHA2-256", "SHA-256", "SHA256", "2.16.840.1.101.3.4.2.1"]
+            }
+            Algorithm::Sha384 => {
+                &["SHA2-384", "SHA-384", "SHA384", "2.16.840.1.101.3.4.2.2"]
+            }
+            Algorithm::Sha512 => {
+                &["SHA2-512", "SHA-512", "SHA512", "2.16.840.1.101.3.4.2.3"]
+            }
+            Algorithm::Sha512_224 => &[
+                "SHA2-512/224",
+                "SHA-512/224",
+                "SHA512-224",
+                "2.16.840.1.101.3.4.2.5",
+            ],
+            Algorithm::Sha512_256 => &[
+                "SHA2-512/256",
+                "SHA-512/256",
+                "SHA512-256",
+                "2.16.840.1.101.3.4.2.6",
+            ],
+            Algorithm::Sha3_224 => &["SHA3-224", "2.16.840.1.101.3.4.2.7"],
+            Algorithm::Sha3_256 => &["SHA3-256", "2.16.840.1.101.3.4.2.8"],
+            Algorithm::Sha3_384 => &["SHA3-384", "2.16.840.1.101.3.4.2.9"],
+            Algorithm::Sha3_512 => &["SHA3-512", "2.16.840.1.101.3.4.2.10"],
         }
     }
 
-    /// Looks an algorithm up by its OpenSSL name, ignoring ASCII case.
+    /// The name OpenSSL 3 prints for this digest when it fetched it by
+    /// name (`EVP_MD_get0_name`): the first of [`Algorithm::names`].
+    /// `-sha256` prints as `SHA2-256`.
+    #[must_use]
+    pub fn fetched_name(self) -> &'static str {
+        // Every list above has a first name.
+        self.names().first().copied().unwrap_or_default()
+    }
+
+    /// Looks an algorithm up by any of its OpenSSL names
+    /// ([`Algorithm::names`]), ignoring ASCII case.
     #[must_use]
     pub fn from_name_opt(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .find(|a| a.name().eq_ignore_ascii_case(name))
+            .find(|a| a.names().iter().any(|n| n.eq_ignore_ascii_case(name)))
     }
 
     /// Runs `computation` on the hash this name names: the only place a
@@ -238,22 +267,37 @@ impl XofAlgorithm {
         }
     }
 
-    /// The name OpenSSL 3 prints for it when it fetched it by name
-    /// (`EVP_MD_get0_name`): `-shake128` prints as `SHAKE-128`.
+    /// Every name OpenSSL's default provider gives it (`PROV_NAMES_SHAKE_*`
+    /// in `providers/implementations/include/prov/names.h`, the same in 3.5
+    /// and 4.1), the object identifier last.
     #[must_use]
-    pub fn fetched_name(self) -> &'static str {
+    pub fn names(self) -> &'static [&'static str] {
         match self {
-            XofAlgorithm::Shake128 => "SHAKE-128",
-            XofAlgorithm::Shake256 => "SHAKE-256",
+            XofAlgorithm::Shake128 => {
+                &["SHAKE-128", "SHAKE128", "2.16.840.1.101.3.4.2.11"]
+            }
+            XofAlgorithm::Shake256 => {
+                &["SHAKE-256", "SHAKE256", "2.16.840.1.101.3.4.2.12"]
+            }
         }
     }
 
-    /// Looks a function up by its OpenSSL name, ignoring ASCII case.
+    /// The name OpenSSL 3 prints for it when it fetched it by name
+    /// (`EVP_MD_get0_name`), the first of [`XofAlgorithm::names`]:
+    /// `-shake128` prints as `SHAKE-128`.
+    #[must_use]
+    pub fn fetched_name(self) -> &'static str {
+        // Every list above has a first name.
+        self.names().first().copied().unwrap_or_default()
+    }
+
+    /// Looks a function up by any of its OpenSSL names
+    /// ([`XofAlgorithm::names`]), ignoring ASCII case.
     #[must_use]
     pub fn from_name_opt(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .find(|a| a.name().eq_ignore_ascii_case(name))
+            .find(|a| a.names().iter().any(|n| n.eq_ignore_ascii_case(name)))
     }
 
     /// Runs `computation` on the function this name names: the only place
@@ -769,6 +813,31 @@ mod tests {
                 fork.finalize_xof(long),
                 XofAlgorithm::Shake256.digest(&data, long)
             );
+        }
+    }
+
+    /// Every algorithm's names: the `-<name>` it is written as, and the
+    /// fetched name it prints, are among them; every name looks it up, in
+    /// any case.
+    #[test]
+    fn names_name_their_algorithm() {
+        for a in Algorithm::ALL {
+            assert!(a.names().iter().any(|n| n.eq_ignore_ascii_case(a.name())));
+            assert_eq!(a.names().first(), Some(&a.fetched_name()));
+            for n in a.names() {
+                assert_eq!(Algorithm::from_name_opt(n), Some(a), "{n}");
+                assert_eq!(
+                    Algorithm::from_name_opt(&n.to_ascii_lowercase()),
+                    Some(a)
+                );
+            }
+        }
+        for x in XofAlgorithm::ALL {
+            assert!(x.names().iter().any(|n| n.eq_ignore_ascii_case(x.name())));
+            assert_eq!(x.names().first(), Some(&x.fetched_name()));
+            for n in x.names() {
+                assert_eq!(XofAlgorithm::from_name_opt(n), Some(x), "{n}");
+            }
         }
     }
 

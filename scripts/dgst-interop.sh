@@ -163,6 +163,21 @@ done
 if [[ "$OPENSSL_VERSION" != 4.1.* ]]; then
     same abc.txt dgst -sha256 -xoflen 0x10 abc.txt
 fi
+# Every name of the default provider's digests (`openssl list
+# -digest-algorithms`), in any case, digests, MACs and signs with its
+# digest, and prints the digest's first name; the names of the digests
+# baldssl does not have are refused.
+for d in SHA-256 sha2-256 2.16.840.1.101.3.4.2.1 SSL3-MD5 1.2.840.113549.2.5 \
+    SHA-1 ssl3-sha1 1.3.14.3.2.26 SHA2-224 SHA-384 sha2-512 SHA-512/224 \
+    sha2-512/256 2.16.840.1.101.3.4.2.10; do
+    same abc.txt dgst "-$d" abc.txt
+    same abc.txt dgst "-$d" -hmac secret abc.txt
+done
+# SHAKE by its other names, with a length: OpenSSL 3.0 gives it a default.
+same abc.txt dgst -SHAKE-128 -xoflen 8 abc.txt
+same abc.txt dgst -2.16.840.1.101.3.4.2.12 -xoflen 8 abc.txt
+same abc.txt dgst -SHAKE-256 -xoflen 20 abc.txt
+same abc.txt shake128 -xoflen 4 abc.txt
 same abc.txt dgst abc.txt
 same abc.txt dgst -hmac secret abc.txt
 # The key is the argument's bytes, not text: a byte that is not UTF-8 is
