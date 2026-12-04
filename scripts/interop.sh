@@ -114,8 +114,19 @@ structure_der() {
     "$OPENSSL" asn1parse -inform DER -in "$1" -i |
         sed -E 's/\[HEX DUMP\]:[0-9A-F]+//'
 }
+# An RSA key's INTEGERs are random in their values and their lengths (d,
+# dP, dQ and qInv may be a byte shorter), so for RSA only the depths, the
+# types and their order are compared.
+# The listing as compared for an algorithm: masked for RSA, as is otherwise.
+mask() {
+    if [[ "$1" == RSA ]]; then rsa_mask; else cat; fi
+}
+rsa_mask() {
+    sed -E 's/^ *[0-9]+:d=([0-9]+) +hl= *[0-9]+ l= *[0-9]+/d=\1/' |
+        sed -E 's/(INTEGER +):[0-9A-F]+ *$/\1/'
+}
 for spec in "EC ec_paramgen_curve:P-256" "EC ec_paramgen_curve:P-384" \
-    "EC ec_paramgen_curve:P-521" "ED25519"; do
+    "EC ec_paramgen_curve:P-521" "ED25519" "RSA" "RSA rsa_keygen_bits:3072"; do
     read -r alg opt <<<"$spec"
     args=(-algorithm "$alg")
     [[ -n "$opt" ]] && args+=(-pkeyopt "$opt")
@@ -134,10 +145,11 @@ for spec in "EC ec_paramgen_curve:P-256" "EC ec_paramgen_curve:P-384" \
     elif ! "$OPENSSL" pkey -in "$WORK/b-key.pem" -noout -check >/dev/null; then
         echo "FAIL $label: OpenSSL rejects the key"
         fail=$((fail + 1))
-    elif ! cmp -s <(structure "$WORK/b-key.pem") \
-        <(structure "$WORK/o-key.pem"); then
+    elif ! cmp -s <(structure "$WORK/b-key.pem" | mask "$alg") \
+        <(structure "$WORK/o-key.pem" | mask "$alg"); then
         echo "FAIL $label: structure differs from OpenSSL's"
-        diff <(structure "$WORK/o-key.pem") <(structure "$WORK/b-key.pem") || true
+        diff <(structure "$WORK/o-key.pem" | mask "$alg") \
+            <(structure "$WORK/b-key.pem" | mask "$alg") || true
         fail=$((fail + 1))
     else
         interop_pass "$label"
@@ -146,13 +158,13 @@ for spec in "EC ec_paramgen_curve:P-256" "EC ec_paramgen_curve:P-384" \
     # or PKCS#8, by release line.
     "$BALDSSL" genpkey "${args[@]}" -outform DER -out "$WORK/b-key.der"
     "$OPENSSL" genpkey "${args[@]}" -outform DER -out "$WORK/o-key.der"
-    if cmp -s <(structure_der "$WORK/b-key.der") \
-        <(structure_der "$WORK/o-key.der"); then
+    if cmp -s <(structure_der "$WORK/b-key.der" | mask "$alg") \
+        <(structure_der "$WORK/o-key.der" | mask "$alg"); then
         interop_pass "$label -outform DER"
     else
         echo "FAIL $label -outform DER: structure differs from OpenSSL's"
-        diff <(structure_der "$WORK/o-key.der") \
-            <(structure_der "$WORK/b-key.der") || true
+        diff <(structure_der "$WORK/o-key.der" | mask "$alg") \
+            <(structure_der "$WORK/b-key.der" | mask "$alg") || true
         fail=$((fail + 1))
     fi
     # -text follows the key with its text: what OpenSSL's pkey -text prints
@@ -231,6 +243,14 @@ usage_same "usage/genpkey -algorithm ed25519 -nosuch" genpkey \
 usage_same "usage/genpkey -algorithm ed25519 -a -b" genpkey \
     -algorithm ed25519 -a -b
 usage_same "usage/genpkey" genpkey
+# RSA's option and generation errors: OpenSSL's line, and its exit code.
+for opt in rsa_keygen_bits:511 rsa_keygen_bits:-5 rsa_keygen_bits:abc \
+    rsa_keygen_bits rsa_keygen_bits:18446744073709551616 \
+    rsa_keygen_bits:4294967296 rsa_keygen_pubexp:4 rsa_keygen_pubexp:65538 \
+    rsa_keygen_primes:0 foo:1; do
+    usage_same "usage/genpkey -algorithm RSA -pkeyopt $opt" genpkey \
+        -algorithm RSA -pkeyopt "$opt"
+done
 # A digest is an undeclared option too: from OpenSSL 3.2 a second one is
 # refused, and 3.0 reads the last.
 usage_same "usage/x509 two digests" x509 -in "${CERTS[0]}" -noout \
