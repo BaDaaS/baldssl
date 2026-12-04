@@ -3,8 +3,12 @@
 //! only at run time.
 //!
 //! [`BigUint`] is the commutative semiring $(\mathbb{N}, +, \times, 0, 1)$
-//! with truncated subtraction refused rather than clamped
-//! ([`BigUint::sub_vartime_opt`]), the total order, and shifts. It is
+//! with truncated subtraction refused rather than clamped, the total order,
+//! Euclidean division and shifts: it implements [`SemiringVartime`] and
+//! [`NaturalVartime`], whose documentation states the laws, and the code
+//! built on it ([`modular`], [`prime`]) uses the arithmetic through them.
+//! What depends on the limbs stays here, as inherent methods: the
+//! constructors from machine integers and bytes, and the encodings. It is
 //! stored as **little-endian** 64-bit limbs in canonical form: no zero
 //! high limb, so zero is the empty vector, and two equal numbers have
 //! equal limbs. Its encoding is **big-endian** bytes, minimal
@@ -43,7 +47,10 @@ use baldssl_core::{
     num::{low_u64, u32_to_usize, u64_to_u128},
 };
 
-use crate::secret::wipe;
+use crate::{
+    algebra::natural::{DivisionByZero, NaturalVartime, SemiringVartime},
+    secret::wipe,
+};
 
 /// Bits in a limb.
 const LIMB_BITS: usize = 64;
@@ -84,12 +91,6 @@ fn mac(acc: u64, a: u64, b: u64, carry: u64) -> (u64, u64) {
 }
 
 impl BigUint {
-    /// Zero.
-    #[must_use]
-    pub const fn zero() -> Self {
-        BigUint { limbs: Vec::new() }
-    }
-
     /// The number `v`.
     #[must_use]
     pub fn from_u64(v: u64) -> Self {
@@ -141,157 +142,6 @@ impl BigUint {
         let mut out = vec![0u8; pad];
         out.extend_from_slice(&minimal);
         Some(out)
-    }
-
-    /// Whether it is zero.
-    #[must_use]
-    pub fn is_zero(&self) -> bool {
-        self.limbs.is_empty()
-    }
-
-    /// The number of bits of its binary representation: 0 for zero,
-    /// otherwise one more than the index of its highest set bit.
-    #[must_use]
-    pub fn bits(&self) -> usize {
-        match self.limbs.last() {
-            None => 0,
-            Some(&top) => {
-                let below = (self.limbs.len() - 1) * LIMB_BITS;
-                below + (LIMB_BITS - u32_to_usize(top.leading_zeros()))
-            }
-        }
-    }
-
-    /// Whether bit `i` (from the least significant, 0) is set.
-    #[must_use]
-    pub fn bit_vartime(&self, i: usize) -> bool {
-        self.limbs
-            .get(i / LIMB_BITS)
-            .is_some_and(|l| (l >> (i % LIMB_BITS)) & 1 == 1)
-    }
-
-    /// `self + other`.
-    #[must_use]
-    pub fn add_vartime(&self, other: &Self) -> Self {
-        let (long, short) = if self.limbs.len() >= other.limbs.len() {
-            (&self.limbs, &other.limbs)
-        } else {
-            (&other.limbs, &self.limbs)
-        };
-        let mut out = Vec::with_capacity(long.len() + 1);
-        let mut carry = 0;
-        for (i, &a) in long.iter().enumerate() {
-            let b = short.get(i).copied().unwrap_or(0);
-            let (sum, c) = adc(a, b, carry);
-            out.push(sum);
-            carry = c;
-        }
-        out.push(carry);
-        Self::from_limbs(out)
-    }
-
-    /// `self - other`, or `None` when `other` is larger: a natural number
-    /// has no negative, and clamping at zero would hide the error.
-    #[must_use]
-    pub fn sub_vartime_opt(&self, other: &Self) -> Option<Self> {
-        if other.limbs.len() > self.limbs.len() {
-            return None;
-        }
-        let mut out = Vec::with_capacity(self.limbs.len());
-        let mut borrow = 0;
-        for (i, &a) in self.limbs.iter().enumerate() {
-            let b = other.limbs.get(i).copied().unwrap_or(0);
-            let (diff, br) = sbb(a, b, borrow);
-            out.push(diff);
-            borrow = br;
-        }
-        (borrow == 0).then(|| Self::from_limbs(out))
-    }
-
-    /// `self * other`, the schoolbook product (HAC Algorithm 14.12).
-    #[must_use]
-    pub fn mul_vartime(&self, other: &Self) -> Self {
-        if self.is_zero() || other.is_zero() {
-            return Self::zero();
-        }
-        let mut out = vec![0u64; self.limbs.len() + other.limbs.len()];
-        for (i, &a) in self.limbs.iter().enumerate() {
-            let mut carry = 0;
-            for (j, &b) in other.limbs.iter().enumerate() {
-                let slot = &mut out[i + j];
-                let (lo, hi) = mac(*slot, a, b, carry);
-                *slot = lo;
-                carry = hi;
-            }
-            out[i + other.limbs.len()] = carry;
-        }
-        Self::from_limbs(out)
-    }
-
-    /// `self * 2^bits`.
-    #[must_use]
-    pub fn shl_vartime(&self, bits: usize) -> Self {
-        if self.is_zero() {
-            return Self::zero();
-        }
-        let (limbs, shift) = (bits / LIMB_BITS, bits % LIMB_BITS);
-        let mut out = vec![0u64; limbs];
-        out.reserve(self.limbs.len() + 1);
-        let mut high = 0u64;
-        for &l in &self.limbs {
-            if shift == 0 {
-                out.push(l);
-            } else {
-                out.push((l << shift) | high);
-                high = l >> (LIMB_BITS - shift);
-            }
-        }
-        out.push(high);
-        Self::from_limbs(out)
-    }
-
-    /// `self / 2^bits`, rounded down.
-    #[must_use]
-    pub fn shr_vartime(&self, bits: usize) -> Self {
-        let (limbs, shift) = (bits / LIMB_BITS, bits % LIMB_BITS);
-        let Some(kept) = self.limbs.get(limbs..) else {
-            return Self::zero();
-        };
-        let out = kept
-            .iter()
-            .enumerate()
-            .map(|(i, &l)| {
-                if shift == 0 {
-                    l
-                } else {
-                    let next = kept.get(i + 1).copied().unwrap_or(0);
-                    (l >> shift) | (next << (LIMB_BITS - shift))
-                }
-            })
-            .collect();
-        Self::from_limbs(out)
-    }
-
-    /// `(q, r)` with `self = q other + r` and `r < other`: Knuth's
-    /// Algorithm D ([TAOCP vol. 2, section 4.3.1][knuth]; HAC Algorithm
-    /// 14.20), on 64-bit limbs, with a direct path for a divisor of one
-    /// limb.
-    ///
-    /// # Errors
-    ///
-    /// [`DivisionByZero`] when `other` is zero.
-    ///
-    /// [knuth]: https://www-cs-faculty.stanford.edu/~knuth/taocp.html
-    pub fn div_rem_vartime(
-        &self,
-        other: &Self,
-    ) -> Result<(Self, Self), DivisionByZero> {
-        match other.limbs.as_slice() {
-            [] => Err(DivisionByZero),
-            [d] => Ok(self.div_rem_limb(*d)),
-            _ if self < other => Ok((Self::zero(), self.clone())),
-            _ => Ok(self.div_rem_long(other)),
-        }
     }
 
     /// Division by one nonzero limb: each step divides the remainder so far,
@@ -392,70 +242,155 @@ impl BigUint {
     pub fn byte_len(&self) -> usize {
         self.bits().div_ceil(8)
     }
+}
 
-    /// `self mod m`, or `None` when `m` is zero.
-    #[must_use]
-    pub fn rem_vartime_opt(&self, m: &Self) -> Option<Self> {
-        self.div_rem_vartime(m).ok().map(|(_, r)| r)
+impl crate::sealed::Sealed for BigUint {}
+
+/// The semiring of the naturals on limbs: schoolbook addition and product
+/// (HAC Algorithms 14.7 and 14.12).
+impl SemiringVartime for BigUint {
+    fn zero() -> Self {
+        BigUint { limbs: Vec::new() }
     }
 
-    /// The greatest common divisor, by Euclid's algorithm ([TAOCP vol. 2,
-    /// section 4.5.2][knuth], Algorithm A). `gcd(a, 0) = a`, so
-    /// `gcd(0, 0) = 0`.
+    fn one() -> Self {
+        Self::from_u64(1)
+    }
+
+    fn is_zero(&self) -> bool {
+        self.limbs.is_empty()
+    }
+
+    fn add_vartime(&self, other: &Self) -> Self {
+        let (long, short) = if self.limbs.len() >= other.limbs.len() {
+            (&self.limbs, &other.limbs)
+        } else {
+            (&other.limbs, &self.limbs)
+        };
+        let mut out = Vec::with_capacity(long.len() + 1);
+        let mut carry = 0;
+        for (i, &a) in long.iter().enumerate() {
+            let b = short.get(i).copied().unwrap_or(0);
+            let (sum, c) = adc(a, b, carry);
+            out.push(sum);
+            carry = c;
+        }
+        out.push(carry);
+        Self::from_limbs(out)
+    }
+
+    fn mul_vartime(&self, other: &Self) -> Self {
+        if self.is_zero() || other.is_zero() {
+            return Self::zero();
+        }
+        let mut out = vec![0u64; self.limbs.len() + other.limbs.len()];
+        for (i, &a) in self.limbs.iter().enumerate() {
+            let mut carry = 0;
+            for (j, &b) in other.limbs.iter().enumerate() {
+                let slot = &mut out[i + j];
+                let (lo, hi) = mac(*slot, a, b, carry);
+                *slot = lo;
+                carry = hi;
+            }
+            out[i + other.limbs.len()] = carry;
+        }
+        Self::from_limbs(out)
+    }
+}
+
+/// The naturals on limbs: schoolbook subtraction (HAC Algorithm 14.9),
+/// Knuth's Algorithm D for division, and shifts across limbs.
+impl NaturalVartime for BigUint {
+    fn sub_vartime_opt(&self, other: &Self) -> Option<Self> {
+        if other.limbs.len() > self.limbs.len() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(self.limbs.len());
+        let mut borrow = 0;
+        for (i, &a) in self.limbs.iter().enumerate() {
+            let b = other.limbs.get(i).copied().unwrap_or(0);
+            let (diff, br) = sbb(a, b, borrow);
+            out.push(diff);
+            borrow = br;
+        }
+        (borrow == 0).then(|| Self::from_limbs(out))
+    }
+
+    /// Knuth's Algorithm D ([TAOCP vol. 2, section 4.3.1][knuth]; HAC
+    /// Algorithm 14.20), on 64-bit limbs, with a direct path for a divisor
+    /// of one limb.
+    ///
+    /// # Errors
+    ///
+    /// [`DivisionByZero`] when `other` is zero.
     ///
     /// [knuth]: https://www-cs-faculty.stanford.edu/~knuth/taocp.html
-    #[must_use]
-    pub fn gcd_vartime(&self, other: &Self) -> Self {
-        let (mut a, mut b) = (self.clone(), other.clone());
-        // Each step replaces (a, b) by (b, a mod b) with b nonzero.
-        while let Some(r) = a.rem_vartime_opt(&b) {
-            a = core::mem::replace(&mut b, r);
+    fn div_rem_vartime(
+        &self,
+        other: &Self,
+    ) -> Result<(Self, Self), DivisionByZero> {
+        match other.limbs.as_slice() {
+            [] => Err(DivisionByZero),
+            [d] => Ok(self.div_rem_limb(*d)),
+            _ if self < other => Ok((Self::zero(), self.clone())),
+            _ => Ok(self.div_rem_long(other)),
         }
-        a
     }
 
-    /// The inverse of `self` modulo `m`: the `x < m` with `self x = 1 mod
-    /// m`, by the extended Euclidean algorithm (HAC [Algorithm
-    /// 2.142][hac2]), keeping the coefficient reduced modulo `m` so it stays
-    /// a natural number. `None` when `gcd(self, m) != 1` or `m` is zero;
-    /// modulo 1, the inverse is 0, as `BN_mod_inverse` gives it.
-    ///
-    /// [hac2]: https://cacr.uwaterloo.ca/hac/about/chap2.pdf
-    #[must_use]
-    pub fn inverse_mod_vartime_opt(&self, m: &Self) -> Option<Self> {
-        let mut r0 = m.clone();
-        let mut r1 = self.rem_vartime_opt(m)?;
-        let (mut t0, mut t1) =
-            (Self::zero(), Self::from_u64(1).rem_vartime_opt(m)?);
-        // Invariant: t0 self = r0 and t1 self = r1, modulo m.
-        while !r1.is_zero() {
-            let (q, r) = r0.div_rem_vartime(&r1).ok()?;
-            r0 = core::mem::replace(&mut r1, r);
-            // t0 - q t1 mod m, as t0 + (m - (q t1 mod m)) mod m.
-            let qt = q.mul_vartime(&t1).rem_vartime_opt(m)?;
-            let next = t0
-                .add_vartime(&m.sub_vartime_opt(&qt)?)
-                .rem_vartime_opt(m)?;
-            t0 = core::mem::replace(&mut t1, next);
+    fn bits(&self) -> usize {
+        match self.limbs.last() {
+            None => 0,
+            Some(&top) => {
+                let below = (self.limbs.len() - 1) * LIMB_BITS;
+                below + (LIMB_BITS - u32_to_usize(top.leading_zeros()))
+            }
         }
-        (r0 == Self::from_u64(1) || *m == Self::from_u64(1)).then_some(t0)
     }
-}
 
-/// A division by zero, which [`BigUint::div_rem_vartime`] refuses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DivisionByZero;
-
-impl core::fmt::Display for DivisionByZero {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str("division by zero")
+    fn bit_vartime(&self, i: usize) -> bool {
+        self.limbs
+            .get(i / LIMB_BITS)
+            .is_some_and(|l| (l >> (i % LIMB_BITS)) & 1 == 1)
     }
-}
 
-/// An invalid input, with this error's message.
-impl From<DivisionByZero> for baldssl_core::Error {
-    fn from(e: DivisionByZero) -> Self {
-        baldssl_core::Error::invalid(e.to_string())
+    fn shl_vartime(&self, bits: usize) -> Self {
+        if self.is_zero() {
+            return Self::zero();
+        }
+        let (limbs, shift) = (bits / LIMB_BITS, bits % LIMB_BITS);
+        let mut out = vec![0u64; limbs];
+        out.reserve(self.limbs.len() + 1);
+        let mut high = 0u64;
+        for &l in &self.limbs {
+            if shift == 0 {
+                out.push(l);
+            } else {
+                out.push((l << shift) | high);
+                high = l >> (LIMB_BITS - shift);
+            }
+        }
+        out.push(high);
+        Self::from_limbs(out)
+    }
+
+    fn shr_vartime(&self, bits: usize) -> Self {
+        let (limbs, shift) = (bits / LIMB_BITS, bits % LIMB_BITS);
+        let Some(kept) = self.limbs.get(limbs..) else {
+            return Self::zero();
+        };
+        let out = kept
+            .iter()
+            .enumerate()
+            .map(|(i, &l)| {
+                if shift == 0 {
+                    l
+                } else {
+                    let next = kept.get(i + 1).copied().unwrap_or(0);
+                    (l >> shift) | (next << (LIMB_BITS - shift))
+                }
+            })
+            .collect();
+        Self::from_limbs(out)
     }
 }
 
