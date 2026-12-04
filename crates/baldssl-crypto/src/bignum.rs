@@ -38,7 +38,10 @@
 
 use core::cmp::Ordering;
 
-use baldssl_core::num::{low_u64, u32_to_usize, u64_to_u128};
+use baldssl_core::{
+    der::{Integer, syntax::Natural},
+    num::{low_u64, u32_to_usize, u64_to_u128},
+};
 
 use crate::secret::wipe;
 
@@ -405,6 +408,63 @@ impl core::fmt::Display for DivisionByZero {
 impl From<DivisionByZero> for baldssl_core::Error {
     fn from(e: DivisionByZero) -> Self {
         baldssl_core::Error::invalid(e.to_string())
+    }
+}
+
+/// The number of a DER natural (an `INTEGER` read as unsigned): both are
+/// canonical, so equal numbers give equal values.
+impl From<&Natural> for BigUint {
+    fn from(n: &Natural) -> Self {
+        BigUint::from_be_bytes(n.as_be_bytes())
+    }
+}
+
+/// The DER natural of a number, for encoding (`Unsigned`).
+impl From<&BigUint> for Natural {
+    fn from(n: &BigUint) -> Self {
+        Natural::from_be_bytes(&n.to_be_bytes())
+    }
+}
+
+/// The non-negative DER `INTEGER` of a number: what the key and parameter
+/// printers take (`ASN1_bn_print` in `baldssl-pkey`), so that a number is
+/// printed by the one printer OpenSSL's `-text` is reproduced with.
+impl From<&BigUint> for Integer {
+    fn from(n: &BigUint) -> Self {
+        Integer::from_sign_magnitude(false, &n.to_be_bytes())
+    }
+}
+
+/// A DER `INTEGER` that is negative, which no natural number is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NegativeInteger;
+
+impl core::fmt::Display for NegativeInteger {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("negative integer")
+    }
+}
+
+/// An invalid input, with this error's message.
+impl From<NegativeInteger> for baldssl_core::Error {
+    fn from(e: NegativeInteger) -> Self {
+        baldssl_core::Error::invalid(e.to_string())
+    }
+}
+
+/// The number of a non-negative DER `INTEGER`.
+///
+/// # Errors
+///
+/// [`NegativeInteger`] when it is negative.
+impl TryFrom<&Integer> for BigUint {
+    type Error = NegativeInteger;
+
+    fn try_from(n: &Integer) -> Result<Self, NegativeInteger> {
+        if n.is_negative() {
+            return Err(NegativeInteger);
+        }
+        Ok(BigUint::from_be_bytes(n.magnitude()))
     }
 }
 
