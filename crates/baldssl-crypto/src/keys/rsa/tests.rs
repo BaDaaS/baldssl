@@ -6,8 +6,8 @@ use core::convert::Infallible;
 use proptest::prelude::*;
 
 use super::{
-    Derivation, RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters,
-    RsaParts,
+    Derivation, ExponentModulus, Generation, RsaKeyCheck, RsaKeyError,
+    RsaKeyPair, RsaKeyParameters, RsaParts,
 };
 use crate::{
     algebra::natural::{NaturalVartime, SemiringVartime},
@@ -169,6 +169,82 @@ const OPENSSL_4_1_0: Key = Key {
     ),
 };
 
+/// A 777-bit key `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:777`
+/// generated (4.1.0), by `rsa_multiprime_keygen` (below 2048 bits).
+const MULTIPRIME_777: Key = Key {
+    n: concat!(
+        "01de51347c9eb9ea46d225f6dc457166eace9bc417d0649f81091b28c9909aa3",
+        "a04bd1fa1f35ab2447603cad1c87efff134f493fb6d35d33636ab415ec09ef63",
+        "46d46275394c974f01d1b9ccb27131e628d2bfa7393757b7ae3ed22d823c30c7",
+        "d223",
+    ),
+    e: "010001",
+    d: concat!(
+        "db56f7afb205e565e6965c36b46d855965b74e5bf1474351a3c05d9ad901e0c8",
+        "f01bf10c00cb634e8bd627382f2a22193e4c3ace07965d7a252913fea53013fe",
+        "b553a4ae7a195d4a93625478d3ea0ee821049c7bf70f1a044077a05cecd3ccb0",
+        "a9",
+    ),
+    p: concat!(
+        "1fb564c7b7ca0765fd348357ca97f524ee6bbd7a5b44eb26c2ae2bd3d82533f7",
+        "a5af4af7d7833df6b8de1258577de3299f",
+    ),
+    q: concat!(
+        "0f15b50226b8d2755c17f47082fcd1d50d573d059cba651dee18f5f2e4c50427",
+        "4746e1b2a9b331a1d4e28f54d0bbfa50fd",
+    ),
+    dp: concat!(
+        "08340a95acd3c4a43b24a9d23da4a09464665547e172ec0f44108160362c31cc",
+        "a0fdbfbc6cf21446cf3f0ca9f440aa536b",
+    ),
+    dq: concat!(
+        "044bc248e28e30218c20a65484794ba8c92bd70d0a1d6b3ea2d828f30b83b033",
+        "1f716845615ecefbaf8cf614c97d3f4461",
+    ),
+    qinv: concat!(
+        "0f07b9c4a66a34580d48b0479c67e85e9ca1b962f53142df206334d00d720a8d",
+        "f6278183a5a4417b37f197e8cb720b03f6",
+    ),
+};
+
+/// A 1024-bit key with `e = 3` OpenSSL 3.5.9 generated, by
+/// `rsa_multiprime_keygen` (`e` up to `2^16`).
+const MULTIPRIME_1024_E3: Key = Key {
+    n: concat!(
+        "eaa9a157d476ef4f9af9c68f36c281b33e4ca2a658c9eabde62d3ee1eeb7e9fd",
+        "ea3494cd2ecdf5c41275ab152c5acaf339da4697bc3d0671f525cfc2b277de6f",
+        "41408bb0798d8306b1f3dd80f919ba58271e0342bb4bc16b0f988088957b54a6",
+        "7beaace1f6bf4d55478ea8d17d1869cc6da21a44c559042433e7311866d64533",
+    ),
+    e: "03",
+    d: concat!(
+        "9c71163a8da49f8a67512f0a2481abccd433171990869c7e99737f4149cff153",
+        "f178633374894e82b6f91cb8c83c874cd13c2f0fd2d359a14e19352c76fa9448",
+        "e49e180b51aaeaf2917b671fd9316064efcb04517b1110b3e22dfbc547f6a57e",
+        "88bd8d099f4aa1c98500a4c7977b4f4d4b326e7062748ad4adc12cd3038649fb",
+    ),
+    p: concat!(
+        "fac009467a6edc7277d27d5c49f5a47df20588fcc7300f8912522ef35137bf66",
+        "d2dfe29ad1087fcb31869cd6ec33cd3ccd17e381d1f6bc15b0457a616be80a15",
+    ),
+    q: concat!(
+        "ef935e59049e46285fe84574e95a0542cd67f3cbbb8218d42a0157ed58519d01",
+        "dbee76b8b6c6dadbce8714cf2daba59bafbe911a5fb377cf7efff37a75a4cc27",
+    ),
+    dp: concat!(
+        "a72ab0d9a6f492f6fa8c5392dbf91853f6ae5b532f755fb0b6e174a236252a44",
+        "8c9541bc8b5affdccbaf1339f2cd337dde0fed0136a47d63cad8fc40f29ab163",
+    ),
+    dq: concat!(
+        "9fb7943b5869841aea9ad8f89b9158d7339aa287d256bb381c00e548e58bbe01",
+        "3d49a47b248491e7df04b88a1e726e67ca7f0b66ea77a534ff554cfc4e6ddd6f",
+    ),
+    qinv: concat!(
+        "8913324b99a436ac119d48c03d91f2bd1a352cc0e515271e91ea6c7051e27cfd",
+        "c20d5e4c45633ba828c55824a1c083c12c1bcbc17c20ab80ba5bc15806a02103",
+    ),
+};
+
 /// NIST's ACVP key-generation vector (`rsa_keygen0`, OpenSSL's
 /// `test/acvp_test.inc`): its primes, modulus and private exponent. Its `p`
 /// is below its `q`; OpenSSL keeps ACVP's order, and `d` does not depend on
@@ -274,16 +350,16 @@ fn edges() {
         broken.pairwise_test::<Infallible>(),
         Err(RsaKeyError::PairwiseTestFailure)
     );
-    assert_eq!(
-        RsaKeyPair::generate_vartime(
-            &RsaKeyParameters {
-                bits: 2047,
-                e: n(65_537)
-            },
-            stream(1),
-        ),
-        Err(RsaKeyError::Primes(RsaPrimesError::KeySizeTooSmall))
-    );
+    // Below 2048 bits, OpenSSL's other generation makes the key.
+    let small = RsaKeyPair::generate_vartime(
+        &RsaKeyParameters {
+            bits: 2047,
+            e: n(65_537),
+        },
+        stream(1),
+    )
+    .unwrap();
+    assert_eq!(small.n().bits(), 2047);
     for (error, message) in [
         (RsaKeyError::<&str>::NoInverse, "no inverse"),
         (RsaKeyError::PairwiseTestFailure, "pairwise test failure"),
@@ -491,6 +567,64 @@ fn checks() {
     }
 }
 
+/// Known answers from OpenSSL's other generation: from the primes and the
+/// exponent of keys `rsa_multiprime_keygen` made (3.5.9 and 4.1.0), every
+/// other part is OpenSSL's, `d` being the inverse modulo `phi(n)`; and the
+/// keys read back as written.
+#[test]
+fn multiprime_openssl_keys() {
+    for k in [MULTIPRIME_777, MULTIPRIME_1024_E3] {
+        let (p, q, e) = (from_hex(k.p), from_hex(k.q), from_hex(k.e));
+        assert!(p > q);
+        let key =
+            RsaKeyPair::derive::<Infallible>(p, q, &e, ExponentModulus::Euler)
+                .unwrap();
+        assert_eq!(*key.n(), from_hex(k.n));
+        assert_eq!(*key.d(), from_hex(k.d));
+        assert_eq!(*key.dp(), from_hex(k.dp));
+        assert_eq!(*key.dq(), from_hex(k.dq));
+        assert_eq!(*key.qinv(), from_hex(k.qinv));
+        assert_eq!(RsaKeyPair::from_parts(parts(&k)).unwrap(), key);
+    }
+}
+
+/// OpenSSL's choice of generation (`rsa_keygen`), each variant reached at
+/// its boundaries: 2048 bits and `e` of 17 bits for FIPS 186-5.
+#[test]
+fn generation_choice() {
+    let of = |bits, e| {
+        Generation::of(&RsaKeyParameters {
+            bits,
+            e: BigUint::from_u64(e),
+        })
+    };
+    assert_eq!(of(2048, 65_537), Generation::Fips186);
+    assert_eq!(of(4096, 0x1_0001), Generation::Fips186);
+    assert_eq!(of(2047, 65_537), Generation::Multiprime);
+    assert_eq!(of(2048, 65_535), Generation::Multiprime);
+    assert_eq!(of(4096, 3), Generation::Multiprime);
+}
+
+/// The other generation's errors, in OpenSSL's order: the size, then `e`.
+#[test]
+fn multiprime_errors() {
+    let n = BigUint::from_u64;
+    let generate = |bits, e| {
+        RsaKeyPair::generate_vartime(&RsaKeyParameters { bits, e }, stream(1))
+    };
+    assert_eq!(
+        generate(511, n(4)),
+        Err(RsaKeyError::Primes(RsaPrimesError::KeySizeTooSmall))
+    );
+    for e in [0u64, 1, 4, 65_536] {
+        assert_eq!(
+            generate(1024, n(e)),
+            Err(RsaKeyError::Primes(RsaPrimesError::PubExponentOutOfRange)),
+            "{e}"
+        );
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
@@ -523,5 +657,35 @@ proptest! {
         let x = BigUint::from(x).rem_vartime_opt(k.n()).unwrap();
         let c = m.pow_vartime(&m.residue(&x), &e);
         prop_assert_eq!(m.value_of(&m.pow_vartime(&c, k.d())), x);
+    }
+
+    /// The other generation's laws, at sizes from 512 bits with a small and
+    /// the usual exponent: `n` of the size asked, `p > q` of `ceil(bits/2)`
+    /// and `floor(bits/2)` bits, probable primes by an independent test,
+    /// `gcd(p - 1, e) = gcd(q - 1, e) = 1`, `e d = 1 mod phi(n)` with
+    /// `d < phi(n)`, and the CRT parts.
+    #[test]
+    fn multiprime_laws(bits in 512usize..=600, small in any::<bool>(), seed in any::<u64>()) {
+        let one = BigUint::one();
+        let e = BigUint::from_u64(if small { 3 } else { 65_537 });
+        let parameters = RsaKeyParameters { bits, e: e.clone() };
+        prop_assert_eq!(Generation::of(&parameters), Generation::Multiprime);
+        let k = RsaKeyPair::generate_vartime(&parameters, stream(seed)).unwrap();
+        prop_assert_eq!(k.n().bits(), bits);
+        prop_assert!(k.p() > k.q());
+        prop_assert_eq!(k.p().bits(), bits.div_ceil(2));
+        prop_assert_eq!(k.q().bits(), bits / 2);
+        let p1 = k.p().sub_vartime_opt(&one).unwrap();
+        let q1 = k.q().sub_vartime_opt(&one).unwrap();
+        for (prime, minus) in [(k.p(), &p1), (k.q(), &q1)] {
+            prop_assert_eq!(check_prime_vartime(prime, stream(!seed)), Ok(Primality::ProbablyPrime));
+            prop_assert_eq!(minus.gcd_vartime(&e), one.clone());
+        }
+        let phi = p1.mul_vartime(&q1);
+        prop_assert_eq!(e.mul_vartime(k.d()).rem_vartime_opt(&phi), Some(one.clone()));
+        prop_assert!(*k.d() < phi);
+        prop_assert_eq!(k.d().rem_vartime_opt(&p1), Some(k.dp().clone()));
+        prop_assert_eq!(k.d().rem_vartime_opt(&q1), Some(k.dq().clone()));
+        prop_assert_eq!(k.q().mul_vartime(k.qinv()).rem_vartime_opt(k.p()), Some(one));
     }
 }
