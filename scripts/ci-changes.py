@@ -102,6 +102,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         *RUST,
         *OPENSSL_BUILD,
         "scripts/*interop*.sh",
+        "scripts/interop/*",
         "scripts/find-openssl.sh",
         "scripts/openssl-feature.sh",
         "scripts/gen-certs.sh",

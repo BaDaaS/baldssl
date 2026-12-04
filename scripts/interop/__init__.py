@@ -13,6 +13,9 @@ files they wrote. A suite holds the cases of one command or concern.
 - `cases`: cases and suites, as data.
 - `runner`: running cases, each in its own directories.
 - `reporters`: text for people, TAP for programs.
+- `suites`: the list of suites.
+
+Run it with `python3 -m scripts.interop --help`.
 
 ## The model
 
@@ -23,4 +26,21 @@ its checks does: the checks of a case are a conjunction, so adding a check
 to a case can only make it stricter. Most checks compare a part of the two
 observations under a normalization, an idempotent map (`checks` states the
 laws, and `scripts/tests/test_interop_checks.py` tests them).
+
+## Extending
+
+- A command: a module `scripts/interop/<command>.py` with a function
+  returning its cases and a `SUITE = Suite("<command>", cases)`, listed in
+  `suites.SUITES`. `make interop-<command>` then runs it alone, and
+  `make interop-list` lists its cases.
+- A case that does not apply on a release line: `skips=(skip_on(line,
+  reason=...),)`. The reason is printed with every skip, by `--list` too.
+- A comparison: `same_stdout`, `same_stderr`, `same_file` and `same_mode`
+  take a normalization for each side. A new kind of check is a `Check`: a
+  name, and a function of the context and the two observations giving None
+  when it holds, else a `Mismatch` saying what differs.
+- A normalization: a function of bytes to bytes, idempotent. One that
+  deletes lines is `drop_lines(pattern)`; `compose` chains normalizations.
+- A report format: a class with the three methods of `reporters.Reporter`,
+  chosen by `--format`.
 """
