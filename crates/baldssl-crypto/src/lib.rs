@@ -13,7 +13,8 @@
 //!    extended for twisted Edwards curves.
 //! 3. [`instances`], the curves as data: P-256, P-384, P-521 and
 //!    edwards25519.
-//! 4. The primitives built on them: [`signature`] (EdDSA and ECDSA),
+//! 4. The primitives built on them: [`bignum`] (natural numbers of any
+//!    size, for RSA and Diffie-Hellman), [`signature`] (EdDSA and ECDSA),
 //!    [`keys`] (key pairs whose public part is derived from the secret),
 //!    [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
 //!    [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
@@ -76,6 +77,7 @@
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
 pub mod algebra;
+pub mod bignum;
 pub mod ct;
 pub mod drbg;
 pub mod hash;
