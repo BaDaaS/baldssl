@@ -103,6 +103,23 @@ def first_lines(n: int) -> Normalization:
     return first
 
 
+def through_first(pattern: re.Pattern[bytes]) -> Normalization:
+    """The normalization keeping every line up to the first that `pattern`
+    matches anywhere in, that one included, as `sed '/pattern/q'` prints;
+    all of them when none matches. It is idempotent, and like
+    `first_lines` it is not a line filter."""
+
+    def through(output: bytes) -> bytes:
+        kept = []
+        for line in output.splitlines(keepends=True):
+            kept.append(line)
+            if pattern.search(line):
+                break
+        return b"".join(kept)
+
+    return through
+
+
 def without_trailing_newlines(output: bytes) -> bytes:
     """`output` without the newlines at its end, as a shell's command
     substitution reads it."""
