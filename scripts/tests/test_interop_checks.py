@@ -6,15 +6,20 @@ from pathlib import Path
 import pytest
 from conftest import fake_program
 from interop.checks import (
+    HEX_DUMP,
     Check,
     Context,
     Normalization,
     compose,
     drop_lines,
+    mask,
+    mask_hex_dumps,
     openssl_accepts,
+    openssl_prints_stdout_back,
     same_exit,
     same_file,
     same_mode,
+    same_seen_by_openssl,
     same_stderr,
     same_stdout,
     same_success,
@@ -213,3 +218,84 @@ def test_compose_has_unchanged_as_identity_and_is_associative() -> None:
         assert compose(compose(f, g), h)(output) == compose(f, compose(g, h))(
             output
         )
+
+
+# asn1parse listings, and text that only looks like one.
+LISTINGS = [
+    b"    0:d=0  hl=2 l= 119 cons: SEQUENCE\n"
+    b"    5:d=1  hl=2 l=  32 prim:  OCTET STRING      [HEX DUMP]:04A1B2\n",
+    b"[HEX DUMP]:AB:CD\n",
+    b"[HEX DU[HEX DUMP]:0MP]:1",
+    b"[HEX DUMP]:\n[HEX DUMP]:<masked>\n",
+    b"no dump at all\n",
+]
+
+
+@pytest.mark.parametrize("listing", LISTINGS)
+def test_mask_hex_dumps_is_idempotent(listing: bytes) -> None:
+    assert mask_hex_dumps(mask_hex_dumps(listing)) == mask_hex_dumps(listing)
+
+
+def test_mask_hex_dumps_keeps_the_structure_and_hides_the_values() -> None:
+    a = b"    5:d=1  hl=2 l=  32 prim:  OCTET STRING      [HEX DUMP]:04A1B2\n"
+    b = a.replace(b"04A1B2", b"FF0000")
+    assert mask_hex_dumps(a) == mask_hex_dumps(b)
+    assert mask_hex_dumps(a) != mask_hex_dumps(a.replace(b"d=1", b"d=2"))
+
+
+def test_erasing_hex_dumps_would_not_be_idempotent() -> None:
+    erase = mask(HEX_DUMP, b"")
+    adversarial = b"[HEX DU[HEX DUMP]:0MP]:1"
+    assert erase(adversarial) == b"[HEX DUMP]:1"
+    assert erase(erase(adversarial)) != erase(adversarial)
+
+
+def openssl_faked_by(tmp_path: Path, fake: str) -> Context:
+    """A context whose OpenSSL is the fake `fakes/<fake>.py`."""
+    openssl = fake_program(tmp_path / "bin", "openssl", fake)
+    pair = Pair(
+        Tool("openssl", (str(openssl),)), CTX.pair.baldssl, "3.5.9", Line.V3_5
+    )
+    return Context(pair, 10.0)
+
+
+def sides(
+    tmp_path: Path, o: bytes, b: bytes
+) -> tuple[Observation, Observation]:
+    """Two observations whose directories hold `k.pem` with `o` and `b`."""
+    out = []
+    for name, content in (("o", o), ("b", b)):
+        d = tmp_path / name
+        d.mkdir(parents=True)
+        (d / "k.pem").write_bytes(content)
+        out.append(observation(cwd=d))
+    return out[0], out[1]
+
+
+def test_same_seen_by_openssl_compares_through_the_view(tmp_path: Path) -> None:
+    ctx = openssl_faked_by(tmp_path, "fake_asn1parse")
+    check = same_seen_by_openssl(["asn1parse", "-in", "k.pem"], mask_hex_dumps)
+    for i, (o, b, ok) in enumerate(
+        (
+            (b"SEQ AA", b"SEQ BB", True),
+            (b"SEQ AA", b"SET AA", False),
+            (b"SEQ AA", b"bad", False),
+        )
+    ):
+        m = check(ctx, *sides(tmp_path / str(i), o, b))
+        assert (m is None) == ok
+    m = check(ctx, *sides(tmp_path / "x", b"SEQ AA", b"bad"))
+    assert m is not None
+    assert "what baldssl wrote" in m.what
+    assert m.note == b"unreadable\n"
+
+
+def test_openssl_prints_stdout_back(tmp_path: Path) -> None:
+    ctx = openssl_faked_by(tmp_path, "fake_pkey_text")
+    check = openssl_prints_stdout_back(["pkey", "-text"])
+    fixed = observation(stdout=b"key text", cwd=tmp_path)
+    moved = observation(stdout=b"key", cwd=tmp_path)
+    assert check(ctx, observation(), fixed) is None
+    m = check(ctx, observation(), moved)
+    assert m is not None
+    assert (m.openssl, m.baldssl) == (b"key text", b"key")

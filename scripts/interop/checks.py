@@ -72,6 +72,32 @@ def drop_lines(pattern: re.Pattern[bytes]) -> Normalization:
     return drop
 
 
+def mask(pattern: re.Pattern[bytes], token: bytes) -> Normalization:
+    """The normalization replacing each match of `pattern` with `token`, for
+    values that differ by design (random keys).
+
+    It is idempotent when a replacement never lets `pattern` match anew,
+    which the choice of `token` must ensure. Replacing with nothing does
+    not in general: erasing `[HEX DUMP]:0` from `[HEX DU[HEX DUMP]:0MP]:1`
+    leaves `[HEX DUMP]:1`, a new match."""
+
+    def masked(output: bytes) -> bytes:
+        return pattern.sub(token, output)
+
+    return masked
+
+
+# The bytes `openssl asn1parse` prints of a primitive value it does not
+# decode, as hexadecimal (`[HEX DUMP]:` then the digits; crypto/asn1/
+# asn1_parse.c): in a key, its random values.
+HEX_DUMP = re.compile(rb"\[HEX DUMP\]:[0-9A-F]+")
+
+mask_hex_dumps = mask(HEX_DUMP, b"[HEX DUMP]:<masked>")
+"""An `asn1parse` listing with its hex dumps masked: what it says of the
+structure, not of the random values. The token's `<` is not a hex digit, so
+no masked listing matches again."""
+
+
 # A line of OpenSSL's error stack, which it prints on standard error after
 # its message: `<thread id in hex>:error:<code>:<library>:<function>:...`
 # (`ERR_print_errors`, crypto/err/err_prn.c).
@@ -227,7 +253,7 @@ def openssl_accepts(args: Sequence[str]) -> Check:
     relative to that directory."""
 
     def holds(ctx: Context, _: Observation, b: Observation) -> Mismatch | None:
-        o = run(ctx.pair.openssl, args, Path(b.cwd), b"", ctx.timeout_s)
+        o = _openssl_in(ctx, b, args, b"")
         if o.exit == 0:
             return None
         return Mismatch(
@@ -237,3 +263,61 @@ def openssl_accepts(args: Sequence[str]) -> Check:
         )
 
     return Check(f"OpenSSL accepts: openssl {' '.join(args)}", holds)
+
+
+def _openssl_in(
+    ctx: Context, side: Observation, args: Sequence[str], stdin: bytes
+) -> Observation:
+    return run(ctx.pair.openssl, args, Path(side.cwd), stdin, ctx.timeout_s)
+
+
+def same_seen_by_openssl(
+    args: Sequence[str], normalize: Normalization = unchanged
+) -> Check:
+    """OpenSSL run with `args` in each side's directory, after the case
+    ran, succeeds on both and prints the same after `normalize`: what each
+    side wrote looks the same to OpenSSL. This compares the two through a
+    view, `normalize` after OpenSSL's output, and holds exactly on the
+    kernel of that view, an equivalence relation. It is the comparison for
+    output that differs by design, such as a new key, whose structure must
+    still be OpenSSL's."""
+    command = " ".join(args)
+
+    def holds(ctx: Context, o: Observation, b: Observation) -> Mismatch | None:
+        views = []
+        for who, side in (("OpenSSL", o), ("baldssl", b)):
+            v = _openssl_in(ctx, side, args, b"")
+            if v.exit != 0:
+                return Mismatch(
+                    f"openssl {command} fails on what {who} wrote "
+                    f"({_exit_text(v)})",
+                    note=v.stderr,
+                )
+            views.append(normalize(v.stdout))
+        if views[0] == views[1]:
+            return None
+        return Mismatch(f"openssl {command} differs", views[0], views[1])
+
+    return Check(f"same as seen by openssl {command}", holds)
+
+
+def openssl_prints_stdout_back(args: Sequence[str]) -> Check:
+    """OpenSSL run with `args` on baldssl's standard output prints it back
+    unchanged: baldssl's output is a fixed point of what OpenSSL makes of
+    it. `genpkey -text` writes a key then its text, which must be what
+    `openssl pkey -text` prints of that key."""
+    command = " ".join(args)
+
+    def holds(ctx: Context, _: Observation, b: Observation) -> Mismatch | None:
+        v = _openssl_in(ctx, b, args, b.stdout)
+        if v.exit == 0 and v.stdout == b.stdout:
+            return None
+        return Mismatch(
+            f"openssl {command} does not print baldssl's output back "
+            f"({_exit_text(v)})",
+            v.stdout,
+            b.stdout,
+            v.stderr,
+        )
+
+    return Check(f"openssl {command} prints the output back", holds)
