@@ -7,7 +7,11 @@ does not apply, each with its reason. A `Suite` is the cases of one command
 or one concern; a case is named `<suite>/<case>`, unique across suites.
 
 Cases are built without running anything, so that they can be listed with
-their skips on every line without an OpenSSL.
+their skips on every line without an OpenSSL. Inputs that only an OpenSSL
+can make (certificates it generates) are made by the suite's `setup`, once
+before its cases, as a pytest fixture of module scope is
+(https://docs.pytest.org/en/stable/how-to/fixtures.html, "Scope"); a case
+names one as `Shared(<name>)`.
 """
 
 from __future__ import annotations
@@ -18,6 +22,20 @@ from pathlib import Path
 
 from .checks import Check
 from .lines import Line
+from .tools import Pair
+
+
+@dataclass(frozen=True)
+class Shared:
+    """An input file its suite's `setup` writes, by its path relative to
+    the suite's directory."""
+
+    name: str
+
+
+Input = bytes | Path | Shared
+"""What a case's input file holds: these bytes, a copy of the file at this
+path, or a copy of a file the suite's setup wrote."""
 
 
 @dataclass(frozen=True)
@@ -44,15 +62,15 @@ class Case:
     """One invocation of the command line under comparison.
 
     `files` are put in each side's directory before it runs, by relative
-    name: the bytes given, or a copy of the file at the path given. Without
-    `stdin` the standard input is empty, never the harness's own.
+    name (see `Input`). Without `stdin` the standard input is empty, never
+    the harness's own.
     """
 
     name: str
     args: tuple[str, ...]
     checks: tuple[Check, ...]
     stdin: bytes = b""
-    files: Mapping[str, bytes | Path] = field(default_factory=dict)
+    files: Mapping[str, Input] = field(default_factory=dict)
     skips: tuple[Skip, ...] = ()
 
     def __post_init__(self) -> None:
@@ -73,11 +91,25 @@ class Case:
 
 
 @dataclass(frozen=True)
+class SuiteSetup:
+    """What a suite's setup works with: the pair under comparison, the
+    suite's directory to write its shared inputs in, and how long one run
+    may take."""
+
+    pair: Pair
+    directory: Path
+    timeout_s: float
+
+
+@dataclass(frozen=True)
 class Suite:
-    """The cases of one command or concern, under one name."""
+    """The cases of one command or concern, under one name, and the setup
+    that writes their shared inputs, if they have any. A setup that cannot
+    make them raises `SetupError`."""
 
     name: str
     cases: Callable[[], Sequence[Case]]
+    setup: Callable[[SuiteSetup], None] | None = None
 
 
 @dataclass(frozen=True)

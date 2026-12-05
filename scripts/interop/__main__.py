@@ -165,8 +165,11 @@ def main(argv: list[str]) -> int:
     work = Path(tempfile.mkdtemp(prefix="baldssl-interop."))
     try:
         results = run_all(
-            pair, cases, work, args.jobs, args.timeout, reporter.result
+            pair, SUITES, cases, work, args.jobs, args.timeout, reporter.result
         )
+    except SetupError as e:
+        print(f"interop: {e}", file=sys.stderr)
+        return 2
     finally:
         if args.keep:
             print(f"# work directory kept: {work}")

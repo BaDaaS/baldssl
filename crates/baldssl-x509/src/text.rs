@@ -50,7 +50,8 @@ const SERIAL_BYTES_PER_LINE: usize = 35;
 /// in the style of names (3.0), the hex-dump geometry and the EC key header
 /// (4.0 and 4.1), how `pkey` writes a private key in DER (from 3.6), and the
 /// differences the profile holds; everything else is shared.
-/// `scripts/interop.sh` checks each line against real binaries of it.
+/// The interop harness (`scripts/interop`) checks each line against real
+/// binaries of it.
 ///
 /// [`Profile::COMPAT`]: crate::Profile::COMPAT
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

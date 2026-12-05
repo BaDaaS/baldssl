@@ -51,7 +51,7 @@ def _case(name: str, *args: str, skip_30: bool = False) -> Case:
 
 
 def cases() -> list[Case]:
-    """The option-error cases, in the order of `scripts/interop.sh`."""
+    """The option-error cases."""
     out = []
     for cmd in COMMANDS:
         for args in OPTION_ERRORS:

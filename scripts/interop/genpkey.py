@@ -37,8 +37,7 @@ def _args(algorithm: str, option: str | None) -> tuple[str, ...]:
 
 
 def cases() -> list[Case]:
-    """For each key type: the key in PEM, in DER, and with `-text`, in the
-    order of `scripts/interop.sh`."""
+    """For each key type: the key in PEM, in DER, and with `-text`."""
     out = []
     for algorithm, option in KEYS:
         name = option or algorithm

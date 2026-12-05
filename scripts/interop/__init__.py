@@ -23,7 +23,8 @@ What a run does is a function of its inputs (arguments, standard input,
 files), observed as an `Observation`. A check is a relation between the
 OpenSSL observation and the baldssl one, and a case holds when every one of
 its checks does: the checks of a case are a conjunction, so adding a check
-to a case can only make it stricter. Most checks compare a part of the two
+to a case can only make it stricter, and `any_of` is their union, for what
+holds in either of two ways. Most checks compare a part of the two
 observations under a normalization, an idempotent map (`checks` states the
 laws, and `scripts/tests/test_interop_checks.py` tests them).
 
@@ -33,6 +34,9 @@ laws, and `scripts/tests/test_interop_checks.py` tests them).
   returning its cases and a `SUITE = Suite("<command>", cases)`, listed in
   `suites.SUITES`. `make interop-<command>` then runs it alone, and
   `make interop-list` lists its cases.
+- Inputs only OpenSSL can make (certificates it generates): the suite's
+  `setup`, run once before its cases and never by `--list`, writes them in
+  the suite's directory, and a case names one as `Shared("<path>")`.
 - A case that does not apply on a release line: `skips=(skip_on(line,
   reason=...),)`. The reason is printed with every skip, by `--list` too.
 - A comparison: `same_stdout`, `same_stderr`, `same_file` and `same_mode`

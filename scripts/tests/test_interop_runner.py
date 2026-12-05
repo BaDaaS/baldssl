@@ -10,10 +10,18 @@ from conftest import (
     fake_pair,
     fake_program,
 )
-from interop.cases import Case, Named, Suite, collect, skip_on
+from interop.cases import (
+    Case,
+    Named,
+    Shared,
+    Suite,
+    SuiteSetup,
+    collect,
+    skip_on,
+)
 from interop.checks import same_exit, same_file, same_mode, same_stdout
 from interop.lines import Line
-from interop.runner import Outcome, run_case
+from interop.runner import Outcome, run_all, run_case
 from interop.tools import Pair, SetupError, Tool, probe
 
 
@@ -138,3 +146,65 @@ def test_two_cases_with_one_name_are_refused() -> None:
     case = Case("same", ("x509",), CHECKS)
     with pytest.raises(ValueError, match="two cases are named t/same"):
         collect([Suite("t", lambda: [case, case])])
+
+
+def setup_suite(calls: list[Path], cases: list[Case]) -> Suite:
+    """A suite whose setup writes `shared.txt` and records each call."""
+
+    def setup(s: SuiteSetup) -> None:
+        calls.append(s.directory)
+        (s.directory / "shared.txt").write_bytes(b"from the setup")
+
+    return Suite("t", lambda: cases, setup)
+
+
+def test_a_setup_runs_once_and_its_files_reach_every_case(
+    pair: Pair, tmp_path: Path
+) -> None:
+    calls: list[Path] = []
+    case = Case("a", ("x509",), CHECKS, files={"in.txt": Shared("shared.txt")})
+    other = Case("b", ("x509",), CHECKS, files={"in.txt": Shared("shared.txt")})
+    suite = setup_suite(calls, [case, other])
+    results = run_all(
+        pair, [suite], collect([suite]), tmp_path / "w", 2, 10, lambda *_: None
+    )
+    assert len(calls) == 1
+    assert [r.outcome for r in results] == [Outcome.PASS, Outcome.PASS]
+    for i in ("00000", "00001"):
+        out = tmp_path / "w" / i / "baldssl" / "out.txt"
+        assert out.read_bytes() == b"from the setup"
+
+
+def test_no_setup_when_every_case_is_skipped(
+    pair: Pair, tmp_path: Path
+) -> None:
+    calls: list[Path] = []
+    skipped = Case(
+        "a", ("x509",), CHECKS, skips=(skip_on(Line.V3_5, reason="r"),)
+    )
+    suite = setup_suite(calls, [skipped])
+    run_all(pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None)
+    assert calls == []
+
+
+def test_a_shared_input_the_setup_did_not_write_fails_the_case(
+    pair: Pair, tmp_path: Path
+) -> None:
+    case = Case("a", ("x509",), CHECKS, files={"in.txt": Shared("absent.txt")})
+    suite = setup_suite([], [case])
+    [result] = run_all(
+        pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
+    )
+    assert result.outcome is Outcome.FAIL
+    assert "absent.txt was not written by the setup of suite t" in result.detail
+
+
+def test_a_failing_setup_stops_the_run(pair: Pair, tmp_path: Path) -> None:
+    def setup(_: SuiteSetup) -> None:
+        raise SetupError("cannot make the inputs")
+
+    suite = Suite("t", lambda: [Case("a", ("x509",), CHECKS)], setup)
+    with pytest.raises(SetupError, match="cannot make the inputs"):
+        run_all(
+            pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
+        )
