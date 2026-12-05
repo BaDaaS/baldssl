@@ -1,12 +1,14 @@
 //! HMAC against the test cases of the RFCs, and its laws.
 //!
 //! Known answers: [RFC 4231 section 4] for SHA-224, SHA-256, SHA-384 and
-//! SHA-512, and [RFC 2202 sections 2 and 3] for MD5 and SHA-1, extracted
+//! SHA-512, [RFC 2202 sections 2 and 3] for MD5 and SHA-1, and [RFC 2286
+//! section 2] for RIPEMD-160, extracted
 //! from the RFC texts (each key and data length checked against the RFC's
 //! own).
 //!
 //! [RFC 4231 section 4]: https://www.rfc-editor.org/rfc/rfc4231#section-4
 //! [RFC 2202 sections 2 and 3]: https://www.rfc-editor.org/rfc/rfc2202#section-2
+//! [RFC 2286 section 2]: https://www.rfc-editor.org/rfc/rfc2286#section-2
 
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
@@ -15,8 +17,8 @@ use super::{Hmac, Mac, Tag};
 use crate::{
     ct::CtEq,
     hash::{
-        Algorithm, Digest, Md5, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512,
-        Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256,
+        Algorithm, Digest, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384,
+        Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256,
     },
 };
 
@@ -520,6 +522,42 @@ fn rfc2202() {
     check::<Sha1>(RFC2202_SHA1);
 }
 
+/// RFC 2286 section 2, HMAC-RIPEMD-160: the keys and data of RFC 2202's
+/// HMAC-SHA-1 cases, each the same as the RFC's own (key and data lengths
+/// 20 and 8, 4 and 28, 20 and 50, 25 and 50, 20 and 20, 80 and 54, 80 and
+/// 73), with these digests.
+const RFC2286_RIPEMD160_TAGS: [&str; 7] = [
+    "24cb4bd67d20fc1a5d2ed7732dcc39377f0a5668",
+    "dda6c0213a485a9e24f4742064a7f033b43c4069",
+    "b0b105360de759960ab4f35298e116e295d8e7c1",
+    "d5ca862f4d21d5e610e18b4cf1beb97a4365ecf4",
+    "7619693978f91d90539ae786500ff3d8e0518e39",
+    "6466ca07ac5eac29e1bd523e5ada7605b791fd8b",
+    "69ea60798d71616cce5fd0871e23754cd75d5a0a",
+];
+
+#[test]
+fn rfc2286() {
+    let lengths = [
+        (20, 8),
+        (4, 28),
+        (20, 50),
+        (25, 50),
+        (20, 20),
+        (80, 54),
+        (80, 73),
+    ];
+    assert_eq!(RFC2202_SHA1.len(), RFC2286_RIPEMD160_TAGS.len());
+    for ((case, tag), (key_len, data_len)) in
+        RFC2202_SHA1.iter().zip(RFC2286_RIPEMD160_TAGS).zip(lengths)
+    {
+        assert_eq!(hex(case.key).len(), key_len, "case {}", case.number);
+        assert_eq!(hex(case.data).len(), data_len, "case {}", case.number);
+        let got = Hmac::<Ripemd160>::mac(&hex(case.key), &hex(case.data));
+        assert_eq!(got.as_bytes(), hex(tag).as_slice(), "case {}", case.number);
+    }
+}
+
 /// The laws of a MAC built from `H`, on one key and message: streaming
 /// equals one-shot at any split; a key longer than the block equals its
 /// hash (RFC 2104 section 2, step 1); a key equals itself padded with zeros
@@ -620,6 +658,7 @@ proptest! {
             Algorithm::Sha3_256 => Hmac::<Sha3_256>::mac(&key, &message),
             Algorithm::Sha3_384 => Hmac::<Sha3_384>::mac(&key, &message),
             Algorithm::Sha3_512 => Hmac::<Sha3_512>::mac(&key, &message),
+            Algorithm::Ripemd160 => Hmac::<Ripemd160>::mac(&key, &message),
         };
         for algorithm in Algorithm::ALL {
             prop_assert_eq!(algorithm.hmac(&key, &message), typed(algorithm));

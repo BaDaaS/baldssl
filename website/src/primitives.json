@@ -226,9 +226,16 @@
       "link": ""
     },
     {
+      "id": "ripemd160",
+      "name": "RIPEMD-160",
+      "purpose": "RIPEMD-160 (Dobbertin, Bosselaers and Preneel), two parallel MD4-like lines: digests, HMAC, fingerprints and ECDSA signatures in dgst and x509, and the rmd160 command.",
+      "status": "implemented",
+      "link": ""
+    },
+    {
       "id": "more-digests",
       "name": "More digests",
-      "purpose": "BLAKE2, RIPEMD-160 and SM3, for dgst and their shortcut commands.",
+      "purpose": "BLAKE2 and SM3, for dgst and their shortcut commands.",
       "status": "in-progress",
       "link": ""
     },
