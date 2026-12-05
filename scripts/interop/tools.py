@@ -1,10 +1,11 @@
 """The two programs under comparison: an OpenSSL, and baldssl built for its
 release line.
 
-`probe` refuses what the comparison would make meaningless, with the messages
-`scripts/interop-profile.sh` and `scripts/openssl-feature.sh` give: a binary
-that is not OpenSSL 3.x or 4.x (macOS's /usr/bin/openssl is LibreSSL, whose
-output differs), and a baldssl built for another line than the OpenSSL's.
+`probe` refuses what the comparison would make meaningless: a binary that is
+not OpenSSL 3.x or 4.x (macOS's /usr/bin/openssl is LibreSSL, whose output
+differs), and a baldssl built for another line than the OpenSSL's.
+`reference` gives an OpenSSL's line alone, for building baldssl for it
+(`make build-for-openssl`).
 """
 
 from __future__ import annotations
@@ -96,8 +97,9 @@ def found_on_this_machine() -> str:
     return done.stdout.decode(errors="replace")
 
 
-def probe(openssl: Tool, baldssl: Tool) -> Pair:
-    """The pair to compare, once both binaries are checked."""
+def reference(openssl: Tool) -> tuple[str, Line]:
+    """The version of `openssl` and the release line baldssl imitates for
+    it, refusing a binary that is not OpenSSL 3.x or 4.x."""
     banner = openssl.version()
     path = openssl.command[0]
     words = banner.split()
@@ -114,9 +116,15 @@ def probe(openssl: Tool, baldssl: Tool) -> Pair:
             "Pass a real OpenSSL: make interop OPENSSL=/path/to/openssl.\n"
             "Found on this machine:\n" + found_on_this_machine()
         )
+    return words[1], line
+
+
+def probe(openssl: Tool, baldssl: Tool) -> Pair:
+    """The pair to compare, once both binaries are checked."""
+    version, line = reference(openssl)
     if f"(feature {line.feature})" not in baldssl.version():
         raise SetupError(
-            f"{baldssl.command[0]} is not built for {banner}: build it with\n"
-            f"  make build-for-openssl OPENSSL={path}"
+            f"{baldssl.command[0]} is not built for OpenSSL {version}: build "
+            f"it with\n  make build-for-openssl OPENSSL={openssl.command[0]}"
         )
-    return Pair(openssl, baldssl, words[1], line)
+    return Pair(openssl, baldssl, version, line)

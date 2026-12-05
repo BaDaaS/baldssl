@@ -32,10 +32,12 @@ build: ## Build in debug mode
 	cargo build --workspace
 
 # baldssl imitates one OpenSSL release line, chosen by a Cargo feature;
-# this builds it for the line of $(OPENSSL) (scripts/openssl-feature.sh).
+# this builds it for the line of $(OPENSSL), as the interop harness names
+# it.
 .PHONY: build-for-openssl
 build-for-openssl: ## Build baldssl for the release line of $(OPENSSL)
-	feature=$$(scripts/openssl-feature.sh $(OPENSSL)) && \
+	feature=$$(python3 -m scripts.interop --feature \
+		--openssl $(OPENSSL)) && \
 		cargo build -p baldssl --no-default-features --features "$$feature"
 
 .PHONY: build-release
@@ -304,8 +306,9 @@ interop: build-for-openssl fixtures ## Diff baldssl against $(OPENSSL) (VERBOSE=
 	$(INTEROP)
 	@echo "interop: every suite passed against $$($(OPENSSL) version)."
 	@echo "Another release: make interop OPENSSL=/path/to/openssl, which"
-	@echo "builds baldssl for its line (3.0, 3.5, 3.6 or 4). The releases CI"
-	@echo "tests are in .github/workflows/ci.yml."
+	@echo "builds baldssl for its line (3.0, 3.5, 3.6, 4.0 or 4.1). The"
+	@echo "releases CI tests are in .github/workflows/ci.yml; make"
+	@echo "interop-list lists the cases and their skips."
 
 .PHONY: interop-list
 interop-list: ## List the interop harness's cases and their skips by release line
@@ -401,7 +404,8 @@ website-examples: build-for-openssl ## Run every command shown on the website ($
 # the browser runs them, built for the release line of $(OPENSSL).
 .PHONY: website-examples-wasi
 website-examples-wasi: ## Run every command shown on the website with the WASI build in the website's host ($(OPENSSL), needs Node)
-	feature=$$(scripts/openssl-feature.sh $(OPENSSL)) && \
+	feature=$$(python3 -m scripts.interop --feature \
+		--openssl $(OPENSSL)) && \
 		cargo build --release --target wasm32-wasip1 -p baldssl \
 		--no-default-features --features "$$feature"
 	scripts/check_website_examples.py --openssl $(OPENSSL) \

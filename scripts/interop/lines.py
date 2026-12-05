@@ -3,11 +3,9 @@
 baldssl imitates one release line, chosen by a Cargo feature when it is built
 (`crates/baldssl/Cargo.toml`; README, "OpenSSL compatibility profiles"). The
 harness compares baldssl with an OpenSSL of the same line, and a case that
-cannot hold on a line says so by naming the line.
-
-`scripts/openssl-feature.sh` maps a version to a feature by the same rules,
-for the Makefile; `scripts/tests/test_interop_lines.py` checks that the two
-agree.
+cannot hold on a line says so by naming the line. `make build-for-openssl`
+asks the harness for the feature of an OpenSSL (`--feature`), so this is the
+one map from a version to a line.
 """
 
 from __future__ import annotations
@@ -37,8 +35,7 @@ class Line(enum.Enum):
 
     @classmethod
     def of(cls, version: str) -> Line:
-        """The line of an OpenSSL version (`3.5.9`), as
-        `scripts/openssl-feature.sh` chooses it: 3.0, 3.6 and 4.0 have
+        """The line of an OpenSSL version (`3.5.9`): 3.0, 3.6 and 4.0 have
         their own line, every other 3.x shares 3.5's, and 4.1 and every
         later 4.x share 4.1's, the newest line.
 
