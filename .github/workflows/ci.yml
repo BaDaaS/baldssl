@@ -507,8 +507,8 @@ jobs:
           path: target/coverage/
 
   # Differential tests against real OpenSSL builds, both directions (see
-  # scripts/interop.sh). Every listed release must pass; 3.0 runs with the
-  # 3.0 compatibility profile.
+  # scripts/interop and scripts/*-interop.sh). Every listed release must
+  # pass; 3.0 runs with the 3.0 compatibility profile.
   interop:
     needs: changes
     if: needs.changes.outputs.interop == 'true'

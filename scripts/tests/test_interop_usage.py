@@ -1,5 +1,5 @@
-"""The `usage` suite: the option-error cases moved from
-scripts/interop.sh, with their names and their skips."""
+"""The `usage` suite: the option errors of every command, with their
+names and their skips."""
 
 from interop import usage
 from interop.cases import collect
@@ -7,8 +7,8 @@ from interop.checks import same_exit, same_stderr
 from interop.lines import Line
 from interop.suites import SUITES
 
-# How many cases scripts/interop.sh ran: every command with every option
-# error, the operands, genpkey's cipher, and the digests.
+# Every command with every option error, the operands, genpkey's cipher,
+# and the digests: the cases the Bash ran before they moved here.
 BASH_CASES = 7 * 6 + 4 * 2 + 3 + 3
 
 

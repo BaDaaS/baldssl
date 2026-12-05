@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from .cases import Named
+from .cases import Named, Shared, Suite, SuiteSetup
 from .checks import Context, Mismatch
 from .observe import Observation, run
 from .tools import Pair
@@ -87,21 +87,38 @@ def _failure(
     return "\n".join(out)
 
 
-def _prepare(directory: Path, named: Named) -> None:
+class MissingInputError(Exception):
+    """A shared input the suite's setup did not write."""
+
+
+def _prepare(directory: Path, named: Named, shared: Path | None) -> None:
     directory.mkdir(parents=True)
     for name, content in named.case.files.items():
         path = directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(content, Path):
+        if isinstance(content, Shared):
+            source = None if shared is None else shared / content.name
+            if source is None or not source.is_file():
+                raise MissingInputError(
+                    f"input {name}: {content.name} was not written by the "
+                    f"setup of suite {named.suite}"
+                )
+            shutil.copyfile(source, path)
+        elif isinstance(content, Path):
             shutil.copyfile(content, path)
         else:
             path.write_bytes(content)
 
 
 def run_case(
-    pair: Pair, named: Named, directory: Path, timeout_s: float
+    pair: Pair,
+    named: Named,
+    directory: Path,
+    timeout_s: float,
+    shared: Path | None = None,
 ) -> Result:
-    """Runs one case in `directory`, which must not exist yet."""
+    """Runs one case in `directory`, which must not exist yet, with
+    `shared` the directory its suite's setup wrote in."""
     reason = named.case.skip_reason(pair.line)
     if reason is not None:
         return Result(named, Outcome.SKIP, reason)
@@ -109,7 +126,10 @@ def run_case(
     sides = []
     for tool in (pair.openssl, pair.baldssl):
         cwd = directory / tool.name
-        _prepare(cwd, named)
+        try:
+            _prepare(cwd, named, shared)
+        except MissingInputError as e:
+            return Result(named, Outcome.FAIL, str(e))
         sides.append(run(tool, case.args, cwd, case.stdin, timeout_s))
     o, b = sides
     if o.exit is None or b.exit is None:
@@ -125,20 +145,48 @@ def run_case(
     return Result(named, Outcome.PASS)
 
 
+def set_up(
+    pair: Pair,
+    suites: Sequence[Suite],
+    cases: Sequence[Named],
+    work: Path,
+    timeout_s: float,
+) -> dict[str, Path]:
+    """Runs the setup of each suite with a case to run on this line, once,
+    each in its own directory under `work`; returns those directories by
+    suite name. A setup raises `SetupError` when it cannot make its
+    inputs."""
+    running = {n.suite for n in cases if n.case.skip_reason(pair.line) is None}
+    directories = {}
+    for suite in suites:
+        if suite.setup is None or suite.name not in running:
+            continue
+        directory = work / f"suite-{suite.name}"
+        directory.mkdir(parents=True)
+        suite.setup(SuiteSetup(pair, directory, timeout_s))
+        directories[suite.name] = directory
+    return directories
+
+
 def run_all(
     pair: Pair,
+    suites: Sequence[Suite],
     cases: Sequence[Named],
     work: Path,
     jobs: int,
     timeout_s: float,
     report: Callable[[int, Result], None],
 ) -> list[Result]:
-    """Runs `cases` under `work`, `jobs` at a time, calling `report` on
-    each result with its number (from 1), in the order of the cases."""
+    """Runs the setups `cases` need, then `cases` under `work`, `jobs` at a
+    time, calling `report` on each result with its number (from 1), in the
+    order of the cases."""
+    shared = set_up(pair, suites, cases, work, timeout_s)
 
     def one(item: tuple[int, Named]) -> Result:
         i, named = item
-        return run_case(pair, named, work / f"{i:05d}", timeout_s)
+        return run_case(
+            pair, named, work / f"{i:05d}", timeout_s, shared.get(named.suite)
+        )
 
     results = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:

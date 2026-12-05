@@ -10,6 +10,7 @@ from interop.checks import (
     Check,
     Context,
     Normalization,
+    any_of,
     compose,
     drop_lines,
     mask,
@@ -299,3 +300,30 @@ def test_openssl_prints_stdout_back(tmp_path: Path) -> None:
     m = check(ctx, observation(), moved)
     assert m is not None
     assert (m.openssl, m.baldssl) == (b"key text", b"key")
+
+
+@pytest.mark.parametrize("a", EQUIVALENCES, ids=lambda c: c.name)
+@pytest.mark.parametrize("b", EQUIVALENCES, ids=lambda c: c.name)
+def test_any_of_is_the_union_of_relations(a: Check, b: Check) -> None:
+    c = same_stdout()
+    for o in SAMPLES:
+        for p in SAMPLES:
+            union = holds(a, o, p) or holds(b, o, p)
+            assert holds(any_of(a, b), o, p) == union
+            assert holds(any_of(b, a), o, p) == union
+            assert holds(any_of(a, a), o, p) == holds(a, o, p)
+            assert holds(any_of(a), o, p) == holds(a, o, p)
+            assert holds(any_of(any_of(a, b), c), o, p) == holds(
+                any_of(a, any_of(b, c)), o, p
+            )
+
+
+def test_any_of_reports_every_reason_and_needs_a_check() -> None:
+    m = any_of(same_exit(), same_stdout())(
+        CTX, observation(1, b"a"), observation(2, b"b")
+    )
+    assert m is not None
+    assert m.what.startswith("none holds: exit status differs")
+    assert "standard output differs" in m.what
+    with pytest.raises(ValueError, match="needs a check"):
+        any_of()

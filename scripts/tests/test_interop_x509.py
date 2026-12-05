@@ -1,0 +1,92 @@
+"""The `x509` suite: its certificates, their cases and their names, with
+the fixtures replaced by a few files so that it runs without them."""
+
+import re
+from pathlib import Path
+
+import pytest
+from interop import x509
+from interop.cases import Shared
+from interop.lines import Line
+
+# What each certificate is read with besides cases.txt: DER explicitly and
+# detected, written as DER, and the two halves of the reverse direction.
+PER_CERTIFICATE = (
+    "der-explicit",
+    "der-detect",
+    "to-der",
+    "reverse-der",
+    "reverse-pem",
+)
+
+
+@pytest.fixture
+def fixtures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Two fixture certificates and two argument sets, in place of the
+    fixtures."""
+    certs = tmp_path / "certs"
+    certs.mkdir()
+    for name in ("ed25519", "only-a-fixture"):
+        (certs / f"{name}.crt").write_bytes(b"certificate")
+    sets = tmp_path / "cases.txt"
+    sets.write_text("# a comment\ntext|-text\n\npem|\n")
+    monkeypatch.setattr(x509, "FIXTURES", certs)
+    monkeypatch.setattr(x509, "ARGUMENT_SETS", sets)
+    return tmp_path
+
+
+def test_the_generated_certificates_are_gen_certs_sh_s() -> None:
+    script = x509.GEN_CERTS.read_text()
+    assert x509.generated() == sorted(re.findall(r"^gen (\S+)", script, re.M))
+    assert "rsa3072" in x509.generated()
+    assert len(set(x509.generated())) == len(x509.generated())
+
+
+def test_argument_sets_skip_comments_and_blank_lines(fixtures: Path) -> None:
+    del fixtures
+    assert x509.argument_sets() == [("text", ("-text",)), ("pem", ())]
+
+
+def test_every_certificate_has_its_cases_named_by_its_source(
+    fixtures: Path,
+) -> None:
+    del fixtures
+    names = [c.name for c in x509.cases()]
+    assert len(names) == len(set(names))
+    generated = x509.generated()
+    per = 2 + len(PER_CERTIFICATE)
+    expected = len(generated) * (per + 1) + 2 * per + 7 + 6
+    assert len(names) == expected
+    # One certificate name, two sources: two distinct cases.
+    assert "generated/ed25519/text" in names
+    assert "fixtures/ed25519/text" in names
+    assert "generated/ed25519/verify" in names
+    assert "fixtures/ed25519/verify" not in names
+
+
+def test_generated_certificates_are_shared_inputs(fixtures: Path) -> None:
+    del fixtures
+    case = next(c for c in x509.cases() if c.name == "generated/p384/text")
+    assert case.files["cert.crt"] == Shared("generated/p384.crt")
+    assert case.files["cert.der"] == Shared("der/generated/p384.der")
+
+
+def test_only_the_unknown_option_is_skipped_and_only_on_3_0(
+    fixtures: Path,
+) -> None:
+    del fixtures
+    skipped = {
+        (c.name, line)
+        for c in x509.cases()
+        for line in Line
+        if c.skip_reason(line) is not None
+    }
+    assert skipped == {("err/unknown-option", Line.V3_0)}
+
+
+def test_without_the_fixtures_one_case_names_what_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(x509, "ARGUMENT_SETS", tmp_path / "absent.txt")
+    [case] = x509.cases()
+    assert case.files["cases"] == tmp_path / "absent.txt"
