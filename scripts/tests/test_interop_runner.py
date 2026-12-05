@@ -16,6 +16,7 @@ from interop.cases import (
     Shared,
     Suite,
     SuiteSetup,
+    Value,
     collect,
     skip_on,
 )
@@ -208,3 +209,39 @@ def test_a_failing_setup_stops_the_run(pair: Pair, tmp_path: Path) -> None:
         run_all(
             pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
         )
+
+
+def test_a_value_argument_is_what_the_setup_recorded(
+    pair: Pair, tmp_path: Path
+) -> None:
+    def setup(s: SuiteSetup) -> None:
+        s.record("start", 1000)
+        s.record("other", 7)
+
+    case = Case(
+        "value",
+        ("x509", Value("start", -1), Value("start", 60, "0x{:x}")),
+        CHECKS,
+    )
+    suite = Suite("t", lambda: [case], setup)
+    [result] = run_all(
+        pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
+    )
+    assert result.outcome is Outcome.PASS, result.detail
+    out = tmp_path / "00000" / "baldssl" / "out.txt"
+    assert out.exists()
+    assert Value("start", 60, "0x{:x}").render({"start": 1000}) == "0x424"
+
+
+def test_a_value_the_setup_did_not_record_fails_the_case(
+    pair: Pair, tmp_path: Path
+) -> None:
+    case = Case("value", ("x509", Value("absent")), CHECKS)
+    suite = Suite("t", lambda: [case], lambda _: None)
+    [result] = run_all(
+        pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
+    )
+    assert result.outcome is Outcome.FAIL
+    assert "value absent was not recorded by the setup of suite t" in (
+        result.detail
+    )

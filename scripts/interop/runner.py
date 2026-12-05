@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import difflib
 import enum
+import json
 import shlex
 import shutil
 from collections.abc import Callable, Sequence
@@ -22,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from .cases import Named, Shared, Suite, SuiteSetup
+from .cases import VALUES, Named, Shared, Suite, SuiteSetup, Value
 from .checks import Context, Mismatch
 from .observe import Observation, run
 from .tools import Pair
@@ -88,7 +89,32 @@ def _failure(
 
 
 class MissingInputError(Exception):
-    """A shared input the suite's setup did not write."""
+    """A shared input or value the suite's setup did not write."""
+
+
+def _arguments(named: Named, shared: Path | None) -> list[str]:
+    """The case's arguments, its `Value`s resolved from what the suite's
+    setup recorded."""
+    if not any(isinstance(a, Value) for a in named.case.args):
+        return [a for a in named.case.args if isinstance(a, str)]
+    path = None if shared is None else shared / VALUES
+    values = (
+        json.loads(path.read_text())
+        if path is not None and path.is_file()
+        else {}
+    )
+    out = []
+    for a in named.case.args:
+        if isinstance(a, str):
+            out.append(a)
+        elif a.name in values:
+            out.append(a.render(values))
+        else:
+            raise MissingInputError(
+                f"value {a.name} was not recorded by the setup of suite "
+                f"{named.suite}"
+            )
+    return out
 
 
 def _prepare(directory: Path, named: Named, shared: Path | None) -> None:
@@ -127,10 +153,11 @@ def run_case(
     for tool in (pair.openssl, pair.baldssl):
         cwd = directory / tool.name
         try:
+            args = _arguments(named, shared)
             _prepare(cwd, named, shared)
         except MissingInputError as e:
             return Result(named, Outcome.FAIL, str(e))
-        sides.append(run(tool, case.args, cwd, case.stdin, timeout_s))
+        sides.append(run(tool, args, cwd, case.stdin, timeout_s))
     o, b = sides
     if o.exit is None or b.exit is None:
         who = "OpenSSL" if o.exit is None else "baldssl"
