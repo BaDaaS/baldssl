@@ -23,7 +23,7 @@ reader would paste them into bash:
 
 baldssl imitates one OpenSSL release line, chosen when it is built: the
 binary given must be built for the line of the OpenSSL given
-(scripts/openssl-feature.sh checks it; `make website-examples` builds it).
+(the interop harness checks it; `make website-examples` builds it).
 
 Usage:
   scripts/check_website_examples.py --openssl PATH --baldssl PATH [--install]
@@ -40,6 +40,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from interop.tools import SetupError, Tool, probe
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "website" / "src" / "examples.json"
@@ -128,16 +130,14 @@ def main() -> int:
 
     # The binary is the one named on the command line, built for the
     # release line of the OpenSSL named.
-    feature = subprocess.run(  # noqa: S603
-        [str(ROOT / "scripts" / "openssl-feature.sh"), openssl, baldssl],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if feature.returncode != 0:
-        print(feature.stderr, end="", file=sys.stderr)
+    try:
+        pair = probe(
+            Tool.at("openssl", str(openssl)), Tool.at("baldssl", str(baldssl))
+        )
+    except SetupError as e:
+        print(e, file=sys.stderr)
         return 1
-    print(f"OpenSSL {openssl} (baldssl built with {feature.stdout.strip()})")
+    print(f"OpenSSL {openssl} (baldssl built with {pair.line.feature})")
 
     examples = json.loads(EXAMPLES.read_text(encoding="utf-8"))["examples"]
     failures: list[str] = []
