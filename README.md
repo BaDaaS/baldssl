@@ -53,8 +53,9 @@ line (`golden/v30`, `v3`, `v4` in the fixtures, recorded from OpenSSL 3.0.22,
 3.5.9 and 4.1.0; 3.6 prints certificates as 3.5 does, and 4.0 as 4.1), and
 `make interop OPENSSL=...` builds baldssl for the line of the OpenSSL under test
 (`make build-for-openssl`). CI requires 3.0.22, 3.5.9, 3.6.5, 4.0.3 and 4.1.0 to
-pass. One exception is documented in the script: OpenSSL 3.0's `x509` silently
-ignores unknown options, which baldssl rejects.
+pass. A case that cannot hold on a line is skipped there with its reason
+(OpenSSL 3.0's `x509` silently ignores unknown options, which baldssl rejects);
+`make interop-list` lists every case and every skip.
 
 Rule for new output: never print something OpenSSL would print differently.
 Unimplemented cases return `Error::Unsupported`; the status of each command is
@@ -74,7 +75,7 @@ release there and a new pin here.
 | Unit and property tests | laws of each primitive (base64 and DER canonicity, hash streaming, UTF-8 encoding, option order) with `proptest` | `cargo test`                                          |
 | Known answers           | FIPS 180-4 vectors for SHA-1/224/256/384/512, RFC 4648 vectors                                                   | `cargo test`                                          |
 | Golden files            | byte-for-byte output of OpenSSL 3.5.9 and 4.1.0 on 12 certificates x 20 argument sets                            | `crates/baldssl/tests/golden.rs`, `make check-golden` |
-| Interop                 | live diff against an OpenSSL binary; baldssl re-encodings must be read back and verified by OpenSSL              | `make interop OPENSSL=...`                            |
+| Interop                 | live diff against OpenSSL, a suite per command (`scripts/interop`); OpenSSL reads back baldssl's output          | `make interop OPENSSL=...`                            |
 | Robustness              | corrupted certificates never panic; truncations are rejected                                                     | `crates/baldssl-x509/tests/robustness.rs`             |
 | Fuzzing                 | `base64`, `pem`, `der`, `x509` targets (nightly, daily in CI)                                                    | `make fuzz FUZZ_TARGET=x509`                          |
 | Mutation testing        | surviving mutants are missing tests (weekly in CI)                                                               | `make mutants`                                        |

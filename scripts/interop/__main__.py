@@ -4,6 +4,9 @@ Usage:
   python3 -m scripts.interop --openssl PATH --baldssl PATH [SUITE ...]
       [-k TEXT] [-v] [-j N] [--timeout S] [--keep] [--format text|tap]
   python3 -m scripts.interop --list [SUITE ...] [-k TEXT]
+  python3 -m scripts.interop --feature --openssl PATH [--baldssl PATH]
+      prints the Cargo feature that builds baldssl for the OpenSSL's
+      line; with --baldssl, fails unless it was built with it
 
 Exits 0 when every case selected passes or is skipped, 1 when one fails, and
 2 when the harness cannot run (a binary that is not what it must be, a
@@ -24,7 +27,7 @@ from .lines import Line
 from .reporters import Reporter, Tap, Text
 from .runner import Outcome, run_all
 from .suites import SUITES
-from .tools import SetupError, Tool, probe
+from .tools import SetupError, Tool, probe, reference
 
 # How long one run of a binary may take before it counts as hung. The
 # slowest cases generate keys with debug builds.
@@ -86,13 +89,27 @@ def parse(argv: list[str]) -> argparse.Namespace:
         help="text for people (default), or a TAP document",
     )
     p.add_argument(
+        "--feature",
+        action="store_true",
+        help="print the Cargo feature of the OpenSSL's release line",
+    )
+    p.add_argument(
         "--list",
         action="store_true",
         help="list the cases and their skips, without running them",
     )
     args = p.parse_args(argv)
-    if not args.list and (args.openssl is None or args.baldssl is None):
-        p.error("--openssl and --baldssl are required, except with --list")
+    if args.feature and args.openssl is None:
+        p.error("--feature needs --openssl")
+    if (
+        not args.list
+        and not args.feature
+        and (args.openssl is None or args.baldssl is None)
+    ):
+        p.error(
+            "--openssl and --baldssl are required, except with --list and "
+            "--feature"
+        )
     if args.jobs < 1:
         p.error("--jobs is at least 1")
     return args
@@ -142,8 +159,26 @@ def check_inputs(cases: list[Named]) -> None:
         )
 
 
+def feature(openssl: str, baldssl: str | None) -> int:
+    """Prints the Cargo feature of `openssl`'s line; with `baldssl`, fails
+    unless it was built with it."""
+    try:
+        tool = Tool.at("openssl", openssl)
+        if baldssl is None:
+            _, line = reference(tool)
+        else:
+            line = probe(tool, Tool.at("baldssl", baldssl)).line
+    except SetupError as e:
+        print(f"interop: {e}", file=sys.stderr)
+        return 2
+    print(line.feature)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     args = parse(argv)
+    if args.feature:
+        return feature(args.openssl, args.baldssl)
     try:
         cases = select(args.suites, args.patterns)
         if args.list:

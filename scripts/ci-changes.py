@@ -97,14 +97,12 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "website/src/*",
         "website/test/*",
     ),
-    # interop: baldssl against OpenSSL, through the interop scripts.
+    # interop: baldssl against OpenSSL, through the interop harness.
     "interop": (
         *RUST,
         *OPENSSL_BUILD,
-        "scripts/*interop*.sh",
         "scripts/interop/*",
         "scripts/find-openssl.sh",
-        "scripts/openssl-feature.sh",
         "scripts/gen-certs.sh",
     ),
     # website-examples: every command the website shows.
@@ -115,7 +113,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "scripts/check_website_examples.py",
         "website/src/wasi.ts",
         "website/test/baldssl-node.ts",
-        "scripts/openssl-feature.sh",
+        "scripts/interop/lines.py",
+        "scripts/interop/tools.py",
     ),
     # golden: OpenSSL's output against the pinned fixtures (no baldssl).
     "golden": (
