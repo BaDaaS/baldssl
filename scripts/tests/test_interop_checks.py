@@ -11,6 +11,7 @@ from interop.checks import (
     Context,
     Normalization,
     any_of,
+    both_succeed,
     compose,
     drop_lines,
     mask,
@@ -327,3 +328,15 @@ def test_any_of_reports_every_reason_and_needs_a_check() -> None:
     assert "standard output differs" in m.what
     with pytest.raises(ValueError, match="needs a check"):
         any_of()
+
+
+def test_both_succeed_is_stricter_than_same_success() -> None:
+    for o in SAMPLES:
+        for p in SAMPLES:
+            if holds(both_succeed(), o, p):
+                assert holds(same_success(), o, p)
+    failing = observation(exit_code=1)
+    assert holds(same_success(), failing, failing)
+    m = both_succeed()(CTX, failing, failing)
+    assert m is not None
+    assert m.what == "not both succeed: OpenSSL exit 1, baldssl exit 1"
