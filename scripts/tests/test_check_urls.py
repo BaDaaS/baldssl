@@ -49,6 +49,18 @@ def test_hosts_that_refuse_scripts_fail_only_when_the_page_is_gone(
     ]:
         monkeypatch.setattr(check_urls, "fetch", lambda _u, a=answer: a)
         assert check_urls.check(ams) == ams_result, answer
+    # NIST and the GNU project, as CI runners met them.
+    for url in (
+        "https://csrc.nist.gov/pubs/fips/202/final",
+        "https://www.gnu.org/software/bash/manual/html_node/Quoting.html",
+    ):
+        for answer, result in [
+            ((503, None, None), None),
+            ((None, None, "<urlopen error [Errno 101] unreachable>"), None),
+            ((404, None, None), "HTTP 404"),
+        ]:
+            monkeypatch.setattr(check_urls, "fetch", lambda _u, a=answer: a)
+            assert check_urls.check(url) == result, (url, answer)
     # Any other host stays strict.
     for answer, result in [
         ((403, None, None), "HTTP 403"),
