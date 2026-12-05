@@ -14,6 +14,7 @@ from interop.checks import (
     both_succeed,
     compose,
     drop_lines,
+    first_lines,
     mask,
     mask_hex_dumps,
     openssl_accepts,
@@ -27,6 +28,7 @@ from interop.checks import (
     same_success,
     unchanged,
     without_error_stack,
+    without_trailing_newlines,
 )
 from interop.lines import Line
 from interop.observe import File, Observation
@@ -340,3 +342,26 @@ def test_both_succeed_is_stricter_than_same_success() -> None:
     m = both_succeed()(CTX, failing, failing)
     assert m is not None
     assert m.what == "not both succeed: OpenSSL exit 1, baldssl exit 1"
+
+
+@pytest.mark.parametrize("output", OUTPUTS)
+@pytest.mark.parametrize("n", [0, 1, 2, 5])
+def test_first_lines_is_idempotent(output: bytes, n: int) -> None:
+    keep = first_lines(n)
+    assert keep(keep(output)) == keep(output)
+
+
+def test_first_lines_does_not_commute_with_drop_lines() -> None:
+    # Two lines of error stack, then the message: dropping first keeps the
+    # message; keeping two lines first keeps only the stack, then nothing.
+    stderr = b"80A2:error:a\n80A2:error:b\ndgst: the message\n"
+    drop = drop_lines(re.compile(rb".*:error:"))
+    assert compose(drop, first_lines(2))(stderr) == b"dgst: the message\n"
+    assert compose(first_lines(2), drop)(stderr) == b""
+
+
+def test_without_trailing_newlines_is_idempotent() -> None:
+    for output in OUTPUTS:
+        once = without_trailing_newlines(output)
+        assert without_trailing_newlines(once) == once
+        assert not once.endswith(b"\n")
