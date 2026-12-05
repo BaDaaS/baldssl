@@ -45,9 +45,10 @@ use baldssl_core::{Error, Result, pem, text::Text as _};
 use baldssl_crypto::Algorithm;
 use baldssl_fs::Access;
 use baldssl_x509::{
-    Certificate, CertificateTemplate, Config, CopyExtensions, ExtensionFile,
-    Extensions, Format, IssuedExtensions, Profile as _, SerialNumber,
-    TextLayout, certificate_der, fingerprint_line, serial_line, time_rfc822,
+    Certificate, CertificateTemplate, Config, CopyExtensions,
+    DuplicateExtensions, ExtensionFile, Extensions, Format, IssuedExtensions,
+    Profile as _, SerialNumber, TextLayout, VerifyError, certificate_der,
+    fingerprint_line, serial_line, time_rfc822,
 };
 
 use crate::{
@@ -59,7 +60,10 @@ use crate::{
         set_serial, signature_algorithm, signing_digest_opt, validity_time,
     },
     keygen::utf8,
-    line::{Apps as _, CsrSignatureWarning, ExtensionsWithoutFile, Line},
+    line::{
+        Apps as _, CertificateCheck, CsrSignatureWarning,
+        ExtensionsWithoutFile, Line,
+    },
     outputs::Outputs,
 };
 
@@ -102,6 +106,10 @@ mod message {
     pub(super) const NOT_BEFORE: &str = "notBefore=";
     /// Before the end of validity (`-enddate`).
     pub(super) const NOT_AFTER: &str = "notAfter=";
+    /// What `check_cert_might_be_valid` (`apps/lib/apps.c`, OpenSSL 4.1)
+    /// writes on the output before the message of a verification error.
+    pub(super) const MAY_NOT_VERIFY: &str =
+        "Certificate may not verify: error ";
 }
 
 /// An option of `baldssl x509`.
@@ -487,7 +495,9 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
             Opt::SetSerial(v) => {
                 o.signing.serial = Some(set_serial(&v)?);
             }
-            Opt::Days(v) => o.signing.lifetime.set_days(&v)?,
+            Opt::Days(v) => {
+                o.signing.lifetime.set_days(COMMAND, &v, Line::X509_DAYS)?;
+            }
             Opt::NotBefore(v) => {
                 o.signing.lifetime.not_before =
                     Some(validity_time("not_before", &v)?);
@@ -592,7 +602,7 @@ fn extension_file(s: &Signing, out: &mut Outputs) -> Result<Extensions> {
         .as_deref()
         .or_else(|| config.value_opt("default", "extensions"))
         .unwrap_or("default");
-    config.extensions(section).inspect_err(|_| {
+    config.extensions::<Line>(section).inspect_err(|_| {
         out.diagnostic(format!("{} {section}", message::EXTENSION_SECTION));
     })
 }
@@ -659,7 +669,7 @@ fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
         &ca,
         &ca_key,
         serial_source(s).next(out)?,
-        s.lifetime.validity()?,
+        s.lifetime.validity(out)?,
         &IssuedExtensions {
             extensions: s
                 .copy
@@ -672,6 +682,23 @@ fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
         },
     )?
     .sign(&ca_key, signature_algorithm(&ca_key, digest))
+}
+
+/// The error that the release line's check of the certificate finds
+/// ([`Apps::CERTIFICATE_CHECK`](crate::line::Apps::CERTIFICATE_CHECK)), of
+/// those baldssl checks: from OpenSSL 4.1, two extensions of one type.
+fn check_error_opt(cert: &Certificate<'_>) -> Option<VerifyError> {
+    match (Line::CERTIFICATE_CHECK, Line::DUPLICATE_EXTENSIONS) {
+        (CertificateCheck::MightVerify, DuplicateExtensions::Refused)
+            if cert.has_duplicate_extensions() =>
+        {
+            Some(VerifyError::DuplicateExtension)
+        }
+        (
+            CertificateCheck::None | CertificateCheck::MightVerify,
+            DuplicateExtensions::Refused | DuplicateExtensions::Unchecked,
+        ) => None,
+    }
 }
 
 /// Reads (or issues) the certificate, and records everything `x509`
@@ -749,6 +776,17 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
             Print::Text => out.extend(cert.to_text(TextLayout::of::<Line>())?),
         }
     }
+    if let Some(error) = check_error_opt(&cert) {
+        out.extend_from_slice(
+            format!("{}{}\n", message::MAY_NOT_VERIFY, error.message::<Line>())
+                .as_bytes(),
+        );
+        outputs.output(o.output_path.as_deref(), Access::Default, out);
+        return Err(Error::Reported {
+            code: 1,
+            output: Vec::new(),
+        });
+    }
     match o.output {
         OutputForm::Nothing => {}
         OutputForm::Pem => out.extend_from_slice(
@@ -762,7 +800,15 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use baldssl_x509::Compat;
+    use baldssl_core::der::{
+        syntax::{ObjectId, RawTlv},
+        tag,
+    };
+    use baldssl_pkey::{Algorithm as KeyAlgorithm, AnyPrivateKey};
+    use baldssl_x509::{
+        Compat, DistinguishedName, Extension, ExtensionValue, InputEncoding,
+        RdnMode, SignatureAlgorithm, UTF8_ONLY, Validity,
+    };
 
     use super::*;
 
@@ -772,6 +818,60 @@ mod tests {
 
     fn options(v: &[&str]) -> Options {
         parse_options(&os(v)).unwrap().unwrap()
+    }
+
+    /// A self-signed certificate with two extensions of one type, 1.2.3.4:
+    /// written as 1.2.3.4 and 1.2.3.5, then renamed in the DER.
+    fn duplicated() -> Vec<u8> {
+        let key = AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
+            .unwrap();
+        let name = DistinguishedName::from_subj(
+            b"/CN=Dup",
+            InputEncoding::Latin1,
+            RdnMode::MultiValued,
+            UTF8_ONLY,
+        )
+        .unwrap()
+        .name;
+        let other = |dotted: &str| {
+            Extension::new(ExtensionValue::Other {
+                oid: ObjectId::from_dotted_opt(dotted).unwrap(),
+                der: RawTlv::from_tag_and_contents(tag::NULL, b""),
+            })
+        };
+        let mut template = CertificateTemplate::self_signed::<Line>(
+            &name,
+            &(&key).into(),
+            SerialNumber::new_opt(&[1]).unwrap(),
+            Validity::from_unix_seconds(0, 1),
+        );
+        template.extensions = template.extensions.override_with(
+            &[other("1.2.3.4"), other("1.2.3.5")].into_iter().collect(),
+        );
+        let mut der = template.sign(&key, SignatureAlgorithm::Ed25519).unwrap();
+        let (first, second) = (
+            [0x06, 0x03, 0x2a, 0x03, 0x04],
+            [0x06, 0x03, 0x2a, 0x03, 0x05],
+        );
+        let at = der.windows(second.len()).position(|w| w == second).unwrap();
+        der.get_mut(at..at + second.len())
+            .unwrap()
+            .copy_from_slice(&first);
+        der
+    }
+
+    /// OpenSSL 4.1's x509 refuses a certificate with two extensions of one
+    /// type (`check_cert_might_be_valid`, error 104), as 4.1.0 does; the
+    /// lines before write it (3.5.9).
+    #[test]
+    fn might_verify() {
+        let der = duplicated();
+        let cert = Certificate::from_der(&der).unwrap();
+        let expected = match crate::line::compat() {
+            Compat::V41 => Some(VerifyError::DuplicateExtension),
+            Compat::V30 | Compat::V3 | Compat::V36 | Compat::V4 => None,
+        };
+        assert_eq!(check_error_opt(&cert), expected);
     }
 
     #[test]
@@ -927,6 +1027,11 @@ mod tests {
             ),
             (
                 Compat::V4,
+                format!("{} v3\n", message::EXTENSION_SECTION),
+                true,
+            ),
+            (
+                Compat::V41,
                 format!("{} v3\n", message::EXTENSION_SECTION),
                 true,
             ),

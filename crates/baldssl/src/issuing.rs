@@ -19,14 +19,34 @@ use baldssl_fs::{Access, read_if_present};
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
 
-use crate::outputs::Outputs;
+use crate::{
+    args::{self, IntKind},
+    line::{Apps as _, EndBeforeStart, Line, NumberReading},
+    outputs::Outputs,
+};
 
 /// The validity in days without `-days`: `DEFAULT_DAYS` in OpenSSL's
 /// `apps/req.c` and `apps/x509.c`.
-pub(crate) const DEFAULT_DAYS: u64 = 30;
+pub(crate) const DEFAULT_DAYS: i64 = 30;
+
+/// The value of `-days` below which OpenSSL refuses it: `UNSET_DAYS` in
+/// `apps/req.c` and `apps/x509.c`, which also means that no `-days` was
+/// given (-1 is accepted, "for testing expiration checks").
+const UNSET_DAYS: i32 = -2;
+
+/// What OpenSSL says, after the command name, of a `-days` of
+/// [`UNSET_DAYS`] or less.
+const DAYS_TOO_SMALL: &str = "-days parameter arg must be >= -1";
+
+/// What `set_cert_times` (`apps/lib/apps.c`) says of an end before the
+/// start, for `req` and `x509`, which compare the times strictly.
+const END_BEFORE_START: &str = "Error: end date before start date";
+
+/// The option `-days`, as OpenSSL names it in its messages.
+const DAYS_OPTION: &str = "days";
 
 /// Seconds in a day: the unit `-days` is counted in.
-const SECONDS_PER_DAY: u64 = 86_400;
+const SECONDS_PER_DAY: i64 = 86_400;
 
 /// The value of `-not_before` and `-not_after` that means now
 /// (`ASN1_TIME_set_string_X509` is skipped for it in OpenSSL's
@@ -160,8 +180,8 @@ pub(crate) fn validity_time(
 /// OpenSSL), and the explicit times, which win over it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Lifetime {
-    /// `-days`.
-    pub(crate) days: u64,
+    /// `-days`: negative for a validity that ends before now (-1).
+    pub(crate) days: i64,
     /// `-not_before`.
     pub(crate) not_before: Option<ValidityTime>,
     /// `-not_after`.
@@ -179,42 +199,79 @@ impl Default for Lifetime {
 }
 
 impl Lifetime {
-    /// Reads `-days`.
+    /// Reads `-days` of `command`, whose value is of kind `kind`, as the
+    /// release line does: checked by `opt_next` ([`args::int`]), then read
+    /// as [`Apps::DAYS_VALUE`](crate::line::Apps::DAYS_VALUE) says, and
+    /// refused at [`UNSET_DAYS`] or less.
     ///
     /// # Errors
     ///
-    /// A usage error when the value is not a number of days.
-    pub(crate) fn set_days(&mut self, value: &OsStr) -> Result<()> {
-        self.days =
-            value.to_str().and_then(|d| d.parse().ok()).ok_or_else(|| {
-                Error::Usage(format!("invalid -days {}", value.display()))
-            })?;
+    /// [`Error::Usage`] with OpenSSL's messages.
+    pub(crate) fn set_days(
+        &mut self,
+        command: &str,
+        value: &OsStr,
+        kind: IntKind,
+    ) -> Result<()> {
+        let checked = args::int(command, DAYS_OPTION, value, kind)?;
+        let days = match Line::DAYS_VALUE {
+            NumberReading::Atoi => args::atoi(value),
+            NumberReading::Checked => checked,
+        };
+        if days <= UNSET_DAYS {
+            return Err(Error::Usage(DAYS_TOO_SMALL.into()));
+        }
+        self.days = i64::from(days);
         Ok(())
     }
 
-    /// The validity, starting now unless `-not_before` says otherwise.
+    /// The validity, starting now unless `-not_before` says otherwise, as
+    /// OpenSSL's `set_cert_times` (`apps/lib/apps.c`) sets it: the end is
+    /// `-not_after`, or `-days` after now.
     ///
     /// # Errors
     ///
     /// When `-days` takes the end past what a time can hold, or the clock
-    /// is before 1970.
-    pub(crate) fn validity(&self) -> Result<Validity> {
+    /// is before 1970; [`Error::Reported`], after OpenSSL's line on `out`,
+    /// when the end is before the start (`-days -1`, or `-not_after` before
+    /// `-not_before`), which `req` and `x509` refuse from 3.2
+    /// ([`Apps::END_BEFORE_START`](crate::line::Apps::END_BEFORE_START)).
+    pub(crate) fn validity(&self, out: &mut Outputs) -> Result<Validity> {
         let now = unix_now()?;
+        let too_large =
+            || Error::Usage(format!("-days {} too large", self.days));
         let not_before = self
             .not_before
             .as_ref()
             .map_or_else(|| Time::from_unix_seconds(now), |t| t.at(now));
         let not_after = match &self.not_after {
             Some(t) => t.at(now),
+            // -1 day ends before now; the clock is past 1970 by more than
+            // a day, so the end is not before 1970.
             None => Time::from_unix_seconds(
-                self.days
-                    .checked_mul(SECONDS_PER_DAY)
-                    .and_then(|d| d.checked_add(now))
-                    .ok_or_else(|| {
-                        Error::Usage(format!("-days {} too large", self.days))
-                    })?,
+                i64::try_from(now)
+                    .ok()
+                    .and_then(|now| {
+                        self.days
+                            .checked_mul(SECONDS_PER_DAY)
+                            .and_then(|d| d.checked_add(now))
+                    })
+                    .and_then(|end| u64::try_from(end).ok())
+                    .ok_or_else(too_large)?,
             ),
         };
+        let backwards =
+            not_after.to_unix_seconds() < not_before.to_unix_seconds();
+        match Line::END_BEFORE_START {
+            EndBeforeStart::Refused if backwards => {
+                out.diagnostic(END_BEFORE_START);
+                return Err(Error::Reported {
+                    code: 1,
+                    output: Vec::new(),
+                });
+            }
+            EndBeforeStart::Refused | EndBeforeStart::Accepted => {}
+        }
         Ok(Validity {
             not_before,
             not_after,

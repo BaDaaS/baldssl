@@ -165,6 +165,49 @@ pub fn read_input(path: Option<&Path>) -> Result<Vec<u8>> {
     }
 }
 
+/// What kind of file an opened path is, as `fstat` tells them apart: a
+/// regular file (`S_ISREG`), or anything else (a directory, a pipe, a
+/// device such as `/dev/null`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileKind {
+    /// A regular file.
+    Regular,
+    /// Any other kind.
+    Other,
+}
+
+/// The kind of the file `path` names, once opened for reading, as
+/// OpenSSL's `app_mmap_file` (`apps/lib/apps.c`) opens it and asks
+/// `fstat`. Nothing is read.
+///
+/// # Errors
+///
+/// As [`read_input`], when the file cannot be opened or examined.
+pub fn opened_kind(path: &Path) -> Result<FileKind> {
+    let shown = path.display().to_string();
+    let file = File::open(path).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            Error::NotFound {
+                path: shown.clone(),
+            }
+        } else {
+            Error::Io {
+                context: format!("reading {shown}"),
+                message: e.to_string(),
+            }
+        }
+    })?;
+    let metadata = file.metadata().map_err(|e| Error::Io {
+        context: format!("examining {shown}"),
+        message: e.to_string(),
+    })?;
+    Ok(if metadata.is_file() {
+        FileKind::Regular
+    } else {
+        FileKind::Other
+    })
+}
+
 /// The bytes of `path`, or `None` when it does not exist (a serial file
 /// `-CAcreateserial` creates).
 ///

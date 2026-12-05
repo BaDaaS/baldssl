@@ -25,6 +25,7 @@ openssl-3-0 = ["baldssl-x509/openssl-3-0"]
 openssl-3-5 = ["baldssl-x509/openssl-3-5"]
 openssl-3-6 = ["baldssl-x509/openssl-3-6"]
 openssl-4 = ["baldssl-x509/openssl-4"]
+openssl-4-1 = ["baldssl-x509/openssl-4-1"]
 
 [dev-dependencies]
 proptest.workspace = true

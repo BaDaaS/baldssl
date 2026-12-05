@@ -95,9 +95,11 @@ pub use profile::OpenSsl30;
 pub use profile::OpenSsl35;
 #[cfg(feature = "openssl-3-6")]
 pub use profile::OpenSsl36;
+#[cfg(feature = "openssl-4-1")]
+pub use profile::OpenSsl41;
 pub use profile::{
-    BnSignByte, CertificateTimes, DefaultKeyIdentifiers, EcKeySize, Profile,
-    SelfSignedAuthorityKeyId, WithProfile,
+    BnSignByte, CertificateTimes, DefaultKeyIdentifiers, DuplicateExtensions,
+    EcKeySize, Profile, RepeatedFields, SelfSignedAuthorityKeyId, WithProfile,
 };
 pub use text::{Compat, TextLayout, serial_line, time_rfc822};
 pub use verify::{Failure, Reported, TrustStore, Verification, VerifyError};

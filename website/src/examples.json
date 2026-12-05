@@ -321,6 +321,18 @@
       ]
     },
     {
+      "id": "install-4-1",
+      "section": "install",
+      "lines": [
+        "cargo install \\",
+        "  --git \\",
+        "  https://github.com/BaDaaS/baldssl \\",
+        "  --no-default-features \\",
+        "  --features openssl-4-1 \\",
+        "  baldssl"
+      ]
+    },
+    {
       "id": "install-4",
       "section": "install",
       "lines": [

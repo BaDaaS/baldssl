@@ -2,7 +2,8 @@
 #
 # The Cargo feature of the OpenSSL release line baldssl imitates for an
 # OpenSSL binary: openssl-3-0 for 3.0, openssl-3-6 for 3.6, openssl-3-5 for
-# the other 3.x, openssl-4 for 4.x.
+# the other 3.x, openssl-4 for 4.0, and openssl-4-1 for 4.1 and the later
+# 4.x, the newest line baldssl has a profile for.
 #
 # Usage:
 #   scripts/openssl-feature.sh <path/to/openssl>
@@ -21,7 +22,8 @@ case "$banner" in
     "OpenSSL 3.0."*) feature=openssl-3-0 ;;
     "OpenSSL 3.6."*) feature=openssl-3-6 ;;
     "OpenSSL 3."*) feature=openssl-3-5 ;;
-    "OpenSSL 4."*) feature=openssl-4 ;;
+    "OpenSSL 4.0."*) feature=openssl-4 ;;
+    "OpenSSL 4."*) feature=openssl-4-1 ;;
     *)
         echo "$1 is $banner: not an OpenSSL release line baldssl has a" \
             "profile for (3.x or 4.x)." >&2

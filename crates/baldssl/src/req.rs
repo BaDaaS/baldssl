@@ -63,7 +63,7 @@ use baldssl_x509::{
 };
 
 use crate::{
-    args::{self, Kind, Spec, Unknown},
+    args::{self, IntKind, Kind, Spec, Unknown},
     input::{OutputForm, format_value, read_key, read_request},
     issuing::{
         Lifetime, SerialSource, set_serial, signature_algorithm,
@@ -498,7 +498,7 @@ fn self_sign(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
         &subject,
         &(&key).into(),
         o.serial.next(out)?,
-        o.lifetime.validity()?,
+        o.lifetime.validity(out)?,
     );
     // -addext replaces v3_ca's extension of the same kind (which moves to
     // the end) and adds the others, as OpenSSL's replace mode does.
@@ -522,7 +522,7 @@ fn add_extension(
         return Err(Error::Usage(format!("{DUPLICATE_EXTENSION}: {name}")));
     }
     names.push(name.to_string());
-    extensions.push_new(line.parse::<Extension>()?)
+    extensions.push_new(Extension::from_line::<Line>(line)?)
 }
 
 /// The digest of a `-<digest>` option: one OpenSSL's `opt_md` knows, to
@@ -594,7 +594,9 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
             Opt::Noout => o.output = OutputForm::Nothing,
             Opt::Verify => o.verify = Verify::SelfSignature,
             Opt::X509 => o.product = Product::Certificate,
-            Opt::Days(v) => o.lifetime.set_days(&v)?,
+            Opt::Days(v) => {
+                o.lifetime.set_days(COMMAND, &v, IntKind::Positive)?;
+            }
             Opt::SetSerial(v) => {
                 o.serial = SerialSource::Given(set_serial(&v)?);
             }

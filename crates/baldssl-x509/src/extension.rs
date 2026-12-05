@@ -35,6 +35,7 @@ use baldssl_core::{
 };
 
 use crate::{
+    Profile, RepeatedFields,
     cert::Extension as ExtensionView,
     conf::{Config, replace_push},
     objects,
@@ -429,9 +430,15 @@ impl ExtensionValue {
         }
     }
 
-    /// `basicConstraints`: `CA:<bool>` and `pathlen:<n>`.
-    fn basic_constraints(items: &[ConfItem]) -> Result<Self> {
-        let mut ca = false;
+    /// `basicConstraints`: `CA:<bool>` and `pathlen:<n>`
+    /// (`v2i_BASIC_CONSTRAINTS` in `crypto/x509/v3_bcons.c`). A field
+    /// given twice is the last one up to OpenSSL 4.0, and refused from 4.1
+    /// ([`Profile::REPEATED_FIELDS`]).
+    fn basic_constraints<P>(items: &[ConfItem]) -> Result<Self>
+    where
+        P: Profile,
+    {
+        let mut ca = None;
         let mut path_length = None;
         for item in items {
             let bad = || {
@@ -440,14 +447,27 @@ impl ExtensionValue {
                     item.name, item.value
                 ))
             };
+            let repeated = |seen: bool| match P::REPEATED_FIELDS {
+                RepeatedFields::Refused if seen => Err(Error::Usage(format!(
+                    "basicConstraints: field {} given twice",
+                    item.name
+                ))),
+                RepeatedFields::Refused | RepeatedFields::LastWins => Ok(()),
+            };
             match (item.name.as_str(), item.value.as_deref()) {
-                ("CA", Some(v)) => ca = conf_bool_opt(v).ok_or_else(bad)?,
+                ("CA", Some(v)) => {
+                    repeated(ca.is_some())?;
+                    ca = Some(conf_bool_opt(v).ok_or_else(bad)?);
+                }
                 ("pathlen", Some(v)) => {
+                    repeated(path_length.is_some())?;
                     path_length = Some(v.parse().map_err(|_| bad())?);
                 }
                 _ => return Err(bad()),
             }
         }
+        // No CA field is FALSE, the field's DEFAULT (RFC 5280, 4.2.1.9).
+        let ca = ca.unwrap_or(false);
         Ok(ExtensionValue::BasicConstraints { ca, path_length })
     }
 }
@@ -498,20 +518,23 @@ impl Extension {
         }
     }
 
-    /// The extension `name = value`, as the `FromStr` of [`Extension`]
-    /// reads a line; a value `@section` lists the values of that section of
+    /// The extension `name = value`, as [`Extension::from_line`] reads a
+    /// line; a value `@section` lists the values of that section of
     /// `config` instead of its own items, as OpenSSL's `X509V3_EXT_nconf`
     /// reads them.
     ///
     /// # Errors
     ///
-    /// As the `FromStr` of [`Extension`], and [`Error::Usage`] for an
-    /// `@section` without a configuration or with no such section.
-    pub(crate) fn from_name_value(
+    /// As [`Extension::from_line`], and [`Error::Usage`] for an `@section`
+    /// without a configuration or with no such section.
+    pub(crate) fn from_name_value<P>(
         name: &str,
         value: &str,
         config: Option<&Config>,
-    ) -> Result<Self> {
+    ) -> Result<Self>
+    where
+        P: Profile,
+    {
         // v3_check_critical: exactly "critical,", then spaces.
         let (critical, value) = match value.strip_prefix("critical,") {
             Some(rest) => (true, rest.trim_start()),
@@ -565,7 +588,7 @@ impl Extension {
                 )
             }
             ExtensionKind::BasicConstraints => {
-                ExtensionValue::basic_constraints(&items)?
+                ExtensionValue::basic_constraints::<P>(&items)?
             }
             ExtensionKind::SubjectKeyIdentifier
             | ExtensionKind::AuthorityKeyIdentifier
@@ -657,24 +680,27 @@ impl TryFrom<&ExtensionView<'_>> for ExtensionValue {
     }
 }
 
-/// The extension of a `name=value` line, as `openssl req -addext` and
-/// the extension sections of a configuration file write it:
-/// `subjectAltName`, `keyUsage`, `extendedKeyUsage` and
-/// `basicConstraints`, by short name only (`OBJ_sn2nid`); the names of
-/// usages and purposes may be short or long.
-///
-/// # Errors
-///
-/// [`Error::Usage`] for a malformed line, [`Error::Unsupported`] for
-/// another extension or value kind.
-impl FromStr for Extension {
-    type Err = Error;
-
-    fn from_str(line: &str) -> Result<Self> {
+impl Extension {
+    /// The extension of a `name=value` line, as `openssl req -addext` and
+    /// the extension sections of a configuration file write it, as the
+    /// release line `P` reads it: `subjectAltName`, `keyUsage`,
+    /// `extendedKeyUsage` and `basicConstraints`, by short name only
+    /// (`OBJ_sn2nid`); the names of usages and purposes may be short or
+    /// long. It is not the `FromStr` of [`Extension`] because the reading
+    /// depends on the release line.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Usage`] for a malformed line, [`Error::Unsupported`] for
+    /// another extension or value kind.
+    pub fn from_line<P>(line: &str) -> Result<Self>
+    where
+        P: Profile,
+    {
         let (name, value) = line.split_once('=').ok_or_else(|| {
             Error::Usage(format!("extension {line:?}: expected name=value"))
         })?;
-        Self::from_name_value(name.trim(), value.trim(), None)
+        Self::from_name_value::<P>(name.trim(), value.trim(), None)
     }
 }
 

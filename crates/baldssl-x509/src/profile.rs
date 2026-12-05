@@ -1,11 +1,11 @@
 //! Release-line profiles: where OpenSSL's release lines differ, as types.
 //!
-//! baldssl reproduces OpenSSL 3.0, 3.2 to 3.5, 3.6 and 4, which differ in
+//! baldssl reproduces OpenSSL 3.0, 3.2 to 3.5, 3.6, 4.0 and 4.1, which differ in
 //! observable ways (messages, layouts, encodings, and a few semantics). A
 //! [`Profile`] is the signature of those differences: one item per point
 //! where release lines differ, the shared behaviour as the item's default,
 //! and one type per line ([`OpenSsl30`], [`OpenSsl35`], [`OpenSsl36`],
-//! [`OpenSsl4`]) that overrides an item only where its line differs. Code
+//! [`OpenSsl4`], [`OpenSsl41`]) that overrides an item only where its line differs. Code
 //! that depends on the line is generic over `P: Profile` and monomorphised
 //! for each line, so adding an item without deciding it for every line
 //! does not compile, and a line's code is built only with its feature.
@@ -17,7 +17,7 @@
 //! value, which each profile names ([`Profile::COMPAT`]).
 //!
 //! Each line is compiled in by its Cargo feature (`openssl-3-0`,
-//! `openssl-3-5`, `openssl-3-6`, `openssl-4`). Cargo features are additive,
+//! `openssl-3-5`, `openssl-3-6`, `openssl-4`, `openssl-4-1`). Cargo features are additive,
 //! so this crate can compile several lines at once (its tests check each);
 //! the `baldssl` binary enables exactly one, the line it imitates. Where a
 //! line is chosen from a value ([`Compat`]), [`Compat::run`] applies a
@@ -38,11 +38,12 @@
     feature = "openssl-3-0",
     feature = "openssl-3-5",
     feature = "openssl-3-6",
-    feature = "openssl-4"
+    feature = "openssl-4",
+    feature = "openssl-4-1"
 )))]
 compile_error!(
     "baldssl-x509: enable at least one release line: openssl-3-0, \
-     openssl-3-5, openssl-3-6 or openssl-4"
+     openssl-3-5, openssl-3-6, openssl-4 or openssl-4-1"
 );
 
 #[cfg(test)]
@@ -110,6 +111,29 @@ pub enum DefaultKeyIdentifiers {
     FromConfiguration,
 }
 
+/// Whether path validation refuses a certificate with two extensions of one
+/// type ([`Profile::DUPLICATE_EXTENSIONS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuplicateExtensions {
+    /// Not checked (OpenSSL 3.0 to 4.0).
+    Unchecked,
+    /// Refused with `X509_V_ERR_DUPLICATE_EXTENSION` (error 104), the
+    /// first check of each certificate in `check_extensions`
+    /// (`crypto/x509/x509_vfy.c`), from the flag `scan_ext_flags`
+    /// (`crypto/x509/v3_purp.c`) sets (OpenSSL 4.1).
+    Refused,
+}
+
+/// What a configuration's field given twice does
+/// ([`Profile::REPEATED_FIELDS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatedFields {
+    /// The last one is used (OpenSSL 3.0 to 4.0).
+    LastWins,
+    /// It is refused, `X509V3_R_DUPLICATE_FIELD` (OpenSSL 4.1).
+    Refused,
+}
+
 /// The layout items of a key block, which baldssl-pkey's printer reads:
 /// whether a bignum gets its sign byte ([`Profile::BN_SIGN_BYTE`]), and
 /// what an EC key's header gives as its size ([`Profile::EC_KEY_SIZE`]).
@@ -121,7 +145,11 @@ const NOT_YET_VALID: &str = "certificate is not yet valid";
 
 /// The message of error 9 from OpenSSL 3.6, which adds the hint about the
 /// clock (`crypto/x509/x509_txt.c`).
-#[cfg(any(feature = "openssl-3-6", feature = "openssl-4"))]
+#[cfg(any(
+    feature = "openssl-3-6",
+    feature = "openssl-4",
+    feature = "openssl-4-1"
+))]
 const NOT_YET_VALID_OR_CLOCK: &str =
     "certificate is not yet valid or the system clock is incorrect";
 
@@ -171,6 +199,18 @@ pub trait Profile: sealed::Sealed + 'static {
     /// How the release line prints names: in the older escaped style in
     /// OpenSSL 3.0 (`XN_FLAG_ONELINE`), in UTF-8 from 3.2.
     const NAME_STYLE: NameStyle = NameStyle::Utf8;
+
+    /// Whether path validation refuses a certificate that has two
+    /// extensions of one type: OpenSSL 4.1 does, with error 104, which RFC
+    /// 5280 section 4.2 asks for; the lines before do not check it.
+    const DUPLICATE_EXTENSIONS: DuplicateExtensions =
+        DuplicateExtensions::Unchecked;
+
+    /// What a field of an extension's configuration given twice does, as
+    /// in `basicConstraints = CA:TRUE, CA:FALSE`: the last one is used up
+    /// to OpenSSL 4.0; 4.1 refuses it (`v2i_BASIC_CONSTRAINTS` in
+    /// `crypto/x509/v3_bcons.c`, which raises `X509V3_R_DUPLICATE_FIELD`).
+    const REPEATED_FIELDS: RepeatedFields = RepeatedFields::LastWins;
 }
 
 /// OpenSSL 3.0.
@@ -222,7 +262,7 @@ impl Profile for OpenSsl36 {
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
 }
 
-/// OpenSSL 4.
+/// OpenSSL 4.0.
 #[cfg(feature = "openssl-4")]
 #[derive(Debug, Clone, Copy)]
 pub enum OpenSsl4 {}
@@ -233,7 +273,7 @@ impl sealed::Sealed for OpenSsl4 {}
 #[cfg(feature = "openssl-4")]
 impl Profile for OpenSsl4 {
     const COMPAT: Compat = Compat::V4;
-    const NAME: &'static str = "OpenSSL 4";
+    const NAME: &'static str = "OpenSSL 4.0";
     const FEATURE: &'static str = "openssl-4";
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
@@ -245,6 +285,34 @@ impl Profile for OpenSsl4 {
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
     const EC_KEY_SIZE: EcKeySize = EcKeySize::BitsAndSecurity;
+}
+
+/// OpenSSL 4.1, and the later 4.x releases until one differs from it.
+#[cfg(feature = "openssl-4-1")]
+#[derive(Debug, Clone, Copy)]
+pub enum OpenSsl41 {}
+
+#[cfg(feature = "openssl-4-1")]
+impl sealed::Sealed for OpenSsl41 {}
+
+#[cfg(feature = "openssl-4-1")]
+impl Profile for OpenSsl41 {
+    const COMPAT: Compat = Compat::V41;
+    const NAME: &'static str = "OpenSSL 4.1";
+    const FEATURE: &'static str = "openssl-4-1";
+    const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
+    const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
+    const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
+        SelfSignedAuthorityKeyId::Omitted;
+    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
+        DefaultKeyIdentifiers::FromConfiguration;
+    const KEY_BYTES_PER_LINE: usize = 16;
+    const SIGNATURE_BYTES_PER_LINE: usize = 24;
+    const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
+    const EC_KEY_SIZE: EcKeySize = EcKeySize::BitsAndSecurity;
+    const DUPLICATE_EXTENSIONS: DuplicateExtensions =
+        DuplicateExtensions::Refused;
+    const REPEATED_FIELDS: RepeatedFields = RepeatedFields::Refused;
 }
 
 /// A release line compiled in, for tests whose subject does not depend on
@@ -271,6 +339,16 @@ pub(crate) type AnyProfile = OpenSsl36;
     feature = "openssl-3-0"
 ))]
 pub(crate) type AnyProfile = OpenSsl30;
+/// See the item of the same name compiled with `openssl-3-5`.
+#[cfg(all(
+    test,
+    not(feature = "openssl-3-5"),
+    not(feature = "openssl-4"),
+    not(feature = "openssl-3-6"),
+    not(feature = "openssl-3-0"),
+    feature = "openssl-4-1"
+))]
+pub(crate) type AnyProfile = OpenSsl41;
 
 /// A computation for any profile, `forall P: Profile. Output`: what
 /// [`Compat::run`] applies to the profile chosen at run time.
@@ -304,6 +382,8 @@ impl Compat {
             Compat::V36 => Ok(f.call::<OpenSsl36>()),
             #[cfg(feature = "openssl-4")]
             Compat::V4 => Ok(f.call::<OpenSsl4>()),
+            #[cfg(feature = "openssl-4-1")]
+            Compat::V41 => Ok(f.call::<OpenSsl41>()),
             #[allow(
                 unreachable_patterns,
                 reason = "reached only when a release line's feature is off"

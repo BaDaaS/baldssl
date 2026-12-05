@@ -111,6 +111,22 @@ pub const fn low_u8(x: u32) -> u8 {
     x as u8
 }
 
+/// The low 32 bits of an `i64`, as a C cast from `long` to `int` keeps
+/// them in two's complement (what `atoi` returns for a value no `int`
+/// holds).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "keeping the low bits is the conversion this function names"
+)]
+#[must_use]
+#[allow(
+    clippy::as_conversions,
+    reason = "the truncation is the operation, as the C cast it reproduces"
+)]
+pub const fn low_i32(x: i64) -> i32 {
+    x as i32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +148,11 @@ mod tests {
             assert_eq!(u8_to_u64(x), u64::from(x));
             assert_eq!(u8_to_u32(x), u32::from(x));
         }
+        for x in [0i64, 1, -1, i64::from(i32::MIN), i64::from(i32::MAX)] {
+            assert_eq!(Some(low_i32(x)), i32::try_from(x).ok());
+        }
+        assert_eq!(low_i32(10_000_000_000), 1_410_065_408);
+        assert_eq!(low_i32(1 << 32), 0);
         assert_eq!(low_u64(u128::MAX), u64::MAX);
         assert_eq!(low_u64(1 << 64), 0);
         assert_eq!(low_u32(7), 7);

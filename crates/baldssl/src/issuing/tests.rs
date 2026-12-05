@@ -7,10 +7,81 @@ use baldssl_crypto::Algorithm as Digest;
 use baldssl_fs::Access;
 
 use super::{
-    MissingSerialFile, SerialSource, ValidityTime, default_serial_file,
-    set_serial, signing_digest_opt, validity_time,
+    DAYS_TOO_SMALL, END_BEFORE_START, Lifetime, MissingSerialFile,
+    SerialSource, ValidityTime, default_serial_file, set_serial,
+    signing_digest_opt, validity_time,
 };
-use crate::outputs::{Effect, Outputs};
+use baldssl_x509::Compat;
+
+use crate::{
+    args::IntKind,
+    line::{Apps as _, Line, NumberReading},
+    outputs::{Effect, Outputs},
+};
+
+/// `-days` by release line, as OpenSSL 3.5.9 and 4.1.0 read it: `atoi` to
+/// 4.0, the checked value from 4.1; `x509 -days` takes 0 and -1 to 4.0,
+/// only a positive number from 4.1; -2 and below are refused.
+#[test]
+fn days() {
+    let days = |v: &str, kind| {
+        let mut lifetime = Lifetime::default();
+        lifetime
+            .set_days("x509", OsStr::new(v), kind)
+            .map(|()| lifetime.days)
+    };
+    let (hex, octal) = match Line::DAYS_VALUE {
+        NumberReading::Atoi => (0, 10),
+        NumberReading::Checked => (16, 8),
+    };
+    assert_eq!(days("0x10", IntKind::Positive), Ok(hex));
+    assert_eq!(days("010", IntKind::Positive), Ok(octal));
+    assert_eq!(days("365", IntKind::Positive), Ok(365));
+    assert_eq!(days("-1", IntKind::Any), Ok(-1));
+    assert_eq!(days("0", IntKind::Any), Ok(0));
+    assert!(days("0", IntKind::Positive).is_err());
+    assert_eq!(
+        days("-2", IntKind::Any),
+        Err(Error::Usage(DAYS_TOO_SMALL.into()))
+    );
+    assert_eq!(
+        days("-0x2", IntKind::Any),
+        match Line::DAYS_VALUE {
+            NumberReading::Atoi => Ok(0),
+            NumberReading::Checked => Err(Error::Usage(DAYS_TOO_SMALL.into())),
+        }
+    );
+    // A validity of -1 day ends before it starts, which is refused; 0 days
+    // ends when it starts.
+    let validity = |days: &str| {
+        let mut lifetime = Lifetime::default();
+        lifetime
+            .set_days("x509", OsStr::new(days), IntKind::Any)
+            .unwrap();
+        let mut out = Outputs::default();
+        (lifetime.validity(&mut out), out.stderr_bytes())
+    };
+    let (backwards, said) = validity("-1");
+    match crate::line::compat() {
+        // OpenSSL 3.0 writes it.
+        Compat::V30 => {
+            let backwards = backwards.unwrap();
+            assert!(
+                backwards.not_after.to_unix_seconds()
+                    < backwards.not_before.to_unix_seconds()
+            );
+            assert_eq!(said, b"");
+        }
+        Compat::V3 | Compat::V36 | Compat::V4 | Compat::V41 => {
+            assert!(matches!(backwards, Err(Error::Reported { code: 1, .. })));
+            assert_eq!(said, format!("{END_BEFORE_START}\n").as_bytes());
+        }
+    }
+    let (valid, said) = validity("0");
+    let valid = valid.unwrap();
+    assert_eq!(valid.not_before, valid.not_after);
+    assert_eq!(said, b"");
+}
 
 #[test]
 fn serials() {

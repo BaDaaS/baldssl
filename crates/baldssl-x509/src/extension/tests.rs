@@ -13,7 +13,9 @@ use super::{
     ConfItem, ConfList, Extension, ExtensionKind, ExtensionValue, Extensions,
     GeneralName, Ia5String, KeyUsage, extension_syntax, strip_spaces_opt,
 };
-use crate::cert::ExtensionViews;
+use crate::{
+    Compat, Profile, WithProfile, cert::ExtensionViews, profile::AnyProfile,
+};
 
 fn dns(name: &str) -> GeneralName {
     GeneralName::Dns(name.parse::<Ia5String>().unwrap())
@@ -59,7 +61,7 @@ fn lists() {
 
 #[test]
 fn lines() {
-    let ext = |l: &str| l.parse::<Extension>().unwrap();
+    let ext = |l: &str| Extension::from_line::<AnyProfile>(l).unwrap();
     assert_eq!(
         ext("subjectAltName = DNS:a.example, IP:10.0.0.1, IP:::1"),
         Extension::new(ExtensionValue::SubjectAltName(vec![
@@ -95,7 +97,7 @@ fn lines() {
         ("basicConstraints=CA:maybe", true),
         ("no equals sign", true),
     ] {
-        let err = line.parse::<Extension>().unwrap_err();
+        let err = Extension::from_line::<AnyProfile>(line).unwrap_err();
         assert_eq!(matches!(err, Error::Usage(_)), usage, "{line}: {err:?}");
     }
 }
@@ -254,4 +256,59 @@ fn extension_views_accept_explicit_false() {
         ExtensionValue::try_from(&views.0[0]).unwrap(),
         ExtensionValue::KeyUsage(KeyUsage::DIGITAL_SIGNATURE)
     );
+}
+
+/// The extension a line gives, for the profile it is applied to.
+struct FromLine(&'static str);
+
+impl WithProfile for FromLine {
+    type Output = Result<Extension, Error>;
+
+    fn call<P>(self) -> Self::Output
+    where
+        P: Profile,
+    {
+        Extension::from_line::<P>(self.0)
+    }
+}
+
+/// A field of `basicConstraints` given twice: the last one up to OpenSSL
+/// 4.0 (3.5.9), refused from 4.1 (4.1.0, "Error checking x509 extensions
+/// defined via -addext").
+#[test]
+fn repeated_basic_constraints_fields() {
+    let constraints = |ca, path_length| {
+        Ok(Extension::new(ExtensionValue::BasicConstraints {
+            ca,
+            path_length,
+        }))
+    };
+    for compat in Compat::ALL {
+        let Ok(once) = compat.run(FromLine("basicConstraints = CA:TRUE"))
+        else {
+            continue;
+        };
+        assert_eq!(once, constraints(true, None), "{compat:?}");
+        let twice = |line| compat.run(FromLine(line)).unwrap();
+        match compat {
+            Compat::V41 => {
+                assert!(twice("basicConstraints = CA:TRUE, CA:FALSE").is_err());
+                assert!(
+                    twice("basicConstraints = pathlen:1, pathlen:2").is_err()
+                );
+            }
+            Compat::V30 | Compat::V3 | Compat::V36 | Compat::V4 => {
+                assert_eq!(
+                    twice("basicConstraints = CA:TRUE, CA:FALSE"),
+                    constraints(false, None),
+                    "{compat:?}"
+                );
+                assert_eq!(
+                    twice("basicConstraints = CA:TRUE, pathlen:1, pathlen:2"),
+                    constraints(true, Some(2)),
+                    "{compat:?}"
+                );
+            }
+        }
+    }
 }

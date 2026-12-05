@@ -32,8 +32,10 @@
 //! signature ("Error verifying data").
 //!
 //! SHAKE128 and SHAKE256 take their output length from `-xoflen`, a positive
-//! `int` in any base that `atoi` then reads again, as OpenSSL 3.0 to 4.0
-//! read it (`0x10` is no length, `010` is 10; 4.1 reads 16 and 8); as in OpenSSL 3.4 and later, they have no
+//! `int` in any base, read as the release line does
+//! ([`Apps::XOFLEN_VALUE`](crate::line::Apps::XOFLEN_VALUE): `0x10` is no
+//! length and `010` is 10 to 4.0, 16 and 8 from 4.1); as in OpenSSL 3.4
+//! and later, they have no
 //! default length, so without `-xoflen` each input fails with nothing
 //! reported but OpenSSL's error stack, and they cannot be set on a MAC or
 //! a signing key ("Error setting context"). `-xoflen` with any other
@@ -43,21 +45,24 @@
 //! BLAKE2, MD4), `-mac`, `-macopt`, `-sigopt`, `-passin`, `-list`, an
 //! `-xoflen` above 16 MiB (OpenSSL allocates up to 2 GiB), and RSA keys.
 
-use std::{ffi::OsString, fmt::Write as _};
+use std::{ffi::OsString, fmt::Write as _, path::Path};
 
 use baldssl_core::{Error, Result, encoding::Decodable as _};
 use baldssl_crypto::{
     hash::Algorithm, secret::SecretBytes, signature::SignatureAlgorithm,
 };
-use baldssl_fs::Access;
+use baldssl_fs::{Access, FileKind, opened_kind};
 use baldssl_pkey::{AnyPrivateKey, PublicKey, SignatureCheck};
 use baldssl_x509::Format;
 
 use crate::{
-    args::{self, Kind, Spec, Unknown},
+    args::{self, IntKind, Kind, Spec, Unknown},
     digest::{DigestChoice, DigestName},
     input::{format_value, read_input},
-    line::{Apps as _, Line, OneshotSigning, PublicKeyLoading},
+    line::{
+        Apps as _, Line, NumberReading, OneshotInput, OneshotSigning,
+        PublicKeyLoading,
+    },
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
 };
@@ -212,14 +217,19 @@ fn digest_option_opt(name: &str) -> Option<Opt> {
     })
 }
 
+/// The option `-xoflen`, as OpenSSL names it in its messages.
+const XOFLEN_OPTION: &str = "xoflen";
+
 /// A `-xoflen` as a length: a `u32` fits a `usize` on every target
 /// baldssl builds for (32 and 64 bits).
 fn usize_len(len: u32) -> usize {
     baldssl_core::num::u32_to_usize(len)
 }
 
-/// The largest input OpenSSL reads for a one-shot signature (Ed25519),
-/// 16 MiB (`do_fp_oneshot_sign`).
+/// The largest input OpenSSL reads into memory for a one-shot signature
+/// (Ed25519), 16 MiB (`maxlen` in `do_fp_oneshot_sign`, `apps/dgst.c`):
+/// every input to 4.0, standard input only from 4.1
+/// ([`Apps::ONESHOT_INPUT`](crate::line::Apps::ONESHOT_INPUT)).
 const ONESHOT_MAX: usize = 16 * 1024 * 1024;
 
 /// What `openssl dgst` prints for a signature that verifies (`do_fp` in
@@ -253,8 +263,12 @@ const ONE_FILE_ONLY: &str = "Can only sign or verify one file.";
 const OPENING_SIGNATURE: &str = "Error opening signature file";
 /// Its error, before the path, for an empty signature file.
 const READING_SIGNATURE: &str = "Error reading signature file";
-/// Its error, before the label, for an Ed25519 input over [`ONESHOT_MAX`].
+/// Its error, before the label, for an Ed25519 input over [`ONESHOT_MAX`]
+/// (to 4.0).
 const READ_ERROR_IN: &str = "Read error in";
+/// The error of `app_mmap_file` (`apps/lib/apps.c`, from 4.1) for a named
+/// Ed25519 input that is not a regular file.
+const MAPPING_FAILED: &str = "Error: failed to use memory-mapped file";
 /// Its error, after the command name, for `-signature` with an HMAC key,
 /// which has no signature size (`app_malloc` of zero bytes).
 const ZERO_SIGNATURE_BUFFER: &str =
@@ -420,17 +434,16 @@ fn parse_options(
             }
             Opt::Hmac(v) => o.hmac = Some(v),
             // `opt_next` checks the value in any base, then `apps/dgst.c`
-            // reads it again with `atoi` (3.0 to 4.0): a length of 0 is no
-            // length at all.
+            // reads it as `Apps::XOFLEN_VALUE` says: a length of 0 (or
+            // below, from `atoi`) is no length at all.
             Opt::Xoflen(v) => {
-                args::positive_int(command, "xoflen", &v)?;
-                let Some(len) = args::atoi_of_accepted_opt(&v) else {
-                    return Err(Error::unsupported(format!(
-                        "-xoflen {}: atoi is undefined beyond an int",
-                        v.to_string_lossy()
-                    )));
+                let checked =
+                    args::int(command, XOFLEN_OPTION, &v, IntKind::Positive)?;
+                let len = match Line::XOFLEN_VALUE {
+                    NumberReading::Atoi => args::atoi(&v),
+                    NumberReading::Checked => checked,
                 };
-                o.xoflen = (len > 0).then_some(len);
+                o.xoflen = u32::try_from(len).ok().filter(|&n| n > 0);
             }
             Opt::Digest(algorithm) => o.digest = Some(algorithm),
             Opt::UnimplementedDigest => {
@@ -851,6 +864,37 @@ enum Outcome {
     Failed,
 }
 
+/// How a named input fails before it is read, from OpenSSL 4.1, for a
+/// one-shot signature: it is mapped into memory, which a file that is not
+/// a regular file refuses (`app_mmap_file` in `apps/lib/apps.c`). `None`
+/// when the input is read.
+fn mapping_failure_opt(
+    out: &mut Outputs,
+    operation: &Operation,
+    path: &OsString,
+) -> Option<Outcome> {
+    match (operation.signer(), Line::ONESHOT_INPUT) {
+        (Signer::Oneshot, OneshotInput::MappedFiles) => {
+            match opened_kind(Path::new(path)) {
+                Ok(FileKind::Regular) => None,
+                Ok(FileKind::Other) => {
+                    out.diagnostic(MAPPING_FAILED);
+                    Some(Outcome::Failed)
+                }
+                Err(e) => {
+                    out.diagnostic(e.to_string());
+                    Some(Outcome::Failed)
+                }
+            }
+        }
+        (Signer::Oneshot, OneshotInput::Buffered)
+        | (
+            Signer::None | Signer::Digest,
+            OneshotInput::Buffered | OneshotInput::MappedFiles,
+        ) => None,
+    }
+}
+
 /// Processes one input, writing its result to `results` and what OpenSSL
 /// reports to `out`.
 fn process(
@@ -869,12 +913,22 @@ fn process(
     // No file is standard input, which OpenSSL labels so.
     let label = file.unwrap_or(STDIN_LABEL);
     let signer = operation.signer();
-    match signer {
-        Signer::Oneshot if data.len() > ONESHOT_MAX => {
+    let over_limit = data.len() > ONESHOT_MAX;
+    match (signer, Line::ONESHOT_INPUT, file) {
+        (Signer::Oneshot, OneshotInput::Buffered, _) if over_limit => {
             out.diagnostic(format!("{READ_ERROR_IN} {label}"));
             return Ok(Outcome::Failed);
         }
-        Signer::Oneshot | Signer::None | Signer::Digest => {}
+        // From 4.1, standard input is still read into memory, and
+        // bio_to_mem's failure is not reported.
+        (Signer::Oneshot, OneshotInput::MappedFiles, None) if over_limit => {
+            return Ok(Outcome::Failed);
+        }
+        (
+            Signer::Oneshot | Signer::None | Signer::Digest,
+            OneshotInput::Buffered | OneshotInput::MappedFiles,
+            _,
+        ) => {}
     }
     // No digest named is SHA-256, OpenSSL's default; Ed25519 uses none.
     // An extendable-output function never reaches a MAC or a key, which
@@ -978,6 +1032,10 @@ pub(crate) fn run(
         )?);
     }
     for path in &o.files {
+        if let Some(step) = mapping_failure_opt(out, &operation, path) {
+            outcome = outcome.max(step);
+            continue;
+        }
         let step = match read_input(Some(path)) {
             Ok(data) => {
                 let file = path.to_string_lossy();

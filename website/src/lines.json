@@ -2,6 +2,7 @@
   "lines": [
     { "feature": "openssl-3-5", "label": "OpenSSL 3.5", "default": true },
     { "feature": "openssl-3-6", "label": "OpenSSL 3.6", "default": false },
-    { "feature": "openssl-4", "label": "OpenSSL 4", "default": false }
+    { "feature": "openssl-4", "label": "OpenSSL 4.0", "default": false },
+    { "feature": "openssl-4-1", "label": "OpenSSL 4.1", "default": false }
   ]
 }

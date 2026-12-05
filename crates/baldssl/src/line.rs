@@ -1,9 +1,9 @@
 //! The OpenSSL release line this build of baldssl imitates.
 //!
 //! The line is chosen when baldssl is built, by exactly one of its Cargo
-//! features, `openssl-3-0`, `openssl-3-5` (the default), `openssl-3-6` or
-//! `openssl-4`: a binary imitates one release line, and [`Line`] is its
-//! [`Profile`]. The library, `baldssl-x509`, can compile several lines at
+//! features, `openssl-3-0`, `openssl-3-5` (the default), `openssl-3-6`,
+//! `openssl-4` (OpenSSL 4.0) or `openssl-4-1`: a binary imitates one
+//! release line, and [`Line`] is its [`Profile`]. The library, `baldssl-x509`, can compile several lines at
 //! once (its tests check each); the binary is a leaf, so its features are
 //! not unified with any other crate's and can exclude each other.
 
@@ -12,34 +12,48 @@
         feature = "openssl-3-0",
         not(feature = "openssl-3-5"),
         not(feature = "openssl-3-6"),
-        not(feature = "openssl-4")
+        not(feature = "openssl-4"),
+        not(feature = "openssl-4-1")
     ),
     all(
         feature = "openssl-3-5",
         not(feature = "openssl-3-0"),
         not(feature = "openssl-3-6"),
-        not(feature = "openssl-4")
+        not(feature = "openssl-4"),
+        not(feature = "openssl-4-1")
     ),
     all(
         feature = "openssl-3-6",
         not(feature = "openssl-3-0"),
         not(feature = "openssl-3-5"),
-        not(feature = "openssl-4")
+        not(feature = "openssl-4"),
+        not(feature = "openssl-4-1")
     ),
     all(
         feature = "openssl-4",
         not(feature = "openssl-3-0"),
         not(feature = "openssl-3-5"),
-        not(feature = "openssl-3-6")
+        not(feature = "openssl-3-6"),
+        not(feature = "openssl-4-1")
+    ),
+    all(
+        feature = "openssl-4-1",
+        not(feature = "openssl-3-0"),
+        not(feature = "openssl-3-5"),
+        not(feature = "openssl-3-6"),
+        not(feature = "openssl-4")
     ),
 )))]
 compile_error!(
     "baldssl imitates one OpenSSL release line: enable exactly one of the \
-     features openssl-3-0, openssl-3-5, openssl-3-6 and openssl-4"
+     features openssl-3-0, openssl-3-5, openssl-3-6, openssl-4 and \
+     openssl-4-1"
 );
 
 use baldssl_pkey::PrivateKeyDer;
 use baldssl_x509::Profile;
+
+use crate::args::IntKind;
 
 /// The release line this build imitates: OpenSSL 3.0.
 #[cfg(feature = "openssl-3-0")]
@@ -57,7 +71,7 @@ pub(crate) type Line = baldssl_x509::OpenSsl35;
 ))]
 pub(crate) type Line = baldssl_x509::OpenSsl36;
 
-/// The release line this build imitates: OpenSSL 4.
+/// The release line this build imitates: OpenSSL 4.0.
 #[cfg(all(
     feature = "openssl-4",
     not(feature = "openssl-3-0"),
@@ -65,6 +79,16 @@ pub(crate) type Line = baldssl_x509::OpenSsl36;
     not(feature = "openssl-3-6")
 ))]
 pub(crate) type Line = baldssl_x509::OpenSsl4;
+
+/// The release line this build imitates: OpenSSL 4.1.
+#[cfg(all(
+    feature = "openssl-4-1",
+    not(feature = "openssl-3-0"),
+    not(feature = "openssl-3-5"),
+    not(feature = "openssl-3-6"),
+    not(feature = "openssl-4")
+))]
+pub(crate) type Line = baldssl_x509::OpenSsl41;
 
 /// The release line as a value, for the tests that pick their known answer
 /// by line.
@@ -172,6 +196,48 @@ pub(crate) trait Apps: Profile {
     /// not supported for this operation"); later lines read the input whole
     /// and sign it in one shot (`do_fp_oneshot_sign`).
     const DGST_ONESHOT: OneshotSigning = OneshotSigning::Supported;
+
+    /// How `openssl dgst` reads the input of a one-shot signature or
+    /// verification (Ed25519), `do_fp_oneshot_sign` in `apps/dgst.c`. To
+    /// 4.0 every input is read into memory, at most 16 MiB. From 4.1 a
+    /// named file is mapped into memory instead (`app_mmap_file` in
+    /// `apps/lib/apps.c`), with no limit, and only standard input is read;
+    /// on Unix systems only, as elsewhere 4.1 reads every input as 4.0.
+    const ONESHOT_INPUT: OneshotInput = OneshotInput::Buffered;
+
+    /// How `x509` and `req` read the value of `-days`, once `opt_next`
+    /// has checked it: `days = atoi(opt_arg())` in `apps/x509.c` and
+    /// `apps/req.c` to 4.0, which reads the decimal digits at the start (so
+    /// `0x10` is 0 days and `010` is 10); `days = opt_int_arg()` from 4.1,
+    /// the value checked (16 and 8).
+    const DAYS_VALUE: NumberReading = NumberReading::Atoi;
+
+    /// How `dgst` reads the value of `-xoflen`, once `opt_next` has checked
+    /// it as a positive `int`: `xoflen = atoi(opt_arg())` in `apps/dgst.c`
+    /// to 4.0 (`0x10` is 0, no length, and `010` is 10); `xoflen =
+    /// opt_int_arg()` from 4.1, the value checked (16 and 8).
+    const XOFLEN_VALUE: NumberReading = NumberReading::Atoi;
+
+    /// What `x509 -days` takes (its entry in `x509_options`, `apps/x509.c`):
+    /// any `int` (`'n'`) to 4.0, which lets 0 and -1 through; a positive
+    /// one (`'p'`) from 4.1. `req -days` takes a positive one in every line.
+    const X509_DAYS: IntKind = IntKind::Any;
+
+    /// What `req` and `x509` do with a validity that ends before it starts
+    /// (`-days -1`): 3.0's `set_cert_times` (`apps/lib/apps.c`) does not
+    /// compare the times; from 3.2 it refuses it, "Error: end date before
+    /// start date".
+    const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Refused;
+
+    /// What `openssl x509` checks of the certificate before it writes it.
+    /// To 4.0, `check_cert_attributes` (`apps/lib/apps.c`) checks only
+    /// `-checkhost`, `-checkemail` and `-checkip`, so nothing without them.
+    /// 4.1 replaced it with `check_cert_might_be_valid`, which verifies the
+    /// certificate against itself, trusted, whatever the options (with
+    /// `X509_V_FLAG_NO_CHECK_TIME`, `X509_V_FLAG_PARTIAL_CHAIN`,
+    /// `X509_V_FLAG_IGNORE_CRITICAL` and any purpose), and fails, after the
+    /// printing options, on any error but a rejection.
+    const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::None;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -187,6 +253,7 @@ impl Apps for baldssl_x509::OpenSsl30 {
     const CERTIFICATE_LOAD_SUMMARY: CertificateLoadSummary =
         CertificateLoadSummary::Printed;
     const DGST_ONESHOT: OneshotSigning = OneshotSigning::Refused;
+    const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Accepted;
 }
 
 #[cfg(feature = "openssl-3-5")]
@@ -204,6 +271,23 @@ impl Apps for baldssl_x509::OpenSsl4 {
     const EXTENSIONS_WITHOUT_FILE: ExtensionsWithoutFile =
         ExtensionsWithoutFile::DefaultConfiguration;
     const LOAD_MESSAGE: LoadMessage = LoadMessage::FindOrDecode;
+}
+
+#[cfg(feature = "openssl-4-1")]
+impl Apps for baldssl_x509::OpenSsl41 {
+    const PRIVATE_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
+    const GENERATED_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
+    const EXTENSIONS_WITHOUT_FILE: ExtensionsWithoutFile =
+        ExtensionsWithoutFile::DefaultConfiguration;
+    const LOAD_MESSAGE: LoadMessage = LoadMessage::FindOrDecode;
+    // OpenSSL maps files on Unix only (`OPENSSL_SYS_UNIX` with
+    // `_POSIX_MAPPED_FILES`, `apps/dgst.c`), and reads them elsewhere.
+    #[cfg(unix)]
+    const ONESHOT_INPUT: OneshotInput = OneshotInput::MappedFiles;
+    const DAYS_VALUE: NumberReading = NumberReading::Checked;
+    const XOFLEN_VALUE: NumberReading = NumberReading::Checked;
+    const X509_DAYS: IntKind = IntKind::Positive;
+    const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::MightVerify;
 }
 
 /// What a second undeclared option does ([`Apps::UNDECLARED_OPTIONS`]).
@@ -310,7 +394,8 @@ pub(crate) enum LoadMessage {
     /// "Could not find", the full names, and the reason for a file that
     /// does not open (3.2 to 3.6).
     Find,
-    /// "Could not find or decode", otherwise as [`LoadMessage::Find`] (4).
+    /// "Could not find or decode", otherwise as [`LoadMessage::Find`] (4.0
+    /// and 4.1).
     FindOrDecode,
 }
 
@@ -342,4 +427,73 @@ pub(crate) enum OneshotSigning {
     Refused,
     /// It signs and verifies in one shot.
     Supported,
+}
+
+/// How `dgst` reads the input of a one-shot signature
+/// ([`Apps::ONESHOT_INPUT`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum OneshotInput {
+    /// Every input is read into memory, at most 16 MiB; a longer one is
+    /// reported as `Read error in <file>` (to 4.0).
+    Buffered,
+    /// A named file is mapped into memory, at any length, and one that is
+    /// not a regular file (a pipe, a directory, `/dev/null`) fails with
+    /// "Error: failed to use memory-mapped file"; standard input is read
+    /// as [`OneshotInput::Buffered`] reads it, and one longer than 16 MiB
+    /// fails with no message (from 4.1).
+    MappedFiles,
+}
+
+/// How an application reads a number after `opt_next` checked it
+/// ([`Apps::DAYS_VALUE`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum NumberReading {
+    /// With `atoi`, the decimal digits at its start
+    /// ([`atoi`](crate::args::atoi)).
+    Atoi,
+    /// As checked, in base 0 (`opt_int_arg`).
+    Checked,
+}
+
+/// What a validity that ends before it starts gives
+/// ([`Apps::END_BEFORE_START`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum EndBeforeStart {
+    /// The certificate is written (3.0).
+    Accepted,
+    /// It is refused (from 3.2).
+    Refused,
+}
+
+/// What `x509` checks of a certificate ([`Apps::CERTIFICATE_CHECK`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum CertificateCheck {
+    /// Nothing, without `-checkhost`, `-checkemail` or `-checkip` (to 4.0).
+    None,
+    /// That it might verify, trusted by itself: an error is written on the
+    /// output, `Certificate may not verify: error <message>`, and `x509`
+    /// fails (from 4.1). Of the errors such a verification finds, baldssl
+    /// finds two extensions of one type
+    /// ([`Profile::DUPLICATE_EXTENSIONS`]).
+    MightVerify,
 }

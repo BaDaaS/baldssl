@@ -16,7 +16,10 @@ use std::str::FromStr;
 
 use baldssl_core::{Error, Result};
 
-use crate::extension::{Extension, Extensions};
+use crate::{
+    Profile,
+    extension::{Extension, Extensions},
+};
 
 /// Appends `item`, after removing the items `same` says it replaces: the
 /// "replace" mode of OpenSSL, for configuration values and for extensions.
@@ -131,20 +134,26 @@ const DEFAULT_SECTION: &str = "default";
 
 impl Config {
     /// The extensions of a section, in order, a later one replacing an
-    /// earlier one of its kind, as OpenSSL adds a section; a value
-    /// `@other` reads the section `other` of this configuration.
+    /// earlier one of its kind, as OpenSSL adds a section, read as the
+    /// release line `P` reads them; a value `@other` reads the section
+    /// `other` of this configuration.
     ///
     /// # Errors
     ///
-    /// As the `FromStr` of [`Extension`] for each line; [`Error::Usage`]
-    /// when there is no such section.
-    pub fn extensions(&self, section: &str) -> Result<Extensions> {
+    /// As [`Extension::from_line`] for each line; [`Error::Usage`] when
+    /// there is no such section.
+    pub fn extensions<P>(&self, section: &str) -> Result<Extensions>
+    where
+        P: Profile,
+    {
         self.section_opt(section)
             .ok_or_else(|| {
                 Error::Usage(format!("no extension section {section:?}"))
             })?
             .iter()
-            .map(|v| Extension::from_name_value(&v.name, &v.value, Some(self)))
+            .map(|v| {
+                Extension::from_name_value::<P>(&v.name, &v.value, Some(self))
+            })
             .collect()
     }
 

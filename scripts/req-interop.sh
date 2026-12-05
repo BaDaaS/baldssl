@@ -228,11 +228,72 @@ for bad in "keyUsage=badName" "fooBar=x" "keyUsage=critical ,digitalSignature" \
             -out "$WORK/x.csr"
     done
 done
+# A field of basicConstraints given twice: the last one up to OpenSSL 4.0,
+# refused from 4.1. Either way, baldssl does as OpenSSL does.
+for line in "basicConstraints=CA:TRUE,CA:FALSE" \
+    "basicConstraints=CA:TRUE,pathlen:1,pathlen:2"; do
+    for who in OPENSSL BALDSSL; do
+        r=0
+        "${!who}" req -new -key "$WORK/ed.der" -keyform DER -subj /CN=x \
+            -addext "$line" -outform DER -out "$WORK/$who.der" \
+            2>/dev/null || r=$?
+        echo "exit $r" >"$WORK/$who.rc"
+        if [[ "$r" -eq 0 ]]; then
+            cat "$WORK/$who.der" >>"$WORK/$who.rc"
+        fi
+    done
+    same "-addext $line: twice" "$WORK/OPENSSL.rc" "$WORK/BALDSSL.rc"
+done
 for who in OPENSSL BALDSSL; do
     refuse "$who refuses a duplicate -addext" "${!who}" req -new \
         -key "$WORK/ed.der" -keyform DER -subj /CN=x \
         -addext keyUsage=digitalSignature -addext keyUsage=cRLSign \
         -out "$WORK/x.csr"
+done
+
+# -days, in each spelling OpenSSL reads numbers in, for req -x509 and for
+# x509 -req: the exit code, the first line of standard error that is not the
+# error stack, and the length of the validity. OpenSSL 4.0 and before read
+# the value with atoi (0x10 is 0 days, 010 is 10), 4.1 as checked (16 and 8);
+# x509 takes 0 and -1 to 4.0, a positive number only from 4.1.
+seconds() {
+    "$OPENSSL" x509 -in "$1" -inform DER -noout -startdate -enddate |
+        cut -d= -f2 | perl -MTime::Local -e '
+            my %m;
+            @m{qw(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)} = 0..11;
+            my @t = map {
+                my ($mo, $d, $t, $y) = split;
+                my ($h, $mi, $s) = split /:/, $t;
+                timegm($s, $mi, $h, $d, $m{$mo}, $y)
+            } <STDIN>;
+            print $t[1] - $t[0]'
+}
+"$OPENSSL" req -new -key "$WORK/ed.der" -keyform DER -subj /CN=x \
+    -out "$WORK/days.csr"
+"$OPENSSL" pkey -inform DER -in "$WORK/ed.der" -out "$WORK/ed.pem"
+"$OPENSSL" req -x509 -new -key "$WORK/ed.pem" -subj /CN=CA -days 30 \
+    -out "$WORK/days-ca.pem"
+for days in 1 010 0x10 0X10 " 5" +7 0 -1 -2 -0x2 abc 12x 2147483648 \
+    99999999999999999999; do
+    for cmd in "req -x509 -new -subj /CN=x -key $WORK/ed.pem" \
+        "x509 -req -in $WORK/days.csr -CA $WORK/days-ca.pem \
+            -CAkey $WORK/ed.pem"; do
+        read -r -a words <<<"$cmd"
+        for who in OPENSSL BALDSSL; do
+            r=0
+            "${!who}" "${words[@]}" -set_serial 7 -days "$days" -outform DER \
+                -out "$WORK/$who.der" 2>"$WORK/$who.err" || r=$?
+            {
+                echo "exit $r"
+                grep -v ':error:' "$WORK/$who.err" | head -1 || true
+                if [[ "$r" -eq 0 ]]; then
+                    seconds "$WORK/$who.der"
+                fi
+            } >"$WORK/$who.days"
+        done
+        same "${words[0]} -days '$days'" "$WORK/OPENSSL.days" \
+            "$WORK/BALDSSL.days"
+    done
 done
 
 # -newkey: for each algorithm, OpenSSL verifies the request and reads the

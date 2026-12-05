@@ -14,8 +14,10 @@
 //! implements it):
 //!
 //! 1. the chain reaches a trusted certificate (errors 2, 18, 19, 20);
-//! 2. every critical extension is one OpenSSL handles (34), every issuer
-//!    is a CA (79), and path length constraints hold (25);
+//! 2. no certificate has two extensions of one type (104, in OpenSSL 4.1
+//!    only, [`Profile::DUPLICATE_EXTENSIONS`]), every critical extension is
+//!    one OpenSSL handles (34), every issuer is a CA (79), and path length
+//!    constraints hold (25);
 //! 3. from the top down, each issuer's key usage allows signing
 //!    certificates (32), each signature verifies under its issuer's key
 //!    (7), and each certificate is valid now (9, 10).
@@ -52,7 +54,7 @@ use baldssl_crypto::signature::SignatureAlgorithm;
 use baldssl_pkey::PublicKey;
 
 use crate::{
-    Certificate, CertificateTimes, Profile,
+    Certificate, CertificateTimes, DuplicateExtensions, Profile,
     cert::Extension as ExtensionView,
     extension::{ExtensionValue, KeyUsage},
     name::CanonicalName,
@@ -133,6 +135,8 @@ pub enum VerifyError {
     UnhandledCriticalExtension = 34,
     /// An issuer is not a CA.
     InvalidCa = 79,
+    /// OpenSSL 4.1: a certificate has two extensions of one type.
+    DuplicateExtension = 104,
 }
 
 impl VerifyError {
@@ -184,6 +188,10 @@ impl VerifyError {
                 "unhandled critical extension"
             }
             VerifyError::InvalidCa => "invalid CA certificate",
+            VerifyError::DuplicateExtension => {
+                "Certificate includes more than one instance of a particular \
+                 extension"
+            }
         }
     }
 
@@ -204,7 +212,8 @@ impl VerifyError {
             | VerifyError::ErrorInCertNotBeforeField
             | VerifyError::SelfSignedCertInChain
             | VerifyError::UnableToGetIssuerCertLocally
-            | VerifyError::KeyUsageNoCertSign => false,
+            | VerifyError::KeyUsageNoCertSign
+            | VerifyError::DuplicateExtension => false,
         }
     }
 }
@@ -574,7 +583,7 @@ impl<'c, 'a> TrustStore<'c, 'a> {
         let mut chain = vec![&target];
         let outcome = self
             .build(&mut chain, at, &mut report)
-            .and_then(|()| check(&chain, at, &mut report));
+            .and_then(|()| check::<P>(&chain, at, &mut report));
         if let Err(Halt::Error(error)) = outcome {
             return Err(error);
         }
@@ -640,16 +649,25 @@ impl<'c, 'a> TrustStore<'c, 'a> {
 }
 
 /// The checks of a built chain, recording errors.
-fn check(
+fn check<P>(
     chain: &[&Node<'_, '_>],
     at: VerificationTime,
     report: &mut Report,
-) -> core::result::Result<(), Halt> {
+) -> core::result::Result<(), Halt>
+where
+    P: Profile,
+{
     let top = chain.len().saturating_sub(1);
     // Extensions, from the target up.
     let mut path_length = 0u64;
     for (i, node) in chain.iter().enumerate() {
         let cert = node.cert;
+        match P::DUPLICATE_EXTENSIONS {
+            DuplicateExtensions::Refused if cert.has_duplicate_extensions() => {
+                report.record(VerifyError::DuplicateExtension, i)?;
+            }
+            DuplicateExtensions::Refused | DuplicateExtensions::Unchecked => {}
+        }
         for e in &cert.extensions {
             if e.oid == ID_CE_NAME_CONSTRAINTS {
                 return Err(Error::unsupported("name constraints").into());

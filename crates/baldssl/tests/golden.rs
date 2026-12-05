@@ -29,10 +29,10 @@ fn baldssl(args: &[&str]) -> Output {
 }
 
 /// The golden files of the release line the binary imitates (its feature):
-/// OpenSSL 3.6 prints certificates as 3.5 does.
+/// OpenSSL 3.6 prints certificates as 3.5 does, and 4.0 as 4.1 does.
 const PROFILE: &str = if cfg!(feature = "openssl-3-0") {
     "v30"
-} else if cfg!(feature = "openssl-4") {
+} else if cfg!(any(feature = "openssl-4", feature = "openssl-4-1")) {
     "v4"
 } else {
     "v3"
@@ -45,6 +45,8 @@ const FEATURE: &str = if cfg!(feature = "openssl-3-0") {
     "openssl-3-6"
 } else if cfg!(feature = "openssl-4") {
     "openssl-4"
+} else if cfg!(feature = "openssl-4-1") {
+    "openssl-4-1"
 } else {
     "openssl-3-5"
 };

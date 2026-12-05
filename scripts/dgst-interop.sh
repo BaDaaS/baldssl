@@ -147,10 +147,9 @@ for d in shake128 shake256; do
     for n in 0 -1 x 2147483647x 2147483648 99999999999 " 9" +9; do
         same abc.txt dgst "-$d" -xoflen "$n" abc.txt
     done
-    # 3.0 to 4.0 check -xoflen in any base, then read it with atoi: 0x10
-    # is no length, 010 is 10. 4.1 reads 16 and 8; it shares baldssl's
-    # profile for 4 with 4.0, which baldssl imitates here.
-    if [[ "$OPENSSL_VERSION" != 4.1.* && "$shake_default" == no ]]; then
+    # -xoflen is checked in any base, then read with atoi to 4.0 (0x10 is
+    # no length, 010 is 10) and as checked from 4.1 (16 and 8).
+    if [[ "$shake_default" == no ]]; then
         for n in 0x10 010 0X1F 0007; do
             same abc.txt dgst "-$d" -xoflen "$n" abc.txt
         done
@@ -160,9 +159,9 @@ done
 for d in -sha256 -md5 -sha3-256 ""; do
     same abc.txt dgst $d -xoflen 8 abc.txt
 done
-if [[ "$OPENSSL_VERSION" != 4.1.* ]]; then
-    same abc.txt dgst -sha256 -xoflen 0x10 abc.txt
-fi
+# 0x10 is no length to 4.0, which SHA-256 takes, and 16 from 4.1, which
+# it refuses.
+same abc.txt dgst -sha256 -xoflen 0x10 abc.txt
 # Every name of the default provider's digests (`openssl list
 # -digest-algorithms`), in any case, digests, MACs and signs with its
 # digest, and prints the digest's first name; the names of the digests
@@ -247,6 +246,21 @@ while read -r curve _ _ pkcs8; do
         -signature b.sig abc.txt
 done < <(grep -v '^#' "$ROOT/tests/fixtures/keys/keypairs.txt")
 refuse "key file count" test "$n" -eq 0
+
+# One-shot inputs (Ed25519): over 16 MiB from a file and from standard
+# input, and a named file that is not a regular file, which OpenSSL 4.1
+# maps into memory where the lines before read it.
+if [[ "$OPENSSL_VERSION" != 3.0.* ]]; then
+    unhex "$(grep -v '^#' "$ROOT/tests/fixtures/keys/keypairs.txt" |
+        awk '$1 == "ED25519" {print $4; exit}')" >ed.der
+    "$OPENSSL" pkey -inform DER -in ed.der -out ed.pem
+    head -c 16777217 /dev/zero >big.bin
+    same big.bin dgst -sign ed.pem -hex big.bin
+    same big.bin dgst -sign ed.pem -hex
+    same abc.txt dgst -sign ed.pem -hex /dev/null
+    same abc.txt dgst -sign ed.pem -hex empty.txt
+    same abc.txt dgst -sign ed.pem -hex abc.txt /dev/null abc.txt
+fi
 
 # 3. Malformed signatures and other errors, on a P-256 key.
 unhex "$(grep -v '^#' "$ROOT/tests/fixtures/keys/keypairs.txt" |
