@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from interop import verify
-from interop.cases import Value
+from interop.arguments import Value
 from interop.lines import Line
 
 # Keys: the roots and their intermediates take keys 1 to 14.

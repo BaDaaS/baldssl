@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .arguments import Arg
 from .checks import Check
 from .lines import Line
 from .tools import Pair
@@ -40,26 +41,6 @@ path, or a copy of a file the suite's setup wrote."""
 
 # Where a suite's setup records the values its cases' arguments read.
 VALUES = "values.json"
-
-
-@dataclass(frozen=True)
-class Value:
-    """An argument only the suite's setup can know, such as a date OpenSSL
-    wrote into a certificate it made: `form` formatted with the integer
-    the setup recorded under `name`, plus `offset`. A case is listed under
-    its name, without it; it is resolved when the case runs."""
-
-    name: str
-    offset: int = 0
-    form: str = "{}"
-
-    def render(self, values: Mapping[str, int]) -> str:
-        """The argument, from the values the setup recorded."""
-        return self.form.format(values[self.name] + self.offset)
-
-
-Arg = str | Value
-"""An argument of a case: as given, or a `Value` resolved when it runs."""
 
 
 @dataclass(frozen=True)

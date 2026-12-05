@@ -23,8 +23,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from .cases import VALUES, Named, Shared, Suite, SuiteSetup, Value
+from .arguments import ByLine
+from .cases import VALUES, Named, Shared, Suite, SuiteSetup
 from .checks import Context, Mismatch
+from .lines import Line
 from .observe import Observation, run
 from .tools import Pair
 
@@ -92,28 +94,30 @@ class MissingInputError(Exception):
     """A shared input or value the suite's setup did not write."""
 
 
-def _arguments(named: Named, shared: Path | None) -> list[str]:
-    """The case's arguments, its `Value`s resolved from what the suite's
-    setup recorded."""
-    if not any(isinstance(a, Value) for a in named.case.args):
-        return [a for a in named.case.args if isinstance(a, str)]
-    path = None if shared is None else shared / VALUES
-    values = (
-        json.loads(path.read_text())
-        if path is not None and path.is_file()
-        else {}
-    )
-    out = []
+def _arguments(named: Named, shared: Path | None, line: Line) -> list[str]:
+    """The case's arguments: its `ByLine`s expanded for `line`, its
+    `Value`s resolved from what the suite's setup recorded."""
+    values: dict[str, int] | None = None
+    out: list[str] = []
     for a in named.case.args:
         if isinstance(a, str):
             out.append(a)
-        elif a.name in values:
-            out.append(a.render(values))
+        elif isinstance(a, ByLine):
+            out.extend(a.on(line))
         else:
-            raise MissingInputError(
-                f"value {a.name} was not recorded by the setup of suite "
-                f"{named.suite}"
-            )
+            if values is None:
+                path = None if shared is None else shared / VALUES
+                values = (
+                    json.loads(path.read_text())
+                    if path is not None and path.is_file()
+                    else {}
+                )
+            if a.name not in values:
+                raise MissingInputError(
+                    f"value {a.name} was not recorded by the setup of suite "
+                    f"{named.suite}"
+                )
+            out.append(a.render(values))
     return out
 
 
@@ -153,7 +157,7 @@ def run_case(
     for tool in (pair.openssl, pair.baldssl):
         cwd = directory / tool.name
         try:
-            args = _arguments(named, shared)
+            args = _arguments(named, shared, pair.line)
             _prepare(cwd, named, shared)
         except MissingInputError as e:
             return Result(named, Outcome.FAIL, str(e))
