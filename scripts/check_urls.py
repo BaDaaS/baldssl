@@ -42,6 +42,10 @@ SKIP_HOSTS = ("doc.rust-lang.org",)
 # and time-outs (the AMS answers both ways).
 BLOCKS_SCRIPTS = {
     "https://doi.org/10.1090/": "the AMS blocks scripts (checked by hand)",
+    "https://csrc.nist.gov/": "NIST answers CI runners with 503 at times "
+    "(every page checked by hand)",
+    "https://www.gnu.org/": "unreachable from CI runners at times, with "
+    "'Network is unreachable' (checked by hand)",
 }
 # What such a host answers a script with, rather than the page.
 REFUSALS = {403, 429, 500, 502, 503, 504}
