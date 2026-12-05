@@ -10,13 +10,13 @@ from conftest import (
     fake_pair,
     fake_program,
 )
+from interop.arguments import Value
 from interop.cases import (
     Case,
     Named,
     Shared,
     Suite,
     SuiteSetup,
-    Value,
     collect,
     skip_on,
 )
