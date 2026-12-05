@@ -23,7 +23,11 @@ def test_the_command_line_exit_codes(
     # A baldssl writing a byte OpenSSL does not, on standard error.
     broken = fake_pair(tmp_path / "broken", stderr="x").baldssl.command[0]
     tools = ["--openssl", pair.openssl.command[0]]
-    assert cli.main([*tools, "--baldssl", pair.baldssl.command[0]]) == 0
+    # The fakes behave alike, but are not OpenSSL: only the usage suite,
+    # which compares their outputs, can pass with them.
+    assert (
+        cli.main([*tools, "--baldssl", pair.baldssl.command[0], "usage"]) == 0
+    )
     capsys.readouterr()
     tools += ["--baldssl", broken]
     assert cli.main([*tools, "-k", "x509 -nosuch extra"]) == 1
