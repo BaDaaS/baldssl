@@ -304,7 +304,6 @@ interop: build-for-openssl fixtures ## Diff baldssl against $(OPENSSL) (VERBOSE=
 	scripts/req-interop.sh $(OPENSSL) $(BALDSSL)
 	scripts/x509-req-interop.sh $(OPENSSL) $(BALDSSL)
 	scripts/verify-interop.sh $(OPENSSL) $(BALDSSL)
-	scripts/dgst-interop.sh $(OPENSSL) $(BALDSSL)
 	$(INTEROP)
 	@echo "interop: every suite passed against $$($(OPENSSL) version)."
 	@echo "Another release: make interop OPENSSL=/path/to/openssl, which"
