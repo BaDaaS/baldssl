@@ -67,7 +67,7 @@ def test_os_rng_follows_the_crates_its_tests_build() -> None:
 
 
 def test_an_interop_script_needs_interop_not_the_test_matrix() -> None:
-    for path in ["scripts/verify-interop.sh", "scripts/interop-profile.sh"]:
+    for path in ["scripts/req-interop.sh", "scripts/interop-profile.sh"]:
         groups = on([path])
         assert "interop" in groups
         assert "rust" not in groups

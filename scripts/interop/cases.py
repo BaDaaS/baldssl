@@ -16,6 +16,7 @@ names one as `Shared(<name>)`.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,6 +37,29 @@ class Shared:
 Input = bytes | Path | Shared
 """What a case's input file holds: these bytes, a copy of the file at this
 path, or a copy of a file the suite's setup wrote."""
+
+# Where a suite's setup records the values its cases' arguments read.
+VALUES = "values.json"
+
+
+@dataclass(frozen=True)
+class Value:
+    """An argument only the suite's setup can know, such as a date OpenSSL
+    wrote into a certificate it made: `form` formatted with the integer
+    the setup recorded under `name`, plus `offset`. A case is listed under
+    its name, without it; it is resolved when the case runs."""
+
+    name: str
+    offset: int = 0
+    form: str = "{}"
+
+    def render(self, values: Mapping[str, int]) -> str:
+        """The argument, from the values the setup recorded."""
+        return self.form.format(values[self.name] + self.offset)
+
+
+Arg = str | Value
+"""An argument of a case: as given, or a `Value` resolved when it runs."""
 
 
 @dataclass(frozen=True)
@@ -67,7 +91,7 @@ class Case:
     """
 
     name: str
-    args: tuple[str, ...]
+    args: tuple[Arg, ...]
     checks: tuple[Check, ...]
     stdin: bytes = b""
     files: Mapping[str, Input] = field(default_factory=dict)
@@ -99,6 +123,13 @@ class SuiteSetup:
     pair: Pair
     directory: Path
     timeout_s: float
+
+    def record(self, name: str, value: int) -> None:
+        """Records `value` under `name`, for the cases' `Value` arguments."""
+        path = self.directory / VALUES
+        values = json.loads(path.read_text()) if path.is_file() else {}
+        values[name] = value
+        path.write_text(json.dumps(values))
 
 
 @dataclass(frozen=True)

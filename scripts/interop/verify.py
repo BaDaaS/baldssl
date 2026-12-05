@@ -1,0 +1,782 @@
+"""verify: the same verdict, output and report as OpenSSL for certificate
+chains the OpenSSL under test issues (the suite's setup).
+
+- Valid chains: a root and an intermediate on one key, leaves on every key
+  of `tests/fixtures/keys/keypairs.txt`, for four roots.
+- Failures, on an Ed25519 chain (its signatures are deterministic): a
+  missing intermediate, an untrusted root, dates, a bad signature, an
+  issuer that is no CA or cannot sign certificates, a path too long, an
+  unhandled critical extension, and an extension given twice.
+- `-attime` around the bounds of every certificate of the chain, at the
+  ends of the years 0 to 9999 and past them, in each spelling OpenSSL reads
+  numbers in, and the values it refuses.
+- Files that do not load.
+
+The report compared is standard error up to the line that says
+verification failed, without OpenSSL's error stack, which it prints after
+it or after a file it could not load. Cases where 4.1's x509 refuses a
+certificate it verifies against itself compare x509's exit status and
+output.
+"""
+
+from __future__ import annotations
+
+import base64
+import calendar
+import random
+import re
+import time
+
+from .cases import (
+    Arg,
+    Case,
+    Input,
+    Shared,
+    Skip,
+    Suite,
+    SuiteSetup,
+    Value,
+    skip_on,
+)
+from .checks import (
+    compose,
+    same_exit,
+    same_stderr,
+    same_stdout,
+    through_first,
+    without_error_stack,
+)
+from .lines import Line
+from .observe import run
+from .tools import ROOT, SetupError
+
+KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
+
+# The report: standard error through the line saying verification failed;
+# on OpenSSL's side, without its error stack (removed after).
+FAILED = re.compile(rb"verification failed")
+REPORT_OPENSSL = compose(through_first(FAILED), without_error_stack)
+REPORT_BALDSSL = through_first(FAILED)
+SAME = (
+    same_exit(),
+    same_stdout(),
+    same_stderr(REPORT_OPENSSL, REPORT_BALDSSL),
+)
+
+# The configurations certificates are issued with.
+CONFIGS = {
+    "ca.cnf": b"basicConstraints=critical,CA:TRUE\n"
+    b"keyUsage=keyCertSign,cRLSign\n",
+    "ca0.cnf": b"basicConstraints=critical,CA:TRUE,pathlen:0\n",
+    "leaf.cnf": b"basicConstraints=CA:FALSE\n",
+    "noks.cnf": b"basicConstraints=critical,CA:TRUE\n"
+    b"keyUsage=digitalSignature\n",
+    "crit.cnf": b"basicConstraints=CA:FALSE\n1.2.3.4=critical,DER:0500\n",
+    "dup.cnf": b"1.2.3.4=DER:0500\n1.2.3.5=DER:0500\n",
+}
+# The keys roots are made on: each root's intermediate is on the next key.
+ROOTS = (1, 5, 9, 13)
+# How long the certificates the setup makes are valid.
+DAYS = "30"
+# The OIDs 1.2.3.5 and 1.2.3.4 in DER, to give a certificate two
+# extensions of one type after OpenSSL wrote it with two types.
+OID_1235 = bytes.fromhex("06032a0305")
+OID_1234 = bytes.fromhex("06032a0304")
+# The largest serial `-set_serial` gets, as Bash's $RANDOM gives.
+MAX_SERIAL = 32767
+
+NOT_ON_30 = skip_on(
+    Line.V3_0,
+    reason="OpenSSL 3.0 cannot set notBefore and notAfter of a certificate "
+    "it issues (-not_before, -not_after)",
+)
+# Certificates whose bounds -attime is tried around, in the failures' chain.
+CHAIN = ("root.pem", "mid.pem", "leaf.pem")
+# -attime values around the year bounds, and the largest and smallest
+# 64-bit numbers.
+ATTIMES = (
+    "0",
+    "-1",
+    "-62167219200",
+    "-62167219201",
+    "253402300799",
+    "253402300800",
+    "9223372036854775807",
+    "-9223372036854775808",
+)
+# The leaf's notBefore plus a minute, in each spelling OpenSSL reads.
+SPELLINGS = (("hex", "0x{:x}"), ("octal", "0{:o}"), ("signed", " +{}"))
+MINUTE = 60
+REFUSED_ATTIMES = (
+    "abc",
+    "12x",
+    "",
+    "5 ",
+    "08",
+    "-08",
+    "0x",
+    "0X1g",
+    "99999999999999999999",
+)
+# Around RFC 5280's notAfter of 99991231235959Z, "no well-defined
+# expiration date" (section 4.1.2.5).
+FOREVER_ATTIMES = (
+    "253402300798",
+    "253402300799",
+    "253402300800",
+    "9223372036854775807",
+)
+
+
+def keys() -> list[bytes]:
+    """The PKCS#8 DER of each key of keypairs.txt."""
+    return [
+        bytes.fromhex(line.split()[-1])
+        for line in KEYPAIRS.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+
+
+def ed25519() -> int:
+    """The number (from 1) of the first Ed25519 key."""
+    lines = [
+        line
+        for line in KEYPAIRS.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    return next(
+        i for i, line in enumerate(lines, 1) if line.startswith("ED25519")
+    )
+
+
+def _case(
+    name: str, *args: Arg, files: dict[str, Input], skips: tuple[Skip, ...] = ()
+) -> Case:
+    needed = {n: v for n, v in files.items() if n in args}
+    return Case(name, ("verify", *args), SAME, files=needed, skips=skips)
+
+
+def _shared(*names: str) -> dict[str, Input]:
+    return {n: Shared(n) for n in names}
+
+
+def cases() -> list[Case]:
+    """The valid chains, the failures, -attime, and files that do not
+    load."""
+    if not KEYPAIRS.is_file():
+        # Without the fixtures, no case can be listed; this one names what
+        # is missing, which `make interop` reports before running.
+        return [Case("fixtures", ("verify",), SAME, files={"keys": KEYPAIRS})]
+    count = len(keys())
+    out = []
+    for i in ROOTS:
+        files = _shared(f"root{i}.pem", f"mid{i}.pem", f"both{i}.pem")
+        for j in range(1, count + 1):
+            leaf = f"leaf{i}-{j}.pem"
+            out.append(
+                _case(
+                    f"root {i} leaf {j}",
+                    *(
+                        "-CAfile",
+                        f"root{i}.pem",
+                        "-untrusted",
+                        f"mid{i}.pem",
+                        leaf,
+                    ),
+                    files={**files, **_shared(leaf)},
+                )
+            )
+        out.append(
+            _case(
+                f"root {i}, both trusted",
+                *("-CAfile", f"both{i}.pem", f"leaf{i}-{count}.pem"),
+                files={**files, **_shared(f"leaf{i}-{count}.pem")},
+            )
+        )
+    files = _shared(
+        "root.pem",
+        "mid.pem",
+        "leaf.pem",
+        "future.pem",
+        "old.pem",
+        "oldmid.pem",
+        "under-old.pem",
+        "bad.der",
+        "notca.pem",
+        "under-notca.pem",
+        "noks.pem",
+        "under-noks.pem",
+        "mid0.pem",
+        "mid1.pem",
+        "deep.pem",
+        "crit.pem",
+        "dup-root.pem",
+        "dup-leaf.der",
+        "forever.pem",
+    )
+    files |= {"garbage.txt": b"not a certificate\n", "empty.pem": b""}
+    chain = ("-CAfile", "root.pem", "-untrusted", "mid.pem")
+    out += [
+        _case("valid", *chain, "leaf.pem", files=files),
+        _case(
+            "missing intermediate",
+            "-CAfile",
+            "root.pem",
+            "leaf.pem",
+            files=files,
+        ),
+        _case(
+            "untrusted root",
+            "-untrusted",
+            "mid.pem",
+            "-untrusted",
+            "root.pem",
+            "leaf.pem",
+            files=files,
+        ),
+        _case(
+            "trusted intermediate only",
+            "-CAfile",
+            "mid.pem",
+            "leaf.pem",
+            files=files,
+        ),
+        _case("untrusted self-signed", "root.pem", files=files),
+        _case(
+            "two files",
+            "-CAfile",
+            "root.pem",
+            "root.pem",
+            "mid.pem",
+            files=files,
+        ),
+        _case(
+            "not yet valid",
+            *chain,
+            "future.pem",
+            files=files,
+            skips=(NOT_ON_30,),
+        ),
+        _case("expired", *chain, "old.pem", files=files, skips=(NOT_ON_30,)),
+        _case(
+            "expired intermediate",
+            *(
+                "-CAfile",
+                "root.pem",
+                "-untrusted",
+                "oldmid.pem",
+                "under-old.pem",
+            ),
+            files=files,
+            skips=(NOT_ON_30,),
+        ),
+        _case("bad signature", *chain, "bad.der", files=files),
+        _case(
+            "issuer not a CA",
+            *(
+                "-CAfile",
+                "root.pem",
+                "-untrusted",
+                "notca.pem",
+                "under-notca.pem",
+            ),
+            files=files,
+        ),
+        _case(
+            "issuer without keyCertSign",
+            *(
+                "-CAfile",
+                "root.pem",
+                "-untrusted",
+                "noks.pem",
+                "under-noks.pem",
+            ),
+            files=files,
+        ),
+        _case(
+            "path length exceeded",
+            *(
+                "-CAfile",
+                "root.pem",
+                "-untrusted",
+                "mid0.pem",
+                "-untrusted",
+                "mid1.pem",
+                "deep.pem",
+            ),
+            files=files,
+        ),
+        _case("unhandled critical extension", *chain, "crit.pem", files=files),
+        _case(
+            "duplicate extension, trusted root",
+            *("-CAfile", "dup-root.pem", "dup-root.pem"),
+            files=files,
+        ),
+        _case("duplicate extension, leaf", *chain, "dup-leaf.der", files=files),
+    ]
+    # OpenSSL 4.1's x509 verifies the certificate it writes against itself
+    # (check_cert_might_be_valid in apps/lib/apps.c), and refuses these,
+    # after the printing options, with the error on its output.
+    for f in ("dup-root", "dup-leaf", "leaf"):
+        for args in ("-noout -subject", "-subject -outform DER", "-noout"):
+            out.append(
+                Case(
+                    f"x509 {f} {args}",
+                    (
+                        "x509",
+                        "-in",
+                        f"{f}.der",
+                        "-inform",
+                        "DER",
+                        *args.split(),
+                    ),
+                    (same_exit(), same_stdout()),
+                    files=_shared(f"{f}.der"),
+                )
+            )
+    # -attime around the bounds of every certificate of the chain (OpenSSL 3
+    # counts a certificate expired at its notAfter, OpenSSL 4 includes it).
+    for cert in CHAIN:
+        for bound in ("startdate", "enddate"):
+            for offset in (-1, 0, 1):
+                out.append(
+                    _case(
+                        f"-attime {cert} {bound} {offset:+d}",
+                        "-attime",
+                        Value(f"{cert} {bound}", offset),
+                        *chain,
+                        "leaf.pem",
+                        files=files,
+                    )
+                )
+    for at in ATTIMES:
+        out.append(
+            _case(
+                f"-attime '{at}'",
+                "-attime",
+                at,
+                *chain,
+                "leaf.pem",
+                files=files,
+            )
+        )
+    for spelling, form in SPELLINGS:
+        out.append(
+            _case(
+                f"-attime 'leaf startdate +60, {spelling}'",
+                "-attime",
+                Value("leaf.pem startdate", MINUTE, form),
+                *chain,
+                "leaf.pem",
+                files=files,
+            )
+        )
+    for at in REFUSED_ATTIMES:
+        out.append(
+            _case(
+                f"-attime refuses '{at}'",
+                "-attime",
+                at,
+                "-CAfile",
+                "root.pem",
+                "leaf.pem",
+                files=files,
+            )
+        )
+    out.append(
+        _case(
+            "-attime given twice",
+            *("-attime", "0", "-attime"),
+            Value("leaf.pem startdate", MINUTE),
+            *chain,
+            "leaf.pem",
+            files=files,
+        )
+    )
+    # A notAfter of 99991231235959Z: OpenSSL 4 never expires it.
+    for at in FOREVER_ATTIMES:
+        out.append(
+            _case(
+                f"-attime {at}, no well-defined expiration",
+                *("-attime", at, "-CAfile", "forever.pem", "forever.pem"),
+                files=files,
+                skips=(NOT_ON_30,),
+            )
+        )
+    # Files that do not load: a certificate to verify is reported and the
+    # others verified; intermediates (loaded when their option is read) and
+    # trust anchors (loaded after) end the command.
+    out += [
+        _case(
+            "load: missing target",
+            "-CAfile",
+            "root.pem",
+            "missing.pem",
+            files=files,
+        ),
+        _case(
+            "load: garbage target",
+            "-CAfile",
+            "root.pem",
+            "garbage.txt",
+            files=files,
+        ),
+        _case(
+            "load: empty target",
+            "-CAfile",
+            "root.pem",
+            "empty.pem",
+            files=files,
+        ),
+        _case(
+            "load: one of several",
+            *chain,
+            *("missing.pem", "garbage.txt", "leaf.pem"),
+            files=files,
+        ),
+        _case(
+            "load: missing untrusted",
+            "-CAfile",
+            "root.pem",
+            "-untrusted",
+            "missing.pem",
+            "leaf.pem",
+            files=files,
+        ),
+        _case(
+            "load: garbage untrusted",
+            "-CAfile",
+            "root.pem",
+            "-untrusted",
+            "garbage.txt",
+            "leaf.pem",
+            files=files,
+        ),
+        _case(
+            "load: empty untrusted",
+            "-CAfile",
+            "root.pem",
+            "-untrusted",
+            "empty.pem",
+            "leaf.pem",
+            files=files,
+        ),
+        _case(
+            "load: missing CAfile",
+            "-CAfile",
+            "missing.pem",
+            "leaf.pem",
+            files=files,
+        ),
+        _case(
+            "load: garbage CAfile",
+            "-CAfile",
+            "garbage.txt",
+            "leaf.pem",
+            files=files,
+        ),
+        _case(
+            "load: empty CAfile",
+            "-CAfile",
+            "empty.pem",
+            "leaf.pem",
+            files=files,
+        ),
+        _case(
+            "load: untrusted before CAfile",
+            *(
+                "-CAfile",
+                "missing.pem",
+                "-untrusted",
+                "missing.pem",
+                "leaf.pem",
+            ),
+            files=files,
+        ),
+    ]
+    return out
+
+
+class _Issuer:
+    """Runs the OpenSSL under test in the suite's directory."""
+
+    def __init__(self, s: SuiteSetup) -> None:
+        self.s = s
+        # Serials as the Bash drew them: random, below 2^15.
+        self.serials = random.Random()  # noqa: S311 - a serial, not a secret
+
+    def openssl(self, *args: str) -> bytes:
+        o = run(
+            self.s.pair.openssl,
+            list(args),
+            self.s.directory,
+            b"",
+            self.s.timeout_s,
+        )
+        if o.exit != 0:
+            raise SetupError(
+                f"openssl {' '.join(args)} failed:\n"
+                + o.stderr.decode(errors="replace")
+            )
+        return o.stdout
+
+    def root(self, key: str, subject: str, out: str, *extra: str) -> None:
+        """A self-signed certificate on `key`."""
+        self.openssl(
+            "req",
+            "-x509",
+            "-new",
+            "-key",
+            key,
+            "-keyform",
+            "DER",
+            "-subj",
+            subject,
+            *extra,
+            "-out",
+            out,
+        )
+
+    def issue(
+        self,
+        key: str,
+        subject: str,
+        ca: str,
+        ca_key: str,
+        out: str,
+        *extra: str,
+    ) -> None:
+        """A certificate for `key`, issued by `ca` with `ca_key`."""
+        self.openssl(
+            "req",
+            "-new",
+            "-key",
+            key,
+            "-keyform",
+            "DER",
+            "-subj",
+            subject,
+            "-out",
+            "req.csr",
+        )
+        self.openssl(
+            "x509",
+            "-req",
+            "-in",
+            "req.csr",
+            "-CA",
+            ca,
+            "-CAkey",
+            ca_key,
+            "-CAkeyform",
+            "DER",
+            "-set_serial",
+            str(self.serials.randint(0, MAX_SERIAL)),
+            *extra,
+            "-out",
+            out,
+        )
+
+    def epoch(self, cert: str, bound: str) -> int:
+        """A bound of `cert` (`startdate` or `enddate`), in seconds since
+        1970, as `openssl x509 -noout -startdate` prints it in GMT."""
+        printed = self.openssl("x509", "-in", cert, "-noout", f"-{bound}")
+        value = printed.decode().split("=", 1)[1].split()
+        parsed = time.strptime(" ".join(value[:4]), "%b %d %H:%M:%S %Y")
+        return calendar.timegm(parsed)
+
+
+def setup(s: SuiteSetup) -> None:
+    """Issues every chain the cases verify, with the OpenSSL under test,
+    and records the bounds of the failures' chain for -attime."""
+    o = _Issuer(s)
+    d = s.directory
+    for name, content in CONFIGS.items():
+        (d / name).write_bytes(content)
+    for n, der in enumerate(keys(), 1):
+        (d / f"k{n}.der").write_bytes(der)
+    days = ("-days", DAYS)
+    for i in ROOTS:
+        o.root(f"k{i}.der", f"/CN=Root {i}", f"root{i}.pem", *days)
+        o.issue(
+            f"k{i + 1}.der",
+            f"/CN=Mid {i}",
+            f"root{i}.pem",
+            f"k{i}.der",
+            f"mid{i}.pem",
+            *days,
+            "-extfile",
+            "ca.cnf",
+        )
+        for j in range(1, len(keys()) + 1):
+            o.issue(
+                f"k{j}.der",
+                f"/CN=Leaf {j}",
+                f"mid{i}.pem",
+                f"k{i + 1}.der",
+                f"leaf{i}-{j}.pem",
+                *days,
+                "-extfile",
+                "leaf.cnf",
+            )
+        (d / f"both{i}.pem").write_bytes(
+            (d / f"root{i}.pem").read_bytes() + (d / f"mid{i}.pem").read_bytes()
+        )
+    k = f"k{ed25519()}.der"
+    o.root(k, "/CN=Root", "root.pem", *days)
+    o.issue(k, "/CN=Mid", "root.pem", k, "mid.pem", *days, "-extfile", "ca.cnf")
+    o.issue(
+        k, "/CN=Leaf", "mid.pem", k, "leaf.pem", *days, "-extfile", "leaf.cnf"
+    )
+    if s.pair.line is not Line.V3_0:
+        dates = (
+            "-not_before",
+            "20200101000000Z",
+            "-not_after",
+            "20210101000000Z",
+        )
+        o.issue(
+            k,
+            "/CN=Future",
+            "mid.pem",
+            k,
+            "future.pem",
+            "-extfile",
+            "leaf.cnf",
+            "-not_before",
+            "20400101000000Z",
+            "-not_after",
+            "20410101000000Z",
+        )
+        o.issue(
+            k,
+            "/CN=Old",
+            "mid.pem",
+            k,
+            "old.pem",
+            "-extfile",
+            "leaf.cnf",
+            *dates,
+        )
+        o.issue(
+            k,
+            "/CN=OldMid",
+            "root.pem",
+            k,
+            "oldmid.pem",
+            "-extfile",
+            "ca.cnf",
+            *dates,
+        )
+        o.issue(
+            k,
+            "/CN=Leaf",
+            "oldmid.pem",
+            k,
+            "under-old.pem",
+            *days,
+            "-extfile",
+            "leaf.cnf",
+        )
+        o.root(
+            k,
+            "/CN=Forever",
+            "forever.pem",
+            "-not_before",
+            "20200101000000Z",
+            "-not_after",
+            "99991231235959Z",
+        )
+    o.openssl("x509", "-in", "leaf.pem", "-outform", "DER", "-out", "leaf.der")
+    leaf = bytearray((d / "leaf.der").read_bytes())
+    leaf[-1] ^= 1
+    (d / "bad.der").write_bytes(bytes(leaf))
+    o.issue(
+        k,
+        "/CN=NotCA",
+        "root.pem",
+        k,
+        "notca.pem",
+        *days,
+        "-extfile",
+        "leaf.cnf",
+    )
+    o.issue(
+        k,
+        "/CN=Leaf",
+        "notca.pem",
+        k,
+        "under-notca.pem",
+        *days,
+        "-extfile",
+        "leaf.cnf",
+    )
+    o.issue(
+        k, "/CN=NoKS", "root.pem", k, "noks.pem", *days, "-extfile", "noks.cnf"
+    )
+    o.issue(
+        k,
+        "/CN=Leaf",
+        "noks.pem",
+        k,
+        "under-noks.pem",
+        *days,
+        "-extfile",
+        "leaf.cnf",
+    )
+    o.issue(
+        k, "/CN=Mid0", "root.pem", k, "mid0.pem", *days, "-extfile", "ca0.cnf"
+    )
+    o.issue(
+        k, "/CN=Mid1", "mid0.pem", k, "mid1.pem", *days, "-extfile", "ca.cnf"
+    )
+    o.issue(
+        k, "/CN=Leaf", "mid1.pem", k, "deep.pem", *days, "-extfile", "leaf.cnf"
+    )
+    o.issue(
+        k, "/CN=Crit", "mid.pem", k, "crit.pem", *days, "-extfile", "crit.cnf"
+    )
+    # Two extensions of one type (1.2.3.4), which RFC 5280 section 4.2
+    # forbids: written as 1.2.3.5, then renamed in the DER, which breaks the
+    # signatures OpenSSL does not check on a trust anchor.
+    o.issue(
+        k, "/CN=Dup", "mid.pem", k, "dup-leaf.pem", *days, "-extfile", "dup.cnf"
+    )
+    o.root(
+        k,
+        "/CN=DupRoot",
+        "dup-root-5.der",
+        *days,
+        "-outform",
+        "DER",
+        "-addext",
+        "1.2.3.4=DER:0500",
+        "-addext",
+        "1.2.3.5=DER:0500",
+    )
+    o.openssl(
+        "x509",
+        "-in",
+        "dup-leaf.pem",
+        "-outform",
+        "DER",
+        "-out",
+        "dup-leaf-5.der",
+    )
+    for f in ("dup-root", "dup-leaf"):
+        der = (d / f"{f}-5.der").read_bytes().replace(OID_1235, OID_1234, 1)
+        (d / f"{f}.der").write_bytes(der)
+    # PEM written by hand: OpenSSL 3.0 reads -CAfile as PEM only, and 4.1's
+    # x509 refuses to convert these certificates.
+    body = base64.b64encode((d / "dup-root.der").read_bytes())
+    (d / "dup-root.pem").write_bytes(
+        b"-----BEGIN CERTIFICATE-----\n"
+        + body
+        + b"\n-----END CERTIFICATE-----\n"
+    )
+    for cert in CHAIN:
+        for bound in ("startdate", "enddate"):
+            s.record(f"{cert} {bound}", o.epoch(cert, bound))
+
+
+SUITE = Suite("verify", cases, setup)
