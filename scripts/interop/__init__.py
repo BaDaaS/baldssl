@@ -8,6 +8,8 @@ files they wrote. A suite holds the cases of one command or concern.
 - `lines`: the release lines, and the line of a version.
 - `tools`: the two binaries, checked to belong together.
 - `observe`: running one binary and recording what it did.
+- `arguments`: arguments the setup knows (`Value`) or that differ by
+  release line (`ByLine`).
 - `checks`: the relations two observations must satisfy, and the
   normalizations they compare under.
 - `cases`: cases and suites, as data.
@@ -40,6 +42,12 @@ laws, and `scripts/tests/test_interop_checks.py` tests them).
   argument only the setup can know (a date OpenSSL wrote) is a
   `Value("<name>", offset, form)`, which the setup records with
   `SuiteSetup.record`, resolved when the case runs.
+- Arguments that differ by release line: `ByLine(default, {line: words})`,
+  which expands to the line's words when the case runs, as baldssl's
+  `Profile` holds what the lines share and what each overrides. Checks that
+  run OpenSSL take them too.
+- What one program must do alone (OpenSSL refusing what baldssl must refuse
+  too): `succeeds(side)`, `fails(side)`, `prints(side, pattern)`.
 - A case that does not apply on a release line: `skips=(skip_on(line,
   reason=...),)`. The reason is printed with every skip, by `--list` too.
 - A comparison: `same_stdout`, `same_stderr`, `same_file` and `same_mode`
