@@ -291,6 +291,14 @@ fuzz: ## Fuzz a target: make fuzz FUZZ_TARGET=x509 FUZZ_SECONDS=60
 		corpus/$(FUZZ_TARGET) seeds/$(FUZZ_TARGET) \
 		-- -max_total_time=$(FUZZ_SECONDS)
 
+# The interop harness (scripts/interop): INTEROP_ARGS passes it more
+# options, such as -k TEXT to run the cases whose name contains TEXT, or
+# --keep to keep their directories. `make interop-<suite>` runs one suite
+# (`make interop-usage`); `make interop-list` lists the suites' cases.
+INTEROP_ARGS ?=
+INTEROP = python3 -m scripts.interop --openssl $(OPENSSL) \
+	--baldssl $(BALDSSL) $(if $(filter 1,$(VERBOSE)),-v) $(INTEROP_ARGS)
+
 .PHONY: interop
 interop: build-for-openssl fixtures ## Diff baldssl against $(OPENSSL) (VERBOSE=1: every case)
 	scripts/interop.sh $(OPENSSL) $(BALDSSL)
@@ -299,10 +307,18 @@ interop: build-for-openssl fixtures ## Diff baldssl against $(OPENSSL) (VERBOSE=
 	scripts/pkey-interop.sh $(OPENSSL) $(BALDSSL)
 	scripts/verify-interop.sh $(OPENSSL) $(BALDSSL)
 	scripts/dgst-interop.sh $(OPENSSL) $(BALDSSL)
+	$(INTEROP)
 	@echo "interop: every suite passed against $$($(OPENSSL) version)."
 	@echo "Another release: make interop OPENSSL=/path/to/openssl, which"
 	@echo "builds baldssl for its line (3.0, 3.5, 3.6 or 4). The releases CI"
 	@echo "tests are in .github/workflows/ci.yml."
+
+.PHONY: interop-list
+interop-list: ## List the interop harness's cases and their skips by release line
+	python3 -m scripts.interop --list
+
+interop-%: build-for-openssl fixtures
+	$(INTEROP) $*
 
 .PHONY: golden
 golden: fixtures ## Regenerate golden files from OpenSSL 3.0, 3.5 and 4.1
