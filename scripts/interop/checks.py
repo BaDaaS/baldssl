@@ -184,6 +184,21 @@ def same_success() -> Check:
     return Check("both succeed or both fail", holds)
 
 
+def both_succeed() -> Check:
+    """Both succeed (exit 0): stricter than `same_success`, for cases where
+    agreeing on a failure would hide one."""
+
+    def holds(_: Context, o: Observation, b: Observation) -> Mismatch | None:
+        if o.exit == 0 and b.exit == 0:
+            return None
+        return Mismatch(
+            f"not both succeed: OpenSSL {_exit_text(o)}, "
+            f"baldssl {_exit_text(b)}"
+        )
+
+    return Check("both succeed", holds)
+
+
 def _same(
     name: str,
     part: Callable[[Observation], bytes | None],
