@@ -34,11 +34,13 @@ hold), for what OpenSSL accepts in either of two ways.
 
 from __future__ import annotations
 
+import enum
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .arguments import ByLine, words
 from .observe import Observation, run
 from .tools import Pair
 
@@ -120,6 +122,28 @@ def through_first(pattern: re.Pattern[bytes]) -> Normalization:
     return through
 
 
+def between(start: re.Pattern[bytes], end: re.Pattern[bytes]) -> Normalization:
+    """The normalization keeping each range of lines from one that `start`
+    matches through the next that `end` matches, as `sed -n '/start/,/end/p'`
+    prints. It is idempotent: what it keeps starts with a match of `start`
+    and its ranges end where they ended."""
+
+    def ranges(output: bytes) -> bytes:
+        kept, inside = [], False
+        for line in output.splitlines(keepends=True):
+            if not inside and start.search(line):
+                inside = True
+                kept.append(line)
+                continue
+            if inside:
+                kept.append(line)
+                if end.search(line):
+                    inside = False
+        return b"".join(kept)
+
+    return ranges
+
+
 def without_trailing_newlines(output: bytes) -> bytes:
     """`output` without the newlines at its end, as a shell's command
     substitution reads it."""
@@ -169,6 +193,15 @@ class Context:
 
 
 CheckFn = Callable[[Context, Observation, Observation], Mismatch | None]
+Command = Sequence[str | ByLine]
+"""An OpenSSL command a check runs: words, some of which may differ by
+release line."""
+
+
+def _shown(args: Command) -> str:
+    return " ".join(
+        " ".join(a.default) if isinstance(a, ByLine) else a for a in args
+    )
 
 
 @dataclass(frozen=True)
@@ -301,7 +334,7 @@ def same_mode(name: str) -> Check:
     return Check(f"same mode of {name}", holds)
 
 
-def openssl_accepts(args: Sequence[str]) -> Check:
+def openssl_accepts(args: Command) -> Check:
     """OpenSSL succeeds running `args` in baldssl's directory after the
     case ran: it reads back what baldssl wrote. The arguments name files
     relative to that directory."""
@@ -311,22 +344,28 @@ def openssl_accepts(args: Sequence[str]) -> Check:
         if o.exit == 0:
             return None
         return Mismatch(
-            f"OpenSSL refuses baldssl's output: openssl {' '.join(args)} "
+            f"OpenSSL refuses baldssl's output: openssl {_shown(args)} "
             f"({_exit_text(o)})",
             note=o.stderr,
         )
 
-    return Check(f"OpenSSL accepts: openssl {' '.join(args)}", holds)
+    return Check(f"OpenSSL accepts: openssl {_shown(args)}", holds)
 
 
 def _openssl_in(
-    ctx: Context, side: Observation, args: Sequence[str], stdin: bytes
+    ctx: Context, side: Observation, args: Command, stdin: bytes
 ) -> Observation:
-    return run(ctx.pair.openssl, args, Path(side.cwd), stdin, ctx.timeout_s)
+    return run(
+        ctx.pair.openssl,
+        words(args, ctx.pair.line),
+        Path(side.cwd),
+        stdin,
+        ctx.timeout_s,
+    )
 
 
 def same_seen_by_openssl(
-    args: Sequence[str], normalize: Normalization = unchanged
+    args: Command, normalize: Normalization = unchanged
 ) -> Check:
     """OpenSSL run with `args` in each side's directory, after the case
     ran, succeeds on both and prints the same after `normalize`: what each
@@ -335,7 +374,7 @@ def same_seen_by_openssl(
     kernel of that view, an equivalence relation. It is the comparison for
     output that differs by design, such as a new key, whose structure must
     still be OpenSSL's."""
-    command = " ".join(args)
+    command = _shown(args)
 
     def holds(ctx: Context, o: Observation, b: Observation) -> Mismatch | None:
         views = []
@@ -355,12 +394,12 @@ def same_seen_by_openssl(
     return Check(f"same as seen by openssl {command}", holds)
 
 
-def openssl_prints_stdout_back(args: Sequence[str]) -> Check:
+def openssl_prints_stdout_back(args: Command) -> Check:
     """OpenSSL run with `args` on baldssl's standard output prints it back
     unchanged: baldssl's output is a fixed point of what OpenSSL makes of
     it. `genpkey -text` writes a key then its text, which must be what
     `openssl pkey -text` prints of that key."""
-    command = " ".join(args)
+    command = _shown(args)
 
     def holds(ctx: Context, _: Observation, b: Observation) -> Mismatch | None:
         v = _openssl_in(ctx, b, args, b.stdout)
@@ -380,7 +419,8 @@ def openssl_prints_stdout_back(args: Sequence[str]) -> Check:
 def any_of(*checks: Check) -> Check:
     """Holds when one of `checks` does: the union of their relations. It
     is associative, commutative and idempotent in whether it holds. When
-    none holds, it reports every reason."""
+    none holds, it reports every reason, and the diff of the last
+    comparison among them."""
     if not checks:
         raise ValueError("any_of needs a check")
 
@@ -391,9 +431,127 @@ def any_of(*checks: Check) -> Check:
             if m is None:
                 return None
             mismatches.append(m)
+        # The values of the last comparison, for its diff.
+        compared = [m for m in mismatches if m.openssl is not None]
         return Mismatch(
             "none holds: " + "; ".join(m.what for m in mismatches),
-            note=b"".join(m.note for m in mismatches),
+            compared[-1].openssl if compared else None,
+            compared[-1].baldssl if compared else None,
+            b"".join(m.note for m in mismatches),
         )
 
     return Check(" or ".join(c.name for c in checks), holds)
+
+
+class Side(enum.Enum):
+    """One side of a case: the program that ran there."""
+
+    OPENSSL = "OpenSSL"
+    BALDSSL = "baldssl"
+
+    def of(self, o: Observation, b: Observation) -> Observation:
+        """This side's observation."""
+        return o if self is Side.OPENSSL else b
+
+
+def succeeds(side: Side) -> Check:
+    """`side` exits 0, whatever the other does: for what one program must
+    do, such as OpenSSL refusing what baldssl must refuse too."""
+
+    def holds(_: Context, o: Observation, b: Observation) -> Mismatch | None:
+        seen = side.of(o, b)
+        if seen.exit == 0:
+            return None
+        return Mismatch(
+            f"{side.value} fails ({_exit_text(seen)})", note=seen.stderr
+        )
+
+    return Check(f"{side.value} succeeds", holds)
+
+
+def fails(side: Side) -> Check:
+    """`side` exits with a status other than 0."""
+
+    def holds(_: Context, o: Observation, b: Observation) -> Mismatch | None:
+        seen = side.of(o, b)
+        if seen.exit != 0:
+            return None
+        return Mismatch(f"{side.value} succeeds, where it must fail")
+
+    return Check(f"{side.value} fails", holds)
+
+
+def prints(side: Side, pattern: re.Pattern[bytes]) -> Check:
+    """`side` prints a match of `pattern`, on either stream."""
+
+    def holds(_: Context, o: Observation, b: Observation) -> Mismatch | None:
+        seen = side.of(o, b)
+        if pattern.search(seen.stdout) or pattern.search(seen.stderr):
+            return None
+        return Mismatch(
+            f"{side.value} does not print {pattern.pattern!r}",
+            note=seen.stdout + seen.stderr,
+        )
+
+    return Check(f"{side.value} prints {pattern.pattern!r}", holds)
+
+
+def files_agree(side: Side, first: str, second: str) -> Check:
+    """Two files of `side`'s directory hold the same bytes: what it wrote,
+    and a reference the case gave it (a file OpenSSL wrote in the suite's
+    setup)."""
+
+    def holds(_: Context, o: Observation, b: Observation) -> Mismatch | None:
+        seen = side.of(o, b)
+        a, c = seen.files.get(first), seen.files.get(second)
+        if a is None or c is None:
+            return Mismatch(
+                f"{side.value} has no {first if a is None else second}"
+            )
+        if a.data == c.data:
+            return None
+        return Mismatch(f"{first} differs from {second}", c.data, a.data)
+
+    return Check(f"{side.value}: {first} is {second}", holds)
+
+
+def openssl_views_agree(
+    first: Command, second: Command, side: Side = Side.BALDSSL
+) -> Check:
+    """OpenSSL prints the same running `first` and `second` in `side`'s
+    directory: two views of what it wrote agree, such as the public key of
+    the private key it wrote and the one of its request."""
+    a, b_ = _shown(first), _shown(second)
+
+    def holds(ctx: Context, o: Observation, b: Observation) -> Mismatch | None:
+        seen = side.of(o, b)
+        views = []
+        for args in (first, second):
+            v = _openssl_in(ctx, seen, args, b"")
+            if v.exit != 0:
+                return Mismatch(f"openssl {_shown(args)} fails", note=v.stderr)
+            views.append(v.stdout)
+        if views[0] == views[1]:
+            return None
+        return Mismatch(
+            f"openssl {a} and openssl {b_} differ", views[0], views[1]
+        )
+
+    return Check(f"openssl {a} is openssl {b_}", holds)
+
+
+def same_file_or_none(name: str) -> Check:
+    """Both wrote `name` with the same bytes, or neither wrote it."""
+
+    def holds(_: Context, o: Observation, b: Observation) -> Mismatch | None:
+        left, right = o.files.get(name), b.files.get(name)
+        if left is None and right is None:
+            return None
+        if left is None or right is None:
+            missing = "OpenSSL" if left is None else "baldssl"
+            return Mismatch(f"file {name}: not written by {missing}")
+        if left.data == right.data:
+            return None
+        return Mismatch(f"file {name} differs", left.data, right.data)
+
+    return Check(f"same file {name}, or none", holds)

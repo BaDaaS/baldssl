@@ -27,15 +27,14 @@ import random
 import re
 import time
 
+from .arguments import Arg, Value
 from .cases import (
-    Arg,
     Case,
     Input,
     Shared,
     Skip,
     Suite,
     SuiteSetup,
-    Value,
     skip_on,
 )
 from .checks import (

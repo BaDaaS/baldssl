@@ -1,0 +1,72 @@
+"""The `req` and `x509-req` suites: their cases, names and skips, with the
+key fixtures replaced by sixteen keys so that they run without them."""
+
+from pathlib import Path
+
+import pytest
+from interop import req, x509_req
+from interop.cases import Case
+from interop.lines import Line
+
+CURVES = ("P-256",) * 4 + ("P-384",) * 4 + ("P-521",) * 4 + ("ED25519",) * 4
+
+
+@pytest.fixture
+def keypairs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "keypairs.txt"
+    lines = [f"{c} aa bb 30{n:02x}" for n, c in enumerate(CURVES, 1)]
+    path.write_text("# a comment\n" + "\n".join(lines) + "\n")
+    monkeypatch.setattr(req, "KEYPAIRS", path)
+    monkeypatch.setattr(x509_req, "KEYPAIRS", path)
+    return path
+
+
+def ran(cases: list[Case], line: Line) -> int:
+    return sum(1 for c in cases if c.skip_reason(line) is None)
+
+
+def test_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
+    del keypairs
+    cases = req.cases()
+    assert len({c.name for c in cases}) == len(cases)
+    assert ran(cases, Line.V4_1) == 774
+    assert ran(cases, Line.V3_0) == 685
+
+
+def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
+    del keypairs
+    cases = x509_req.cases()
+    assert len({c.name for c in cases}) == len(cases)
+    assert ran(cases, Line.V4_1) == ran(cases, Line.V3_0) == 240
+
+
+def test_the_cas_are_the_first_key_of_each_curve(keypairs: Path) -> None:
+    del keypairs
+    assert x509_req.authorities() == [
+        ("P-256", 1),
+        ("P-384", 5),
+        ("P-521", 9),
+        ("ED25519", 13),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("printed", "seconds"),
+    [
+        (
+            b"notBefore=Dec  5 10:00:00 2026 GMT\n"
+            b"notAfter=Dec  6 10:00:00 2026 GMT\n",
+            b"86400",
+        ),
+        (
+            b"notBefore=Jan  1 00:00:00 2026 GMT\n"
+            b"notAfter=Jan  1 00:00:01 2026 GMT\n",
+            b"1",
+        ),
+    ],
+)
+def test_validity_is_the_seconds_between_the_bounds(
+    printed: bytes, seconds: bytes
+) -> None:
+    assert req.validity(printed) == seconds
+    assert req.validity(req.validity(printed)) == seconds

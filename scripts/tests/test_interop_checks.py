@@ -10,22 +10,29 @@ from interop.checks import (
     Check,
     Context,
     Normalization,
+    Side,
     any_of,
+    between,
     both_succeed,
     compose,
     drop_lines,
+    fails,
+    files_agree,
     first_lines,
     mask,
     mask_hex_dumps,
     openssl_accepts,
     openssl_prints_stdout_back,
+    prints,
     same_exit,
     same_file,
+    same_file_or_none,
     same_mode,
     same_seen_by_openssl,
     same_stderr,
     same_stdout,
     same_success,
+    succeeds,
     through_first,
     unchanged,
     without_error_stack,
@@ -380,3 +387,46 @@ def test_through_first_keeps_the_lines_through_the_first_match() -> None:
     drop = drop_lines(re.compile(rb".*:error:"))
     assert compose(through, drop)(stderr) == b""
     assert compose(drop, through)(stderr) == b"report\n"
+
+
+def test_any_of_keeps_the_diff_of_its_comparison() -> None:
+    m = any_of(fails(Side.OPENSSL), same_stdout())(
+        CTX, observation(stdout=b"86400"), observation(stdout=b"86401")
+    )
+    assert m is not None
+    assert (m.openssl, m.baldssl) == (b"86400", b"86401")
+
+
+def test_between_keeps_the_ranges_as_sed_does() -> None:
+    keep = between(re.compile(rb"^X509v3"), re.compile(rb"Signature"))
+    text = b"a\nX509v3 extensions:\n  b\nSignature Algorithm\nc\nX509v3 x\nd\n"
+    assert keep(text) == (
+        b"X509v3 extensions:\n  b\nSignature Algorithm\nX509v3 x\nd\n"
+    )
+    for output in [*OUTPUTS, text]:
+        assert keep(keep(output)) == keep(output)
+
+
+def test_one_side_checks() -> None:
+    ok, ko = observation(exit_code=0), observation(exit_code=1, stderr=b"no")
+    assert holds(succeeds(Side.BALDSSL), ko, ok)
+    assert not holds(succeeds(Side.BALDSSL), ok, ko)
+    assert holds(fails(Side.OPENSSL), ko, ok)
+    assert not holds(fails(Side.OPENSSL), ok, ko)
+    said = observation(exit_code=0, stderr=b"verify failure\n")
+    assert holds(prints(Side.OPENSSL, re.compile(rb"verify failure")), said, ok)
+    assert not holds(
+        prints(Side.OPENSSL, re.compile(rb"verify failure")), ok, said
+    )
+
+
+def test_files_agree_and_same_file_or_none() -> None:
+    two = observation(files={"a": File(b"x", 0o644), "b": File(b"x", 0o644)})
+    other = observation(files={"a": File(b"x", 0o644), "b": File(b"y", 0o644)})
+    assert holds(files_agree(Side.BALDSSL, "a", "b"), other, two)
+    assert not holds(files_agree(Side.BALDSSL, "a", "b"), two, other)
+    none = observation()
+    assert holds(same_file_or_none("a"), none, none)
+    assert holds(same_file_or_none("a"), two, two)
+    assert not holds(same_file_or_none("a"), two, none)
+    assert not holds(same_file_or_none("b"), two, other)
