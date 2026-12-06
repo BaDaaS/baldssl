@@ -1,0 +1,687 @@
+"""dgst and its shortcuts (`md5` to `sha3-512`, `shake128`, `shake256`):
+digests, MACs and signatures, as OpenSSL computes and reports them.
+
+1. Every digest on an empty input, `abc` and 100000 bytes, in each output
+   form (-hex, -c, -r, -binary), from files and standard input, with HMAC
+   under keys shorter and longer than the hash block; SHAKE at lengths
+   across its rate; every name of the default provider's digests.
+2. For every key of `tests/fixtures/keys/keypairs.txt` and every digest,
+   signatures both ways: baldssl signs and OpenSSL verifies, and baldssl
+   verifies OpenSSL's signatures, with -verify and -prverify, on the
+   message and on a changed one. ECDSA signatures differ (OpenSSL draws
+   its nonces at random, baldssl follows RFC 6979), so they are checked by
+   verification; Ed25519 signatures are compared byte for byte.
+3. Errors: malformed signatures, keys that do not load, misused options.
+
+Most cases compare the exit status, standard output, and the report on
+standard error: its first two lines without the lines of OpenSSL's error
+stack, compared as a shell's command substitution reads them (`REPORT`).
+The keys in PEM, the signatures cases read, and the inputs only a program
+can make are the suite's shared inputs (`setup`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+
+from .cases import Case, Input, Shared, Skip, Suite, SuiteSetup, skip_on
+from .checks import (
+    compose,
+    drop_lines,
+    first_lines,
+    mask,
+    openssl_accepts,
+    same_exit,
+    same_file,
+    same_stderr,
+    same_stdout,
+    without_trailing_newlines,
+)
+from .lines import Line
+from .observe import run
+from .tools import ROOT, SetupError, Tool
+
+KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
+
+# A line of OpenSSL's error stack, wherever `:error:` falls in it.
+ERROR_ANYWHERE = re.compile(rb".*:error:")
+# How many lines of standard error the report keeps.
+REPORT_LINES = 2
+REPORT = compose(
+    drop_lines(ERROR_ANYWHERE),
+    first_lines(REPORT_LINES),
+    without_trailing_newlines,
+)
+"""The report on standard error: drop the error stack, then keep the first
+two lines, then drop the trailing newlines. The order matters: keeping two
+lines first could keep only error-stack lines."""
+SAME = (same_exit(), same_stdout(), same_stderr(REPORT, REPORT))
+
+# The inputs: an empty file, "abc", 100000 bytes (SHAKE256 output, fixed so
+# that a failure can be rerun), and "abc!" for a changed message.
+INPUTS: dict[str, bytes] = {
+    "empty.txt": b"",
+    "abc.txt": b"abc",
+    "random.bin": hashlib.shake_256(b"baldssl interop dgst").digest(100_000),
+    "other.txt": b"abc!",
+}
+DIGESTS = (
+    "md5",
+    "sha1",
+    "sha224",
+    "sha256",
+    "sha384",
+    "sha512",
+    "sha512-224",
+    "sha512-256",
+    "sha3-224",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512",
+)
+# An HMAC key longer than every digest's block (144 bytes for SHA3-224).
+LONG_KEY = "k" * 200
+# SHAKE output lengths across the rates (168 and 136 bytes) and multiples.
+SHAKE_LENGTHS = (
+    1,
+    16,
+    32,
+    64,
+    135,
+    136,
+    137,
+    167,
+    168,
+    169,
+    272,
+    336,
+    337,
+    1000,
+)
+# -xoflen values that are refused, in every line.
+BAD_LENGTHS = (
+    "0",
+    "-1",
+    "x",
+    "2147483647x",
+    "2147483648",
+    "99999999999",
+    " 9",
+    "+9",
+)
+# -xoflen values in other bases: no length or 10 to 4.0 (atoi), 16 and 8
+# from 4.1 (checked).
+BASED_LENGTHS = ("0x10", "010", "0X1F", "0007")
+# Every name of the default provider's digests, in any case.
+DIGEST_NAMES = (
+    "SHA-256",
+    "sha2-256",
+    "2.16.840.1.101.3.4.2.1",
+    "SSL3-MD5",
+    "1.2.840.113549.2.5",
+    "SHA-1",
+    "ssl3-sha1",
+    "1.3.14.3.2.26",
+    "SHA2-224",
+    "SHA-384",
+    "sha2-512",
+    "SHA-512/224",
+    "sha2-512/256",
+    "2.16.840.1.101.3.4.2.10",
+)
+# The digests a key signs with: every one for ECDSA, and the default ("").
+SIGNING_DIGESTS = (*(f"-{d}" for d in DIGESTS), "")
+# A signature in hexadecimal, as `-hex` prints it after `= `.
+HEX_SIGNATURE = re.compile(rb"= [0-9a-f]+")
+# One more byte than the 16 MiB OpenSSL reads one-shot input to, to 4.0.
+BIG_LENGTH = 16 * 1024 * 1024 + 1
+# Malformed signatures: 10 bytes of junk, and the DER of two SEQUENCEs of
+# INTEGERs, one with r = 0 and one with r = -1, which no signature has.
+JUNK = hashlib.shake_256(b"baldssl interop junk signature").digest(10)
+ZERO_SIG = bytes.fromhex("3006020100020101")
+NEG_SIG = bytes.fromhex("30060201ff020101")
+# How much of a good signature `trunc.sig` keeps.
+TRUNCATED = 20
+
+SHAKE_DEFAULT = skip_on(
+    Line.V3_0,
+    reason="OpenSSL 3.0 gives SHAKE a default length (16 and 32 bytes), "
+    "which 3.4 dropped; baldssl does not imitate 3.0 in new behaviour",
+)
+NO_ED25519 = skip_on(
+    Line.V3_0, reason="OpenSSL 3.0 cannot sign with Ed25519 in dgst"
+)
+ED25519_REFUSED = Skip(
+    frozenset(line for line in Line if line is not Line.V3_0),
+    "from 3.5 dgst signs with Ed25519; this is 3.0's refusal",
+)
+
+
+def keys() -> list[tuple[str, bytes]]:
+    """Each key of keypairs.txt: its curve, and its PKCS#8 DER."""
+    out = []
+    for line in KEYPAIRS.read_text().splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        fields = line.split()
+        out.append((fields[0], bytes.fromhex(fields[-1])))
+    return out
+
+
+def digests_of(curve: str) -> tuple[str, ...]:
+    """The digests a key signs with: Ed25519 takes none."""
+    return ("",) if curve == "ED25519" else SIGNING_DIGESTS
+
+
+def label(digest: str) -> str:
+    return digest or "default"
+
+
+def _name(args: tuple[str, ...], stdin: str) -> str:
+    return f"[{' '.join(args)}] < {stdin}"
+
+
+def _case(
+    args: tuple[str, ...],
+    stdin: str = "abc.txt",
+    files: dict[str, Input] | None = None,
+    skips: tuple[Skip, ...] = (),
+    prefix: str = "",
+) -> Case:
+    """A case compared with `SAME`, its input files the needed ones of
+    `INPUTS` and `files`."""
+    named = {**INPUTS, **(files or {})}
+    needed = {n: v for n, v in named.items() if n in args or n == stdin}
+    return Case(
+        prefix + _name(args, stdin),
+        args,
+        SAME,
+        stdin=INPUTS.get(stdin, b""),
+        files=needed,
+        skips=skips,
+    )
+
+
+def _digest_cases() -> list[Case]:
+    out = []
+    for d in DIGESTS:
+        for f in ("empty.txt", "abc.txt", "random.bin"):
+            out += [
+                _case(("dgst", f"-{d}", f), f),
+                _case(("dgst", f"-{d}", "-c", f), f),
+                _case(("dgst", f"-{d}", "-r", f), f),
+                _case(("dgst", f"-{d}", "-binary", f), f),
+                _case(("dgst", f"-{d}"), f),
+                _case((d, f), f),
+                _case(("dgst", f"-{d}", "-hmac", "secret", f), f),
+                _case(("dgst", f"-{d}", "-hmac", LONG_KEY, "-r", f), f),
+                _case(("dgst", f"-{d}", "-hmac", "secret"), f),
+            ]
+        out.append(
+            _case(("dgst", f"-{d}", "abc.txt", "empty.txt", "random.bin"))
+        )
+    for d in ("shake128", "shake256"):
+        for n in SHAKE_LENGTHS:
+            for f in ("empty.txt", "abc.txt", "random.bin"):
+                out.append(_case(("dgst", f"-{d}", "-xoflen", str(n), f), f))
+        for f in ("empty.txt", "abc.txt", "random.bin"):
+            out += [
+                _case(("dgst", f"-{d}", "-xoflen", "40", "-c", f), f),
+                _case(("dgst", f"-{d}", "-xoflen", "40", "-r", f), f),
+                _case(("dgst", f"-{d}", "-xoflen", "40", "-binary", f), f),
+                _case(("dgst", f"-{d}", "-xoflen", "40"), f),
+                _case((d, "-xoflen", "40", f), f),
+                _case(("dgst", "-xoflen", "40", f"-{d}", f), f),
+                _case(("dgst", f"-{d}", f), f, skips=(SHAKE_DEFAULT,)),
+                _case((d, f), f, skips=(SHAKE_DEFAULT,)),
+            ]
+        out += [
+            _case(
+                (
+                    "dgst",
+                    f"-{d}",
+                    "-xoflen",
+                    "9",
+                    "abc.txt",
+                    "empty.txt",
+                    "random.bin",
+                )
+            ),
+            _case(("dgst", f"-{d}", "-xoflen", "9", "abc.txt", "missing.txt")),
+            _case(
+                ("dgst", f"-{d}", "abc.txt", "missing.txt"),
+                skips=(SHAKE_DEFAULT,),
+            ),
+        ]
+        out += [
+            _case(("dgst", f"-{d}", "-xoflen", n, "abc.txt"))
+            for n in BAD_LENGTHS
+        ]
+        out += [
+            _case(
+                ("dgst", f"-{d}", "-xoflen", n, "abc.txt"),
+                skips=(SHAKE_DEFAULT,),
+            )
+            for n in BASED_LENGTHS
+        ]
+        out.append(
+            _case(
+                ("dgst", f"-{d}", "-xoflen", "8", "-hmac", "secret", "abc.txt")
+            )
+        )
+    for named in ("-sha256", "-md5", "-sha3-256", None):
+        xof = ("-xoflen", "8", "abc.txt")
+        out.append(
+            _case(("dgst", *xof) if named is None else ("dgst", named, *xof))
+        )
+    # 0x10 is no length to 4.0, which SHA-256 takes, and 16 from 4.1, which
+    # it refuses.
+    out.append(_case(("dgst", "-sha256", "-xoflen", "0x10", "abc.txt")))
+    for d in DIGEST_NAMES:
+        out.append(_case(("dgst", f"-{d}", "abc.txt")))
+        out.append(_case(("dgst", f"-{d}", "-hmac", "secret", "abc.txt")))
+    out += [
+        # SHAKE by its other names, with a length: OpenSSL 3.0 gives it a
+        # default.
+        _case(("dgst", "-SHAKE-128", "-xoflen", "8", "abc.txt")),
+        _case(("dgst", "-2.16.840.1.101.3.4.2.12", "-xoflen", "8", "abc.txt")),
+        _case(("dgst", "-SHAKE-256", "-xoflen", "20", "abc.txt")),
+        _case(("shake128", "-xoflen", "4", "abc.txt")),
+        _case(("dgst", "abc.txt")),
+        _case(("dgst", "-hmac", "secret", "abc.txt")),
+    ]
+    # The key is the argument's bytes, not text: a byte that is not UTF-8
+    # (here 0xff, passed as a surrogate escape) is kept as it is.
+    raw = ("dgst", "-hmac", "k\udcffe", "abc.txt")
+    case = _case(raw)
+    out.append(
+        Case(
+            "[dgst -hmac k\\377e abc.txt] < abc.txt",
+            raw,
+            SAME,
+            stdin=b"abc",
+            files=case.files,
+        )
+    )
+    out += [
+        _case(("dgst", "abc.txt", "missing.txt", "abc.txt")),
+        _case(("dgst", "abc.txt", "-sha1")),
+        _case(("dgst", "--", "abc.txt")),
+        _case(("dgst", "-sha256", "-out", "out.txt", "abc.txt")),
+        Case(
+            "dgst -out",
+            ("dgst", "-sha256", "-out", "out.txt", "abc.txt"),
+            (same_exit(), same_file("out.txt")),
+            files={"abc.txt": INPUTS["abc.txt"]},
+        ),
+    ]
+    return out
+
+
+def _key_files(n: int, digest: str) -> dict[str, Input]:
+    return {
+        "key.pem": Shared(f"keys/{n}/key.pem"),
+        "pub.pem": Shared(f"keys/{n}/pub.pem"),
+        "key.der": Shared(f"keys/{n}/key.der"),
+        "o.sig": Shared(f"keys/{n}/{label(digest)}/o.sig"),
+        "b.sig": Shared(f"keys/{n}/{label(digest)}/b.sig"),
+    }
+
+
+def _signature_cases() -> list[Case]:
+    out = []
+    args: tuple[str, ...]
+    for n, (curve, _) in enumerate(keys(), 1):
+        ed = curve == "ED25519"
+        prefix = f"key {n} {curve}: "
+        skips = (NO_ED25519,) if ed else ()
+        for d in digests_of(curve):
+            dd = (d,) if d else ()
+            files = _key_files(n, d)
+            what = f"key {n} {curve} {label(d)}"
+            if ed:
+                # OpenSSL 3.0 refuses to sign with Ed25519 in dgst.
+                for args in (
+                    ("dgst", "-sign", "key.pem", "abc.txt"),
+                    (
+                        "dgst",
+                        "-verify",
+                        "pub.pem",
+                        "-signature",
+                        "key.der",
+                        "abc.txt",
+                    ),
+                ):
+                    out.append(
+                        _case(
+                            args,
+                            files=files,
+                            skips=(ED25519_REFUSED,),
+                            prefix=prefix,
+                        )
+                    )
+            out.append(
+                Case(
+                    f"{what}: OpenSSL verifies baldssl's signature",
+                    (
+                        "dgst",
+                        *dd,
+                        "-sign",
+                        "key.pem",
+                        "-out",
+                        "sig.bin",
+                        "abc.txt",
+                    ),
+                    (
+                        same_exit(),
+                        openssl_accepts(
+                            [
+                                "dgst",
+                                *dd,
+                                "-verify",
+                                "pub.pem",
+                                "-signature",
+                                "sig.bin",
+                                "abc.txt",
+                            ]
+                        ),
+                    ),
+                    files={**files, "abc.txt": INPUTS["abc.txt"]},
+                    skips=skips,
+                )
+            )
+            for args in (
+                (
+                    "dgst",
+                    *dd,
+                    "-verify",
+                    "pub.pem",
+                    "-signature",
+                    "o.sig",
+                    "abc.txt",
+                ),
+                (
+                    "dgst",
+                    *dd,
+                    "-prverify",
+                    "key.pem",
+                    "-signature",
+                    "o.sig",
+                    "abc.txt",
+                ),
+                (
+                    "dgst",
+                    *dd,
+                    "-verify",
+                    "pub.pem",
+                    "-signature",
+                    "o.sig",
+                    "other.txt",
+                ),
+                (
+                    "dgst",
+                    *dd,
+                    "-verify",
+                    "pub.pem",
+                    "-signature",
+                    "b.sig",
+                    "other.txt",
+                ),
+            ):
+                out.append(_case(args, files=files, skips=skips, prefix=prefix))
+            if ed:
+                out.append(
+                    Case(
+                        f"{what}: the signature is OpenSSL's",
+                        (
+                            "dgst",
+                            "-sign",
+                            "key.pem",
+                            "-out",
+                            "sig.bin",
+                            "abc.txt",
+                        ),
+                        (same_exit(), same_file("sig.bin")),
+                        files={**files, "abc.txt": INPUTS["abc.txt"]},
+                        skips=skips,
+                    )
+                )
+                for args, stdin in (
+                    (
+                        ("dgst", "-sign", "key.pem", "-hex", "abc.txt"),
+                        "abc.txt",
+                    ),
+                    (("dgst", "-sign", "key.pem", "-hex", "-c"), "abc.txt"),
+                    (
+                        ("dgst", "-sign", "key.pem", "-sha256", "abc.txt"),
+                        "abc.txt",
+                    ),
+                ):
+                    out.append(_case(args, stdin, files, skips, prefix))
+            else:
+                # ECDSA signatures differ: the label must be OpenSSL's.
+                masked = mask(HEX_SIGNATURE, b"= <signature>")
+                out.append(
+                    Case(
+                        f"{what}: -hex label",
+                        ("dgst", *dd, "-sign", "key.pem", "-hex", "abc.txt"),
+                        (same_exit(), same_stdout(masked, masked)),
+                        files={**files, "abc.txt": INPUTS["abc.txt"]},
+                    )
+                )
+        # After the digests: misused options, with this key's files and the
+        # last signature baldssl made (the previous key's where it made
+        # none, as OpenSSL 3.0 refuses Ed25519).
+        files = {**_key_files(n, ""), "b.sig": Shared(f"keys/{n}/last-b.sig")}
+        for args in (
+            ("dgst", "-sign", "key.pem", "-verify", "pub.pem", "abc.txt"),
+            ("dgst", "-sign", "key.pem", "abc.txt", "abc.txt"),
+            ("dgst", "-verify", "key.pem", "-signature", "b.sig", "abc.txt"),
+            ("dgst", "-sign", "key.pem", "-signature", "b.sig", "abc.txt"),
+            ("dgst", "-sign", "pub.pem", "abc.txt"),
+            (
+                "dgst",
+                "-keyform",
+                "DER",
+                "-sign",
+                "key.der",
+                "-verify",
+                "pub.pem",
+                "-signature",
+                "b.sig",
+                "abc.txt",
+            ),
+        ):
+            out.append(_case(args, files=files, prefix=prefix))
+    return out
+
+
+def _one_shot_cases() -> list[Case]:
+    """Ed25519 signs its input in one piece: over 16 MiB from a file and
+    from standard input, and a named file that is not a regular file, which
+    OpenSSL 4.1 maps into memory where the lines before read it."""
+    files: dict[str, Input] = {
+        "ed.pem": Shared("ed.pem"),
+        "big.bin": Shared("big.bin"),
+    }
+    big = bytes(BIG_LENGTH)
+    out = [
+        Case(
+            _name(("dgst", "-sign", "ed.pem", "-hex", "big.bin"), "big.bin"),
+            ("dgst", "-sign", "ed.pem", "-hex", "big.bin"),
+            SAME,
+            stdin=big,
+            files=files,
+            skips=(NO_ED25519,),
+        ),
+        Case(
+            _name(("dgst", "-sign", "ed.pem", "-hex"), "big.bin"),
+            ("dgst", "-sign", "ed.pem", "-hex"),
+            SAME,
+            stdin=big,
+            files={"ed.pem": Shared("ed.pem")},
+            skips=(NO_ED25519,),
+        ),
+    ]
+    for args in (
+        ("dgst", "-sign", "ed.pem", "-hex", "/dev/null"),
+        ("dgst", "-sign", "ed.pem", "-hex", "empty.txt"),
+        ("dgst", "-sign", "ed.pem", "-hex", "abc.txt", "/dev/null", "abc.txt"),
+    ):
+        out.append(
+            _case(args, files={"ed.pem": Shared("ed.pem")}, skips=(NO_ED25519,))
+        )
+    return out
+
+
+def _error_cases() -> list[Case]:
+    files: dict[str, Input] = {
+        "ec.pem": Shared("ec.pem"),
+        "ecpub.pem": Shared("ecpub.pem"),
+        "good.sig": Shared("good.sig"),
+        "junk.sig": JUNK,
+        "trunc.sig": Shared("trunc.sig"),
+        "trail.sig": Shared("trail.sig"),
+        "ber.sig": Shared("ber.sig"),
+        "zero.sig": ZERO_SIG,
+        "neg.sig": NEG_SIG,
+        "empty.sig": b"",
+    }
+    out = [
+        _case(
+            (
+                "dgst",
+                "-verify",
+                "ecpub.pem",
+                "-signature",
+                f"{s}.sig",
+                "abc.txt",
+            ),
+            files=files,
+        )
+        for s in (
+            "junk",
+            "trunc",
+            "trail",
+            "ber",
+            "zero",
+            "neg",
+            "empty",
+            "missing",
+        )
+    ]
+    for args in (
+        ("dgst", "-verify", "ecpub.pem", "abc.txt"),
+        ("dgst", "-verify", "abc.txt", "-signature", "good.sig", "abc.txt"),
+        ("dgst", "-verify", "missing.pem", "-signature", "good.sig", "abc.txt"),
+        ("dgst", "-sign", "abc.txt", "abc.txt"),
+        ("dgst", "-sign", "missing.pem", "abc.txt"),
+        ("dgst", "-keyform", "XYZ", "-sign", "ec.pem", "abc.txt"),
+        ("dgst", "-hmac", "k", "-sign", "ec.pem", "abc.txt"),
+        ("dgst", "-hmac", "k", "-signature", "good.sig", "abc.txt"),
+        ("dgst", "-hmac", "k", "-signature", "missing.sig", "abc.txt"),
+        ("dgst", "-sha256", "-xoflen", "3", "abc.txt"),
+        ("sha256", "-sign", "ec.pem", "abc.txt", "abc.txt"),
+    ):
+        out.append(_case(args, files=files))
+    return out
+
+
+def cases() -> list[Case]:
+    """Digests and MACs, signatures with every key, one-shot inputs, and
+    errors."""
+    if not KEYPAIRS.is_file():
+        # Without the fixtures, no case can be listed; this one names what
+        # is missing, which `make interop` reports before running.
+        return [Case("fixtures", ("dgst",), SAME, files={"keys": KEYPAIRS})]
+    return [
+        *_digest_cases(),
+        *_signature_cases(),
+        *_one_shot_cases(),
+        *_error_cases(),
+    ]
+
+
+def _run(s: SuiteSetup, tool: Tool, *args: str) -> bytes:
+    o = run(tool, list(args), s.directory, b"", s.timeout_s)
+    if o.exit != 0:
+        raise SetupError(
+            f"{tool.name} {' '.join(args)} failed:\n"
+            + o.stderr.decode(errors="replace")
+        )
+    return o.stdout
+
+
+def setup(s: SuiteSetup) -> None:
+    """The keys in PEM with their public keys, and the signatures the cases
+    read: OpenSSL's and baldssl's of `abc` with every digest, a good P-256
+    signature and the malformed ones made from it, and 16 MiB and a byte."""
+    openssl, baldssl = s.pair.openssl, s.pair.baldssl
+    (s.directory / "abc.txt").write_bytes(INPUTS["abc.txt"])
+    no_ed25519 = s.pair.line is Line.V3_0
+    last = b""
+    for n, (curve, der) in enumerate(keys(), 1):
+        d = s.directory / "keys" / str(n)
+        d.mkdir(parents=True)
+        k = f"keys/{n}"
+        (d / "key.der").write_bytes(der)
+        _run(
+            s,
+            openssl,
+            "pkey",
+            "-inform",
+            "DER",
+            "-in",
+            f"{k}/key.der",
+            "-out",
+            f"{k}/key.pem",
+        )
+        _run(
+            s,
+            openssl,
+            "pkey",
+            "-in",
+            f"{k}/key.pem",
+            "-pubout",
+            "-out",
+            f"{k}/pub.pem",
+        )
+        for digest in digests_of(curve):
+            (d / label(digest)).mkdir()
+            if curve == "ED25519" and no_ed25519:
+                continue
+            dd = (digest,) if digest else ()
+            sig = f"{k}/{label(digest)}"
+            for who, tool in (("b", baldssl), ("o", openssl)):
+                _run(
+                    s,
+                    tool,
+                    "dgst",
+                    *dd,
+                    "-sign",
+                    f"{k}/key.pem",
+                    "-out",
+                    f"{sig}/{who}.sig",
+                    "abc.txt",
+                )
+            last = (s.directory / sig / "b.sig").read_bytes()
+        (d / "last-b.sig").write_bytes(last)
+    ed = next(n for n, (c, _) in enumerate(keys(), 1) if c == "ED25519")
+    ec = next(n for n, (c, _) in enumerate(keys(), 1) if c == "P-256")
+    for name, source in (
+        ("ed.pem", f"keys/{ed}/key.pem"),
+        ("ec.pem", f"keys/{ec}/key.pem"),
+        ("ecpub.pem", f"keys/{ec}/pub.pem"),
+    ):
+        (s.directory / name).write_bytes((s.directory / source).read_bytes())
+    (s.directory / "big.bin").write_bytes(bytes(BIG_LENGTH))
+    _run(s, openssl, "dgst", "-sign", "ec.pem", "-out", "good.sig", "abc.txt")
+    good = (s.directory / "good.sig").read_bytes()
+    (s.directory / "trunc.sig").write_bytes(good[:TRUNCATED])
+    (s.directory / "trail.sig").write_bytes(good + b"\0")
+    # The SEQUENCE's length in BER's long form, which DER forbids.
+    (s.directory / "ber.sig").write_bytes(b"\x30\x81" + good[1:])
+
+
+SUITE = Suite("dgst", cases, setup)

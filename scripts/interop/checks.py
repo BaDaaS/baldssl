@@ -91,6 +91,24 @@ def mask(pattern: re.Pattern[bytes], token: bytes) -> Normalization:
     return masked
 
 
+def first_lines(n: int) -> Normalization:
+    """The normalization keeping the first `n` lines, with their line
+    endings. It is idempotent, but it is not a line filter: it does not
+    commute with `drop_lines`, so where both apply, their order is part of
+    the comparison."""
+
+    def first(output: bytes) -> bytes:
+        return b"".join(output.splitlines(keepends=True)[:n])
+
+    return first
+
+
+def without_trailing_newlines(output: bytes) -> bytes:
+    """`output` without the newlines at its end, as a shell's command
+    substitution reads it."""
+    return output.rstrip(b"\n")
+
+
 # The bytes `openssl asn1parse` prints of a primitive value it does not
 # decode, as hexadecimal (`[HEX DUMP]:` then the digits; crypto/asn1/
 # asn1_parse.c): in a key, its random values.
