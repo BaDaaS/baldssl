@@ -1,18 +1,26 @@
-"""Showing results: as text for people, or as TAP for programs.
+"""Showing results: as text for people, as TAP for programs, or as text
+with GitHub Actions annotations for CI.
 
 A `Reporter` is told the cases about to run, each result in the order of
-the cases, and the end, and writes to a stream. `Text` prints failures (and
-with `verbose` every case) and counts per suite. `Tap` writes a Test
-Anything Protocol document (TAP 14,
-https://testanything.org/tap-version-14-specification.html): one test point
-per case, a skip as a `# SKIP` directive with its reason, and a failure's
-what differs as the `message` of a YAML block, and the rest of its report
-(the diff, the command lines) as comment lines, as Perl's Test::More writes
-its diagnostics: the YAML subset TAP consumers read differs (Perl's `prove`
-reads no block scalar, and reads a list item holding `: ` as a mapping), and
-every consumer reads comments. The document declares
-version 13: it uses nothing version 14 added, version 14 consumers read
-version 13 documents, and some version 13 consumers (`prove`) refuse 14.
+the cases, and the end, and writes to a stream.
+
+- `Text` prints failures (and with `verbose` every case) and counts per
+  suite.
+- `Tap` writes a Test Anything Protocol document (TAP 14,
+  https://testanything.org/tap-version-14-specification.html): one test
+  point per case, a skip as a `# SKIP` directive with its reason, and for a
+  failure, what differs as the `message` of a YAML block and the rest of its
+  report (the diff, the command lines) as comment lines, as Perl's
+  Test::More writes its diagnostics. The YAML subset TAP consumers read
+  differs (Perl's `prove` reads no block scalar, and reads a list item
+  holding `: ` as a mapping), and every consumer reads comments. The
+  document declares version 13: it uses nothing version 14 added, version
+  14 consumers read version 13 documents, and some version 13 consumers
+  (`prove`) refuse 14.
+- `Github` is `Text` plus, for each failure, an `::error` workflow command,
+  which GitHub Actions shows as an annotation on the run and the pull
+  request
+  (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands).
 """
 
 from __future__ import annotations
@@ -125,3 +133,44 @@ class Tap:
         for line in counts(results):
             print(f"# {line}", file=self.out)
         self.out.flush()
+
+
+def escape_data(text: str) -> str:
+    """`text` as the message of a workflow command: `%`, carriage return and
+    line feed escaped, as `escapeData` in actions/toolkit does
+    (packages/core/src/command.ts)."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text: str) -> str:
+    """`text` as a property of a workflow command (its `title`): as a
+    message, and `:` and `,` too, as `escapeProperty` does."""
+    return escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+@dataclass
+class Github:
+    """For CI: the text report, and for each failure an `::error` command
+    titled with the case, whose message is its report."""
+
+    out: TextIO
+    verbose: bool = False
+
+    def __post_init__(self) -> None:
+        self.text = Text(self.out, self.verbose)
+
+    def start(self, pair: Pair, cases: int) -> None:
+        self.text.start(pair, cases)
+
+    def result(self, number: int, result: Result) -> None:
+        self.text.result(number, result)
+        if result.outcome is Outcome.FAIL:
+            title = escape_property(f"interop {result.named.id}")
+            print(
+                f"::error title={title}::{escape_data(result.detail)}",
+                file=self.out,
+            )
+            self.out.flush()
+
+    def end(self, pair: Pair, results: Sequence[Result]) -> None:
+        self.text.end(pair, results)
