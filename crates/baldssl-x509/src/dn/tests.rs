@@ -1,7 +1,7 @@
 //! Names from `-subj`, against what OpenSSL makes of the same arguments.
 //!
 //! Known answers: `req/subj-names.txt` of the fixtures
-//! (`scripts/gen-subj-names.py`): for a corpus of `-subj` arguments, with
+//! (`scripts/gen/subj_names.py`): for a corpus of `-subj` arguments, with
 //! and without `-utf8`, the subject Name OpenSSL wrote, or that it failed,
 //! and how many attributes it skipped with a warning. OpenSSL 3.5 and 4.1
 //! give the same answers.

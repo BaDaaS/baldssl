@@ -22,7 +22,7 @@ from interop.tools import Pair, Tool, probe  # noqa: E402 - needs the path above
 def load(name: str) -> ModuleType:
     """The script `scripts/<name>.py` as a module."""
     spec = importlib.util.spec_from_file_location(
-        name.replace("-", "_"), SCRIPTS / f"{name}.py"
+        name.replace("/", "_"), SCRIPTS / f"{name}.py"
     )
     if spec is None or spec.loader is None:
         raise ImportError(name)

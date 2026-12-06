@@ -84,16 +84,17 @@ class Pair:
 
 
 def found_on_this_machine() -> str:
-    """The OpenSSL binaries `scripts/find-openssl.sh` lists, for a message."""
+    """The OpenSSL binaries `scripts/setup/find-openssl.sh` lists, for a
+    message."""
     try:
         done = subprocess.run(  # noqa: S603 - a script of this repository
-            [str(ROOT / "scripts" / "find-openssl.sh")],
+            [str(ROOT / "scripts" / "setup" / "find-openssl.sh")],
             capture_output=True,
             timeout=VERSION_TIMEOUT_S,
             check=False,
         )
     except OSError:
-        return "  (scripts/find-openssl.sh could not run)\n"
+        return "  (scripts/setup/find-openssl.sh could not run)\n"
     return done.stdout.decode(errors="replace")
 
 

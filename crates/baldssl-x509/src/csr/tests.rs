@@ -1,7 +1,7 @@
 //! Certificate requests against the ones OpenSSL writes.
 //!
 //! Known answers: `req/requests.txt` of the fixtures
-//! (`scripts/gen-requests.py`): the request `openssl req -new` writes for
+//! (`scripts/gen/requests.py`): the request `openssl req -new` writes for
 //! every fixture key and three subjects. Ed25519 signing is deterministic,
 //! so baldssl's Ed25519 requests are OpenSSL's byte for byte; ECDSA nonces
 //! are random in OpenSSL, so an ECDSA request matches everywhere but in the

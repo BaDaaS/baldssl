@@ -1,7 +1,7 @@
 //! Issued certificates against the ones OpenSSL writes.
 //!
 //! Known answers: `req/certificates.txt` of the fixtures
-//! (`scripts/gen-certificates.py`): the self-signed certificate `openssl
+//! (`scripts/gen/certificates.py`): the self-signed certificate `openssl
 //! req -x509` writes for every fixture key, three subjects and three
 //! (serial, validity) cases. Ed25519 signing is deterministic, so baldssl's
 //! Ed25519 certificates are OpenSSL's byte for byte; ECDSA nonces are
@@ -174,7 +174,7 @@ fn authority_key_identifier_by_release() {
 
 /// baldssl's certificate for a request against the one `openssl x509 -req`
 /// of each release line issues: `x509-req/issued-<line>.txt` of the
-/// fixtures (`scripts/gen-issued.py`), one CA per curve and every fixture
+/// fixtures (`scripts/gen/issued.py`), one CA per curve and every fixture
 /// key as the subject, the CA's own key included.
 #[test]
 fn issued_matches_openssl() {

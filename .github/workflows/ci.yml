@@ -18,7 +18,7 @@ env:
   SCCACHE_GHA_ENABLED: 'true'
 
 jobs:
-  # The groups of jobs this change needs (scripts/ci-changes.py). A pull
+  # The groups of jobs this change needs (scripts/ci/changes.py). A pull
   # request runs the jobs whose files it changes, compared with its base (the
   # first parent of the merge commit CI checks out); a push to main runs
   # every job.

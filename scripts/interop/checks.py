@@ -31,7 +31,7 @@ hold), for what OpenSSL accepts in either of two ways.
 
 Each normalization and each check is a class: its constructor takes what
 configures it, and an instance is called on what it applies to.
-`scripts/tests/test_interop_checks.py` tests the laws.
+`scripts/tests/interop/test_checks.py` tests the laws.
 """
 
 from __future__ import annotations

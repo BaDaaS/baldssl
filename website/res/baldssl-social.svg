@@ -3,7 +3,7 @@
   <!-- The preview image of a shared link (Open Graph, 1200 by 630): the
        light lockup on the site's light background, the background
        colour of src/app.css. Rendered to public/social.png by
-       scripts/gen-website-icons.sh. -->
+       scripts/website/icons.sh. -->
   <rect width="1200" height="630" fill="#FAFAF9"/>
   <image x="150" y="177" width="900" height="276" href="baldssl-lockup-light.svg" xlink:href="baldssl-lockup-light.svg"/>
   <rect y="606" width="1200" height="24" fill="#C2410C"/>

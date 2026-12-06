@@ -45,7 +45,7 @@ fn secret(alg: Algorithm, printed: &str) -> Vec<u8> {
 }
 
 /// Same public key and byte-identical PKCS#8 for the sixteen keys OpenSSL
-/// generated (`scripts/gen-ec-vectors.sh`).
+/// generated (`scripts/gen/ec-vectors.sh`).
 #[test]
 fn pkcs8_matches_openssl() {
     let mut seen = 0;

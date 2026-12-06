@@ -1,5 +1,5 @@
 {
-  "comment": "The platforms baldssl is tested on, and the versions of each. One source for two readers: CI builds the os-rng job matrices from it (scripts/platform-matrix.py), and the website renders its Platforms table from it (vite.config.js). To test a new version, add it here. `expect: link-fail` marks a version below the minimum, where linking must fail: it pins the documented minimum. Every distribution codename comes with its version number.",
+  "comment": "The platforms baldssl is tested on, and the versions of each. One source for two readers: CI builds the os-rng job matrices from it (scripts/ci/platform_matrix.py), and the website renders its Platforms table from it (vite.config.js). To test a new version, add it here. `expect: link-fail` marks a version below the minimum, where linking must fail: it pins the documented minimum. Every distribution codename comes with its version number.",
   "platforms": [
     {
       "id": "glibc",
