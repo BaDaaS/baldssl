@@ -1,6 +1,7 @@
 """Cases, the runner and the command line of the harness, against fake
 binaries whose output each test chooses."""
 
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -15,15 +16,17 @@ from interop.cases import (
     Case,
     Named,
     Shared,
+    Skip,
     Suite,
     SuiteSetup,
     collect,
+    skip_for,
     skip_on,
 )
 from interop.checks import SameExit, SameFile, SameMode, SameStdout
 from interop.lines import Line
-from interop.runner import Outcome, Result, run_all, run_case
-from interop.tools import Pair, SetupError, Tool, probe
+from interop.runner import Outcome, Result, printable, run_all, run_case
+from interop.tools import Pair, Platform, SetupError, Tool, probe
 
 
 def named(case: Case) -> Named:
@@ -115,6 +118,69 @@ def test_a_skipped_line_does_not_run(pair: Pair, tmp_path: Path) -> None:
     result = run_case(pair, named(case), tmp_path / "run", 10)
     assert (result.outcome, result.detail) == (Outcome.SKIP, "the reason")
     assert not (tmp_path / "run").exists()
+
+
+def test_a_platform_skip_applies_on_every_line_of_its_platform(
+    pair: Pair, tmp_path: Path
+) -> None:
+    case = Case(
+        "wasi only",
+        ("x509",),
+        CHECKS,
+        skips=(skip_for(Platform.WASI, reason="the runtime"),),
+    )
+    wasi = dataclasses.replace(pair, platform=Platform.WASI)
+    result = run_case(wasi, named(case), tmp_path / "wasi", 10)
+    assert (result.outcome, result.detail) == (Outcome.SKIP, "the runtime")
+    assert run_case(pair, named(case), tmp_path / "n", 10).outcome is not (
+        Outcome.SKIP
+    )
+    for line in Line:
+        assert case.skip_reason(line, Platform.WASI) == "the runtime"
+        assert case.skip_reason(line, Platform.NATIVE) is None
+
+
+def test_a_skip_is_the_product_of_its_lines_and_platforms() -> None:
+    both = Skip(frozenset({Line.V3_0}), "r", frozenset({Platform.WASI}))
+    for line in Line:
+        for platform in Platform:
+            expected = line is Line.V3_0 and platform is Platform.WASI
+            assert both.applies(line, platform) is expected
+    lines = skip_on(Line.V3_0, reason="r")
+    assert lines.applies(Line.V3_0, Platform.WASI)
+    assert lines.applies(Line.V3_0, Platform.NATIVE)
+    assert not lines.applies(Line.V3_5, Platform.WASI)
+
+
+def test_a_line_skip_and_a_platform_skip_may_both_apply() -> None:
+    case = Case(
+        "both",
+        ("x509",),
+        CHECKS,
+        skips=(
+            skip_on(Line.V3_0, reason="the line"),
+            skip_for(Platform.WASI, reason="the runtime"),
+        ),
+    )
+    # The first that applies is reported.
+    assert case.skip_reason(Line.V3_0, Platform.WASI) == "the line"
+    assert case.skip_reason(Line.V3_5, Platform.WASI) == "the runtime"
+    with pytest.raises(ValueError, match="skipped twice"):
+        Case(
+            "twice",
+            ("x509",),
+            CHECKS,
+            skips=(
+                skip_for(Platform.WASI, reason="a"),
+                skip_for(Platform.WASI, reason="b"),
+            ),
+        )
+
+
+def test_a_failure_with_a_byte_that_is_not_utf8_prints() -> None:
+    raw = "k" + b"\xff".decode("utf-8", "surrogateescape") + "e"
+    assert printable(raw) == "k\\xffe"
+    assert printable("plain") == "plain"
 
 
 def test_a_hung_run_fails(pair: Pair, tmp_path: Path) -> None:

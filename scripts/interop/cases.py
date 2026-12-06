@@ -25,7 +25,7 @@ from .arguments import Arg
 from .checks import Check
 from .lines import Line
 from .observe import run
-from .tools import Pair, SetupError, Tool
+from .tools import Pair, Platform, SetupError, Tool
 
 
 @dataclass(frozen=True)
@@ -46,21 +46,35 @@ VALUES = "values.json"
 
 @dataclass(frozen=True)
 class Skip:
-    """The lines on which a case does not apply, and why."""
+    """Where a case does not apply, and why: on `lines` (every line when
+    none is named) of `platforms` (every platform when none is named). A
+    skip names a line or a platform."""
 
     lines: frozenset[Line]
     reason: str
+    platforms: frozenset[Platform] = frozenset()
 
     def __post_init__(self) -> None:
-        if not self.lines:
-            raise ValueError("a skip names at least one line")
+        if not self.lines and not self.platforms:
+            raise ValueError("a skip names at least one line or platform")
         if not self.reason.strip():
             raise ValueError("a skip says why")
+
+    def applies(self, line: Line, platform: Platform) -> bool:
+        """Whether the case is skipped on `line` of `platform`."""
+        return (not self.lines or line in self.lines) and (
+            not self.platforms or platform in self.platforms
+        )
 
 
 def skip_on(*lines: Line, reason: str) -> Skip:
     """Skip on `lines`, because of `reason`."""
     return Skip(frozenset(lines), reason)
+
+
+def skip_for(*platforms: Platform, reason: str) -> Skip:
+    """Skip on every line of `platforms`, because of `reason`."""
+    return Skip(frozenset(), reason, frozenset(platforms))
 
 
 @dataclass(frozen=True)
@@ -84,14 +98,21 @@ class Case:
             raise ValueError("a case has a name")
         if not self.checks:
             raise ValueError(f"{self.name}: a case checks something")
-        lines = [line for s in self.skips for line in s.lines]
-        if len(lines) != len(set(lines)):
-            raise ValueError(f"{self.name}: a line is skipped twice")
+        # A line skip and a platform skip may both apply (each reason is
+        # true there, and the first is reported); two of one kind may not.
+        for i, a in enumerate(self.skips):
+            for b in self.skips[i + 1 :]:
+                same_kind = a.platforms == b.platforms
+                if same_kind and (a.lines & b.lines or not a.lines):
+                    raise ValueError(f"{self.name}: a line is skipped twice")
 
-    def skip_reason(self, line: Line) -> str | None:
-        """Why the case does not apply on `line`, or None if it does."""
+    def skip_reason(
+        self, line: Line, platform: Platform = Platform.NATIVE
+    ) -> str | None:
+        """Why the case does not apply on `line` of `platform`, or None if
+        it does."""
         for s in self.skips:
-            if line in s.lines:
+            if s.applies(line, platform):
                 return s.reason
         return None
 

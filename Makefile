@@ -316,6 +316,19 @@ interop: build-for-openssl fixtures ## Diff baldssl against $(OPENSSL) (VERBOSE=
 	@echo "releases CI tests are in .github/workflows/ci.yml; make"
 	@echo "interop-list lists the cases and their skips."
 
+# The WASI build (wasm32-wasip1), what the website's try page runs, through
+# wasmtime, built for the line of $(OPENSSL). The cases the runtime cannot
+# pass are skipped with their reasons (scripts/interop/wasi.py).
+.PHONY: interop-wasi
+interop-wasi: fixtures ## Diff the WASI build against $(OPENSSL) via wasmtime
+	feature=$$(python3 -m scripts.interop --feature \
+		--openssl $(OPENSSL)) && \
+		cargo build --release --target wasm32-wasip1 -p baldssl \
+		--no-default-features --features "$$feature"
+	python3 -m scripts.interop --openssl $(OPENSSL) \
+		--baldssl scripts/platforms/wasmtime-baldssl.sh --platform wasi \
+		$(if $(filter 1,$(VERBOSE)),-v) $(INTEROP_ARGS)
+
 .PHONY: interop-list
 interop-list: ## List the interop harness's cases and their skips by release line
 	python3 -m scripts.interop --list

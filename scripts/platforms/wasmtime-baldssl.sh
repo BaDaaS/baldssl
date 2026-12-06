@@ -15,4 +15,4 @@ WASM=${BALDSSL_WASM:-$ROOT/target/wasm32-wasip1/release/baldssl.wasm}
 
 # The whole host filesystem is visible at the same paths, as for a native
 # process.
-exec wasmtime run --dir / "$WASM" "$@"
+exec wasmtime run --dir / --dir . "$WASM" "$@"

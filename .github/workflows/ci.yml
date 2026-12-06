@@ -546,6 +546,41 @@ jobs:
         # Failures show as annotations on the run and the pull request.
         run: make interop OPENSSL="$OPENSSL" INTEROP_ARGS="--format github"
 
+  # The interop harness against the WASI build, through wasmtime, as the
+  # website's try page runs baldssl (make interop-wasi).
+  interop-wasi:
+    needs: changes
+    if: needs.changes.outputs.interop == 'true'
+    name: interop WASI (OpenSSL ${{ matrix.version }})
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 3.5.9
+            sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+          - version: 4.1.0
+            sha256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: wasmtime@51.0.0
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - id: openssl
+        uses: ./.github/actions/build-openssl
+        with:
+          version: ${{ matrix.version }}
+          sha256: ${{ matrix.sha256 }}
+      - name: Interop, WASI build
+        env:
+          OPENSSL: ${{ steps.openssl.outputs.openssl }}
+        run: make interop-wasi OPENSSL="$OPENSSL" INTEROP_ARGS="--format github"
+
   # Every command on the website, run as a reader would paste it: against
   # OpenSSL, and against baldssl where the website says it is supported.
   website-examples:

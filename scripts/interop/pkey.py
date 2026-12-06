@@ -21,6 +21,7 @@ from .checks import (
     SameStdout,
 )
 from .tools import ROOT
+from .wasi import NO_FILE_MODES
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 # The arguments a private key is read with, and a public key (-pubin).
@@ -161,18 +162,21 @@ def cases() -> list[Case]:
                 )
             )
         # A private key written with -out: OpenSSL's bytes, and its mode.
-        out.append(
+        out += [
+            Case(
+                f"{curve} {n}: -out",
+                ("pkey", "-in", "k.pem", "-out", "written.pem"),
+                (SameExit(), SameFile("written.pem")),
+                files=files,
+            ),
             Case(
                 f"{curve} {n}: -out key file mode",
                 ("pkey", "-in", "k.pem", "-out", "written.pem"),
-                (
-                    SameExit(),
-                    SameFile("written.pem"),
-                    SameMode("written.pem"),
-                ),
+                (SameExit(), SameMode("written.pem")),
                 files=files,
-            )
-        )
+                skips=(NO_FILE_MODES,),
+            ),
+        ]
     zero: dict[str, Input] = {
         "zero.pem": Shared("zero.pem"),
         "nopub.pem": Shared("nopub.pem"),

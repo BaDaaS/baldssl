@@ -53,6 +53,7 @@ from .checks import (
 from .lines import Line
 from .observe import Observation
 from .tools import ROOT
+from .wasi import NO_FILE_MODES, UTF8_ARGUMENTS
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 SUBJECTS = (
@@ -641,6 +642,7 @@ def _newkey_cases() -> list[Case]:
                 args,
                 (SameMode("privkey.pem"),),
                 files,
+                (NO_FILE_MODES,),
             ),
         ]
     args = (
@@ -726,6 +728,7 @@ def _last_cases() -> list[Case]:
             ),
             (SameFile("out.der"),),
             files,
+            (UTF8_ARGUMENTS,),
         ),
     ]
     for who, side in WHO:

@@ -48,8 +48,17 @@ class Result:
     detail: str = ""
 
 
+def printable(text: str) -> str:
+    """`text` with each byte that is not UTF-8 (held as a surrogate escape,
+    as an argument such as an HMAC key of raw bytes is) written as `\\xNN`,
+    so that it can be printed."""
+    raw = text.encode("utf-8", "surrogateescape")
+    return raw.decode("utf-8", "backslashreplace")
+
+
 def _rerun(o: Observation) -> str:
-    return f"cd {shlex.quote(str(o.cwd))} && {shlex.join(o.command)}"
+    command = shlex.join(o.command)
+    return f"cd {shlex.quote(str(o.cwd))} && {printable(command)}"
 
 
 def _failure(
@@ -124,7 +133,7 @@ def run_case(
 ) -> Result:
     """Runs one case in `directory`, which must not exist yet, with
     `shared` the directory its suite's setup wrote in."""
-    reason = named.case.skip_reason(pair.line)
+    reason = named.case.skip_reason(pair.line, pair.platform)
     if reason is not None:
         return Result(named, Outcome.SKIP, reason)
     case = named.case
@@ -162,7 +171,11 @@ def set_up(
     each in its own directory under `work`; returns those directories by
     suite name. A setup raises `SetupError` when it cannot make its
     inputs."""
-    running = {n.suite for n in cases if n.case.skip_reason(pair.line) is None}
+    running = {
+        n.suite
+        for n in cases
+        if n.case.skip_reason(pair.line, pair.platform) is None
+    }
     directories = {}
     for suite in suites:
         if suite.setup is None or suite.name not in running:
