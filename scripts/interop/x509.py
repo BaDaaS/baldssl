@@ -23,17 +23,16 @@ from pathlib import Path
 
 from .cases import Case, Input, Shared, Suite, SuiteSetup, skip_on
 from .checks import (
+    AnyOf,
     Check,
-    any_of,
-    openssl_accepts,
-    same_exit,
-    same_file,
-    same_seen_by_openssl,
-    same_stdout,
-    same_success,
+    OpenSSLAccepts,
+    SameExit,
+    SameFile,
+    SameSeenByOpenSSL,
+    SameStdout,
+    SameSuccess,
 )
 from .lines import Line
-from .observe import run
 from .tools import ROOT, SetupError
 
 FIXTURES = ROOT / "tests" / "fixtures" / "certs"
@@ -62,7 +61,7 @@ DIGEST_NAMES = (
     "SHA2-512/256",
     "sha512-224",
 )
-SAME = (same_success(), same_stdout())
+SAME = (SameSuccess(), SameStdout())
 
 
 def generated() -> list[str]:
@@ -113,26 +112,15 @@ def setup(s: SuiteSetup) -> None:
         (s.directory / "der" / source).mkdir(parents=True, exist_ok=True)
         args = ["x509", "-in", str(path), "-outform", "DER"]
         der = s.directory / "der" / source / f"{name}.der"
-        o = run(
-            s.pair.openssl,
-            [*args, "-out", str(der)],
-            s.directory,
-            b"",
-            s.timeout_s,
-        )
-        if o.exit != 0:
-            raise SetupError(
-                f"openssl {' '.join(args)} failed:\n"
-                + o.stderr.decode(errors="replace")
-            )
+        s.openssl(*args, "-out", str(der))
 
 
 def _verifies(pem: str) -> Check:
     """OpenSSL verifies the self-signed certificate `pem` against itself,
     as a full chain or, where it is not a CA, as a partial one."""
-    return any_of(
-        openssl_accepts(["verify", "-CAfile", pem, pem]),
-        openssl_accepts(["verify", "-partial_chain", "-CAfile", pem, pem]),
+    return AnyOf(
+        OpenSSLAccepts(["verify", "-CAfile", pem, pem]),
+        OpenSSLAccepts(["verify", "-partial_chain", "-CAfile", pem, pem]),
     )
 
 
@@ -172,9 +160,9 @@ def _certificate_cases(source: str, name: str, cert: Input) -> list[Case]:
             f"{prefix}/reverse-der",
             ("x509", "-in", CERT, "-outform", "DER", "-out", OUT_DER),
             (
-                same_exit(),
-                same_file(OUT_DER),
-                same_seen_by_openssl(
+                SameExit(),
+                SameFile(OUT_DER),
+                SameSeenByOpenSSL(
                     [
                         "x509",
                         "-in",
@@ -192,10 +180,8 @@ def _certificate_cases(source: str, name: str, cert: Input) -> list[Case]:
             f"{prefix}/reverse-pem",
             ("x509", "-in", CERT_DER, "-out", OUT_PEM),
             (
-                same_exit(),
-                same_seen_by_openssl(
-                    ["x509", "-in", OUT_PEM, "-outform", "DER"]
-                ),
+                SameExit(),
+                SameSeenByOpenSSL(["x509", "-in", OUT_PEM, "-outform", "DER"]),
             ),
             files=files,
         ),
@@ -205,7 +191,7 @@ def _certificate_cases(source: str, name: str, cert: Input) -> list[Case]:
             Case(
                 f"{prefix}/verify",
                 ("x509", "-in", CERT_DER, "-out", OUT_PEM),
-                (same_exit(), _verifies(OUT_PEM)),
+                (SameExit(), _verifies(OUT_PEM)),
                 files=files,
             )
         )

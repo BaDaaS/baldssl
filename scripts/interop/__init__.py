@@ -25,7 +25,7 @@ What a run does is a function of its inputs (arguments, standard input,
 files), observed as an `Observation`. A check is a relation between the
 OpenSSL observation and the baldssl one, and a case holds when every one of
 its checks does: the checks of a case are a conjunction, so adding a check
-to a case can only make it stricter, and `any_of` is their union, for what
+to a case can only make it stricter, and `AnyOf` is their union, for what
 holds in either of two ways. Most checks compare a part of the two
 observations under a normalization, an idempotent map (`checks` states the
 laws, and `scripts/tests/test_interop_checks.py` tests them).
@@ -47,15 +47,21 @@ laws, and `scripts/tests/test_interop_checks.py` tests them).
   `Profile` holds what the lines share and what each overrides. Checks that
   run OpenSSL take them too.
 - What one program must do alone (OpenSSL refusing what baldssl must refuse
-  too): `succeeds(side)`, `fails(side)`, `prints(side, pattern)`.
+  too): `Succeeds(side)`, `Fails(side)`, `Prints(side, pattern)`.
 - A case that does not apply on a release line: `skips=(skip_on(line,
   reason=...),)`. The reason is printed with every skip, by `--list` too.
-- A comparison: `same_stdout`, `same_stderr`, `same_file` and `same_mode`
-  take a normalization for each side. A new kind of check is a `Check`: a
-  name, and a function of the context and the two observations giving None
-  when it holds, else a `Mismatch` saying what differs.
-- A normalization: a function of bytes to bytes, idempotent. One that
-  deletes lines is `drop_lines(pattern)`; `compose` chains normalizations.
+- A comparison: `SameStdout`, `SameStderr` and `SameFile` take a
+  normalization for each side; a new part to compare is a subclass of
+  `Compared` with its `part`. A new kind of check is a subclass of `Check`:
+  its constructor takes what configures it and gives the check its name,
+  and its `holds` method, of the context and the two observations, gives
+  None when it holds, else a `Mismatch` saying what differs. It runs
+  OpenSSL with `Context.openssl_in`.
+- A normalization: a subclass of `Normalization` whose `__call__` maps
+  bytes to bytes, idempotently. `DropLines(pattern)` deletes lines;
+  `Compose` chains normalizations.
+- A suite's setup runs a program with `SuiteSetup.run` or
+  `SuiteSetup.openssl`, which raise `SetupError` when it fails.
 - A report format: a class with the three methods of `reporters.Reporter`,
   chosen by `--format`.
 """

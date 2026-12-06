@@ -11,12 +11,12 @@ from __future__ import annotations
 
 from .cases import Case, Suite
 from .checks import (
+    OpenSSLAccepts,
+    OpenSSLPrintsStdoutBack,
+    SameExit,
+    SameMode,
+    SameSeenByOpenSSL,
     mask_hex_dumps,
-    openssl_accepts,
-    openssl_prints_stdout_back,
-    same_exit,
-    same_mode,
-    same_seen_by_openssl,
 )
 
 # The key types generated: the algorithm, and its option where it has one.
@@ -47,10 +47,10 @@ def cases() -> list[Case]:
                 name,
                 (*args, "-out", PEM),
                 (
-                    same_exit(),
-                    same_mode(PEM),
-                    openssl_accepts(["pkey", "-in", PEM, "-noout", "-check"]),
-                    same_seen_by_openssl(
+                    SameExit(),
+                    SameMode(PEM),
+                    OpenSSLAccepts(["pkey", "-in", PEM, "-noout", "-check"]),
+                    SameSeenByOpenSSL(
                         ["asn1parse", "-in", PEM, "-i"], mask_hex_dumps
                     ),
                 ),
@@ -63,8 +63,8 @@ def cases() -> list[Case]:
                 f"{name} -outform DER",
                 (*args, "-outform", "DER", "-out", DER),
                 (
-                    same_exit(),
-                    same_seen_by_openssl(
+                    SameExit(),
+                    SameSeenByOpenSSL(
                         ["asn1parse", "-inform", "DER", "-in", DER, "-i"],
                         mask_hex_dumps,
                     ),
@@ -77,7 +77,7 @@ def cases() -> list[Case]:
             Case(
                 f"{name} -text",
                 (*args, "-text"),
-                (same_exit(), openssl_prints_stdout_back(["pkey", "-text"])),
+                (SameExit(), OpenSSLPrintsStdoutBack(["pkey", "-text"])),
             )
         )
     return out

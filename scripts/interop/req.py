@@ -22,35 +22,37 @@ from __future__ import annotations
 import calendar
 import re
 import time
+from typing import override
 
+from .arguments import Command
 from .cases import Case, Input, Shared, Skip, Suite, SuiteSetup, skip_on
 from .checks import (
+    AnyOf,
+    BothSucceed,
     Check,
+    Compose,
     Context,
+    DropLines,
+    Fails,
+    FilesAgree,
+    FirstLines,
     Mismatch,
+    OpenSSLAccepts,
+    OpenSSLViewsAgree,
+    Prints,
+    SameExit,
+    SameFile,
+    SameFileOrNone,
+    SameMode,
+    SameSeenByOpenSSL,
+    SameStderr,
+    SameStdout,
     Side,
-    any_of,
-    both_succeed,
-    compose,
-    drop_lines,
-    fails,
-    files_agree,
-    first_lines,
-    openssl_accepts,
-    openssl_views_agree,
-    prints,
-    same_exit,
-    same_file,
-    same_file_or_none,
-    same_mode,
-    same_seen_by_openssl,
-    same_stderr,
-    same_stdout,
-    succeeds,
+    Succeeds,
 )
 from .lines import Line
-from .observe import Observation, run
-from .tools import ROOT, SetupError, Tool
+from .observe import Observation
+from .tools import ROOT
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 SUBJECTS = (
@@ -153,12 +155,10 @@ NO_SHA3_ON_30 = skip_on(
     "does not imitate 3.0 in new behaviour",
 )
 SIGNATURE_ALGORITHM = re.compile(rb"(?!.*Signature Algorithm)")
-ONLY_SIGNATURE_ALGORITHMS = drop_lines(SIGNATURE_ALGORITHM)
+ONLY_SIGNATURE_ALGORITHMS = DropLines(SIGNATURE_ALGORITHM)
 """The lines naming a signature algorithm: a line filter, dropping those
 that do not."""
-FIRST_REPORT_LINE = compose(
-    drop_lines(re.compile(rb".*:error:")), first_lines(1)
-)
+FIRST_REPORT_LINE = Compose(DropLines(re.compile(rb".*:error:")), FirstLines(1))
 
 
 def validity(output: bytes) -> bytes:
@@ -199,43 +199,47 @@ def race_allows(openssl: int, baldssl: int) -> bool:
     return openssl - baldssl in (0, CLOCK_TICK)
 
 
-class SameValidity:
+class SameValidity(Check):
     """Both wrote the certificate `der` (DER), and OpenSSL's validity is
     baldssl's, or a second longer (`race_allows`)."""
 
     def __init__(self, der: str) -> None:
-        self.view = [
-            "x509",
-            "-in",
-            der,
-            "-inform",
-            "DER",
-            "-noout",
-            "-startdate",
-            "-enddate",
-        ]
+        super().__init__(
+            f"same validity of {der}, OpenSSL's a second longer at most"
+        )
+        self.view = Command(
+            (
+                "x509",
+                "-in",
+                der,
+                "-inform",
+                "DER",
+                "-noout",
+                "-startdate",
+                "-enddate",
+            )
+        )
 
     def length(self, ctx: Context, side: Observation) -> int | None:
         """The validity of what `side` wrote, in seconds: negative where
         notAfter precedes notBefore (3.0's x509 takes -days -1); None if
         OpenSSL cannot read it."""
-        v = run(ctx.pair.openssl, self.view, side.cwd, b"", ctx.timeout_s)
+        v = ctx.openssl_in(side, self.view)
         try:
             return int(validity(v.stdout)) if v.exit == 0 else None
         except ValueError:
             return None
 
+    @override
     def holds(
-        self, ctx: Context, o: Observation, b: Observation
+        self, ctx: Context, openssl: Observation, baldssl: Observation
     ) -> Mismatch | None:
-        """None when the validities agree as `race_allows` says, else why
-        not."""
         seconds = []
-        for who, side in (("OpenSSL", o), ("baldssl", b)):
+        for who, side in (("OpenSSL", openssl), ("baldssl", baldssl)):
             n = self.length(ctx, side)
             if n is None:
                 return Mismatch(
-                    f"openssl {' '.join(self.view)} fails on what {who} wrote"
+                    f"openssl {self.view} fails on what {who} wrote"
                 )
             seconds.append(n)
         if race_allows(seconds[0], seconds[1]):
@@ -245,14 +249,6 @@ class SameValidity:
             str(seconds[0]).encode(),
             str(seconds[1]).encode(),
         )
-
-
-def same_validity(der: str) -> Check:
-    """The check of `SameValidity`."""
-    return Check(
-        f"same validity of {der}, OpenSSL's a second longer at most",
-        SameValidity(der).holds,
-    )
 
 
 def keys() -> list[tuple[str, bytes]]:
@@ -308,15 +304,15 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
             f"{label}: OpenSSL verifies baldssl's",
             (*new, "-out", "out.pem"),
             (
-                succeeds(Side.BALDSSL),
-                openssl_accepts(["req", "-in", "out.pem", "-verify", "-noout"]),
+                Succeeds(Side.BALDSSL),
+                OpenSSLAccepts(["req", "-in", "out.pem", "-verify", "-noout"]),
             ),
             files,
         ),
         _case(
             f"{label}: baldssl verifies OpenSSL's",
             ("req", "-in", "o.pem", "-verify", "-noout"),
-            (succeeds(Side.BALDSSL),),
+            (Succeeds(Side.BALDSSL),),
             files,
         ),
     ]
@@ -325,7 +321,7 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
             _case(
                 f"{label}: identical",
                 (*new, "-out", "out.pem"),
-                (same_file("out.pem"),),
+                (SameFile("out.pem"),),
                 files,
             ),
             # Ed25519 fixes its hash: a digest option changes nothing.
@@ -334,7 +330,7 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
             Case(
                 f"{label}: -sha384 ignored",
                 (*new, "-sha384", "-out", "out.pem"),
-                (files_agree(Side.BALDSSL, "out.pem", "o.pem"),),
+                (FilesAgree(Side.BALDSSL, "out.pem", "o.pem"),),
                 files={n: files[n] for n in ("key.der", "o.pem")},
             ),
         ]
@@ -344,7 +340,7 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
                 f"{label}: subject and key",
                 (*new, "-out", "out.pem"),
                 (
-                    same_seen_by_openssl(
+                    SameSeenByOpenSSL(
                         [
                             "req",
                             "-in",
@@ -363,7 +359,7 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
             _case(
                 f"{label}: req {args or '(PEM)'}",
                 ("req", "-in", "o.pem", *args.split()),
-                (both_succeed(), same_stdout()),
+                (BothSucceed(), SameStdout()),
                 files,
             )
         )
@@ -371,7 +367,7 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
         _case(
             f"{label}: -inform DER",
             ("req", "-in", "o.der", "-inform", "DER"),
-            (both_succeed(), same_stdout()),
+            (BothSucceed(), SameStdout()),
             files,
         )
     )
@@ -380,21 +376,21 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
         _case(
             label,
             changed,
-            (prints(Side.OPENSSL, re.compile(rb"verify failure")),),
+            (Prints(Side.OPENSSL, re.compile(rb"verify failure")),),
             files,
             (VERIFY_FAILURE_30,),
         ),
         _case(
             f"{label}: OpenSSL refuses a changed request (refused)",
             changed,
-            (fails(Side.OPENSSL),),
+            (Fails(Side.OPENSSL),),
             files,
             (EXITS_ON_FAILURE,),
         ),
         _case(
             f"{label}: baldssl refuses a changed request (refused)",
             changed,
-            (fails(Side.BALDSSL),),
+            (Fails(Side.BALDSSL),),
             files,
         ),
     ]
@@ -413,8 +409,8 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
             f"{label}: OpenSSL verifies baldssl's certificate",
             (*x509, "-out", "out.pem"),
             (
-                succeeds(Side.BALDSSL),
-                openssl_accepts(["verify", "-CAfile", "out.pem", "out.pem"]),
+                Succeeds(Side.BALDSSL),
+                OpenSSLAccepts(["verify", "-CAfile", "out.pem", "out.pem"]),
             ),
             files,
         )
@@ -425,14 +421,14 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
             _case(
                 f"{label}: identical certificates",
                 (*x509, *FIXED, "-out", "out.pem"),
-                (same_file("out.pem"),),
+                (SameFile("out.pem"),),
                 files,
                 skips,
             ),
             _case(
                 f"{label}: -x509 -text",
                 (*x509, *FIXED, "-text", "-noout"),
-                (both_succeed(), same_stdout()),
+                (BothSucceed(), SameStdout()),
                 files,
                 skips,
             ),
@@ -442,7 +438,7 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
             _case(
                 f"{label}: certificate fields",
                 (*x509, *FIXED, "-out", "out.pem"),
-                (same_seen_by_openssl(["x509", "-in", "out.pem", *FIELDS]),),
+                (SameSeenByOpenSSL(["x509", "-in", "out.pem", *FIELDS]),),
                 files,
                 skips,
             )
@@ -459,7 +455,7 @@ def _addext_cases() -> list[Case]:
             _case(
                 f"-addext {line}: identical",
                 (*new, "-addext", line, "-outform", "DER", "-out", "out.der"),
-                (same_file("out.der"),),
+                (SameFile("out.der"),),
                 files,
             )
         )
@@ -475,7 +471,7 @@ def _addext_cases() -> list[Case]:
                     "-noout",
                     "-text",
                 ),
-                (both_succeed(), same_stdout()),
+                (BothSucceed(), SameStdout()),
                 {f"addext{i}.der": Shared(f"addext/{i}.der")},
             )
         )
@@ -506,7 +502,7 @@ def _addext_cases() -> list[Case]:
                 "-out",
                 "out.der",
             ),
-            (same_file("out.der"),),
+            (SameFile("out.der"),),
             files,
             (NO_DATES_ON_30,),
         )
@@ -517,7 +513,7 @@ def _addext_cases() -> list[Case]:
                 _case(
                     f"{who} refuses -addext {bad} (refused)",
                     (*new, "-addext", bad, "-out", "x.csr"),
-                    (fails(side),),
+                    (Fails(side),),
                     files,
                 )
             )
@@ -526,7 +522,7 @@ def _addext_cases() -> list[Case]:
             _case(
                 f"-addext {line}: twice",
                 (*new, "-addext", line, "-outform", "DER", "-out", "out.der"),
-                (same_exit(), same_file_or_none("out.der")),
+                (SameExit(), SameFileOrNone("out.der")),
                 files,
             )
         )
@@ -543,7 +539,7 @@ def _addext_cases() -> list[Case]:
                     "-out",
                     "x.csr",
                 ),
-                (fails(side),),
+                (Fails(side),),
                 files,
             )
         )
@@ -562,9 +558,9 @@ def _days_cases() -> list[Case]:
         "days-ca.pem": Shared("days-ca.pem"),
     }
     checks = (
-        same_exit(),
-        same_stderr(FIRST_REPORT_LINE, FIRST_REPORT_LINE),
-        any_of(fails(Side.OPENSSL), same_validity("out.der")),
+        SameExit(),
+        SameStderr(FIRST_REPORT_LINE, FIRST_REPORT_LINE),
+        AnyOf(Fails(Side.OPENSSL), SameValidity("out.der")),
     )
     commands = (
         ("req", ("req", "-x509", "-new", "-subj", "/CN=x", "-key", "ed.pem")),
@@ -625,29 +621,25 @@ def _newkey_cases() -> list[Case]:
             _case(
                 f"{label}: OpenSSL verifies the request",
                 args,
-                (
-                    openssl_accepts(
-                        ["req", "-in", "r.csr", "-verify", "-noout"]
-                    ),
-                ),
+                (OpenSSLAccepts(["req", "-in", "r.csr", "-verify", "-noout"]),),
                 files,
             ),
             _case(
                 f"{label}: the key is the request's",
                 args,
                 (
-                    openssl_views_agree(
+                    OpenSSLViewsAgree(
                         ["pkey", "-in", "privkey.pem", "-pubout"],
                         ["req", "-in", "r.csr", "-noout", "-pubkey"],
                     ),
                 ),
                 files,
             ),
-            _case(f"{label}: standard error", args, (same_stderr(),), files),
+            _case(f"{label}: standard error", args, (SameStderr(),), files),
             _case(
                 f"{label}: key file mode",
                 args,
-                (same_mode("privkey.pem"),),
+                (SameMode("privkey.pem"),),
                 files,
             ),
         ]
@@ -668,14 +660,14 @@ def _newkey_cases() -> list[Case]:
         _case(
             "-x509 -newkey: OpenSSL verifies the certificate",
             args,
-            (openssl_accepts(["verify", "-CAfile", "ca.pem", "ca.pem"]),),
+            (OpenSSLAccepts(["verify", "-CAfile", "ca.pem", "ca.pem"]),),
             {},
         ),
         _case(
             "-x509 -newkey: the key is the certificate's",
             args,
             (
-                openssl_views_agree(
+                OpenSSLViewsAgree(
                     ["pkey", "-in", "ca-key.pem", "-pubout"],
                     ["x509", "-in", "ca.pem", "-noout", "-pubkey"],
                 ),
@@ -699,7 +691,7 @@ def _newkey_cases() -> list[Case]:
                     "-out",
                     "x.csr",
                 ),
-                (fails(side),),
+                (Fails(side),),
                 {},
             )
         )
@@ -716,8 +708,8 @@ def _last_cases() -> list[Case]:
     out = [
         # -verify: the same lines on the same streams (standard error in
         # 3.0, standard output for the success from 3.2).
-        _case("-verify: standard output", verify, (same_stdout(),), files),
-        _case("-verify: standard error", verify, (same_stderr(),), files),
+        _case("-verify: standard output", verify, (SameStdout(),), files),
+        _case("-verify: standard error", verify, (SameStderr(),), files),
         # -subj=<value>: the value is bytes, as with -subj <value>.
         _case(
             "-subj=<Latin-1>",
@@ -732,7 +724,7 @@ def _last_cases() -> list[Case]:
                 "-out",
                 "out.der",
             ),
-            (same_file("out.der"),),
+            (SameFile("out.der"),),
             files,
         ),
     ]
@@ -752,7 +744,7 @@ def _last_cases() -> list[Case]:
                         "-out",
                         "x.pem",
                     ),
-                    (fails(side),),
+                    (Fails(side),),
                     files,
                 ),
                 _case(
@@ -769,7 +761,7 @@ def _last_cases() -> list[Case]:
                         "-out",
                         "x.pem",
                     ),
-                    (fails(side),),
+                    (Fails(side),),
                     files,
                 ),
             ]
@@ -797,8 +789,8 @@ def _last_cases() -> list[Case]:
                 f"req {d}: OpenSSL verifies baldssl's",
                 new,
                 (
-                    succeeds(Side.BALDSSL),
-                    openssl_accepts(
+                    Succeeds(Side.BALDSSL),
+                    OpenSSLAccepts(
                         ["req", "-in", "out.pem", "-verify", "-noout"]
                     ),
                 ),
@@ -808,7 +800,7 @@ def _last_cases() -> list[Case]:
             _case(
                 f"req {d}: baldssl verifies OpenSSL's",
                 ("req", "-in", f"o{d}.pem", "-verify", "-noout"),
-                (succeeds(Side.BALDSSL),),
+                (Succeeds(Side.BALDSSL),),
                 sha3,
                 skips,
             ),
@@ -816,7 +808,7 @@ def _last_cases() -> list[Case]:
                 f"req {d}: the same signature algorithm",
                 new,
                 (
-                    same_seen_by_openssl(
+                    SameSeenByOpenSSL(
                         ["req", "-in", "out.pem", "-noout", "-text"],
                         ONLY_SIGNATURE_ALGORITHMS,
                     ),
@@ -827,7 +819,7 @@ def _last_cases() -> list[Case]:
             _case(
                 f"req {d}: -text of OpenSSL's request",
                 ("req", "-in", f"o{d}.pem", "-noout", "-text"),
-                (both_succeed(), same_stdout()),
+                (BothSucceed(), SameStdout()),
                 sha3,
                 skips,
             ),
@@ -848,10 +840,8 @@ def _last_cases() -> list[Case]:
                     "out.crt",
                 ),
                 (
-                    succeeds(Side.BALDSSL),
-                    openssl_accepts(
-                        ["verify", "-CAfile", "out.crt", "out.crt"]
-                    ),
+                    Succeeds(Side.BALDSSL),
+                    OpenSSLAccepts(["verify", "-CAfile", "out.crt", "out.crt"]),
                 ),
                 sha3,
                 skips,
@@ -859,7 +849,7 @@ def _last_cases() -> list[Case]:
             _case(
                 f"req -x509 {d}: -text of OpenSSL's certificate",
                 ("x509", "-in", f"o{d}.crt", "-noout", "-text"),
-                (both_succeed(), same_stdout()),
+                (BothSucceed(), SameStdout()),
                 sha3,
                 skips,
             ),
@@ -880,10 +870,8 @@ def _last_cases() -> list[Case]:
                     "i.crt",
                 ),
                 (
-                    succeeds(Side.BALDSSL),
-                    openssl_accepts(
-                        ["verify", "-CAfile", f"b{d}.crt", "i.crt"]
-                    ),
+                    Succeeds(Side.BALDSSL),
+                    OpenSSLAccepts(["verify", "-CAfile", f"b{d}.crt", "i.crt"]),
                 ),
                 sha3,
                 skips,
@@ -898,7 +886,7 @@ def cases() -> list[Case]:
         # Without the fixtures, no case can be listed; this one names what
         # is missing, which `make interop` reports before running.
         return [
-            Case("fixtures", ("req",), (same_exit(),), files={"keys": KEYPAIRS})
+            Case("fixtures", ("req",), (SameExit(),), files={"keys": KEYPAIRS})
         ]
     out = []
     for n, (curve, _) in enumerate(keys(), 1):
@@ -911,15 +899,6 @@ def cases() -> list[Case]:
         *_newkey_cases(),
         *_last_cases(),
     ]
-
-
-def _run(s: SuiteSetup, tool: Tool, *args: str) -> None:
-    o = run(tool, list(args), s.directory, b"", s.timeout_s)
-    if o.exit != 0:
-        raise SetupError(
-            f"{tool.name} {' '.join(args)} failed:\n"
-            + o.stderr.decode(errors="replace")
-        )
 
 
 def setup(s: SuiteSetup) -> None:
@@ -936,8 +915,7 @@ def setup(s: SuiteSetup) -> None:
         for i, subject in enumerate(SUBJECTS):
             (k / str(i)).mkdir()
             p = f"keys/{n}/{i}"
-            _run(
-                s,
+            s.run(
                 openssl,
                 "req",
                 "-new",
@@ -950,8 +928,7 @@ def setup(s: SuiteSetup) -> None:
                 "-out",
                 f"{p}/o.pem",
             )
-            _run(
-                s,
+            s.run(
                 openssl,
                 "req",
                 "-in",
@@ -967,8 +944,7 @@ def setup(s: SuiteSetup) -> None:
     (d / "ed.der").write_bytes(keys()[first_ed25519() - 1][1])
     (d / "addext").mkdir()
     for i, line in enumerate(ADDEXTS):
-        _run(
-            s,
+        s.run(
             openssl,
             "req",
             "-new",
@@ -985,8 +961,7 @@ def setup(s: SuiteSetup) -> None:
             "-out",
             f"addext/{i}.der",
         )
-    _run(
-        s,
+    s.run(
         openssl,
         "req",
         "-new",
@@ -999,11 +974,8 @@ def setup(s: SuiteSetup) -> None:
         "-out",
         "days.csr",
     )
-    _run(
-        s, openssl, "pkey", "-inform", "DER", "-in", "ed.der", "-out", "ed.pem"
-    )
-    _run(
-        s,
+    s.run(openssl, "pkey", "-inform", "DER", "-in", "ed.der", "-out", "ed.pem")
+    s.run(
         openssl,
         "req",
         "-x509",
@@ -1017,10 +989,9 @@ def setup(s: SuiteSetup) -> None:
         "-out",
         "days-ca.pem",
     )
-    _run(s, openssl, "ecparam", "-name", "secp384r1", "-out", "p384.pem")
-    _run(s, openssl, "genpkey", "-algorithm", "ed25519", "-out", "ed-new.pem")
-    _run(
-        s,
+    s.run(openssl, "ecparam", "-name", "secp384r1", "-out", "p384.pem")
+    s.run(openssl, "genpkey", "-algorithm", "ed25519", "-out", "ed-new.pem")
+    s.run(
         openssl,
         "req",
         "-new",
@@ -1031,8 +1002,7 @@ def setup(s: SuiteSetup) -> None:
         "-out",
         "v.csr",
     )
-    _run(
-        s,
+    s.run(
         openssl,
         "genpkey",
         "-algorithm",
@@ -1046,8 +1016,7 @@ def setup(s: SuiteSetup) -> None:
         return
     (d / "sha3").mkdir()
     for dg in SHA3:
-        _run(
-            s,
+        s.run(
             openssl,
             "req",
             "-new",
@@ -1059,8 +1028,7 @@ def setup(s: SuiteSetup) -> None:
             "-out",
             f"sha3/o{dg}.pem",
         )
-        _run(
-            s,
+        s.run(
             openssl,
             "req",
             "-new",
@@ -1073,8 +1041,7 @@ def setup(s: SuiteSetup) -> None:
             "-out",
             f"sha3/o{dg}.crt",
         )
-        _run(
-            s,
+        s.run(
             s.pair.baldssl,
             "req",
             "-new",

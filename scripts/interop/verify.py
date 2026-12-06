@@ -38,28 +38,27 @@ from .cases import (
     skip_on,
 )
 from .checks import (
-    compose,
-    same_exit,
-    same_stderr,
-    same_stdout,
-    through_first,
+    Compose,
+    SameExit,
+    SameStderr,
+    SameStdout,
+    ThroughFirst,
     without_error_stack,
 )
 from .lines import Line
-from .observe import run
-from .tools import ROOT, SetupError
+from .tools import ROOT
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 
 # The report: standard error through the line saying verification failed;
 # on OpenSSL's side, without its error stack (removed after).
 FAILED = re.compile(rb"verification failed")
-REPORT_OPENSSL = compose(through_first(FAILED), without_error_stack)
-REPORT_BALDSSL = through_first(FAILED)
+REPORT_OPENSSL = Compose(ThroughFirst(FAILED), without_error_stack)
+REPORT_BALDSSL = ThroughFirst(FAILED)
 SAME = (
-    same_exit(),
-    same_stdout(),
-    same_stderr(REPORT_OPENSSL, REPORT_BALDSSL),
+    SameExit(),
+    SameStdout(),
+    SameStderr(REPORT_OPENSSL, REPORT_BALDSSL),
 )
 
 # The configurations certificates are issued with.
@@ -329,7 +328,7 @@ def cases() -> list[Case]:
                         "DER",
                         *args.split(),
                     ),
-                    (same_exit(), same_stdout()),
+                    (SameExit(), SameStdout()),
                     files=_shared(f"{f}.der"),
                 )
             )
@@ -505,19 +504,9 @@ class _Issuer:
         self.serials = random.Random()  # noqa: S311 - a serial, not a secret
 
     def openssl(self, *args: str) -> bytes:
-        o = run(
-            self.s.pair.openssl,
-            list(args),
-            self.s.directory,
-            b"",
-            self.s.timeout_s,
-        )
-        if o.exit != 0:
-            raise SetupError(
-                f"openssl {' '.join(args)} failed:\n"
-                + o.stderr.decode(errors="replace")
-            )
-        return o.stdout
+        """Runs the OpenSSL under test with `args` in the suite's
+        directory."""
+        return self.s.openssl(*args)
 
     def root(self, key: str, subject: str, out: str, *extra: str) -> None:
         """A self-signed certificate on `key`."""

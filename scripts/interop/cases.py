@@ -24,7 +24,8 @@ from pathlib import Path
 from .arguments import Arg
 from .checks import Check
 from .lines import Line
-from .tools import Pair
+from .observe import run
+from .tools import Pair, SetupError, Tool
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,21 @@ class SuiteSetup:
     pair: Pair
     directory: Path
     timeout_s: float
+
+    def run(self, tool: Tool, *args: str) -> bytes:
+        """Runs `tool args` in the suite's directory; its standard output.
+        Raises `SetupError` when it fails."""
+        o = run(tool, list(args), self.directory, b"", self.timeout_s)
+        if o.exit != 0:
+            raise SetupError(
+                f"{tool.name} {' '.join(args)} failed:\n"
+                + o.stderr.decode(errors="replace")
+            )
+        return o.stdout
+
+    def openssl(self, *args: str) -> bytes:
+        """Runs the OpenSSL under test with `args`, as `run`."""
+        return self.run(self.pair.openssl, *args)
 
     def record(self, name: str, value: int) -> None:
         """Records `value` under `name`, for the cases' `Value` arguments."""

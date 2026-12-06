@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from interop.cases import Case, Named
-from interop.checks import same_exit
+from interop.checks import SameExit
 from interop.lines import Line
 from interop.reporters import (
     Github,
@@ -28,7 +28,7 @@ PAIR = Pair(
 
 
 def result(name: str, outcome: Outcome, detail: str = "") -> Result:
-    case = Case(name, ("x509",), (same_exit(),))
+    case = Case(name, ("x509",), (SameExit(),))
     return Result(Named(f"s/{name}", "s", case), outcome, detail)
 
 

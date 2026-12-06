@@ -14,14 +14,13 @@ from __future__ import annotations
 
 from .cases import Case, Input, Shared, Suite, SuiteSetup
 from .checks import (
-    both_succeed,
-    same_exit,
-    same_file,
-    same_mode,
-    same_stdout,
+    BothSucceed,
+    SameExit,
+    SameFile,
+    SameMode,
+    SameStdout,
 )
-from .observe import run
-from .tools import ROOT, SetupError
+from .tools import ROOT
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 # The arguments a private key is read with, and a public key (-pubin).
@@ -37,7 +36,7 @@ PRIVATE_ARGS = (
     "-text",
 )
 PUBLIC_ARGS = ("", "-outform DER", "-text -noout", "-noout -pubcheck")
-SAME = (both_succeed(), same_stdout())
+SAME = (BothSucceed(), SameStdout())
 
 # A P-256 secret whose first byte is zero: 00 then 81 to 9f.
 ZERO_SECRET = bytes([0, *range(0x81, 0xA0)])
@@ -80,16 +79,6 @@ def keys() -> list[tuple[str, bytes]]:
     return out
 
 
-def _openssl(s: SuiteSetup, *args: str) -> bytes:
-    o = run(s.pair.openssl, ["pkey", *args], s.directory, b"", s.timeout_s)
-    if o.exit != 0:
-        raise SetupError(
-            f"openssl pkey {' '.join(args)} failed:\n"
-            + o.stderr.decode(errors="replace")
-        )
-    return o.stdout
-
-
 def setup(s: SuiteSetup) -> None:
     """With the OpenSSL under test: each key in PEM, and its public key in
     PEM and DER; the zero-led key's public point, and the key in PEM with
@@ -99,18 +88,27 @@ def setup(s: SuiteSetup) -> None:
         d.mkdir()
         (d / "k.der").write_bytes(der)
         base = ("-in", f"{n}/k.der", "-inform", "DER")
-        _openssl(s, *base, "-out", f"{n}/k.pem")
-        _openssl(s, *base, "-pubout", "-out", f"{n}/p.pem")
-        _openssl(s, *base, "-pubout", "-outform", "DER", "-out", f"{n}/p.der")
+        s.openssl("pkey", *base, "-out", f"{n}/k.pem")
+        s.openssl("pkey", *base, "-pubout", "-out", f"{n}/p.pem")
+        s.openssl(
+            "pkey", *base, "-pubout", "-outform", "DER", "-out", f"{n}/p.der"
+        )
     (s.directory / "zero0.der").write_bytes(ZERO_NO_PUBLIC)
-    public = _openssl(
-        s, "-in", "zero0.der", "-inform", "DER", "-pubout", "-outform", "DER"
+    public = s.openssl(
+        "pkey",
+        "-in",
+        "zero0.der",
+        "-inform",
+        "DER",
+        "-pubout",
+        "-outform",
+        "DER",
     )
     (s.directory / "zero.der").write_bytes(
         zero_with_public(public[-POINT_LENGTH:])
     )
-    _openssl(s, "-in", "zero.der", "-inform", "DER", "-out", "zero.pem")
-    _openssl(s, "-in", "zero0.der", "-inform", "DER", "-out", "nopub.pem")
+    s.openssl("pkey", "-in", "zero.der", "-inform", "DER", "-out", "zero.pem")
+    s.openssl("pkey", "-in", "zero0.der", "-inform", "DER", "-out", "nopub.pem")
 
 
 def _case(name: str, files: dict[str, Input], *args: str) -> Case:
@@ -168,9 +166,9 @@ def cases() -> list[Case]:
                 f"{curve} {n}: -out key file mode",
                 ("pkey", "-in", "k.pem", "-out", "written.pem"),
                 (
-                    same_exit(),
-                    same_file("written.pem"),
-                    same_mode("written.pem"),
+                    SameExit(),
+                    SameFile("written.pem"),
+                    SameMode("written.pem"),
                 ),
                 files=files,
             )

@@ -27,20 +27,19 @@ import re
 
 from .cases import Case, Input, Shared, Skip, Suite, SuiteSetup, skip_on
 from .checks import (
-    compose,
-    drop_lines,
-    first_lines,
-    mask,
-    openssl_accepts,
-    same_exit,
-    same_file,
-    same_stderr,
-    same_stdout,
+    Compose,
+    DropLines,
+    FirstLines,
+    Mask,
+    OpenSSLAccepts,
+    SameExit,
+    SameFile,
+    SameStderr,
+    SameStdout,
     without_trailing_newlines,
 )
 from .lines import Line
-from .observe import run
-from .tools import ROOT, SetupError, Tool
+from .tools import ROOT
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 
@@ -48,15 +47,15 @@ KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 ERROR_ANYWHERE = re.compile(rb".*:error:")
 # How many lines of standard error the report keeps.
 REPORT_LINES = 2
-REPORT = compose(
-    drop_lines(ERROR_ANYWHERE),
-    first_lines(REPORT_LINES),
+REPORT = Compose(
+    DropLines(ERROR_ANYWHERE),
+    FirstLines(REPORT_LINES),
     without_trailing_newlines,
 )
 """The report on standard error: drop the error stack, then keep the first
 two lines, then drop the trailing newlines. The order matters: keeping two
 lines first could keep only error-stack lines."""
-SAME = (same_exit(), same_stdout(), same_stderr(REPORT, REPORT))
+SAME = (SameExit(), SameStdout(), SameStderr(REPORT, REPORT))
 
 # The inputs: an empty file, "abc", 100000 bytes (SHAKE256 output, fixed so
 # that a failure can be rerun), and "abc!" for a changed message.
@@ -312,7 +311,7 @@ def _digest_cases() -> list[Case]:
         Case(
             "dgst -out",
             ("dgst", "-sha256", "-out", "out.txt", "abc.txt"),
-            (same_exit(), same_file("out.txt")),
+            (SameExit(), SameFile("out.txt")),
             files={"abc.txt": INPUTS["abc.txt"]},
         ),
     ]
@@ -374,8 +373,8 @@ def _signature_cases() -> list[Case]:
                         "abc.txt",
                     ),
                     (
-                        same_exit(),
-                        openssl_accepts(
+                        SameExit(),
+                        OpenSSLAccepts(
                             [
                                 "dgst",
                                 *dd,
@@ -442,7 +441,7 @@ def _signature_cases() -> list[Case]:
                             "sig.bin",
                             "abc.txt",
                         ),
-                        (same_exit(), same_file("sig.bin")),
+                        (SameExit(), SameFile("sig.bin")),
                         files={**files, "abc.txt": INPUTS["abc.txt"]},
                         skips=skips,
                     )
@@ -461,12 +460,12 @@ def _signature_cases() -> list[Case]:
                     out.append(_case(args, stdin, files, skips, prefix))
             else:
                 # ECDSA signatures differ: the label must be OpenSSL's.
-                masked = mask(HEX_SIGNATURE, b"= <signature>")
+                masked = Mask(HEX_SIGNATURE, b"= <signature>")
                 out.append(
                     Case(
                         f"{what}: -hex label",
                         ("dgst", *dd, "-sign", "key.pem", "-hex", "abc.txt"),
-                        (same_exit(), same_stdout(masked, masked)),
+                        (SameExit(), SameStdout(masked, masked)),
                         files={**files, "abc.txt": INPUTS["abc.txt"]},
                     )
                 )
@@ -603,16 +602,6 @@ def cases() -> list[Case]:
     ]
 
 
-def _run(s: SuiteSetup, tool: Tool, *args: str) -> bytes:
-    o = run(tool, list(args), s.directory, b"", s.timeout_s)
-    if o.exit != 0:
-        raise SetupError(
-            f"{tool.name} {' '.join(args)} failed:\n"
-            + o.stderr.decode(errors="replace")
-        )
-    return o.stdout
-
-
 def setup(s: SuiteSetup) -> None:
     """The keys in PEM with their public keys, and the signatures the cases
     read: OpenSSL's and baldssl's of `abc` with every digest, a good P-256
@@ -626,8 +615,7 @@ def setup(s: SuiteSetup) -> None:
         d.mkdir(parents=True)
         k = f"keys/{n}"
         (d / "key.der").write_bytes(der)
-        _run(
-            s,
+        s.run(
             openssl,
             "pkey",
             "-inform",
@@ -637,8 +625,7 @@ def setup(s: SuiteSetup) -> None:
             "-out",
             f"{k}/key.pem",
         )
-        _run(
-            s,
+        s.run(
             openssl,
             "pkey",
             "-in",
@@ -654,8 +641,7 @@ def setup(s: SuiteSetup) -> None:
             dd = (digest,) if digest else ()
             sig = f"{k}/{label(digest)}"
             for who, tool in (("b", baldssl), ("o", openssl)):
-                _run(
-                    s,
+                s.run(
                     tool,
                     "dgst",
                     *dd,
@@ -676,7 +662,7 @@ def setup(s: SuiteSetup) -> None:
     ):
         (s.directory / name).write_bytes((s.directory / source).read_bytes())
     (s.directory / "big.bin").write_bytes(bytes(BIG_LENGTH))
-    _run(s, openssl, "dgst", "-sign", "ec.pem", "-out", "good.sig", "abc.txt")
+    s.run(openssl, "dgst", "-sign", "ec.pem", "-out", "good.sig", "abc.txt")
     good = (s.directory / "good.sig").read_bytes()
     (s.directory / "trunc.sig").write_bytes(good[:TRUNCATED])
     (s.directory / "trail.sig").write_bytes(good + b"\0")

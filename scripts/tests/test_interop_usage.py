@@ -3,7 +3,7 @@ names and their skips."""
 
 from interop import usage
 from interop.cases import collect
-from interop.checks import same_exit, same_stderr
+from interop.checks import SameExit, SameStderr
 from interop.lines import Line
 from interop.suites import SUITES
 
@@ -31,7 +31,7 @@ def test_only_x509_digest_options_are_skipped_and_only_on_3_0() -> None:
 
 
 def test_every_case_compares_stderr_and_exit_status() -> None:
-    names = {same_stderr().name, same_exit().name}
+    names = {SameStderr().name, SameExit().name}
     for c in usage.cases():
         assert {check.name for check in c.checks} == names
 

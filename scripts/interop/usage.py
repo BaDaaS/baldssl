@@ -10,7 +10,7 @@ option that takes none, an operand where none is taken, and a second digest
 from __future__ import annotations
 
 from .cases import Case, Suite, skip_on
-from .checks import same_exit, same_stderr, without_error_stack
+from .checks import SameExit, SameStderr, without_error_stack
 from .lines import Line
 from .tools import ROOT
 
@@ -44,7 +44,7 @@ def _case(name: str, *args: str, skip_30: bool = False) -> Case:
     return Case(
         name,
         args,
-        (same_stderr(openssl=without_error_stack), same_exit()),
+        (SameStderr(openssl=without_error_stack), SameExit()),
         files={CERT: CERTIFICATE},
         skips=(X509_DIGEST_OPTIONS,) if skip_30 else (),
     )

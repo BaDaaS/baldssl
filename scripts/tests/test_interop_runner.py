@@ -20,9 +20,9 @@ from interop.cases import (
     collect,
     skip_on,
 )
-from interop.checks import same_exit, same_file, same_mode, same_stdout
+from interop.checks import SameExit, SameFile, SameMode, SameStdout
 from interop.lines import Line
-from interop.runner import Outcome, run_all, run_case
+from interop.runner import Outcome, Result, run_all, run_case
 from interop.tools import Pair, SetupError, Tool, probe
 
 
@@ -31,10 +31,10 @@ def named(case: Case) -> Named:
 
 
 CHECKS = (
-    same_exit(),
-    same_stdout(),
-    same_file("out.txt"),
-    same_mode("out.txt"),
+    SameExit(),
+    SameStdout(),
+    SameFile("out.txt"),
+    SameMode("out.txt"),
 )
 
 
@@ -83,7 +83,7 @@ def test_a_deliberately_different_stdout_fails_with_a_diff(
     tmp_path: Path,
 ) -> None:
     broken = fake_pair(tmp_path / "bin", extra_arg="extra")
-    case = Case("stdout", ("x509", "-noout"), (same_stdout(),))
+    case = Case("stdout", ("x509", "-noout"), (SameStdout(),))
     result = run_case(broken, named(case), tmp_path / "run", 10)
     assert result.outcome is Outcome.FAIL
     assert "standard output differs" in result.detail
@@ -146,17 +146,59 @@ def test_cases_and_skips_are_checked() -> None:
 def test_two_cases_with_one_name_are_refused() -> None:
     case = Case("same", ("x509",), CHECKS)
     with pytest.raises(ValueError, match="two cases are named t/same"):
-        collect([Suite("t", lambda: [case, case])])
+        collect([Suite("t", Cases(case, case))])
+
+
+class Cases:
+    """A suite's cases, fixed."""
+
+    def __init__(self, *cases: Case) -> None:
+        self.cases = list(cases)
+
+    def __call__(self) -> list[Case]:
+        return self.cases
+
+
+class WritesShared:
+    """A setup that writes `shared.txt` and records each call in `calls`."""
+
+    def __init__(self, calls: list[Path]) -> None:
+        self.calls = calls
+
+    def __call__(self, s: SuiteSetup) -> None:
+        self.calls.append(s.directory)
+        (s.directory / "shared.txt").write_bytes(b"from the setup")
+
+
+class Refuses:
+    """A setup that cannot make its inputs."""
+
+    def __call__(self, _s: SuiteSetup) -> None:
+        raise SetupError("cannot make the inputs")
+
+
+class Records:
+    """A setup that records two values."""
+
+    def __call__(self, s: SuiteSetup) -> None:
+        s.record("start", 1000)
+        s.record("other", 7)
+
+
+class Nothing:
+    """A setup that writes nothing."""
+
+    def __call__(self, _s: SuiteSetup) -> None:
+        return
+
+
+def ignore(number: int, result: Result) -> None:
+    """A reporter that shows nothing."""
 
 
 def setup_suite(calls: list[Path], cases: list[Case]) -> Suite:
     """A suite whose setup writes `shared.txt` and records each call."""
-
-    def setup(s: SuiteSetup) -> None:
-        calls.append(s.directory)
-        (s.directory / "shared.txt").write_bytes(b"from the setup")
-
-    return Suite("t", lambda: cases, setup)
+    return Suite("t", Cases(*cases), WritesShared(calls))
 
 
 def test_a_setup_runs_once_and_its_files_reach_every_case(
@@ -167,7 +209,7 @@ def test_a_setup_runs_once_and_its_files_reach_every_case(
     other = Case("b", ("x509",), CHECKS, files={"in.txt": Shared("shared.txt")})
     suite = setup_suite(calls, [case, other])
     results = run_all(
-        pair, [suite], collect([suite]), tmp_path / "w", 2, 10, lambda *_: None
+        pair, [suite], collect([suite]), tmp_path / "w", 2, 10, ignore
     )
     assert len(calls) == 1
     assert [r.outcome for r in results] == [Outcome.PASS, Outcome.PASS]
@@ -184,7 +226,7 @@ def test_no_setup_when_every_case_is_skipped(
         "a", ("x509",), CHECKS, skips=(skip_on(Line.V3_5, reason="r"),)
     )
     suite = setup_suite(calls, [skipped])
-    run_all(pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None)
+    run_all(pair, [suite], collect([suite]), tmp_path, 1, 10, ignore)
     assert calls == []
 
 
@@ -193,40 +235,27 @@ def test_a_shared_input_the_setup_did_not_write_fails_the_case(
 ) -> None:
     case = Case("a", ("x509",), CHECKS, files={"in.txt": Shared("absent.txt")})
     suite = setup_suite([], [case])
-    [result] = run_all(
-        pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
-    )
+    [result] = run_all(pair, [suite], collect([suite]), tmp_path, 1, 10, ignore)
     assert result.outcome is Outcome.FAIL
     assert "absent.txt was not written by the setup of suite t" in result.detail
 
 
 def test_a_failing_setup_stops_the_run(pair: Pair, tmp_path: Path) -> None:
-    def setup(_: SuiteSetup) -> None:
-        raise SetupError("cannot make the inputs")
-
-    suite = Suite("t", lambda: [Case("a", ("x509",), CHECKS)], setup)
+    suite = Suite("t", Cases(Case("a", ("x509",), CHECKS)), Refuses())
     with pytest.raises(SetupError, match="cannot make the inputs"):
-        run_all(
-            pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
-        )
+        run_all(pair, [suite], collect([suite]), tmp_path, 1, 10, ignore)
 
 
 def test_a_value_argument_is_what_the_setup_recorded(
     pair: Pair, tmp_path: Path
 ) -> None:
-    def setup(s: SuiteSetup) -> None:
-        s.record("start", 1000)
-        s.record("other", 7)
-
     case = Case(
         "value",
         ("x509", Value("start", -1), Value("start", 60, "0x{:x}")),
         CHECKS,
     )
-    suite = Suite("t", lambda: [case], setup)
-    [result] = run_all(
-        pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
-    )
+    suite = Suite("t", Cases(case), Records())
+    [result] = run_all(pair, [suite], collect([suite]), tmp_path, 1, 10, ignore)
     assert result.outcome is Outcome.PASS, result.detail
     out = tmp_path / "00000" / "baldssl" / "out.txt"
     assert out.exists()
@@ -237,10 +266,8 @@ def test_a_value_the_setup_did_not_record_fails_the_case(
     pair: Pair, tmp_path: Path
 ) -> None:
     case = Case("value", ("x509", Value("absent")), CHECKS)
-    suite = Suite("t", lambda: [case], lambda _: None)
-    [result] = run_all(
-        pair, [suite], collect([suite]), tmp_path, 1, 10, lambda *_: None
-    )
+    suite = Suite("t", Cases(case), Nothing())
+    [result] = run_all(pair, [suite], collect([suite]), tmp_path, 1, 10, ignore)
     assert result.outcome is Outcome.FAIL
     assert "value absent was not recorded by the setup of suite t" in (
         result.detail
