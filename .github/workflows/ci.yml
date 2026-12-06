@@ -543,7 +543,8 @@ jobs:
       - name: Interop
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
-        run: make interop OPENSSL="$OPENSSL"
+        # Failures show as annotations on the run and the pull request.
+        run: make interop OPENSSL="$OPENSSL" INTEROP_ARGS="--format github"
 
   # Every command on the website, run as a reader would paste it: against
   # OpenSSL, and against baldssl where the website says it is supported.

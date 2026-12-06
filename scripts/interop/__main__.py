@@ -2,7 +2,8 @@
 
 Usage:
   python3 -m scripts.interop --openssl PATH --baldssl PATH [SUITE ...]
-      [-k TEXT] [-v] [-j N] [--timeout S] [--keep] [--format text|tap]
+      [-k TEXT] [-v] [-j N] [--timeout S] [--keep]
+      [--format text|tap|github]
   python3 -m scripts.interop --list [SUITE ...] [-k TEXT]
   python3 -m scripts.interop --feature --openssl PATH [--baldssl PATH]
       prints the Cargo feature that builds baldssl for the OpenSSL's
@@ -24,7 +25,7 @@ from pathlib import Path
 
 from .cases import Named, collect
 from .lines import Line
-from .reporters import Reporter, Tap, Text
+from .reporters import Github, Reporter, Tap, Text
 from .runner import Outcome, run_all
 from .suites import SUITES
 from .tools import SetupError, Tool, probe, reference
@@ -84,9 +85,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument(
         "--format",
-        choices=("text", "tap"),
+        choices=("text", "tap", "github"),
         default="text",
-        help="text for people (default), or a TAP document",
+        help="text for people (default), a TAP document, or text with "
+        "GitHub Actions annotations of the failures",
     )
     p.add_argument(
         "--feature",
@@ -191,11 +193,12 @@ def main(argv: list[str]) -> int:
     except SetupError as e:
         print(f"interop: {e}", file=sys.stderr)
         return 2
-    reporter: Reporter = (
-        Tap(sys.stdout)
-        if args.format == "tap"
-        else Text(sys.stdout, verbose=args.verbose)
-    )
+    reporters: dict[str, Reporter] = {
+        "text": Text(sys.stdout, verbose=args.verbose),
+        "tap": Tap(sys.stdout),
+        "github": Github(sys.stdout, verbose=args.verbose),
+    }
+    reporter = reporters[args.format]
     reporter.start(pair, len(cases))
     work = Path(tempfile.mkdtemp(prefix="baldssl-interop."))
     try:
