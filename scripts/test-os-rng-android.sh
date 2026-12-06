@@ -87,7 +87,9 @@ echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd \
     --force --name os-rng --package "$image" --device pixel_5
 adb="$sdk/platform-tools/adb"
 log="$root/target/emulator.log"
-if ! "$sdk/emulator/emulator" -list-avds | grep -qx os-rng; then
+# grep -q reads a process substitution, not a pipe: it stops at its first
+# match, which under pipefail could fail the listing with SIGPIPE (SC2337).
+if ! grep -qx os-rng < <("$sdk/emulator/emulator" -list-avds); then
     echo "FAIL: the emulator does not see the device avdmanager created" >&2
     "$sdk/emulator/emulator" -list-avds >&2 || true
     ls -la "$ANDROID_AVD_HOME" >&2 || true
