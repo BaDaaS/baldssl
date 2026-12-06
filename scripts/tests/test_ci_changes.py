@@ -67,7 +67,7 @@ def test_os_rng_follows_the_crates_its_tests_build() -> None:
 
 
 def test_an_interop_script_needs_interop_not_the_test_matrix() -> None:
-    for path in ["scripts/interop-profile.sh", "scripts/interop/req.py"]:
+    for path in ["scripts/interop/tools.py", "scripts/interop/req.py"]:
         groups = on([path])
         assert "interop" in groups
         assert "rust" not in groups
@@ -77,7 +77,7 @@ def test_an_interop_script_needs_interop_not_the_test_matrix() -> None:
 def test_a_python_script_needs_python() -> None:
     assert "python" in on(["scripts/check_urls.py"])
     assert "python" in on(["scripts/tests/test_check_urls.py"])
-    assert "python" not in on(["scripts/interop-profile.sh"])
+    assert "python" not in on(["scripts/gen-certs.sh"])
 
 
 def test_the_website_alone_needs_only_its_checks() -> None:
