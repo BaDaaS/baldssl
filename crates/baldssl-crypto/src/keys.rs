@@ -36,7 +36,7 @@ use crate::{
         model::{CurveModel, ProjectiveModel},
     },
     models::edwards::{affine::Affine as EdwardsAffine, extended::Extended},
-    secret::SecretScalar,
+    secret::{SecretScalar, Wipe},
     signature::{
         DigitalSignature,
         ecdsa::PublicKey as EcdsaPublicKey,
@@ -186,14 +186,25 @@ where
 }
 
 /// Overwrites the seed (best effort; see the module documentation).
+impl<P> Wipe for EdDsaKeyPair<P>
+where
+    P: EddsaParameters,
+    P::Seed: AsMut<[u8]>,
+{
+    fn wipe(&mut self) {
+        self.seed.as_mut().fill(0);
+        core::hint::black_box(&self.seed);
+    }
+}
+
+/// Wipes the value (`Wipe`).
 impl<P> Drop for EdDsaKeyPair<P>
 where
     P: EddsaParameters,
     P::Seed: AsMut<[u8]>,
 {
     fn drop(&mut self) {
-        self.seed.as_mut().fill(0);
-        core::hint::black_box(&self.seed);
+        self.wipe();
     }
 }
 

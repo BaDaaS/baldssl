@@ -24,7 +24,10 @@
 use baldssl_core::num::usize_to_u64;
 
 use super::PADDING_START;
-use crate::{Digest, secret::wipe};
+use crate::{
+    Digest,
+    secret::{Wipe, wipe},
+};
 
 /// The initial value of the buffer `A`, `B`, `C`, `D` ([RFC 1321 section
 /// 3.3]), as little-endian words.
@@ -174,10 +177,17 @@ pub struct Md5 {
 impl crate::sealed::Sealed for Md5 {}
 
 /// Overwrites the chaining value and the buffer.
-impl Drop for Md5 {
-    fn drop(&mut self) {
+impl Wipe for Md5 {
+    fn wipe(&mut self) {
         wipe(&mut self.state);
         wipe(&mut self.buf);
+    }
+}
+
+/// Wipes the value (`Wipe`).
+impl Drop for Md5 {
+    fn drop(&mut self) {
+        self.wipe();
     }
 }
 

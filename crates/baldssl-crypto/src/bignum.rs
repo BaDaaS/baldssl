@@ -40,7 +40,7 @@ use core::cmp::Ordering;
 
 use baldssl_core::num::{low_u64, u32_to_usize, u64_to_u128};
 
-use crate::secret::wipe;
+use crate::secret::{Wipe, wipe};
 
 /// Bits in a limb.
 const LIMB_BITS: usize = 64;
@@ -440,9 +440,16 @@ impl core::fmt::Debug for BigUint {
 }
 
 /// Overwrites the limbs (best effort, as [`crate::secret`] explains).
+impl Wipe for BigUint {
+    fn wipe(&mut self) {
+        wipe(&mut self.limbs);
+    }
+}
+
+/// Wipes the value (`Wipe`).
 impl Drop for BigUint {
     fn drop(&mut self) {
-        wipe(&mut self.limbs);
+        self.wipe();
     }
 }
 

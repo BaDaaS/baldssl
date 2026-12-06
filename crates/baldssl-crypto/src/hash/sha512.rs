@@ -23,7 +23,10 @@
 use baldssl_core::num::usize_to_u64;
 
 use super::PADDING_START;
-use crate::{Digest, secret::wipe};
+use crate::{
+    Digest,
+    secret::{Wipe, wipe},
+};
 
 /// The constants $K_0, \dots, K_{79}$ ([FIPS 180-4][fips180], section
 /// 4.2.3).
@@ -231,10 +234,17 @@ struct Engine {
 }
 
 /// Overwrites the chaining value and the buffer.
-impl Drop for Engine {
-    fn drop(&mut self) {
+impl Wipe for Engine {
+    fn wipe(&mut self) {
         wipe(&mut self.h);
         wipe(&mut self.buf);
+    }
+}
+
+/// Wipes the value (`Wipe`).
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.wipe();
     }
 }
 

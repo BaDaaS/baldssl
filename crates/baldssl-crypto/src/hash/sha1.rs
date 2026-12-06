@@ -19,7 +19,10 @@
 use baldssl_core::num::usize_to_u64;
 
 use super::PADDING_START;
-use crate::{Digest, secret::wipe};
+use crate::{
+    Digest,
+    secret::{Wipe, wipe},
+};
 
 /// The initial hash value $H^{(0)}$ ([FIPS 180-4][fips180], section 5.3.1).
 ///
@@ -95,10 +98,17 @@ pub struct Sha1 {
 impl crate::sealed::Sealed for Sha1 {}
 
 /// Overwrites the chaining value and the buffer.
-impl Drop for Sha1 {
-    fn drop(&mut self) {
+impl Wipe for Sha1 {
+    fn wipe(&mut self) {
         wipe(&mut self.h);
         wipe(&mut self.buf);
+    }
+}
+
+/// Wipes the value (`Wipe`).
+impl Drop for Sha1 {
+    fn drop(&mut self) {
+        self.wipe();
     }
 }
 
