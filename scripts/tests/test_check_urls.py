@@ -35,6 +35,20 @@ def test_only_http_urls_are_fetched() -> None:
     assert check_urls.fetch("file:///etc/passwd")[2] == "not an http(s) URL"
 
 
+class Answers:
+    """A `fetch` that answers every URL with `answer`."""
+
+    def __init__(
+        self, answer: tuple[int | None, bytes | None, str | None]
+    ) -> None:
+        self.answer = answer
+
+    def __call__(
+        self, _url: str, _attempts: int = 3
+    ) -> tuple[int | None, bytes | None, str | None]:
+        return self.answer
+
+
 def test_hosts_that_refuse_scripts_fail_only_when_the_page_is_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -47,7 +61,7 @@ def test_hosts_that_refuse_scripts_fail_only_when_the_page_is_gone(
         ((404, None, None), "HTTP 404"),
         ((200, None, None), None),
     ]:
-        monkeypatch.setattr(check_urls, "fetch", lambda _u, a=answer: a)
+        monkeypatch.setattr(check_urls, "fetch", Answers(answer))
         assert check_urls.check(ams) == ams_result, answer
     # NIST and the GNU project, as CI runners met them.
     for url in (
@@ -59,7 +73,7 @@ def test_hosts_that_refuse_scripts_fail_only_when_the_page_is_gone(
             ((None, None, "<urlopen error [Errno 101] unreachable>"), None),
             ((404, None, None), "HTTP 404"),
         ]:
-            monkeypatch.setattr(check_urls, "fetch", lambda _u, a=answer: a)
+            monkeypatch.setattr(check_urls, "fetch", Answers(answer))
             assert check_urls.check(url) == result, (url, answer)
     # Any other host stays strict.
     for answer, result in [
@@ -67,7 +81,7 @@ def test_hosts_that_refuse_scripts_fail_only_when_the_page_is_gone(
         ((503, None, None), "HTTP 503"),
         ((None, None, "timed out"), "timed out"),
     ]:
-        monkeypatch.setattr(check_urls, "fetch", lambda _u, a=answer: a)
+        monkeypatch.setattr(check_urls, "fetch", Answers(answer))
         assert check_urls.check(other) == result, answer
 
 

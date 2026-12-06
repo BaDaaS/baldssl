@@ -13,12 +13,11 @@ of what was compared.
 
 from __future__ import annotations
 
-import difflib
 import enum
 import json
 import shlex
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,9 +28,6 @@ from .checks import Context, Mismatch
 from .lines import Line
 from .observe import Observation, run
 from .tools import Pair
-
-# The most lines of a diff a failure shows.
-MAX_DIFF_LINES = 20
 
 
 class Outcome(enum.Enum):
@@ -52,27 +48,6 @@ class Result:
     detail: str = ""
 
 
-def _text(data: bytes) -> list[str]:
-    return data.decode(errors="backslashreplace").splitlines()
-
-
-def _diff(m: Mismatch) -> list[str]:
-    if m.openssl is None or m.baldssl is None:
-        return []
-    lines = list(
-        difflib.unified_diff(
-            _text(m.openssl),
-            _text(m.baldssl),
-            "openssl",
-            "baldssl",
-            lineterm="",
-        )
-    )
-    if len(lines) > MAX_DIFF_LINES:
-        lines = [*lines[:MAX_DIFF_LINES], "..."]
-    return lines
-
-
 def _rerun(o: Observation) -> str:
     return f"cd {shlex.quote(str(o.cwd))} && {shlex.join(o.command)}"
 
@@ -83,8 +58,8 @@ def _failure(
     out = []
     for m in mismatches:
         out.append(m.what)
-        out.extend(f"  {line}" for line in _diff(m))
-        out.extend(f"  {line}" for line in _text(m.note))
+        out.extend(f"  {line}" for line in m.diff())
+        out.extend(f"  {line}" for line in Mismatch.lines(m.note))
     out.append(f"openssl: {_rerun(o)}")
     out.append(f"baldssl: {_rerun(b)}")
     return "\n".join(out)
@@ -199,6 +174,28 @@ def set_up(
     return directories
 
 
+@dataclass(frozen=True)
+class Job:
+    """Runs the cases of one run: each in a directory of its own under
+    `work`, numbered by its place, with its suite's setup directory."""
+
+    pair: Pair
+    work: Path
+    timeout_s: float
+    shared: Mapping[str, Path]
+
+    def __call__(self, item: tuple[int, Named]) -> Result:
+        """Runs case `item` (its index and the case)."""
+        i, named = item
+        return run_case(
+            self.pair,
+            named,
+            self.work / f"{i:05d}",
+            self.timeout_s,
+            self.shared.get(named.suite),
+        )
+
+
 def run_all(
     pair: Pair,
     suites: Sequence[Suite],
@@ -211,17 +208,12 @@ def run_all(
     """Runs the setups `cases` need, then `cases` under `work`, `jobs` at a
     time, calling `report` on each result with its number (from 1), in the
     order of the cases."""
-    shared = set_up(pair, suites, cases, work, timeout_s)
-
-    def one(item: tuple[int, Named]) -> Result:
-        i, named = item
-        return run_case(
-            pair, named, work / f"{i:05d}", timeout_s, shared.get(named.suite)
-        )
-
+    job = Job(
+        pair, work, timeout_s, set_up(pair, suites, cases, work, timeout_s)
+    )
     results = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for number, result in enumerate(pool.map(one, enumerate(cases)), 1):
+        for number, result in enumerate(pool.map(job, enumerate(cases)), 1):
             report(number, result)
             results.append(result)
     return results

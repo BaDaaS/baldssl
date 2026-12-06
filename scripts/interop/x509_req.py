@@ -18,25 +18,26 @@ The CAs, requests and keys are OpenSSL's, made in the suite's setup.
 from __future__ import annotations
 
 import re
+from typing import override
 
-from .arguments import Arg, ByLine
+from .arguments import Arg, ByLine, Command
 from .cases import Case, Input, Shared, Skip, Suite, SuiteSetup, skip_on
 from .checks import (
+    Between,
     Check,
     Context,
+    Fails,
     Mismatch,
+    OpenSSLAccepts,
+    SameFile,
+    SameSeenByOpenSSL,
+    SameStderr,
     Side,
-    between,
-    fails,
-    openssl_accepts,
-    same_file,
-    same_seen_by_openssl,
-    same_stderr,
-    succeeds,
+    Succeeds,
 )
 from .lines import Line
-from .observe import Observation, run
-from .tools import ROOT, SetupError
+from .observe import Observation
+from .tools import ROOT
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 # The validity of the certificates issued, and the fields compared: OpenSSL
@@ -97,7 +98,7 @@ EXTENSION_CASES = (
 )
 # The extensions OpenSSL's -text prints, from their heading to the
 # signature algorithm that follows them.
-EXTENSIONS_TEXT = between(
+EXTENSIONS_TEXT = Between(
     re.compile(rb"X509v3 extensions"), re.compile(rb"Signature Algorithm")
 )
 
@@ -130,28 +131,32 @@ def authorities() -> list[tuple[str, int]]:
     return list(seen.items())
 
 
-def serial_file_is_the_certificates(srl: str, cert: str) -> Check:
+class SerialFileIsTheCertificates(Check):
     """baldssl's serial file `srl` holds the serial of the certificate
     `cert` it issued, as `openssl x509 -serial` prints it."""
 
-    def holds(ctx: Context, _: Observation, b: Observation) -> Mismatch | None:
-        written = b.files.get(srl)
+    def __init__(self, srl: str, cert: str) -> None:
+        super().__init__(f"{srl} holds the serial of {cert}")
+        self.srl = srl
+        self.cert = cert
+
+    @override
+    def holds(
+        self, ctx: Context, openssl: Observation, baldssl: Observation
+    ) -> Mismatch | None:
+        written = baldssl.files.get(self.srl)
         if written is None:
-            return Mismatch(f"baldssl wrote no {srl}")
-        o = run(
-            ctx.pair.openssl,
-            ["x509", "-in", cert, "-noout", "-serial"],
-            b.cwd,
-            b"",
-            ctx.timeout_s,
+            return Mismatch(f"baldssl wrote no {self.srl}")
+        o = ctx.openssl_in(
+            baldssl, Command(("x509", "-in", self.cert, "-noout", "-serial"))
         )
         expected = o.stdout.rstrip(b"\n")
         got = b"serial=" + written.data.rstrip(b"\n")
         if o.exit == 0 and expected == got:
             return None
-        return Mismatch(f"{srl} is not the serial of {cert}", expected, got)
-
-    return Check(f"{srl} holds the serial of {cert}", holds)
+        return Mismatch(
+            f"{self.srl} is not the serial of {self.cert}", expected, got
+        )
 
 
 def cases() -> list[Case]:
@@ -164,7 +169,7 @@ def cases() -> list[Case]:
             Case(
                 "fixtures",
                 ("x509",),
-                (succeeds(Side.BALDSSL),),
+                (Succeeds(Side.BALDSSL),),
                 files={"keys": KEYPAIRS},
             )
         ]
@@ -201,8 +206,8 @@ def cases() -> list[Case]:
                     f"{label}: OpenSSL verifies baldssl's certificate",
                     args,
                     (
-                        succeeds(Side.BALDSSL),
-                        openssl_accepts(
+                        Succeeds(Side.BALDSSL),
+                        OpenSSLAccepts(
                             ["verify", "-CAfile", "ca.crt", "out.pem"]
                         ),
                     ),
@@ -211,17 +216,17 @@ def cases() -> list[Case]:
                 Case(
                     f"{label}: standard error",
                     args,
-                    (same_stderr(),),
+                    (SameStderr(),),
                     files=files,
                 ),
             ]
-            fields = (same_seen_by_openssl(["x509", "-in", "out.pem", FIELDS]),)
+            fields = (SameSeenByOpenSSL(["x509", "-in", "out.pem", FIELDS]),)
             if ca_curve == "ED25519":
                 out += [
                     Case(
                         f"{label}: identical",
                         args,
-                        (same_file("out.pem"),),
+                        (SameFile("out.pem"),),
                         files=files,
                         skips=(NOT_ON_30,),
                     ),
@@ -261,8 +266,8 @@ def cases() -> list[Case]:
                     "out.pem",
                 ),
                 (
-                    succeeds(Side.BALDSSL),
-                    serial_file_is_the_certificates("b-ca.srl", "out.pem"),
+                    Succeeds(Side.BALDSSL),
+                    SerialFileIsTheCertificates("b-ca.srl", "out.pem"),
                 ),
                 files={**last, "b-ca.crt": Shared(f"ca/{ca}.crt")},
             )
@@ -287,7 +292,7 @@ def cases() -> list[Case]:
                         "-out",
                         "out.pem",
                     ),
-                    (same_file("serial.srl"),),
+                    (SameFile("serial.srl"),),
                     files={**last, "serial.srl": f"{start}\n".encode()},
                 )
             )
@@ -319,7 +324,7 @@ def cases() -> list[Case]:
                         "-out",
                         "x.pem",
                     ),
-                    (fails(side),),
+                    (Fails(side),),
                     files=refusals,
                 ),
                 Case(
@@ -340,7 +345,7 @@ def cases() -> list[Case]:
                         "-out",
                         "x.pem",
                     ),
-                    (fails(side),),
+                    (Fails(side),),
                     files=refusals,
                 ),
             ]
@@ -373,12 +378,12 @@ def cases() -> list[Case]:
             "out.pem",
         )
         out += [
-            Case(f"{label}: standard error", args, (same_stderr(),), files=ext),
+            Case(f"{label}: standard error", args, (SameStderr(),), files=ext),
             Case(
                 f"{label}: extensions",
                 args,
                 (
-                    same_seen_by_openssl(
+                    SameSeenByOpenSSL(
                         ["x509", "-in", "out.pem", "-noout", "-text"],
                         EXTENSIONS_TEXT,
                     ),
@@ -389,7 +394,7 @@ def cases() -> list[Case]:
             Case(
                 f"{label}: identical",
                 args,
-                (same_file("out.pem"),),
+                (SameFile("out.pem"),),
                 files=ext,
                 skips=(NOT_ON_30,),
             ),
@@ -416,7 +421,7 @@ def cases() -> list[Case]:
                     "-out",
                     "x.pem",
                 ),
-                (fails(side),),
+                (Fails(side),),
                 files=ext,
             )
         )
@@ -428,15 +433,7 @@ def setup(s: SuiteSetup) -> None:
     copy of the last one, a CA on the first key of each curve, and the
     extension CA and request."""
     d = s.directory
-
-    def openssl(*args: str) -> None:
-        o = run(s.pair.openssl, list(args), d, b"", s.timeout_s)
-        if o.exit != 0:
-            raise SetupError(
-                f"openssl {' '.join(args)} failed:\n"
-                + o.stderr.decode(errors="replace")
-            )
-
+    openssl = s.openssl
     for sub in ("keys", "requests", "ca"):
         (d / sub).mkdir()
     for n, (_, der) in enumerate(keys(), 1):

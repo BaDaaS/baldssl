@@ -42,6 +42,11 @@ class Observation:
     stderr: bytes
     files: Mapping[str, File]
 
+    def exit_text(self) -> str:
+        """How the run ended, for messages: its exit status, or that it
+        timed out."""
+        return "timed out" if self.exit is None else f"exit {self.exit}"
+
 
 def snapshot(directory: Path) -> dict[str, File]:
     """Every regular file under `directory`, by its path relative to it

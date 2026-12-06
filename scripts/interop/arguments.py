@@ -6,7 +6,7 @@ cases and checks.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from .lines import Line
@@ -48,9 +48,23 @@ Arg = str | Value | ByLine
 words that depend on the release line."""
 
 
-def words(args: Sequence[str | ByLine], line: Line) -> list[str]:
-    """`args` with each `ByLine` expanded for `line`."""
-    out: list[str] = []
-    for a in args:
-        out.extend(a.on(line) if isinstance(a, ByLine) else (a,))
-    return out
+@dataclass(frozen=True)
+class Command:
+    """An OpenSSL command a check runs: words, some of which may differ by
+    release line. Its text is its words with each `ByLine` at its
+    default, for names and messages."""
+
+    args: tuple[str | ByLine, ...]
+
+    def words(self, line: Line) -> list[str]:
+        """The words on `line`, each `ByLine` expanded in place."""
+        out: list[str] = []
+        for a in self.args:
+            out.extend(a.on(line) if isinstance(a, ByLine) else (a,))
+        return out
+
+    def __str__(self) -> str:
+        return " ".join(
+            " ".join(a.default) if isinstance(a, ByLine) else a
+            for a in self.args
+        )
