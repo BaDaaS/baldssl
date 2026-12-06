@@ -26,6 +26,8 @@ import time
 from .cases import Case, Input, Shared, Skip, Suite, SuiteSetup, skip_on
 from .checks import (
     Check,
+    Context,
+    Mismatch,
     Side,
     any_of,
     both_succeed,
@@ -47,7 +49,7 @@ from .checks import (
     succeeds,
 )
 from .lines import Line
-from .observe import run
+from .observe import Observation, run
 from .tools import ROOT, SetupError, Tool
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
@@ -179,6 +181,78 @@ def validity(output: bytes) -> bytes:
     except ValueError:
         return output
     return str(bounds[1] - bounds[0]).encode()
+
+
+# OpenSSL's validity may be this much longer than baldssl's, in seconds.
+CLOCK_TICK = 1
+
+
+def race_allows(openssl: int, baldssl: int) -> bool:
+    """Whether a validity of `openssl` seconds is OpenSSL's for one of
+    `baldssl` seconds. OpenSSL sets notBefore and notAfter through two
+    functions that each read the clock (`set_cert_times`, apps/lib/apps.c;
+    `X509_time_adj_ex` calls `time()`, crypto/x509/x509_vfy.c), so when a
+    second ticks between them its validity is a second longer than -days
+    asks. baldssl reads the clock once, so it is never the longer one: the
+    relation holds when OpenSSL's is baldssl's or one second more, and is
+    not symmetric."""
+    return openssl - baldssl in (0, CLOCK_TICK)
+
+
+class SameValidity:
+    """Both wrote the certificate `der` (DER), and OpenSSL's validity is
+    baldssl's, or a second longer (`race_allows`)."""
+
+    def __init__(self, der: str) -> None:
+        self.view = [
+            "x509",
+            "-in",
+            der,
+            "-inform",
+            "DER",
+            "-noout",
+            "-startdate",
+            "-enddate",
+        ]
+
+    def length(self, ctx: Context, side: Observation) -> int | None:
+        """The validity of what `side` wrote, in seconds: negative where
+        notAfter precedes notBefore (3.0's x509 takes -days -1); None if
+        OpenSSL cannot read it."""
+        v = run(ctx.pair.openssl, self.view, side.cwd, b"", ctx.timeout_s)
+        try:
+            return int(validity(v.stdout)) if v.exit == 0 else None
+        except ValueError:
+            return None
+
+    def holds(
+        self, ctx: Context, o: Observation, b: Observation
+    ) -> Mismatch | None:
+        """None when the validities agree as `race_allows` says, else why
+        not."""
+        seconds = []
+        for who, side in (("OpenSSL", o), ("baldssl", b)):
+            n = self.length(ctx, side)
+            if n is None:
+                return Mismatch(
+                    f"openssl {' '.join(self.view)} fails on what {who} wrote"
+                )
+            seconds.append(n)
+        if race_allows(seconds[0], seconds[1]):
+            return None
+        return Mismatch(
+            "validity differs",
+            str(seconds[0]).encode(),
+            str(seconds[1]).encode(),
+        )
+
+
+def same_validity(der: str) -> Check:
+    """The check of `SameValidity`."""
+    return Check(
+        f"same validity of {der}, OpenSSL's a second longer at most",
+        SameValidity(der).holds,
+    )
 
 
 def keys() -> list[tuple[str, bytes]]:
@@ -487,23 +561,10 @@ def _days_cases() -> list[Case]:
         "days.csr": Shared("days.csr"),
         "days-ca.pem": Shared("days-ca.pem"),
     }
-    seen = same_seen_by_openssl(
-        [
-            "x509",
-            "-in",
-            "out.der",
-            "-inform",
-            "DER",
-            "-noout",
-            "-startdate",
-            "-enddate",
-        ],
-        validity,
-    )
     checks = (
         same_exit(),
         same_stderr(FIRST_REPORT_LINE, FIRST_REPORT_LINE),
-        any_of(fails(Side.OPENSSL), seen),
+        any_of(fails(Side.OPENSSL), same_validity("out.der")),
     )
     commands = (
         ("req", ("req", "-x509", "-new", "-subj", "/CN=x", "-key", "ed.pem")),
