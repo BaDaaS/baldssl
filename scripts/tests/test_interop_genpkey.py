@@ -1,11 +1,10 @@
-"""The `genpkey` suite: the genpkey cases moved from scripts/interop.sh,
-with their names."""
+"""The `genpkey` suite: its cases and their names."""
 
 from interop import genpkey
 from interop.lines import Line
 
-# How many cases scripts/interop.sh ran: for each of four key types, the key
-# in PEM, in DER, and with -text.
+# For each of four key types, the key in PEM, in DER, and with -text: the
+# cases the Bash ran before they moved here.
 BASH_CASES = 4 * 3
 
 

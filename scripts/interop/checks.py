@@ -25,6 +25,10 @@ must not print at all) makes it a one-way relation, on purpose. Some checks
 are not comparisons: `openssl_accepts` asks OpenSSL to accept what baldssl
 wrote.
 
+Relations between two observations form a lattice: a case's checks are
+their intersection (all must hold), and `any_of` is their union (one must
+hold), for what OpenSSL accepts in either of two ways.
+
 `scripts/tests/test_interop_checks.py` tests these laws.
 """
 
@@ -321,3 +325,25 @@ def openssl_prints_stdout_back(args: Sequence[str]) -> Check:
         )
 
     return Check(f"openssl {command} prints the output back", holds)
+
+
+def any_of(*checks: Check) -> Check:
+    """Holds when one of `checks` does: the union of their relations. It
+    is associative, commutative and idempotent in whether it holds. When
+    none holds, it reports every reason."""
+    if not checks:
+        raise ValueError("any_of needs a check")
+
+    def holds(ctx: Context, o: Observation, b: Observation) -> Mismatch | None:
+        mismatches = []
+        for check in checks:
+            m = check(ctx, o, b)
+            if m is None:
+                return None
+            mismatches.append(m)
+        return Mismatch(
+            "none holds: " + "; ".join(m.what for m in mismatches),
+            note=b"".join(m.note for m in mismatches),
+        )
+
+    return Check(" or ".join(c.name for c in checks), holds)
