@@ -41,9 +41,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-from interop.tools import SetupError, Tool, probe
+# The interop harness (scripts/interop), imported as `interop`: this script
+# lives in scripts/checks, so Python does not find it from here.
+SCRIPTS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SCRIPTS))
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+from interop.tools import SetupError, Tool, probe  # noqa: E402 - needs the path above
+
+ROOT = SCRIPTS.parent
 EXAMPLES = ROOT / "website" / "src" / "examples.json"
 
 # Characters per displayed line: what fits a 375 px phone screen in the
