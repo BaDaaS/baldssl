@@ -40,6 +40,7 @@ from .checks import (
 )
 from .lines import Line
 from .tools import ROOT
+from .wasi import NO_DEV_NULL, UTF8_ARGUMENTS
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 
@@ -301,6 +302,7 @@ def _digest_cases() -> list[Case]:
             SAME,
             stdin=b"abc",
             files=case.files,
+            skips=(UTF8_ARGUMENTS,),
         )
     )
     out += [
@@ -523,14 +525,26 @@ def _one_shot_cases() -> list[Case]:
             skips=(NO_ED25519,),
         ),
     ]
-    for args in (
-        ("dgst", "-sign", "ed.pem", "-hex", "/dev/null"),
-        ("dgst", "-sign", "ed.pem", "-hex", "empty.txt"),
-        ("dgst", "-sign", "ed.pem", "-hex", "abc.txt", "/dev/null", "abc.txt"),
+    for args, skips in (
+        (
+            ("dgst", "-sign", "ed.pem", "-hex", "/dev/null"),
+            (NO_ED25519, NO_DEV_NULL),
+        ),
+        (("dgst", "-sign", "ed.pem", "-hex", "empty.txt"), (NO_ED25519,)),
+        (
+            (
+                "dgst",
+                "-sign",
+                "ed.pem",
+                "-hex",
+                "abc.txt",
+                "/dev/null",
+                "abc.txt",
+            ),
+            (NO_ED25519,),
+        ),
     ):
-        out.append(
-            _case(args, files={"ed.pem": Shared("ed.pem")}, skips=(NO_ED25519,))
-        )
+        out.append(_case(args, files={"ed.pem": Shared("ed.pem")}, skips=skips))
     return out
 
 

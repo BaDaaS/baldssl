@@ -15,7 +15,8 @@ BASH_NO_PUBLIC = "30310201010420" + BASH_SECRET + "a00a06082a8648ce3d030107"
 BASH_WITH_PUBLIC = (
     "30770201010420" + BASH_SECRET + "a00a06082a8648ce3d030107a144034200"
 )
-PER_KEY = 2 * len(pkey.PRIVATE_ARGS) + 2 * len(pkey.PUBLIC_ARGS) + 1
+# Every argument set in each form, and -out with its key file mode.
+PER_KEY = 2 * len(pkey.PRIVATE_ARGS) + 2 * len(pkey.PUBLIC_ARGS) + 2
 
 
 @pytest.fixture

@@ -10,6 +10,7 @@ differs), and a baldssl built for another line than the OpenSSL's.
 
 from __future__ import annotations
 
+import enum
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -65,6 +66,15 @@ class Tool:
         return done.stdout.decode(errors="replace").strip()
 
 
+class Platform(enum.Enum):
+    """What runs baldssl: a native binary, or the WASI build (wasm32-wasip1)
+    under a runtime, as the website's try page runs it. A case can be
+    skipped on a platform, with the reason, as on a release line."""
+
+    NATIVE = "native"
+    WASI = "wasi"
+
+
 @dataclass(frozen=True)
 class Pair:
     """An OpenSSL and the baldssl built for its line: what every case
@@ -74,13 +84,14 @@ class Pair:
     baldssl: Tool
     version: str
     line: Line
+    platform: Platform = Platform.NATIVE
 
     def describe(self) -> str:
         """What was compared, for the end of a report."""
-        return (
-            f"OpenSSL {self.version} ({self.openssl.command[0]}), "
-            f"baldssl built with {self.line.feature}"
-        )
+        built = f"baldssl built with {self.line.feature}"
+        if self.platform is not Platform.NATIVE:
+            built += f" for {self.platform.value}"
+        return f"OpenSSL {self.version} ({self.openssl.command[0]}), {built}"
 
 
 def found_on_this_machine() -> str:
@@ -120,7 +131,9 @@ def reference(openssl: Tool) -> tuple[str, Line]:
     return words[1], line
 
 
-def probe(openssl: Tool, baldssl: Tool) -> Pair:
+def probe(
+    openssl: Tool, baldssl: Tool, platform: Platform = Platform.NATIVE
+) -> Pair:
     """The pair to compare, once both binaries are checked."""
     version, line = reference(openssl)
     if f"(feature {line.feature})" not in baldssl.version():
@@ -128,4 +141,4 @@ def probe(openssl: Tool, baldssl: Tool) -> Pair:
             f"{baldssl.command[0]} is not built for OpenSSL {version}: build "
             f"it with\n  make build-for-openssl OPENSSL={openssl.command[0]}"
         )
-    return Pair(openssl, baldssl, version, line)
+    return Pair(openssl, baldssl, version, line, platform)

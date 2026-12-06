@@ -28,7 +28,7 @@ from .lines import Line
 from .reporters import Github, Reporter, Tap, Text
 from .runner import Outcome, run_all
 from .suites import SUITES
-from .tools import SetupError, Tool, probe, reference
+from .tools import Platform, SetupError, Tool, probe, reference
 
 # How long one run of a binary may take before it counts as hung. The
 # slowest cases generate keys with debug builds.
@@ -91,6 +91,13 @@ def parse(argv: list[str]) -> argparse.Namespace:
         "GitHub Actions annotations of the failures",
     )
     p.add_argument(
+        "--platform",
+        choices=[p.value for p in Platform],
+        default=Platform.NATIVE.value,
+        help="what runs baldssl: a native binary (default), or the WASI "
+        "build under a runtime (--baldssl scripts/wasmtime-baldssl.sh)",
+    )
+    p.add_argument(
         "--feature",
         action="store_true",
         help="print the Cargo feature of the OpenSSL's release line",
@@ -142,6 +149,12 @@ def listing(cases: list[Named]) -> None:
             reason = n.case.skip_reason(line)
             if reason is not None:
                 print(f"    skipped on {line.label}: {reason}")
+        for platform in Platform:
+            if platform is Platform.NATIVE:
+                continue
+            for s in n.case.skips:
+                if platform in s.platforms:
+                    print(f"    skipped for {platform.value}: {s.reason}")
     print(f"{len(cases)} cases")
 
 
@@ -188,7 +201,9 @@ def main(argv: list[str]) -> int:
             return 0
         check_inputs(cases)
         pair = probe(
-            Tool.at("openssl", args.openssl), Tool.at("baldssl", args.baldssl)
+            Tool.at("openssl", args.openssl),
+            Tool.at("baldssl", args.baldssl),
+            Platform(args.platform),
         )
     except SetupError as e:
         print(f"interop: {e}", file=sys.stderr)

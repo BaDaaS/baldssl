@@ -18,6 +18,7 @@ from .checks import (
     SameSeenByOpenSSL,
     mask_hex_dumps,
 )
+from .wasi import NO_FILE_MODES
 
 # The key types generated: the algorithm, and its option where it has one.
 # A case is named by the option, or by the algorithm without one.
@@ -48,12 +49,21 @@ def cases() -> list[Case]:
                 (*args, "-out", PEM),
                 (
                     SameExit(),
-                    SameMode(PEM),
                     OpenSSLAccepts(["pkey", "-in", PEM, "-noout", "-check"]),
                     SameSeenByOpenSSL(
                         ["asn1parse", "-in", PEM, "-i"], mask_hex_dumps
                     ),
                 ),
+            )
+        )
+        # The key's file is readable by its owner only, where files have
+        # modes.
+        out.append(
+            Case(
+                f"{name}: key file mode",
+                (*args, "-out", PEM),
+                (SameExit(), SameMode(PEM)),
+                skips=(NO_FILE_MODES,),
             )
         )
         # In DER the key has the structure of OpenSSL's: the traditional
