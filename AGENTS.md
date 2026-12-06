@@ -147,9 +147,41 @@ practices" says what the project does; this file says how to work in it.
   error.
 - An `allow` silences one lint and says why: one attribute per lint, each with
   its own `reason = "..."`, specific to that lint at that place.
-- Python scripts under `scripts/` use the standard library only, pass ruff and
-  mypy in strict mode, and a script that checks something has tests of its rule
-  in `scripts/tests` (`make check-py`; the tools are pinned in `uv.lock`).
+
+## Python
+
+The scripts under `scripts/`: the interop harness against OpenSSL
+(`scripts/interop`), the repository's checks, and the generators of test data.
+
+- The standard library only. ruff and mypy in strict mode pass, with the tools
+  pinned in `uv.lock`; `make check-py` runs them, the tests and
+  `make check-nested-functions`.
+- No function, lambda or class is defined inside a function
+  (`make check-nested-functions`). A behaviour configured by values is a class
+  whose constructor takes them and whose methods do the work (`SameFile(name)`,
+  `DropLines(pattern)`); a pure helper is a function at the top of its module
+  (`tlv`, `arcs`). A decorator or a default value is outside the body, so
+  pytest's `ids=lambda ...` is fine.
+- Several implementations of one interface share an abstract base class
+  (`Check`, `Normalization`, `Compared`), and each implementation marks its
+  methods `@override`, which also lets ruff accept a parameter that one
+  implementation does not use.
+- An operation on a value is a method of its class (`Mismatch.diff`,
+  `Observation.exit_text`, `SuiteSetup.openssl`), not a free function taking it,
+  and one way of doing a thing is written once (`SuiteSetup.run`, not a helper
+  per suite).
+- In the interop harness, a value with named parts is a frozen `dataclass`, not
+  a tuple or a dict (`Observation`, `Mismatch`), and a choice among cases is an
+  `enum.Enum`, not a string or a `bool` (`Side`, `Outcome`, `Line`).
+- What varies by OpenSSL release line is a value of the line, as the Rust's
+  `Profile` is (`ByLine`, `skip_on`). A version becomes a line in one place
+  (`Line.of`), and nothing else compares versions.
+- A program is run from a list of arguments, never through a shell.
+- A script that checks something has tests of its rule in `scripts/tests`, and a
+  refactor of a generator is checked by comparing its output before and after.
+- A check of the interop harness is a relation between OpenSSL's observation and
+  baldssl's, and a normalization is idempotent; their laws are stated in
+  `scripts/interop/checks.py` and tested in `scripts/tests`.
 
 ## Documentation
 

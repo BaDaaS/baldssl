@@ -71,19 +71,22 @@ def openssl(
     )
 
 
+def tlv(data: bytes, i: int) -> tuple[int, int]:
+    """Where the contents of the DER element at `i` start and end in
+    `data`: its length is one byte, or 0x80 plus the number of big-endian
+    length bytes that follow (X.690, 8.1.3)."""
+    length = data[i + 1]
+    start = i + 2
+    if length & 0x80:
+        n = length & 0x7F
+        length = int.from_bytes(data[start : start + n], "big")
+        start += n
+    return start, start + length
+
+
 def subject(der: bytes) -> bytes:
     """The subject Name of a DER CertificationRequest: the second field of
     its CertificationRequestInfo."""
-
-    def tlv(data: bytes, i: int) -> tuple[int, int]:
-        length = data[i + 1]
-        start = i + 2
-        if length & 0x80:
-            n = length & 0x7F
-            length = int.from_bytes(data[start : start + n], "big")
-            start += n
-        return start, start + length
-
     request, _ = tlv(der, 0)  # inside CertificationRequest
     info, _ = tlv(der, request)  # inside CertificationRequestInfo
     _, version_end = tlv(der, info)  # past the version

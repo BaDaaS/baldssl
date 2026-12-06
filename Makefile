@@ -150,8 +150,14 @@ typecheck-py: ## Type-check the Python scripts and their tests (mypy, strict)
 test-py: ## Test the Python checks (pytest)
 	uv run pytest
 
+.PHONY: check-nested-functions
+check-nested-functions: ## Fail on a function or lambda inside a function
+	find scripts -name '*.py' -not -path '*/__pycache__/*' -print0 | \
+		xargs -0 python3 scripts/nested_functions.py
+
 .PHONY: check-py
-check-py: check-format-py lint-py typecheck-py test-py ## All Python checks
+check-py: check-format-py lint-py typecheck-py test-py \
+	check-nested-functions ## All Python checks
 
 .PHONY: lint-shell
 lint-shell: ## Lint shell scripts with shellcheck

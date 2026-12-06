@@ -130,14 +130,22 @@ GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 
+class Changed:
+    """The paths a change touches."""
+
+    def __init__(self, paths: list[str]) -> None:
+        self.paths = paths
+
+    def hits(self, patterns: tuple[str, ...]) -> bool:
+        """Whether a path matches one of `patterns`."""
+        return any(fnmatchcase(p, pat) for p in self.paths for pat in patterns)
+
+
 def needed(paths: list[str]) -> dict[str, bool]:
     """{group: whether a path in `paths` asks for it}."""
-
-    def hits(patterns: tuple[str, ...]) -> bool:
-        return any(fnmatchcase(p, pat) for p in paths for pat in patterns)
-
-    everything = hits(EVERYTHING)
-    return {g: everything or hits(pats) for g, pats in GROUPS.items()}
+    changed = Changed(paths)
+    everything = changed.hits(EVERYTHING)
+    return {g: everything or changed.hits(pats) for g, pats in GROUPS.items()}
 
 
 def main(argv: list[str]) -> int:

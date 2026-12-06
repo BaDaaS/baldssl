@@ -65,6 +65,17 @@ def description(openssl: str, name: str) -> str | None:
     return None
 
 
+# The kinds of command, in the order the list gives them, as `openssl help`
+# does: standard commands, then digests, then ciphers.
+KIND_ORDER = {"standard": 0, "digest": 1, "cipher": 2}
+
+
+def listed_order(key: tuple[str, str]) -> tuple[int, str]:
+    """Where the command `(kind, name)` goes in the list: by kind, then by
+    name."""
+    return KIND_ORDER[key[0]], key[1]
+
+
 def main() -> int:
     if len(sys.argv) != 4:
         print(__doc__, file=sys.stderr)
@@ -112,8 +123,7 @@ def main() -> int:
                     e["description"] = f"Shortcut for `enc -{name}`"
 
     commands = []
-    order = {"standard": 0, "digest": 1, "cipher": 2}
-    for key in sorted(entries, key=lambda k: (order[k[0]], k[1])):
+    for key in sorted(entries, key=listed_order):
         e = entries[key]
         prev = previous.get(key, {})
         status = prev.get("status", "not-started")
