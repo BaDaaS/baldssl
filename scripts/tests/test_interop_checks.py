@@ -26,6 +26,7 @@ from interop.checks import (
     same_stderr,
     same_stdout,
     same_success,
+    through_first,
     unchanged,
     without_error_stack,
     without_trailing_newlines,
@@ -365,3 +366,17 @@ def test_without_trailing_newlines_is_idempotent() -> None:
         once = without_trailing_newlines(output)
         assert without_trailing_newlines(once) == once
         assert not once.endswith(b"\n")
+
+
+def test_through_first_keeps_the_lines_through_the_first_match() -> None:
+    through = through_first(re.compile(rb"failed"))
+    assert through(b"a\nb failed\nc\nd failed\n") == b"a\nb failed\n"
+    assert through(b"a\nb\n") == b"a\nb\n"
+    for output in OUTPUTS:
+        assert through(through(output)) == through(output)
+    # It does not commute with dropping lines: the dropped line was the one
+    # it stopped at.
+    stderr = b"x:error: verification failed\nreport\n"
+    drop = drop_lines(re.compile(rb".*:error:"))
+    assert compose(through, drop)(stderr) == b""
+    assert compose(drop, through)(stderr) == b"report\n"

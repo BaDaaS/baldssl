@@ -303,7 +303,6 @@ INTEROP = python3 -m scripts.interop --openssl $(OPENSSL) \
 interop: build-for-openssl fixtures ## Diff baldssl against $(OPENSSL) (VERBOSE=1: every case)
 	scripts/req-interop.sh $(OPENSSL) $(BALDSSL)
 	scripts/x509-req-interop.sh $(OPENSSL) $(BALDSSL)
-	scripts/verify-interop.sh $(OPENSSL) $(BALDSSL)
 	$(INTEROP)
 	@echo "interop: every suite passed against $$($(OPENSSL) version)."
 	@echo "Another release: make interop OPENSSL=/path/to/openssl, which"

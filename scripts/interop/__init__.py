@@ -36,7 +36,10 @@ laws, and `scripts/tests/test_interop_checks.py` tests them).
   `make interop-list` lists its cases.
 - Inputs only OpenSSL can make (certificates it generates): the suite's
   `setup`, run once before its cases and never by `--list`, writes them in
-  the suite's directory, and a case names one as `Shared("<path>")`.
+  the suite's directory, and a case names one as `Shared("<path>")`. An
+  argument only the setup can know (a date OpenSSL wrote) is a
+  `Value("<name>", offset, form)`, which the setup records with
+  `SuiteSetup.record`, resolved when the case runs.
 - A case that does not apply on a release line: `skips=(skip_on(line,
   reason=...),)`. The reason is printed with every skip, by `--list` too.
 - A comparison: `same_stdout`, `same_stderr`, `same_file` and `same_mode`
