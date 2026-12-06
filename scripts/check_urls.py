@@ -188,8 +188,8 @@ def main(paths: list[str]) -> int:
     print(f"checking {len(found)} URLs")
     failures = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        results = pool.map(lambda u: (u, check(u)), sorted(found))
-        for url, problem in results:
+        urls = sorted(found)
+        for url, problem in zip(urls, pool.map(check, urls), strict=True):
             if problem:
                 failures.append((url, problem))
                 print(f"FAIL {url}: {problem} (in {found[url]})")

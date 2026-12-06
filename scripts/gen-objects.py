@@ -11,52 +11,72 @@ import re
 import sys
 from pathlib import Path
 
+# A `#define` of obj_mac.h naming an object: its short name (`SN_`), its
+# long name (`LN_`), or its arcs (`OBJ_`), which may start with another
+# object's.
+DEFINE = re.compile(r"^#\s*define\s+(SN|LN|OBJ)_(\w+)\s+(.*?)\s*$")
+
+
+class ObjMac:
+    """The objects obj_mac.h defines: their names and their arcs."""
+
+    def __init__(self, path: Path) -> None:
+        self.sn: dict[str, str] = {}
+        self.ln: dict[str, str] = {}
+        self.obj: dict[str, list[str]] = {}
+        # The arcs of each object already resolved.
+        self.resolved: dict[str, list[int]] = {}
+        with path.open(encoding="utf-8") as fh:
+            for line in fh:
+                m = DEFINE.match(line)
+                if not m:
+                    continue
+                kind, name, value = m.groups()
+                if kind == "SN":
+                    self.sn[name] = value.strip('"')
+                elif kind == "LN":
+                    self.ln[name] = value.strip('"')
+                else:
+                    self.obj[name] = [t.strip() for t in value.split(",")]
+
+    def resolve(self, name: str) -> list[int]:
+        """The arcs of the object `name`, with an object its arcs start
+        with replaced by that object's arcs."""
+        if name in self.resolved:
+            return self.resolved[name]
+        arcs = []
+        for tok in self.obj[name]:
+            if tok.startswith("OBJ_"):
+                arcs.extend(self.resolve(tok[4:]))
+            else:
+                arcs.append(int(tok.rstrip("L")))
+        self.resolved[name] = arcs
+        return arcs
+
+    def rows(self) -> dict[str, tuple[str, str]]:
+        """{dotted OID: (short name, long name)} for each named object; a
+        missing name is the other one."""
+        rows = {}
+        for name in self.obj:
+            if name not in self.sn and name not in self.ln:
+                continue
+            dotted = ".".join(str(a) for a in self.resolve(name))
+            short = self.sn.get(name, self.ln.get(name, ""))
+            rows[dotted] = (short, self.ln.get(name, short))
+        return rows
+
+
+def arcs(dotted: str) -> list[int]:
+    """The arcs of a dotted OID, which sort as OIDs do."""
+    return [int(a) for a in dotted.split(".")]
+
 
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2
     path, version = sys.argv[1], sys.argv[2]
-    sn, ln, obj = {}, {}, {}
-    define = re.compile(r"^#\s*define\s+(SN|LN|OBJ)_(\w+)\s+(.*?)\s*$")
-    with Path(path).open(encoding="utf-8") as fh:
-        for line in fh:
-            m = define.match(line)
-            if not m:
-                continue
-            kind, name, value = m.groups()
-            if kind == "SN":
-                sn[name] = value.strip('"')
-            elif kind == "LN":
-                ln[name] = value.strip('"')
-            else:
-                obj[name] = [t.strip() for t in value.split(",")]
-
-    resolved: dict[str, list[int]] = {}
-
-    def resolve(name: str) -> list[int]:
-        if name in resolved:
-            return resolved[name]
-        arcs = []
-        for tok in obj[name]:
-            if tok.startswith("OBJ_"):
-                arcs.extend(resolve(tok[4:]))
-            else:
-                arcs.append(int(tok.rstrip("L")))
-        resolved[name] = arcs
-        return arcs
-
-    rows = {}
-    for name in obj:
-        if name not in sn and name not in ln:
-            continue
-        dotted = ".".join(str(a) for a in resolve(name))
-        short = sn.get(name, ln.get(name))
-        long_ = ln.get(name, short)
-        rows[dotted] = (short, long_)
-
-    def key(dotted: str) -> list[int]:
-        return [int(a) for a in dotted.split(".")]
+    rows = ObjMac(Path(path)).rows()
 
     out = sys.stdout
     out.write(
@@ -68,7 +88,7 @@ def main() -> int:
         "/// `(dotted OID, short name, long name)`, sorted by OID arcs.\n"
     )
     out.write("pub(crate) static OBJECTS: &[(&str, &str, &str)] = &[\n")
-    for dotted in sorted(rows, key=key):
+    for dotted in sorted(rows, key=arcs):
         short, long = rows[dotted]
         out.write(f"    ({dotted!r}, {short!r}, {long!r}),\n".replace("'", '"'))
     out.write("];\n")
