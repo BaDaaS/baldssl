@@ -70,3 +70,31 @@ def test_validity_is_the_seconds_between_the_bounds(
 ) -> None:
     assert req.validity(printed) == seconds
     assert req.validity(req.validity(printed)) == seconds
+
+
+@pytest.mark.parametrize(
+    ("openssl", "baldssl", "allowed"),
+    [
+        (86400, 86400, True),
+        (86401, 86400, True),
+        (86400, 86401, False),
+        (86402, 86400, False),
+        (0, 0, True),
+        (1, 0, True),
+        (0, 1, False),
+    ],
+)
+def test_the_race_allows_openssl_one_second_more_and_nothing_else(
+    openssl: int, baldssl: int, allowed: bool
+) -> None:
+    assert req.race_allows(openssl, baldssl) is allowed
+
+
+def test_a_validity_ending_before_it_starts_is_negative() -> None:
+    # 3.0's x509 takes -days -1: notAfter a day before notBefore.
+    printed = (
+        b"notBefore=Dec  6 10:00:00 2026 GMT\n"
+        b"notAfter=Dec  5 10:00:00 2026 GMT\n"
+    )
+    assert req.validity(printed) == b"-86400"
+    assert req.race_allows(-86400, -86400)
