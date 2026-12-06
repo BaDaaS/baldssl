@@ -15,6 +15,9 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parent.parent
 # The interop harness (scripts/interop) is imported as `interop`.
 sys.path.insert(0, str(SCRIPTS))
+# The checks that read Rust import `rust_source` from their directory, as
+# they do when run.
+sys.path.insert(0, str(SCRIPTS / "checks"))
 
 from interop.tools import Pair, Tool, probe  # noqa: E402 - needs the path above
 
