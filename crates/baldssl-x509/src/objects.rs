@@ -1,7 +1,7 @@
 //! Object names exactly as OpenSSL prints them.
 //!
 //! The table is generated from OpenSSL's `obj_mac.h` by
-//! `scripts/gen-objects.py` (see `make objects`).
+//! `scripts/gen/objects.py` (see `make objects`).
 
 use crate::objects_table::OBJECTS;
 use baldssl_core::{

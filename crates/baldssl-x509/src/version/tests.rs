@@ -56,7 +56,7 @@ fn known_versions() {
 }
 
 /// The version line of each `tests/fixtures/certs/p256-version-*.crt`
-/// (`scripts/gen-version-certs.py`), as OpenSSL 3.5.9 and 4.1.0 print it.
+/// (`scripts/gen/version_certs.py`), as OpenSSL 3.5.9 and 4.1.0 print it.
 #[test]
 fn version_lines_match_openssl() {
     let cases = [

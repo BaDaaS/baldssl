@@ -13,7 +13,7 @@ VERBOSE ?= 0
 export VERBOSE
 FUZZ_TARGET ?= x509
 FUZZ_SECONDS ?= 60
-SHELL_SCRIPTS := $(wildcard scripts/*.sh)
+SHELL_SCRIPTS := $(wildcard scripts/*/*.sh)
 
 .PHONY: help
 help: ## Ask for help!
@@ -23,7 +23,7 @@ help: ## Ask for help!
 	@echo
 	@echo "OpenSSL binaries on this machine, for make interop OPENSSL=..."
 	@echo "(now OPENSSL=$(OPENSSL)):"
-	@scripts/find-openssl.sh
+	@scripts/setup/find-openssl.sh
 
 # --- Build -------------------------------------------------------------------
 
@@ -59,7 +59,7 @@ test-wasm: build-wasm fixtures ## Run the library tests and the golden suite as 
 	CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime run --dir /" \
 		cargo test --release --target wasm32-wasip1 \
 		-p baldssl-core -p baldssl-crypto -p baldssl-x509
-	BALDSSL_BIN=$(CURDIR)/scripts/wasmtime-baldssl.sh \
+	BALDSSL_BIN=$(CURDIR)/scripts/platforms/wasmtime-baldssl.sh \
 		cargo test -p baldssl --test golden --test commands
 
 # The website's in-memory WASI host (website/src/wasi.ts), which runs the
@@ -153,7 +153,7 @@ test-py: ## Test the Python checks (pytest)
 .PHONY: check-nested-functions
 check-nested-functions: ## Fail on a function or lambda inside a function
 	find scripts -name '*.py' -not -path '*/__pycache__/*' -print0 | \
-		xargs -0 python3 scripts/nested_functions.py
+		xargs -0 python3 scripts/checks/nested_functions.py
 
 .PHONY: check-py
 check-py: check-format-py lint-py typecheck-py test-py \
@@ -166,29 +166,29 @@ lint-shell: ## Lint shell scripts with shellcheck
 .PHONY: check-where-clauses
 check-where-clauses: ## Fail on trait bounds written inline, not in where
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
-		-print0 | xargs -0 python3 scripts/where_clauses.py
+		-print0 | xargs -0 python3 scripts/checks/where_clauses.py
 
 .PHONY: check-use-at-top
 check-use-at-top: ## Fail on a `use` inside a function or block
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
-		-print0 | xargs -0 python3 scripts/use_at_top.py
+		-print0 | xargs -0 python3 scripts/checks/use_at_top.py
 
 .PHONY: check-opt-suffix
 check-opt-suffix: ## Fail on a function returning an Option without _opt
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
-		-print0 | xargs -0 python3 scripts/opt_suffix.py
+		-print0 | xargs -0 python3 scripts/checks/opt_suffix.py
 
 .PHONY: check-practices
 check-practices: ## Fail if the README and the website list different practices
-	python3 scripts/check_practices.py README.md website/src/practices.json
+	python3 scripts/checks/practices.py README.md website/src/practices.json
 
 .PHONY: pkcs8-agreement
 pkcs8-agreement: fixtures ## Check OPENSSL_3 and OPENSSL_4 write equal PKCS#8
-	scripts/pkcs8-agreement.sh $(OPENSSL_3) $(OPENSSL_4)
+	scripts/checks/pkcs8-agreement.sh $(OPENSSL_3) $(OPENSSL_4)
 
 .PHONY: check-urls
 check-urls: doc ## Check every URL in the sources and the rendered docs
-	python3 scripts/check_urls.py crates fuzz/fuzz_targets scripts README.md \
+	python3 scripts/checks/urls.py crates fuzz/fuzz_targets scripts README.md \
 		Makefile .github website/index.html website/try.html \
 		website/vite.config.js \
 		website/src website/test target/doc
@@ -218,7 +218,7 @@ check-no-deps: ## Fail if any third-party crate is a normal/build dependency
 
 .PHONY: fixtures
 fixtures: ## Download the pinned test fixtures into tests/fixtures
-	scripts/fetch-fixtures.sh $(FIXTURES_TAG) $(FIXTURES_SHA256) \
+	scripts/setup/fetch-fixtures.sh $(FIXTURES_TAG) $(FIXTURES_SHA256) \
 		tests/fixtures
 
 .PHONY: test
@@ -242,16 +242,16 @@ ANDROID_RUN_API ?= 28
 
 .PHONY: platform-matrix
 platform-matrix: ## The os-rng CI matrices, from website/src/platforms.json
-	python3 scripts/platform-matrix.py
+	python3 scripts/ci/platform_matrix.py
 
 .PHONY: ci-changes
 ci-changes: ## The CI job groups a change needs (CHANGES_BASE=<rev>; none: all)
 ifeq ($(CHANGES_BASE),)
-	python3 scripts/ci-changes.py --all
+	python3 scripts/ci/changes.py --all
 else
 	mkdir -p target
 	git diff --name-only $(CHANGES_BASE) HEAD > target/changed-files
-	python3 scripts/ci-changes.py target/changed-files
+	python3 scripts/ci/changes.py target/changed-files
 endif
 
 .PHONY: test-os-rng
@@ -260,7 +260,7 @@ test-os-rng: ## Run the os_rng tests on this machine
 
 .PHONY: test-os-rng-glibc
 test-os-rng-glibc: ## os_rng in a Linux container (IMAGE, EXPECT)
-	scripts/test-os-rng-glibc.sh "$(IMAGE)" "$(EXPECT)"
+	scripts/platforms/test-os-rng-glibc.sh "$(IMAGE)" "$(EXPECT)"
 
 .PHONY: test-os-rng-musl
 test-os-rng-musl: ## os_rng statically linked against musl (MUSL_TARGET=)
@@ -269,7 +269,7 @@ test-os-rng-musl: ## os_rng statically linked against musl (MUSL_TARGET=)
 
 .PHONY: test-os-rng-android
 test-os-rng-android: ## os_rng on Android (ANDROID_MODE, ANDROID_API, _RUN_API)
-	scripts/test-os-rng-android.sh "$(ANDROID_MODE)" "$(ANDROID_API)" \
+	scripts/platforms/test-os-rng-android.sh "$(ANDROID_MODE)" "$(ANDROID_API)" \
 		"$(ANDROID_RUN_API)"
 
 .PHONY: test-os-rng-system-rust
@@ -325,18 +325,18 @@ interop-%: build-for-openssl fixtures
 
 .PHONY: golden
 golden: fixtures ## Regenerate golden files from OpenSSL 3.0, 3.5 and 4.1
-	scripts/gen-golden.sh $(OPENSSL_30) $(OPENSSL_3) $(OPENSSL_4)
+	scripts/gen/golden.sh $(OPENSSL_30) $(OPENSSL_3) $(OPENSSL_4)
 
 .PHONY: check-golden
 check-golden: fixtures ## Fail if OpenSSL's output differs from the fixtures
 	rm -rf target/golden-pinned && mkdir -p target
 	cp -R tests/fixtures/golden target/golden-pinned
-	scripts/gen-golden.sh $(OPENSSL_30) $(OPENSSL_3) $(OPENSSL_4)
+	scripts/gen/golden.sh $(OPENSSL_30) $(OPENSSL_3) $(OPENSSL_4)
 	diff -r target/golden-pinned tests/fixtures/golden
 
 .PHONY: objects
 objects: ## Regenerate the OID name table from OPENSSL_INCLUDE/obj_mac.h
-	scripts/gen-objects.py $(OPENSSL_INCLUDE)/openssl/obj_mac.h \
+	scripts/gen/objects.py $(OPENSSL_INCLUDE)/openssl/obj_mac.h \
 		"$$($(OPENSSL_3) version | awk '{print $$2}')" \
 		> crates/baldssl-x509/src/objects_table.rs
 
@@ -403,7 +403,7 @@ website-format: ## Format the website's TypeScript
 
 .PHONY: website-examples
 website-examples: build-for-openssl ## Run every command shown on the website ($(OPENSSL))
-	scripts/check_website_examples.py --openssl $(OPENSSL) \
+	scripts/checks/website_examples.py --openssl $(OPENSSL) \
 		--baldssl $(BALDSSL) $(if $(INSTALL),--install)
 
 # The same commands with the WASI build in the website's in-memory host, as
@@ -414,12 +414,12 @@ website-examples-wasi: ## Run every command shown on the website with the WASI b
 		--openssl $(OPENSSL)) && \
 		cargo build --release --target wasm32-wasip1 -p baldssl \
 		--no-default-features --features "$$feature"
-	scripts/check_website_examples.py --openssl $(OPENSSL) \
+	scripts/checks/website_examples.py --openssl $(OPENSSL) \
 		--baldssl website/test/baldssl-node.ts </dev/null
 
 .PHONY: website-commands
 website-commands: ## Regenerate website/src/commands.json from OpenSSL
-	scripts/gen-commands.py $(OPENSSL_3) $(OPENSSL_4) \
+	scripts/website/commands.py $(OPENSSL_3) $(OPENSSL_4) \
 		website/src/commands.json
 
 # --- Lean 4 -----------------------------------------------------------------

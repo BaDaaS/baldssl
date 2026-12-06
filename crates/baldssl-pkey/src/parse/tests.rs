@@ -41,7 +41,7 @@ fn optional_opt(s: &str) -> Option<Vec<u8>> {
 }
 
 /// Every encoding of `tests/fixtures/keys/encodings.txt`
-/// (`scripts/gen-key-encodings.sh`, OpenSSL 3.5 and 4.1 agree) reads back
+/// (`scripts/gen/key-encodings.sh`, OpenSSL 3.5 and 4.1 agree) reads back
 /// to the same key, and the PKCS#8 one re-encodes byte for byte.
 #[test]
 fn reads_every_openssl_encoding() {

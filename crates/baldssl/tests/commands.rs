@@ -7,9 +7,10 @@
 use std::{collections::BTreeSet, fs, path::Path, process::Command};
 
 /// `(kind, name, status)` per command. The file is written one object per
-/// line by `scripts/gen-commands.py`, which keeps this parser trivial.
+/// line by `scripts/website/commands.py`, which keeps this parser trivial.
 /// The binary under test: the native build, or whatever `BALDSSL_BIN` names
-/// (e.g. `scripts/wasmtime-baldssl.sh`, to run the WebAssembly build).
+/// (e.g. `scripts/platforms/wasmtime-baldssl.sh`, to run the WebAssembly
+/// build).
 fn binary() -> std::ffi::OsString {
     std::env::var_os("BALDSSL_BIN")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_baldssl").into())

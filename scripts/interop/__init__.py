@@ -28,7 +28,7 @@ its checks does: the checks of a case are a conjunction, so adding a check
 to a case can only make it stricter, and `AnyOf` is their union, for what
 holds in either of two ways. Most checks compare a part of the two
 observations under a normalization, an idempotent map (`checks` states the
-laws, and `scripts/tests/test_interop_checks.py` tests them).
+laws, and `scripts/tests/interop/test_checks.py` tests them).
 
 ## Extending
 

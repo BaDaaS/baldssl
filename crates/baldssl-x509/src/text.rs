@@ -607,7 +607,7 @@ mod tests {
 
     /// `req -noout -text` against what each release line of OpenSSL prints
     /// for every request of the fixtures (`req/text-<line>.txt`, recorded
-    /// by `scripts/gen-request-texts.py` from OpenSSL 3.0.22, 3.5.9 and
+    /// by `scripts/gen/request_texts.py` from OpenSSL 3.0.22, 3.5.9 and
     /// 4.1.0): ECDSA and Ed25519 keys, single and multi-valued RDNs.
     #[test]
     fn request_texts() {

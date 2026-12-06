@@ -1,7 +1,7 @@
 """x509: the same output as OpenSSL for every certificate and every argument
 set, OpenSSL reading back what baldssl writes, and the same failures.
 
-The certificates are the ones `scripts/gen-certs.sh` makes with the OpenSSL
+The certificates are the ones `scripts/gen/certs.sh` makes with the OpenSSL
 under test (the suite's setup), and the fixture certificates
 (`tests/fixtures/certs`). A case is named by where its certificate comes
 from, `generated/` or `fixtures/`, as both hold certificates of the same
@@ -37,8 +37,8 @@ from .tools import ROOT, SetupError
 
 FIXTURES = ROOT / "tests" / "fixtures" / "certs"
 ARGUMENT_SETS = ROOT / "tests" / "fixtures" / "cases.txt"
-GEN_CERTS = ROOT / "scripts" / "gen-certs.sh"
-# A certificate gen-certs.sh makes: a line `gen <name> ...`.
+GEN_CERTS = ROOT / "scripts" / "gen" / "certs.sh"
+# A certificate scripts/gen/certs.sh makes: a line `gen <name> ...`.
 GEN_LINE = re.compile(r"^gen (\S+)", re.MULTILINE)
 CERT = "cert.crt"
 CERT_DER = "cert.der"
@@ -65,7 +65,7 @@ SAME = (SameSuccess(), SameStdout())
 
 
 def generated() -> list[str]:
-    """The certificates `scripts/gen-certs.sh` makes, read from its `gen`
+    """The certificates `scripts/gen/certs.sh` makes, read from its `gen`
     lines, so that the list has one source, in sorted order."""
     return sorted(GEN_LINE.findall(GEN_CERTS.read_text()))
 
@@ -104,7 +104,7 @@ def setup(s: SuiteSetup) -> None:
     made = sorted(p.stem for p in made_in.glob("*.crt"))
     if done.returncode != 0 or made != generated():
         raise SetupError(
-            f"scripts/gen-certs.sh made {made}, not {generated()}:\n"
+            f"scripts/gen/certs.sh made {made}, not {generated()}:\n"
             + done.stderr.decode(errors="replace")
         )
     for source, name, cert in certificates():

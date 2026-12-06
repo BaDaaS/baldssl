@@ -150,8 +150,9 @@ practices" says what the project does; this file says how to work in it.
 
 ## Python
 
-The scripts under `scripts/`: the interop harness against OpenSSL
-(`scripts/interop`), the repository's checks, and the generators of test data.
+The scripts under `scripts/`, in one directory per purpose
+(`scripts/README.md`): the interop harness against OpenSSL (`scripts/interop`),
+the repository's checks, CI's helpers, and the generators of test data.
 
 - The standard library only. ruff and mypy in strict mode pass, with the tools
   pinned in `uv.lock`; `make check-py` runs them, the tests and

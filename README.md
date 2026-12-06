@@ -99,7 +99,7 @@ one:
 ```sh
 make build-wasm   # target/wasm32-wasip1/release/baldssl.wasm
 make test-wasm    # needs wasmtime
-scripts/wasmtime-baldssl.sh x509 -in cert.crt -noout -text
+scripts/platforms/wasmtime-baldssl.sh x509 -in cert.crt -noout -text
 ```
 
 ## website

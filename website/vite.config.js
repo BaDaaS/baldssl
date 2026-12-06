@@ -138,7 +138,7 @@ const shortcutRows = (commands, issues) =>
     .join('\n');
 
 // The program name `openssl`, where the shell runs it; the baldssl variant of
-// a task replaces it (scripts/check_website_examples.py runs both).
+// a task replaces it (scripts/checks/website_examples.py runs both).
 const PROGRAM = /(?<![\w./-])openssl(?= )/g;
 
 // A command block: a header with the copy button (shown by src/copy.js), and
@@ -260,7 +260,7 @@ function primitives() {
 }
 
 // The "Platforms" table, from src/platforms.json, the file CI also builds the
-// os-rng matrices from (scripts/platform-matrix.py).
+// os-rng matrices from (scripts/ci/platform_matrix.py).
 function platforms() {
   return {
     name: 'baldssl-platforms',
@@ -290,7 +290,7 @@ function platforms() {
 }
 
 // The "Engineering practices" list, from src/practices.json; the README lists
-// the same titles (scripts/check_practices.py).
+// the same titles (scripts/checks/practices.py).
 function practices() {
   return {
     name: 'baldssl-practices',
@@ -450,7 +450,7 @@ function baldsslWasm() {
 // Their title and description are the page's own <title> and description,
 // so the two cannot differ. The files are in public/, served unhashed at
 // the root of the site; the raster ones were rendered once from the SVGs
-// by scripts/gen-website-icons.sh, and are committed.
+// by scripts/website/icons.sh, and are committed.
 // After Vite's HTML processing, which would otherwise look for them next to
 // the page.
 const SITE = 'https://badaas.be/baldssl/';

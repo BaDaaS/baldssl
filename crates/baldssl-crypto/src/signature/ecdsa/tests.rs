@@ -1197,7 +1197,7 @@ fn cavp_p521() {
 }
 
 /// Signatures made by OpenSSL (`ecdsa/openssl-signatures.txt`,
-/// `scripts/gen-ecdsa-signatures.sh`, random nonces) verify, and do not on
+/// `scripts/gen/ecdsa-signatures.sh`, random nonces) verify, and do not on
 /// another message.
 fn openssl_signatures<C, H>(curve: &str, hash: &str) -> usize
 where

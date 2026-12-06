@@ -1,5 +1,5 @@
 //! Byte-for-byte comparison of `baldssl x509` against outputs recorded from
-//! real OpenSSL binaries (`scripts/gen-golden.sh`), for the release line
+//! real OpenSSL binaries (`scripts/gen/golden.sh`), for the release line
 //! the binary is built for (`make check-profiles` builds each). Needs no
 //! OpenSSL at test time, so it runs on every CI platform.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -11,7 +11,8 @@ use std::{
 };
 
 /// The binary under test: the native build, or whatever `BALDSSL_BIN` names
-/// (e.g. `scripts/wasmtime-baldssl.sh`, to run the WebAssembly build).
+/// (e.g. `scripts/platforms/wasmtime-baldssl.sh`, to run the WebAssembly
+/// build).
 fn binary() -> std::ffi::OsString {
     std::env::var_os("BALDSSL_BIN")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_baldssl").into())
