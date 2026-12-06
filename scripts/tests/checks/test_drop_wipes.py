@@ -10,7 +10,7 @@ drop_wipes = load("checks/drop_wipes")
 def lines(tmp_path: Path, source: str) -> list[int]:
     path = tmp_path / "lib.rs"
     path.write_text(source, encoding="utf-8")
-    errors = drop_wipes.RustSource(str(path)).errors()
+    errors = drop_wipes.DropWipes.read(str(path)).errors()
     return [int(e.split(":")[1]) for e in errors]
 
 
@@ -98,3 +98,60 @@ def test_other_impls_are_not_read(tmp_path: Path) -> None:
 }
 """
     assert lines(tmp_path, source) == []
+
+
+def test_a_drop_laid_out_unusually_is_read(tmp_path: Path) -> None:
+    # The line-based check needed `impl ... Drop for` on one line, so a
+    # `Drop` split across lines was never read, whatever its body.
+    source = """impl<P> Drop
+    for Pair<P>
+{
+    fn drop(&mut self) {
+        self.bytes.fill(0);
+    }
+}
+
+impl core::ops::Drop for Key { fn drop(&mut self) { self.wipe() ; } }
+"""
+    assert lines(tmp_path, source) == [4]
+
+
+def test_a_block_comment_is_not_the_body(tmp_path: Path) -> None:
+    # The line-based check kept block comments, so this `Drop` was reported,
+    # and the brace in the comment ended its body early.
+    source = """impl Drop for Key {
+    fn drop(&mut self) {
+        /* } */
+        self.wipe(); /* the only call */
+    }
+}
+"""
+    assert lines(tmp_path, source) == []
+
+
+def test_reports_a_drop_that_wipes_something_else(tmp_path: Path) -> None:
+    source = """impl Drop for Key {
+    fn drop(&mut self) {
+        self.inner.wipe();
+    }
+}
+
+impl Drop for Other {
+    fn drop(&mut self) {
+        self.wipe(1);
+    }
+}
+"""
+    assert lines(tmp_path, source) == [2, 8]
+
+
+def test_reads_macro_bodies_in_braces(tmp_path: Path) -> None:
+    source = """m! {
+    impl Drop for Key {
+        fn drop(&mut self) {
+            self.bytes.fill(0);
+        }
+    }
+}
+"""
+    assert lines(tmp_path, source) == [3]

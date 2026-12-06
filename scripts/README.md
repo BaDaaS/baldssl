@@ -15,6 +15,10 @@ documentation.
 | `platforms/` | Running baldssl on other platforms than this machine's: the WASI build under wasmtime, and the os-rng tests on Android and old glibc.                                                                    |
 | `tests/`     | The tests of the Python scripts, in the same directories as what they test.                                                                                                                              |
 
+The checks of the Rust sources (`where_clauses.py`, `use_at_top.py`,
+`opt_suffix.py`, `drop_wipes.py`) read their syntax tree, which tree-sitter
+builds (`checks/rust_source.py`), and run through `uv run`, which installs it.
+
 A new script goes in the directory of its purpose. A Python file is named in
 snake_case and a shell script in kebab-case; a script that finds the repository
 from its own path goes up two levels

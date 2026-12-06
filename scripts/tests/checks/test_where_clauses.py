@@ -3,13 +3,13 @@
 from conftest import load
 
 where_clauses = load("checks/where_clauses")
+rust_source = load("checks/rust_source")
 
 
 def bounds(source: str) -> list[tuple[str, str]]:
+    rust = rust_source.RustFile.of_text(source)
     return [
-        (name, bound)
-        for _, lt, gt, _ in where_clauses.generic_lists(source)
-        for _, name, bound in where_clauses.inline_bounds(source[lt + 1 : gt])
+        (b.name, b.bounds) for b in where_clauses.WhereClauses(rust).bounds()
     ]
 
 
@@ -43,3 +43,62 @@ def test_fix_extends_an_existing_where_clause() -> None:
     assert "T: Clone" in fixed
     assert "U: Copy" in fixed
     assert fixed.count("where") == 1
+
+
+def test_reports_a_bound_with_an_equals_sign() -> None:
+    # The regex check skipped every parameter whose text held `=`, so an
+    # associated type binding hid the bound, as did a default.
+    assert bounds("fn f<I: Iterator<Item = u8>>(i: I) {}") == [
+        ("I", "Iterator<Item = u8>")
+    ]
+    assert bounds("struct S<T: Clone = u8>(T);") == [("T", "Clone")]
+
+
+def test_reports_bounds_of_trait_methods_and_nested_items() -> None:
+    source = """
+trait A {
+    fn f<T: Copy>(t: T);
+}
+mod m {
+    impl<T> S<T> where T: Copy {
+        fn g<U: Clone>(u: U) {}
+    }
+}
+"""
+    assert bounds(source) == [("T", "Copy"), ("U", "Clone")]
+
+
+def test_literals_and_comments_are_not_code() -> None:
+    source = """
+const A: &str = r#"fn f<T: Clone>() {}"#;
+/* fn g<T: Clone>() {} /* nested */ fn h<T: Clone>() {} */
+const B: char = '<';
+fn i<T>(t: T) where T: Clone {}
+"""
+    assert bounds(source) == []
+
+
+def test_reads_macro_bodies_in_braces() -> None:
+    source = """
+proptest! {
+    #[test]
+    fn f(x in any::<u8>()) {
+        fn g<T: Clone>(t: T) {}
+    }
+}
+"""
+    assert bounds(source) == [("T", "Clone")]
+
+
+def test_fix_keeps_defaults_and_places_the_clause_before_the_semicolon() -> (
+    None
+):
+    fixed = where_clauses.fix("struct S<T: Clone = u8>(T);\n")
+    assert bounds(fixed) == []
+    assert fixed == "struct S<T = u8>(T)\nwhere\n    T: Clone,\n;\n"
+
+
+def test_fix_moves_bounds_inside_a_macro_body() -> None:
+    fixed = where_clauses.fix("m! {\n    fn g<T: Clone>(t: T) {}\n}\n")
+    assert bounds(fixed) == []
+    assert "fn g<T>(t: T) \nwhere\n    T: Clone,\n{}" in fixed
