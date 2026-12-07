@@ -8,6 +8,7 @@ import pytest
 from interop import dgst
 from interop.cases import Case
 from interop.lines import Line
+from interop.tools import Platform
 
 
 @pytest.fixture
@@ -86,3 +87,15 @@ def test_without_the_fixtures_one_case_names_what_is_missing(
     monkeypatch.setattr(dgst, "KEYPAIRS", tmp_path / "absent.txt")
     [case] = dgst.cases()
     assert case.files["keys"] == tmp_path / "absent.txt"
+
+
+def test_big_one_shot_inputs_are_skipped_on_4_1_under_wasi_only(
+    keypairs: Path,
+) -> None:
+    del keypairs
+    big = [c for c in dgst.cases() if c.name.endswith("< big.bin")]
+    assert len(big) == 2
+    for case in big:
+        assert case.skip_reason(Line.V4_1, Platform.WASI) is not None
+        assert case.skip_reason(Line.V4_1, Platform.NATIVE) is None
+        assert case.skip_reason(Line.V4_0, Platform.WASI) is None

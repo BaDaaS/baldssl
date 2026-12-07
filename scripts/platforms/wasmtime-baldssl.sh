@@ -14,5 +14,9 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WASM=${BALDSSL_WASM:-$ROOT/target/wasm32-wasip1/release/baldssl.wasm}
 
 # The whole host filesystem is visible at the same paths, as for a native
-# process.
-exec wasmtime run --dir / --dir . "$WASM" "$@"
+# process (WASMTIME_DIR, default /). A WASI preview 1 program resolves
+# relative paths against / and has no working directory of its own, so
+# relative paths need the working directory preopened instead, which
+# wasmtime-baldssl-cwd.sh does. Preopening both does not work: wasi-libc
+# then resolves absolute paths in the last one given.
+exec wasmtime run --dir "${WASMTIME_DIR:-/}" "$WASM" "$@"

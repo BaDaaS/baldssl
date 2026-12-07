@@ -331,7 +331,7 @@ interop-wasi: fixtures ## Diff the WASI build against $(OPENSSL) via wasmtime
 		cargo build --release --target wasm32-wasip1 -p baldssl \
 		--no-default-features --features "$$feature"
 	python3 -m scripts.interop --openssl $(OPENSSL) \
-		--baldssl scripts/platforms/wasmtime-baldssl.sh --platform wasi \
+		--baldssl scripts/platforms/wasmtime-baldssl-cwd.sh --platform wasi \
 		$(if $(filter 1,$(VERBOSE)),-v) $(INTEROP_ARGS)
 
 .PHONY: interop-list

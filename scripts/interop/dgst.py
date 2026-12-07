@@ -40,7 +40,7 @@ from .checks import (
 )
 from .lines import Line
 from .tools import ROOT
-from .wasi import NO_DEV_NULL, UTF8_ARGUMENTS
+from .wasi import NO_DEV_NULL, ONESHOT_ON_UNIX, UTF8_ARGUMENTS
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 
@@ -514,7 +514,7 @@ def _one_shot_cases() -> list[Case]:
             SAME,
             stdin=big,
             files=files,
-            skips=(NO_ED25519,),
+            skips=(NO_ED25519, ONESHOT_ON_UNIX),
         ),
         Case(
             _name(("dgst", "-sign", "ed.pem", "-hex"), "big.bin"),
@@ -522,7 +522,7 @@ def _one_shot_cases() -> list[Case]:
             SAME,
             stdin=big,
             files={"ed.pem": Shared("ed.pem")},
-            skips=(NO_ED25519,),
+            skips=(NO_ED25519, ONESHOT_ON_UNIX),
         ),
     ]
     for args, skips in (
