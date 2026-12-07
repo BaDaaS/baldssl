@@ -103,6 +103,25 @@ pub trait PrimeField: Field {
     /// value.
     fn from_bytes_be(bytes: &[u8]) -> CtOption<Self>;
 
+    /// The element whose big-endian digits are `digits`, of any length up to
+    /// [`PrimeField::BYTES`] (the minimal digits of a DER INTEGER, or digits
+    /// with leading zeros), when the value is below $p$. Absent, with zero
+    /// as the placeholder, for more digits than the field has bytes, or a
+    /// value of $p$ or more. The padded copy is made in a [`SecretBytes`],
+    /// as the digits may be a secret, and the check does not branch on the
+    /// value.
+    fn from_be_digits(digits: &[u8]) -> CtOption<Self> {
+        let Some(pad) = Self::BYTES.checked_sub(digits.len()) else {
+            return CtOption::new(Self::ZERO, Choice::FALSE);
+        };
+        let mut bytes = SecretBytes::filled(0, Self::BYTES);
+        // `pad + digits.len() == BYTES`, so the tail has the digits' length.
+        if let Some(tail) = bytes.expose_mut().get_mut(pad..) {
+            tail.copy_from_slice(digits);
+        }
+        Self::from_bytes_be(bytes.expose())
+    }
+
     /// The canonical big-endian encoding, [`PrimeField::BYTES`] bytes.
     fn to_bytes_be(&self) -> Vec<u8>;
 
