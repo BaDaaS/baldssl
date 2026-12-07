@@ -28,7 +28,10 @@
 
 use baldssl_core::num::low_u32;
 
-use crate::{secret::wipe, sponge::Permutation};
+use crate::{
+    secret::{Wipe, wipe},
+    sponge::Permutation,
+};
 
 /// Lanes in the state: a 5 by 5 array (FIPS 202 section 3.1).
 const LANES: usize = 25;
@@ -210,9 +213,17 @@ impl KeccakF1600 {
     }
 }
 
+/// Overwrites the secret state.
+impl Wipe for KeccakF1600 {
+    fn wipe(&mut self) {
+        wipe(&mut self.lanes);
+    }
+}
+
+/// Wipes the value (`Wipe`).
 impl Drop for KeccakF1600 {
     fn drop(&mut self) {
-        wipe(&mut self.lanes);
+        self.wipe();
     }
 }
 

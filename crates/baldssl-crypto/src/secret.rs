@@ -16,6 +16,17 @@ where
     core::hint::black_box(words);
 }
 
+/// A value that holds secret material, or state derived from it (a key, a
+/// hash engine's state, a big number that may be a private exponent), and
+/// is overwritten when it is dropped. Its [`Drop`] is `self.wipe()` and
+/// nothing else, which `make check-drop-wipes` checks: a type whose drop
+/// does something else stands out. The overwrite is best effort, as for
+/// [`SecretBytes`].
+pub(crate) trait Wipe {
+    /// Overwrites the secret parts of the value with zeros.
+    fn wipe(&mut self);
+}
+
 /// Bytes that must not outlive their use: a key, a padded key, the state of
 /// a random bit generator. [`Debug`](core::fmt::Debug) prints only the
 /// length, and the bytes are overwritten with zeros on drop. The overwrite
@@ -80,9 +91,17 @@ impl core::fmt::Debug for SecretBytes {
     }
 }
 
+/// Overwrites the secret state.
+impl Wipe for SecretBytes {
+    fn wipe(&mut self) {
+        wipe(&mut self.0);
+    }
+}
+
+/// Wipes the value (`Wipe`).
 impl Drop for SecretBytes {
     fn drop(&mut self) {
-        wipe(&mut self.0);
+        self.wipe();
     }
 }
 
@@ -134,12 +153,23 @@ where
     }
 }
 
+/// Overwrites the secret state.
+impl<F> Wipe for SecretScalar<F>
+where
+    F: Field,
+{
+    fn wipe(&mut self) {
+        self.0 = F::ZERO;
+        core::hint::black_box(&self.0);
+    }
+}
+
+/// Wipes the value (`Wipe`).
 impl<F> Drop for SecretScalar<F>
 where
     F: Field,
 {
     fn drop(&mut self) {
-        self.0 = F::ZERO;
-        core::hint::black_box(&self.0);
+        self.wipe();
     }
 }

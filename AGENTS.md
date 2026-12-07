@@ -121,7 +121,14 @@ practices" says what the project does; this file says how to work in it.
   operation goes through it rather than repeating the `match`.
 - Secret material (private keys, seeds, MAC keys, passphrases) lives in a type
   that is not `Copy`, shows nothing of its contents in `Debug` or `Display`, is
-  wiped when dropped, and compares in constant time (`SecretBytes`).
+  wiped when dropped, and compares in constant time (`SecretBytes`). A type
+  wiped when dropped implements `Wipe`, which says what it overwrites, and its
+  `Drop` is `self.wipe();` and nothing else (`make check-drop-wipes`), so a
+  different drop stands out.
+- A secret is a value of a type implementing `Wipe`, and a function that takes
+  one says so in its signature, with a `Wipe` type or bound for that argument; a
+  public value need not implement it. Scalar multiplication takes the scalar as
+  a `Wipe` value and the point as a plain one.
 - A parser returns a view that borrows its input (`Tlv<'a>`, `Certificate<'a>`);
   what builds a value owns it (`RawTlv`, `ObjectId`). A view becomes an owned
   value through `From`, never through its text or a re-encoding.
