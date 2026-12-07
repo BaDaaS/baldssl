@@ -11,6 +11,10 @@ const _: () = assert!(
     "baldssl supports 32-bit and 64-bit targets"
 );
 
+/// Bits in a byte, as a `usize`: for converting a length in bytes to one
+/// in bits and back, and for the position of a bit in a byte string.
+pub const BITS_PER_BYTE: usize = u32_to_usize(u8::BITS);
+
 /// A `u32` as a `usize`: lossless, a `usize` being at least 32 bits.
 #[must_use]
 #[allow(
