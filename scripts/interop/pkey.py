@@ -4,7 +4,11 @@ and its public key (`-pubin`), and writing, printing (`-text`, `-text_pub`)
 and checking them, under the release line of the OpenSSL tested. A private
 key written with `-out` is readable by its owner only, as OpenSSL creates
 it. Then a secret whose first byte is zero, which no fixture key has, with
-and without its public key.
+and without its public key. Then RSA keys of two primes, which the OpenSSL
+tested generates in the setup by both of its generations (FIPS 186-5 at
+2048 bits, rsa_multiprime_keygen below 2048 bits or with e = 3), each read
+as PKCS#8 and in its traditional form (RSA PRIVATE KEY), PEM and DER, and
+its public key. `-pubcheck` of an RSA key is not supported.
 
 The PEM and public forms of each key are what the OpenSSL under test makes
 of its DER (the suite's setup), as is the zero-led key's public point.
@@ -38,6 +42,38 @@ PRIVATE_ARGS = (
 )
 PUBLIC_ARGS = ("", "-outform DER", "-text -noout", "-noout -pubcheck")
 SAME = (BothSucceed(), SameStdout())
+
+# The RSA keys generated: the size in bits, and further options, by name.
+RSA_KEYS = (
+    ("2048", ()),
+    ("1024", ()),
+    ("1025", ()),
+    ("2048", ("-pkeyopt", "rsa_keygen_pubexp:3")),
+)
+# The arguments an RSA private key is read with, and its public key.
+RSA_PRIVATE_ARGS = (
+    "",
+    "-outform DER",
+    "-pubout",
+    "-pubout -outform DER",
+    "-text -noout",
+    "-text_pub -noout",
+    "-check -noout",
+    "-text",
+)
+RSA_PUBLIC_ARGS = ("", "-outform DER", "-text -noout")
+# The forms an RSA private key is read in: the name, the file the setup
+# writes, and how pkey is told its encoding.
+RSA_FORMS = (
+    ("PKCS#8 PEM", "r.pem", ()),
+    ("DER", "r.der", ("-inform", "DER")),
+    ("traditional PEM", "rt.pem", ()),
+    ("traditional DER", "rt.der", ("-inform", "DER")),
+)
+RSA_PUBLIC_FORMS = (
+    ("PEM", "rp.pem", ()),
+    ("DER", "rp.der", ("-inform", "DER")),
+)
 
 # A P-256 secret whose first byte is zero: 00 then 81 to 9f.
 ZERO_SECRET = bytes([0, *range(0x81, 0xA0)])
@@ -110,6 +146,28 @@ def setup(s: SuiteSetup) -> None:
     )
     s.openssl("pkey", "-in", "zero.der", "-inform", "DER", "-out", "zero.pem")
     s.openssl("pkey", "-in", "zero0.der", "-inform", "DER", "-out", "nopub.pem")
+    for i, (bits, more) in enumerate(RSA_KEYS):
+        rsa = f"rsa{i}"
+        (s.directory / rsa).mkdir()
+        s.openssl(
+            "genpkey",
+            "-quiet",
+            "-algorithm",
+            "RSA",
+            "-pkeyopt",
+            f"rsa_keygen_bits:{bits}",
+            *more,
+            "-out",
+            f"{rsa}/r.pem",
+        )
+        key = ("pkey", "-in", f"{rsa}/r.pem")
+        s.openssl(*key, "-outform", "DER", "-out", f"{rsa}/r.der")
+        s.openssl(*key, "-traditional", "-out", f"{rsa}/rt.pem")
+        s.openssl(
+            *key, "-traditional", "-outform", "DER", "-out", f"{rsa}/rt.der"
+        )
+        s.openssl(*key, "-pubout", "-out", f"{rsa}/rp.pem")
+        s.openssl(*key, "-pubout", "-outform", "DER", "-out", f"{rsa}/rp.der")
 
 
 def _case(name: str, files: dict[str, Input], *args: str) -> Case:
@@ -216,6 +274,28 @@ def cases() -> list[Case]:
             *("-in", "zero0.der", "-inform", "DER"),
         )
     )
+    for i, (bits, more) in enumerate(RSA_KEYS):
+        label = " ".join(("RSA", bits, *more))
+        for form, file, inform in RSA_FORMS:
+            key_files: dict[str, Input] = {file: Shared(f"rsa{i}/{file}")}
+            for args in RSA_PRIVATE_ARGS:
+                out.append(
+                    _case(
+                        f"{label} {form} {args or '(none)'}",
+                        key_files,
+                        *("-in", file, *inform, *args.split()),
+                    )
+                )
+        for form, file, inform in RSA_PUBLIC_FORMS:
+            public_files: dict[str, Input] = {file: Shared(f"rsa{i}/{file}")}
+            for args in RSA_PUBLIC_ARGS:
+                out.append(
+                    _case(
+                        f"{label} -pubin {form} {args or '(none)'}",
+                        public_files,
+                        *("-pubin", "-in", file, *inform, *args.split()),
+                    )
+                )
     return out
 
 
