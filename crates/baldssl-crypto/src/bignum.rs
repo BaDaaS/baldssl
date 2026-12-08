@@ -53,7 +53,7 @@ use crate::{
 };
 
 /// Bits in a limb.
-const LIMB_BITS: usize = 64;
+pub(crate) const LIMB_BITS: usize = 64;
 /// Bytes in a limb.
 const LIMB_BYTES: usize = 8;
 
@@ -524,6 +524,7 @@ impl Drop for BigUint {
     }
 }
 
+pub(crate) mod fixed;
 pub mod modular;
 pub mod prime;
 
