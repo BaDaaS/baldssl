@@ -35,7 +35,10 @@ use super::{
     BigUint,
     modular::{Modulus, ResidueCt},
 };
-use crate::ct::CtEq;
+use crate::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
+    ct::CtEq,
+};
 
 /// The length of OpenSSL's table of small primes (`NUMPRIMES`,
 /// `crypto/bn/bn_prime.h`).

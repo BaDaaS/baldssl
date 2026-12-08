@@ -10,6 +10,7 @@ use crate::algebra::{
     field::Field,
     group::{Group, GroupVartime},
     model::{AffineModel, CurveModel, JacobianModel, ProjectiveModel},
+    natural::{DivisionByZero, NaturalVartime, SemiringVartime},
 };
 
 /// The abelian group axioms for the constant-time group law, on three
@@ -179,4 +180,138 @@ where
     canonical::<P>(bytes.as_ref());
     let decoded = P::decode_opt(bytes.as_ref());
     assert!(decoded.is_some_and(|d| d.is_on_curve().to_bool_vartime()));
+}
+
+/// The commutative semiring axioms, on three elements: associativity and
+/// commutativity of both operations, their neutral elements, distributivity,
+/// the annihilation by zero, and `is_zero` holding exactly of zero.
+pub(crate) fn semiring_vartime<S>(a: &S, b: &S, c: &S)
+where
+    S: SemiringVartime + Debug,
+{
+    let (zero, one) = (S::zero(), S::one());
+    assert_eq!(
+        a.add_vartime(b).add_vartime(c),
+        a.add_vartime(&b.add_vartime(c)),
+        "associativity of +"
+    );
+    assert_eq!(a.add_vartime(b), b.add_vartime(a), "commutativity of +");
+    assert_eq!(a.add_vartime(&zero), *a, "0 neutral for +");
+    assert_eq!(
+        a.mul_vartime(b).mul_vartime(c),
+        a.mul_vartime(&b.mul_vartime(c)),
+        "associativity of *"
+    );
+    assert_eq!(a.mul_vartime(b), b.mul_vartime(a), "commutativity of *");
+    assert_eq!(a.mul_vartime(&one), *a, "1 neutral for *");
+    assert_eq!(
+        a.mul_vartime(&b.add_vartime(c)),
+        a.mul_vartime(b).add_vartime(&a.mul_vartime(c)),
+        "distributivity"
+    );
+    assert_eq!(a.mul_vartime(&zero), zero, "0 annihilates");
+    assert!(zero.is_zero(), "is_zero(0)");
+    assert_eq!(a.is_zero(), *a == zero, "is_zero holds exactly of 0");
+}
+
+/// The laws of the naturals beyond the semiring, on two elements and a
+/// shift: $0 \ne 1$; the natural order, with subtraction its witness
+/// (`(a + b) - b = a`, `a - b` present exactly when $b \le a$, and then
+/// `(a - b) + b = a`); Euclidean division (refused by zero, otherwise
+/// $a = q b + r$ with $r < b$); the shifts as multiplication and floor
+/// division by $2^s$; and the binary representation (`bits` the least $k$
+/// with $a < 2^k$, `bit_vartime(i)` the parity of $\lfloor a / 2^i \rfloor$).
+pub(crate) fn natural_vartime<N>(a: &N, b: &N, s: usize)
+where
+    N: NaturalVartime + Debug,
+{
+    let (zero, one) = (N::zero(), N::one());
+    let two = one.add_vartime(&one);
+    assert_ne!(zero, one, "0 != 1");
+    let sum = a.add_vartime(b);
+    assert!(*a <= sum, "a <= a + b");
+    assert_eq!(sum.sub_vartime_opt(b).as_ref(), Some(a), "(a + b) - b = a");
+    match a.sub_vartime_opt(b) {
+        Some(d) => {
+            assert!(b <= a, "a - b present only for b <= a");
+            assert_eq!(d.add_vartime(b), *a, "(a - b) + b = a");
+        }
+        None => assert!(a < b, "a - b absent only for a < b"),
+    }
+    match a.div_rem_vartime(b) {
+        Ok((quotient, rem)) => {
+            assert!(!b.is_zero(), "division by zero refused");
+            assert!(rem < *b, "r < b");
+            let back = quotient.mul_vartime(b).add_vartime(&rem);
+            assert_eq!(back, *a, "a = q b + r");
+        }
+        Err(DivisionByZero) => assert!(b.is_zero(), "only zero is refused"),
+    }
+    let power = one.shl_vartime(s);
+    assert_eq!(power.bits(), s + 1, "bits(2^s) = s + 1");
+    assert_eq!(a.shl_vartime(s), a.mul_vartime(&power), "a << s = a 2^s");
+    assert_eq!(a.shl_vartime(s).shr_vartime(s), *a, "(a << s) >> s = a");
+    let floor = a.shr_vartime(s);
+    assert!(floor.mul_vartime(&power) <= *a, "(a >> s) 2^s <= a");
+    assert!(
+        floor.add_vartime(&one).mul_vartime(&power) > *a,
+        "a < ((a >> s) + 1) 2^s"
+    );
+    let len = a.bits();
+    assert!(*a < one.shl_vartime(len), "a < 2^bits(a)");
+    if let Some(below) = len.checked_sub(1) {
+        assert!(one.shl_vartime(below) <= *a, "2^(bits(a) - 1) <= a");
+    } else {
+        assert!(a.is_zero(), "bits(a) = 0 only for a = 0");
+    }
+    let parity = floor.div_rem_vartime(&two).map(|(_, r)| r);
+    assert_eq!(
+        a.bit_vartime(s),
+        parity == Ok(one),
+        "bit s is the parity of a >> s"
+    );
+}
+
+/// The laws of what follows from Euclidean division, on two elements: the
+/// remainder is that of the division; the gcd is symmetric, divides both,
+/// and leaves coprime cofactors (so it is the greatest common divisor);
+/// and the inverse modulo $b$ is present exactly when $b \ne 0$ and
+/// $\gcd(a, b) = 1$ (or $b = 1$), and is then the $x < b$ with
+/// $a x \equiv 1$.
+pub(crate) fn euclidean_vartime<N>(a: &N, b: &N)
+where
+    N: NaturalVartime + Debug,
+{
+    let one = N::one();
+    assert_eq!(
+        a.rem_vartime_opt(b),
+        a.div_rem_vartime(b).ok().map(|(_, rem)| rem),
+        "rem is the remainder of the division"
+    );
+    let g = a.gcd_vartime(b);
+    assert_eq!(g, b.gcd_vartime(a), "gcd is symmetric");
+    assert_eq!(a.gcd_vartime(&N::zero()), *a, "gcd(a, 0) = a");
+    if g.is_zero() {
+        assert!(a.is_zero() && b.is_zero(), "gcd = 0 only for gcd(0, 0)");
+    } else {
+        let (qa, ra) = a.div_rem_vartime(&g).unwrap();
+        let (qb, rb) = b.div_rem_vartime(&g).unwrap();
+        assert!(ra.is_zero() && rb.is_zero(), "gcd divides both");
+        assert_eq!(qa.gcd_vartime(&qb), one, "coprime cofactors");
+    }
+    match a.inverse_mod_vartime_opt(b) {
+        Some(x) => {
+            assert!(g == one || *b == one, "inverse only when coprime");
+            assert!(x < *b, "x < m");
+            assert_eq!(
+                a.mul_vartime(&x).rem_vartime_opt(b),
+                one.rem_vartime_opt(b),
+                "a x = 1 mod m"
+            );
+        }
+        None => assert!(
+            b.is_zero() || (g != one && *b != one),
+            "an inverse exists when coprime"
+        ),
+    }
 }

@@ -9,9 +9,12 @@ use super::{
     INV_SQRT_2, PrimePair, RsaPrimesError, Seeds, far_apart, prime_pair,
     random_below, rsa_primes_vartime,
 };
-use crate::bignum::{
-    BigUint,
-    prime::{Primality, check_prime_vartime},
+use crate::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
+    bignum::{
+        BigUint,
+        prime::{Primality, check_prime_vartime},
+    },
 };
 
 /// A deterministic source of randomness (xorshift64).

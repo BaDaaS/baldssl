@@ -7,7 +7,11 @@ use baldssl_core::der::{
     syntax::{Natural, Unsigned, decode, encode},
 };
 
-use super::{BigUint, DivisionByZero, NegativeInteger};
+use super::{BigUint, NegativeInteger};
+use crate::algebra::{
+    laws,
+    natural::{DivisionByZero, NaturalVartime, SemiringVartime},
+};
 
 fn n(v: u128) -> BigUint {
     BigUint::from(v)
@@ -90,57 +94,31 @@ proptest! {
         }
     }
 
-    /// The commutative semiring laws, on numbers of several limbs.
+    /// The commutative semiring laws ([`laws::semiring_vartime`]), on
+    /// numbers of several limbs.
     #[test]
     fn semiring(a in natural(5), b in natural(5), c in natural(5)) {
+        laws::semiring_vartime(&a, &b, &c);
+    }
+
+    /// The laws of the naturals ([`laws::natural_vartime`]): subtraction as
+    /// the witness of the order, Euclidean division, the shifts and the
+    /// binary representation, on numbers of several limbs, with divisors
+    /// longer and shorter than the dividend, and shifts past their length.
+    #[test]
+    fn natural_laws(a in natural(8), b in natural(5), s in 0usize..600) {
+        laws::natural_vartime(&a, &b, s);
+        laws::natural_vartime(&b, &a, s);
+    }
+
+    /// The same laws where the order and the division meet their edge: a
+    /// divisor equal to the dividend, and zero on either side.
+    #[test]
+    fn natural_laws_edges(a in natural(5), s in 0usize..200) {
         let zero = BigUint::zero();
-        let one = BigUint::from_u64(1);
-        prop_assert_eq!(a.add_vartime(&b), b.add_vartime(&a));
-        prop_assert_eq!(a.mul_vartime(&b), b.mul_vartime(&a));
-        prop_assert_eq!(
-            a.add_vartime(&b).add_vartime(&c),
-            a.add_vartime(&b.add_vartime(&c))
-        );
-        prop_assert_eq!(
-            a.mul_vartime(&b).mul_vartime(&c),
-            a.mul_vartime(&b.mul_vartime(&c))
-        );
-        prop_assert_eq!(
-            a.mul_vartime(&b.add_vartime(&c)),
-            a.mul_vartime(&b).add_vartime(&a.mul_vartime(&c))
-        );
-        prop_assert_eq!(&a.add_vartime(&zero), &a);
-        prop_assert_eq!(&a.mul_vartime(&one), &a);
-        prop_assert_eq!(a.mul_vartime(&zero), zero);
-    }
-
-    /// Subtraction inverts addition, and is refused below zero; the order
-    /// agrees with it.
-    #[test]
-    fn subtraction(a in natural(5), b in natural(5)) {
-        let sum = a.add_vartime(&b);
-        prop_assert_eq!(sum.sub_vartime_opt(&b), Some(a.clone()));
-        prop_assert_eq!(sum.sub_vartime_opt(&a), Some(b.clone()));
-        match a.sub_vartime_opt(&b) {
-            Some(d) => {
-                prop_assert!(a >= b);
-                prop_assert_eq!(d.add_vartime(&b), a);
-            }
-            None => prop_assert!(a < b),
-        }
-    }
-
-    /// Shifts are multiplication and floor division by powers of two.
-    #[test]
-    fn shifts(a in natural(4), s in 0usize..200) {
-        let power = BigUint::from_u64(1).shl_vartime(s);
-        prop_assert_eq!(power.bits(), s + 1);
-        prop_assert_eq!(a.shl_vartime(s), a.mul_vartime(&power));
-        prop_assert_eq!(a.shl_vartime(s).shr_vartime(s), a.clone());
-        // a >> s is the floor: (a >> s) 2^s <= a < ((a >> s) + 1) 2^s.
-        let q = a.shr_vartime(s);
-        prop_assert!(q.mul_vartime(&power) <= a);
-        prop_assert!(q.add_vartime(&BigUint::from_u64(1)).mul_vartime(&power) > a);
+        laws::natural_vartime(&a, &a, s);
+        laws::natural_vartime(&a, &zero, s);
+        laws::natural_vartime(&zero, &a, s);
     }
 
     /// The encoding is canonical and round-trips: the minimal bytes give
@@ -170,16 +148,6 @@ proptest! {
         } else {
             prop_assert_eq!(got, Err(DivisionByZero));
         }
-    }
-
-    /// The division law on numbers of several limbs: `a = q b + r` and
-    /// `r < b`, which determine `q` and `r`.
-    #[test]
-    fn division_law(a in natural(8), b in natural(5)) {
-        prop_assume!(!b.is_zero());
-        let (q, r) = a.div_rem_vartime(&b).unwrap();
-        prop_assert!(r < b);
-        prop_assert_eq!(q.mul_vartime(&b).add_vartime(&r), a);
     }
 }
 
@@ -262,20 +230,6 @@ proptest! {
         prop_assert_eq!(BigUint::from_hex_opt(&format!("{a:040X}")), Some(n(a)));
     }
 
-    /// The remainder is the one of the division.
-    #[test]
-    fn remainder(a in natural(6), b in natural(4)) {
-        match a.div_rem_vartime(&b) {
-            Ok((_, r)) => prop_assert_eq!(a.rem_vartime(&b), Ok(r)),
-            Err(e) => prop_assert_eq!(a.rem_vartime(&b), Err(e)),
-        }
-    }
-}
-
-#[test]
-fn remainder_by_zero() {
-    assert_eq!(n(7).rem_vartime(&BigUint::zero()), Err(DivisionByZero));
-    assert_eq!(n(7).rem_vartime(&n(3)), Ok(n(1)));
 }
 
 /// A negative DER `INTEGER` is no natural number; zero converts.
@@ -325,27 +279,19 @@ fn gcd_and_inverse_edges() {
 }
 
 proptest! {
-    /// The gcd divides both and is the largest such: `a / g` and `b / g`
-    /// are coprime. An inverse exists exactly when the gcd is 1, and is
-    /// one.
+    /// The laws of the gcd and the inverse ([`laws::euclidean_vartime`]):
+    /// the gcd divides both and is the largest such, as `a / g` and `b / g`
+    /// are coprime; an inverse exists exactly when the gcd is 1, and is one.
     #[test]
     fn gcd_and_inverse(a in natural(6), b in natural(6)) {
-        let g = a.gcd_vartime(&b);
-        prop_assert_eq!(g.clone(), b.gcd_vartime(&a));
-        if !g.is_zero() {
-            let (qa, ra) = a.div_rem_vartime(&g).unwrap();
-            let (qb, rb) = b.div_rem_vartime(&g).unwrap();
-            prop_assert!(ra.is_zero() && rb.is_zero());
-            prop_assert_eq!(qa.gcd_vartime(&qb), BigUint::from_u64(1));
-        }
-        let one = BigUint::from_u64(1);
-        match a.inverse_mod_vartime_opt(&b) {
-            Some(x) => {
-                prop_assert!(g == one || b == one);
-                prop_assert!(x < b);
-                prop_assert_eq!(a.mul_vartime(&x).rem_vartime_opt(&b), one.rem_vartime_opt(&b));
-            }
-            None => prop_assert!(b.is_zero() || (g != one && b != one)),
-        }
+        laws::euclidean_vartime(&a, &b);
+        laws::euclidean_vartime(&b, &a);
+    }
+
+    /// The same laws on small numbers, where common factors are frequent
+    /// and the inverse often does not exist.
+    #[test]
+    fn gcd_and_inverse_small(a in 0u64..200, b in 0u64..200) {
+        laws::euclidean_vartime(&BigUint::from_u64(a), &BigUint::from_u64(b));
     }
 }

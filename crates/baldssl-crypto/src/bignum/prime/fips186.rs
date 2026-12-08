@@ -27,7 +27,10 @@
 )]
 
 use super::{Bottom, Primality, Top, TrialDivision, bnrand, is_prime_int};
-use crate::bignum::BigUint;
+use crate::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
+    bignum::BigUint,
+};
 
 /// The smallest key OpenSSL generates this way, in bits
 /// (`RSA_FIPS1864_MIN_KEYGEN_KEYSIZE`, `crypto/rsa/rsa_sp800_56b_gen.c`).
