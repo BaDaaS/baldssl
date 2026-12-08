@@ -546,6 +546,25 @@ mod tests {
         }
     }
 
+    /// Every name of a digest finds it, in any case, the dotted OID among
+    /// them; the first is the name OpenSSL prints.
+    #[test]
+    fn names_find_their_digest() {
+        for a in Algorithm::ALL {
+            assert_eq!(a.names().first(), Some(&a.fetched_name()));
+            for n in a.names() {
+                assert_eq!(Algorithm::from_name_opt(n), Some(a));
+                let lower = n.to_ascii_lowercase();
+                assert_eq!(Algorithm::from_name_opt(&lower), Some(a));
+            }
+            let dotted = a.oid().to_dotted().unwrap();
+            assert_eq!(Algorithm::from_name_opt(&dotted), Some(a));
+        }
+        for name in ["sha-2-256", "", "SHA2-256 "] {
+            assert_eq!(Algorithm::from_name_opt(name), None, "{name}");
+        }
+    }
+
     /// The names OpenSSL 3 prints for fetched digests.
     #[test]
     fn fetched_names() {

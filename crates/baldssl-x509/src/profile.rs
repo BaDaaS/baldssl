@@ -50,6 +50,7 @@ compile_error!(
 mod tests;
 
 use baldssl_core::{Error, Result};
+use baldssl_crypto::signature::rsa::pss::SaltLengthSyntax;
 
 use crate::{Compat, NameStyle};
 
@@ -211,6 +212,15 @@ pub trait Profile: sealed::Sealed + 'static {
     /// to OpenSSL 4.0; 4.1 refuses it (`v2i_BASIC_CONSTRAINTS` in
     /// `crypto/x509/v3_bcons.c`, which raises `X509V3_R_DUPLICATE_FIELD`).
     const REPEATED_FIELDS: RepeatedFields = RepeatedFields::LastWins;
+
+    /// How the RSA signature provider reads a salt length
+    /// (`rsa_pss_saltlen`, in `rsa_set_ctx_params`,
+    /// `providers/implementations/signature/rsa_sig.c`, and `rsa_sig.c.in`
+    /// in 3.6): with `atoi`, and in 3.0 without the name `auto-digestmax`
+    /// (`OSSL_PKEY_RSA_PSS_SALT_LEN_AUTO_DIGEST_MAX`, from 3.1); with
+    /// `ossl_strtoint` from 4.1, which refuses what is not a whole `int`
+    /// (OpenSSL 4.0 still reads `12abc` as 12; 4.1 refuses it).
+    const PSS_SALT_LENGTH: SaltLengthSyntax = SaltLengthSyntax::Atoi;
 }
 
 /// OpenSSL 3.0.
@@ -229,6 +239,8 @@ impl Profile for OpenSsl30 {
     const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
         DefaultKeyIdentifiers::AtSigningWithExtensions;
     const NAME_STYLE: NameStyle = NameStyle::Oneline;
+    const PSS_SALT_LENGTH: SaltLengthSyntax =
+        SaltLengthSyntax::AtoiWithoutDigestMax;
 }
 
 /// OpenSSL 3.2 to 3.5, measured on 3.5.
@@ -313,6 +325,7 @@ impl Profile for OpenSsl41 {
     const DUPLICATE_EXTENSIONS: DuplicateExtensions =
         DuplicateExtensions::Refused;
     const REPEATED_FIELDS: RepeatedFields = RepeatedFields::Refused;
+    const PSS_SALT_LENGTH: SaltLengthSyntax = SaltLengthSyntax::Strict;
 }
 
 /// A release line compiled in, for tests whose subject does not depend on

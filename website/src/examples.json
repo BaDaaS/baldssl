@@ -244,6 +244,39 @@
       "lines": ["openssl dgst -sha256 cert.pem"]
     },
     {
+      "id": "dgst-sign",
+      "section": "tasks",
+      "title": "Sign a file with an RSA key",
+      "explanation": "Signs the SHA-256 digest of a file with the RSA key created above, with RSASSA-PKCS1-v1_5, the scheme most certificates are signed with. It is deterministic: OpenSSL and baldssl write the same bytes.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": [
+        "openssl dgst -sha256 -sign rsa.pem \\",
+        "  -out cert.pem.sig cert.pem"
+      ]
+    },
+    {
+      "id": "pkey-pubout-rsa",
+      "section": "tasks",
+      "title": "Extract an RSA public key",
+      "explanation": "Writes the public half of the RSA key, to hand to whoever checks its signatures.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl pkey -in rsa.pem -pubout \\", "  -out rsa.pub"]
+    },
+    {
+      "id": "dgst-verify",
+      "section": "tasks",
+      "title": "Check a signature",
+      "explanation": "Checks the signature above with the public key, as whoever receives the file does. -sigopt rsa_padding_mode:pss checks an RSASSA-PSS signature instead.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": [
+        "openssl dgst -sha256 -verify rsa.pub \\",
+        "  -signature cert.pem.sig cert.pem"
+      ]
+    },
+    {
       "id": "rand",
       "section": "tasks",
       "title": "Generate random bytes",

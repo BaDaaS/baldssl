@@ -12,6 +12,11 @@ digests, MACs and signatures, as OpenSSL computes and reports them.
    its nonces at random, baldssl follows RFC 6979), so they are checked by
    verification; Ed25519 signatures are compared byte for byte.
 3. Errors: malformed signatures, keys that do not load, misused options.
+4. RSA keys: RSASSA-PKCS1-v1_5 signatures, deterministic, compared byte for
+   byte under every digest; RSASSA-PSS signatures OpenSSL makes, verified
+   with the -sigopt parameters (padding, salt length, MGF1 digest) and the
+   ways OpenSSL reads or refuses them, which differ between release lines;
+   a key too short for the digest.
 
 Most cases compare the exit status, standard output, and the report on
 standard error: its first two lines without the lines of OpenSSL's error
@@ -143,6 +148,72 @@ ZERO_SIG = bytes.fromhex("3006020100020101")
 NEG_SIG = bytes.fromhex("30060201ff020101")
 # How much of a good signature `trunc.sig` keeps.
 TRUNCATED = 20
+
+# The digests an RSA key signs with: SHA-1 and SHA-2, MD5, and the default.
+RSA_DIGESTS = (
+    "-md5",
+    "-sha1",
+    "-sha224",
+    "-sha256",
+    "-sha384",
+    "-sha512",
+    "-sha512-224",
+    "-sha512-256",
+    "",
+)
+# The PSS signatures OpenSSL makes in the setup: the name, the digest, and
+# the -sigopts after `rsa_padding_mode:pss`.
+PSS_SIGNATURES = (
+    ("pss-auto", "-sha256", ()),
+    ("pss-digest", "-sha256", ("rsa_pss_saltlen:digest",)),
+    ("pss-max", "-sha256", ("rsa_pss_saltlen:max",)),
+    ("pss-0", "-sha256", ("rsa_pss_saltlen:0",)),
+    ("pss-mgf1", "-sha384", ("rsa_mgf1_md:sha1",)),
+)
+# Every signature the -sigopt cases verify: PKCS#1 v1.5, and the PSS ones.
+RSA_SIGNATURES = ("pkcs1", *(name for name, _, _ in PSS_SIGNATURES))
+# The -sigopt combinations, each space-separated sigopt given in order:
+# accepted, refused, ignored, misspelled, and the salt lengths each release
+# line reads its own way.
+SIGOPTS = (
+    "",
+    "rsa_padding_mode:pss",
+    "rsa_padding_mode:pss rsa_pss_saltlen:32",
+    "rsa_padding_mode:pss rsa_pss_saltlen:20",
+    "rsa_padding_mode:pss rsa_pss_saltlen:0",
+    "rsa_padding_mode:pss rsa_pss_saltlen:max",
+    "rsa_padding_mode:pss rsa_pss_saltlen:auto-digestmax",
+    "rsa_padding_mode:pss rsa_pss_saltlen:-1",
+    "rsa_padding_mode:pss rsa_pss_saltlen:-3",
+    "rsa_padding_mode:pss rsa_pss_saltlen:-5",
+    "rsa_padding_mode:pss rsa_pss_saltlen:32abc",
+    "rsa_padding_mode:pss rsa_pss_saltlen:abc",
+    "rsa_padding_mode:pss rsa_pss_saltlen:+32",
+    "rsa_padding_mode:pss rsa_pss_saltlen:4294967328",
+    "rsa_padding_mode:pss rsa_pss_saltlen:2147483648",
+    "rsa_padding_mode:pss saltlen:32",
+    "rsa_padding_mode:pss rsa_mgf1_md:sha1",
+    "rsa_padding_mode:pss rsa_mgf1_md:SHA-256",
+    "rsa_padding_mode:pss rsa_mgf1_md:2.16.840.1.101.3.4.2.1",
+    "rsa_padding_mode:pss mgf1-digest:sha1",
+    "rsa_padding_mode:pss rsa_mgf1_md:foo",
+    "rsa_padding_mode:pss rsa_padding_mode:pkcs1",
+    "rsa_padding_mode:pss rsa_padding_mode:oaep",
+    "rsa_padding_mode:pss rsa_padding_mode:PSS",
+    "RSA_PADDING_MODE:pss",
+    "pad-mode:pss",
+    "PAD-MODE:pss",
+    "rsa_padding_mode:",
+    "rsa_padding_mode:pss:x",
+    "rsa_padding_mode:none",
+    "rsa_pss_saltlen:20",
+    "rsa_mgf1_md:sha1",
+    "foo:1",
+    "nocolon",
+    ":pss",
+)
+# How many bytes of a PKCS#1 v1.5 signature `rsashort.sig` keeps.
+RSA_SHORT = 100
 
 SHAKE_DEFAULT = skip_on(
     Line.V3_0,
@@ -601,6 +672,108 @@ def _error_cases() -> list[Case]:
     return out
 
 
+def _rsa_files(digest: str) -> dict[str, Input]:
+    """The RSA keys and signatures the cases read; `o.sig` is OpenSSL's
+    PKCS#1 v1.5 signature of `abc` with `digest`."""
+    files: dict[str, Input] = {
+        name: Shared(name)
+        for name in (
+            "rsa.pem",
+            "rsapub.pem",
+            "rsa.der",
+            "rsa512.pem",
+            "rsashort.sig",
+            "ec.pem",
+            *(f"{sig}.sig" for sig in RSA_SIGNATURES),
+        )
+    }
+    files["o.sig"] = Shared(f"rsa/{label(digest)}/o.sig")
+    return files
+
+
+def _rsa_cases() -> list[Case]:
+    """RSA keys: signatures under every digest, the refusals, and PSS
+    signatures under every -sigopt combination."""
+    prefix = "RSA: "
+    out = []
+    for d in RSA_DIGESTS:
+        dd = (d,) if d else ()
+        files = _rsa_files(d)
+        # PKCS#1 v1.5 is deterministic: the signature is OpenSSL's.
+        out.append(
+            Case(
+                f"RSA {label(d)}: the signature is OpenSSL's",
+                ("dgst", *dd, "-sign", "rsa.pem", "-out", "sig.bin", "abc.txt"),
+                (SameExit(), SameFile("sig.bin")),
+                files={
+                    "rsa.pem": files["rsa.pem"],
+                    "abc.txt": INPUTS["abc.txt"],
+                },
+            )
+        )
+        verify = ("dgst", *dd, "-verify", "rsapub.pem", "-signature", "o.sig")
+        prverify = ("dgst", *dd, "-prverify", "rsa.pem", "-signature", "o.sig")
+        for args in (
+            ("dgst", *dd, "-sign", "rsa.pem", "-hex", "abc.txt"),
+            ("dgst", *dd, "-sign", "rsa.pem", "-hex"),
+            (*verify, "abc.txt"),
+            (*prverify, "abc.txt"),
+            (*verify, "other.txt"),
+        ):
+            out.append(_case(args, files=files, prefix=f"RSA {label(d)}: "))
+    files = _rsa_files("")
+    for args in (
+        # PKCS#1 v1.5 under the wrong digest is one of the -sigopt cases.
+        ("dgst", "-verify", "rsapub.pem", "-signature", "rsashort.sig"),
+        ("dgst", "-verify", "rsa.pem", "-signature", "pkcs1.sig"),
+        (
+            "dgst",
+            "-keyform",
+            "DER",
+            "-prverify",
+            "rsa.der",
+            "-signature",
+            "pkcs1.sig",
+        ),
+        ("dgst", "-sign", "rsa.pem", "-signature", "pkcs1.sig"),
+        ("dgst", "-sha512", "-sign", "rsa512.pem"),
+        ("dgst", "-sha256", "-sign", "rsa512.pem", "-hex"),
+    ):
+        out.append(_case((*args, "abc.txt"), files=files, prefix=prefix))
+    for sigopts in SIGOPTS:
+        so = tuple(w for o in sigopts.split() for w in ("-sigopt", o))
+        for sig in RSA_SIGNATURES:
+            for d in ("-sha256", "-sha384"):
+                args = ("dgst", d, "-verify", "rsapub.pem", *so, "-signature")
+                out.append(
+                    _case(
+                        (*args, f"{sig}.sig", "abc.txt"),
+                        files=files,
+                        prefix=prefix,
+                    )
+                )
+    # -sigopt without a key, with a MAC key, with an EC key, before the
+    # signature is read, and a salt length when signing.
+    for args in (
+        ("dgst", "-sigopt", "foo:1"),
+        ("dgst", "-hmac", "k", "-sigopt", "rsa_padding_mode:pss"),
+        ("dgst", "-sign", "ec.pem", "-sigopt", "rsa_padding_mode:pss"),
+        (
+            "dgst",
+            "-verify",
+            "rsapub.pem",
+            "-sigopt",
+            "foo:1",
+            "-signature",
+            "missing.sig",
+        ),
+        ("dgst", "-verify", "rsapub.pem", "-sigopt", "foo:1"),
+        ("dgst", "-sign", "rsa.pem", "-sigopt", "rsa_pss_saltlen:auto"),
+    ):
+        out.append(_case((*args, "abc.txt"), files=files, prefix=prefix))
+    return out
+
+
 def cases() -> list[Case]:
     """Digests and MACs, signatures with every key, one-shot inputs, and
     errors."""
@@ -613,6 +786,7 @@ def cases() -> list[Case]:
         *_signature_cases(),
         *_one_shot_cases(),
         *_error_cases(),
+        *_rsa_cases(),
     ]
 
 
@@ -682,6 +856,48 @@ def setup(s: SuiteSetup) -> None:
     (s.directory / "trail.sig").write_bytes(good + b"\0")
     # The SEQUENCE's length in BER's long form, which DER forbids.
     (s.directory / "ber.sig").write_bytes(b"\x30\x81" + good[1:])
+    rsa_setup(s)
+
+
+def rsa_setup(s: SuiteSetup) -> None:
+    """An RSA key of OpenSSL's default size, its public key and DER, a
+    512-bit one; OpenSSL's PKCS#1 v1.5 signature of `abc` with each digest,
+    a truncated one, and its PSS signatures."""
+    s.openssl("genpkey", "-quiet", "-algorithm", "RSA", "-out", "rsa.pem")
+    s.openssl("pkey", "-in", "rsa.pem", "-pubout", "-out", "rsapub.pem")
+    s.openssl("pkey", "-in", "rsa.pem", "-outform", "DER", "-out", "rsa.der")
+    s.openssl(
+        "genpkey",
+        "-quiet",
+        "-algorithm",
+        "RSA",
+        "-pkeyopt",
+        "rsa_keygen_bits:512",
+        "-out",
+        "rsa512.pem",
+    )
+    for d in RSA_DIGESTS:
+        (s.directory / "rsa" / label(d)).mkdir(parents=True)
+        dd = (d,) if d else ()
+        sig = f"rsa/{label(d)}/o.sig"
+        s.openssl("dgst", *dd, "-sign", "rsa.pem", "-out", sig, "abc.txt")
+    s.openssl(
+        "dgst", "-sha256", "-sign", "rsa.pem", "-out", "pkcs1.sig", "abc.txt"
+    )
+    pkcs1 = (s.directory / "pkcs1.sig").read_bytes()
+    (s.directory / "rsashort.sig").write_bytes(pkcs1[:RSA_SHORT])
+    for name, d, more in PSS_SIGNATURES:
+        sigopts = ("rsa_padding_mode:pss", *more)
+        s.openssl(
+            "dgst",
+            d,
+            "-sign",
+            "rsa.pem",
+            *(w for o in sigopts for w in ("-sigopt", o)),
+            "-out",
+            f"{name}.sig",
+            "abc.txt",
+        )
 
 
 SUITE = Suite("dgst", cases, setup)

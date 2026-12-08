@@ -212,6 +212,50 @@ impl PublicKey {
     }
 }
 
+impl RsaKeyPair {
+    /// The signature of `message` under the key with a run-time
+    /// `algorithm`. The one place a run-time RSA algorithm to sign with
+    /// becomes its scheme's type.
+    ///
+    /// # Errors
+    ///
+    /// [`SigningError::Algorithm`] for an algorithm the key does not sign
+    /// with, and the scheme's [`SigningError`]s.
+    pub fn sign(
+        &self,
+        algorithm: super::SignatureAlgorithm,
+        message: &[u8],
+    ) -> Result<Signature, SigningError> {
+        match algorithm {
+            super::SignatureAlgorithm::RsaPkcs1v15(hash) => {
+                hash.with(Pkcs1Sign { key: self, message })
+            }
+            super::SignatureAlgorithm::RsaPss(_)
+            | super::SignatureAlgorithm::Ecdsa(_)
+            | super::SignatureAlgorithm::Ed25519 => {
+                Err(SigningError::Algorithm)
+            }
+        }
+    }
+}
+
+/// RSASSA-PKCS1-v1_5 signing with a run-time hash.
+struct Pkcs1Sign<'a> {
+    key: &'a RsaKeyPair,
+    message: &'a [u8],
+}
+
+impl WithHash for Pkcs1Sign<'_> {
+    type Output = Result<Signature, SigningError>;
+
+    fn run<H>(self) -> Result<Signature, SigningError>
+    where
+        H: DrbgHash + HashOid,
+    {
+        RsaPkcs1v15::<H>::sign(self.key, self.message)
+    }
+}
+
 /// RSASSA-PKCS1-v1_5 verification with a run-time hash.
 struct Pkcs1Verify<'a> {
     key: &'a PublicKey,
@@ -393,6 +437,9 @@ pub enum SigningError {
     /// prime the Montgomery arithmetic cannot take. A key generated or read
     /// here has none.
     InvalidKey,
+    /// An algorithm the key does not sign with: another type of key's, or
+    /// RSASSA-PSS, which the key verifies only.
+    Algorithm,
 }
 
 /// A residue of one of the key's moduli combined with one of another: the
@@ -409,6 +456,7 @@ impl core::fmt::Display for SigningError {
         f.write_str(match self {
             SigningError::DigestTooBigForRsaKey => "digest too big for rsa key",
             SigningError::InvalidKey => "invalid RSA key",
+            SigningError::Algorithm => "not an algorithm the key signs with",
         })
     }
 }
