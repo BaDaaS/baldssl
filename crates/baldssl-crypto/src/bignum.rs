@@ -429,6 +429,54 @@ impl BigUint {
     pub fn byte_len(&self) -> usize {
         self.bits().div_ceil(8)
     }
+
+    /// `self mod m`, or `None` when `m` is zero.
+    #[must_use]
+    pub fn rem_vartime_opt(&self, m: &Self) -> Option<Self> {
+        self.div_rem_vartime(m).ok().map(|(_, r)| r)
+    }
+
+    /// The greatest common divisor, by Euclid's algorithm ([TAOCP vol. 2,
+    /// section 4.5.2][knuth], Algorithm A). `gcd(a, 0) = a`, so
+    /// `gcd(0, 0) = 0`.
+    ///
+    /// [knuth]: https://www-cs-faculty.stanford.edu/~knuth/taocp.html
+    #[must_use]
+    pub fn gcd_vartime(&self, other: &Self) -> Self {
+        let (mut a, mut b) = (self.clone(), other.clone());
+        // Each step replaces (a, b) by (b, a mod b) with b nonzero.
+        while let Some(r) = a.rem_vartime_opt(&b) {
+            a = core::mem::replace(&mut b, r);
+        }
+        a
+    }
+
+    /// The inverse of `self` modulo `m`: the `x < m` with `self x = 1 mod
+    /// m`, by the extended Euclidean algorithm (HAC [Algorithm
+    /// 2.142][hac2]), keeping the coefficient reduced modulo `m` so it stays
+    /// a natural number. `None` when `gcd(self, m) != 1` or `m` is zero;
+    /// modulo 1, the inverse is 0, as `BN_mod_inverse` gives it.
+    ///
+    /// [hac2]: https://cacr.uwaterloo.ca/hac/about/chap2.pdf
+    #[must_use]
+    pub fn inverse_mod_vartime_opt(&self, m: &Self) -> Option<Self> {
+        let mut r0 = m.clone();
+        let mut r1 = self.rem_vartime_opt(m)?;
+        let (mut t0, mut t1) =
+            (Self::zero(), Self::from_u64(1).rem_vartime_opt(m)?);
+        // Invariant: t0 self = r0 and t1 self = r1, modulo m.
+        while !r1.is_zero() {
+            let (q, r) = r0.div_rem_vartime(&r1).ok()?;
+            r0 = core::mem::replace(&mut r1, r);
+            // t0 - q t1 mod m, as t0 + (m - (q t1 mod m)) mod m.
+            let qt = q.mul_vartime(&t1).rem_vartime_opt(m)?;
+            let next = t0
+                .add_vartime(&m.sub_vartime_opt(&qt)?)
+                .rem_vartime_opt(m)?;
+            t0 = core::mem::replace(&mut t1, next);
+        }
+        (r0 == Self::from_u64(1) || *m == Self::from_u64(1)).then_some(t0)
+    }
 }
 
 /// A division by zero, which [`BigUint::div_rem_vartime`] refuses.
