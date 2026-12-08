@@ -19,7 +19,7 @@
 use crate::{
     ct::{Choice, CtEq},
     drbg::DrbgHash,
-    hash::{Algorithm, Digest, WithHash},
+    hash::{Algorithm, Digest, HashOid, WithHash},
     secret::SecretBytes,
 };
 
@@ -204,7 +204,7 @@ impl WithHash for HmacWith<'_> {
 
     fn run<H>(self) -> Tag
     where
-        H: DrbgHash,
+        H: DrbgHash + HashOid,
     {
         Hmac::<H>::mac(self.key, self.message)
     }

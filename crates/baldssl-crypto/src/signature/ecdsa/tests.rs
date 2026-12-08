@@ -25,8 +25,8 @@ use crate::{
     },
     drbg::DrbgHash,
     hash::{
-        Algorithm, Md5, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224,
-        Sha256, Sha384, Sha512, Sha512_224, Sha512_256, WithHash,
+        Algorithm, HashOid, Md5, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512,
+        Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, WithHash,
     },
     instances::{P256, P384, P521},
     keys::EcKeyPair,
@@ -821,7 +821,7 @@ where
 
     fn run<H>(self)
     where
-        H: DrbgHash,
+        H: DrbgHash + HashOid,
     {
         laws::<C, H>(self.0.secret, self.0.message, self.0.other);
     }
