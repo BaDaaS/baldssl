@@ -126,6 +126,28 @@ FOREVER_ATTIMES = (
 )
 
 
+# The RSA chains: the hash, and the `-sigopt`s of RSASSA-PSS (its parameters
+# in the certificate: the hash, MGF1's hash, the salt length). SHA-1 and MD5
+# are left out as signature hashes: OpenSSL's security levels refuse them,
+# which baldssl does not model.
+RSA_SIGNATURES = (
+    ("sha256", ()),
+    ("sha384", ()),
+    ("sha512", ()),
+    ("sha256", ("rsa_padding_mode:pss", "rsa_pss_saltlen:32")),
+    ("sha384", ("rsa_padding_mode:pss", "rsa_pss_saltlen:digest")),
+    ("sha256", ("rsa_padding_mode:pss", "rsa_pss_saltlen:max")),
+    ("sha256", ("rsa_padding_mode:pss", "rsa_mgf1_md:sha1")),
+)
+# The RSA chain the mixed chains and the corrupted signature use: the last.
+LAST_RSA = len(RSA_SIGNATURES) - 1
+
+
+def rsa_label(md: str, sigopts: tuple[str, ...]) -> str:
+    """An RSA chain's name: its hash, then its `-sigopt`s."""
+    return " ".join(("RSA", md, *(w for o in sigopts for w in ("-sigopt", o))))
+
+
 def keys() -> list[bytes]:
     """The PKCS#8 DER of each key of keypairs.txt."""
     return [
@@ -492,6 +514,40 @@ def cases() -> list[Case]:
             files=files,
         ),
     ]
+    out += rsa_cases()
+    return out
+
+
+def rsa_cases() -> list[Case]:
+    """The RSA chains, the mixed ones, and the corrupted signature."""
+    out = []
+    for i, (md, sigopts) in enumerate(RSA_SIGNATURES):
+        mid, leaf = f"rmid-{i}.pem", f"rleaf-{i}.pem"
+        out.append(
+            _case(
+                rsa_label(md, sigopts),
+                *("-CAfile", "rroot.pem", "-untrusted", mid, leaf),
+                files=_shared("rroot.pem", mid, leaf),
+            )
+        )
+    mid = f"rmid-{LAST_RSA}.pem"
+    out += [
+        _case(
+            "RSA mid, EC leaf",
+            *("-CAfile", "rroot.pem", "-untrusted", mid, "ecleaf.pem"),
+            files=_shared("rroot.pem", mid, "ecleaf.pem"),
+        ),
+        _case(
+            "EC root, RSA leaf",
+            *("-CAfile", "ecroot.pem", "rsa-under-ec.pem"),
+            files=_shared("ecroot.pem", "rsa-under-ec.pem"),
+        ),
+        _case(
+            "RSA bad signature",
+            *("-CAfile", "rroot.pem", "-untrusted", mid, "rbad.der"),
+            files=_shared("rroot.pem", mid, "rbad.der"),
+        ),
+    ]
     return out
 
 
@@ -762,9 +818,77 @@ def setup(s: SuiteSetup) -> None:
         + body
         + b"\n-----END CERTIFICATE-----\n"
     )
+    rsa_chains(o, days)
     for cert in CHAIN:
         for bound in ("startdate", "enddate"):
             s.record(f"{cert} {bound}", o.epoch(cert, bound))
+
+
+def rsa_chains(o: _Issuer, days: tuple[str, str]) -> None:
+    """RSA keys and their chains, one per signature of `RSA_SIGNATURES`; an
+    EC leaf under an RSA mid, an RSA leaf under an EC root, and the last RSA
+    leaf in DER with its signature's last byte changed."""
+    d = o.s.directory
+    for name in ("rroot", "rmid", "rleaf"):
+        o.openssl(
+            "genpkey",
+            "-quiet",
+            "-algorithm",
+            "RSA",
+            "-outform",
+            "DER",
+            "-out",
+            f"{name}.der",
+        )
+    o.root("rroot.der", "/CN=RSA Root", "rroot.pem", *days)
+    for i, (md, sigopts) in enumerate(RSA_SIGNATURES):
+        signing = (f"-{md}", *(w for x in sigopts for w in ("-sigopt", x)))
+        o.issue(
+            "rmid.der",
+            "/CN=RSA Mid",
+            "rroot.pem",
+            "rroot.der",
+            f"rmid-{i}.pem",
+            *days,
+            "-extfile",
+            "ca.cnf",
+            *signing,
+        )
+        o.issue(
+            "rleaf.der",
+            "/CN=RSA Leaf",
+            f"rmid-{i}.pem",
+            "rmid.der",
+            f"rleaf-{i}.pem",
+            *days,
+            "-extfile",
+            "leaf.cnf",
+            *signing,
+        )
+    last = f"rmid-{LAST_RSA}.pem"
+    o.issue(
+        "k1.der",
+        "/CN=EC Leaf",
+        last,
+        "rmid.der",
+        "ecleaf.pem",
+        *days,
+        "-extfile",
+        "leaf.cnf",
+    )
+    o.root("k1.der", "/CN=EC Root", "ecroot.pem", *days)
+    o.issue(
+        "rleaf.der",
+        "/CN=RSA Leaf",
+        "ecroot.pem",
+        "k1.der",
+        "rsa-under-ec.pem",
+        *days,
+        "-extfile",
+        "leaf.cnf",
+    )
+    der = o.openssl("x509", "-in", f"rleaf-{LAST_RSA}.pem", "-outform", "DER")
+    (d / "rbad.der").write_bytes(der[:-1] + bytes([der[-1] ^ 1]))
 
 
 SUITE = Suite("verify", cases, setup)

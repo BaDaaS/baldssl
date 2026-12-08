@@ -16,7 +16,7 @@ use baldssl_core::{
     pem::{self, Pem, PemBlock},
     text::Text,
 };
-use baldssl_crypto::secret::SecretBytes;
+use baldssl_crypto::{secret::SecretBytes, signature::SignatureAlgorithm};
 
 use crate::{
     AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey, RsaPrivateKey,
@@ -182,6 +182,21 @@ impl PkeyPublic {
         match self {
             PkeyPublic::Typed(k) => k.to_pem(),
             PkeyPublic::Rsa(k) => k.to_pem(),
+        }
+    }
+
+    /// Whether the encoded `signature` of `message` verifies under this key
+    /// with `algorithm`: false when the algorithm is not one of the key's.
+    #[must_use]
+    pub fn verify(
+        &self,
+        algorithm: SignatureAlgorithm,
+        message: &[u8],
+        signature: &[u8],
+    ) -> bool {
+        match self {
+            PkeyPublic::Typed(k) => k.verify(algorithm, message, signature),
+            PkeyPublic::Rsa(k) => k.key().verify(algorithm, message, signature),
         }
     }
 }

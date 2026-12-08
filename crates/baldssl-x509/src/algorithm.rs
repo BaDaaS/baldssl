@@ -1,8 +1,14 @@
 //! The X.509 names of the signature algorithms: the `AlgorithmIdentifier`
-//! of each [`SignatureAlgorithm`], with absent parameters: ECDSA with a
-//! SHA hash ([RFC 3279 section 2.2.3], [RFC 5758 section 3.2]) and Ed25519
-//! ([RFC 8410 section 3]), and ECDSA with a SHA-3 hash (NIST's object
-//! register).
+//! of each [`SignatureAlgorithm`]. ECDSA with a SHA hash ([RFC 3279 section
+//! 2.2.3], [RFC 5758 section 3.2]), ECDSA with a SHA-3 hash (NIST's object
+//! register) and Ed25519 ([RFC 8410 section 3]) have absent parameters;
+//! RSASSA-PKCS1-v1_5 with a SHA hash ([RFC 8017 appendix
+//! A.2.4][rfc8017-a.2.4]) or a SHA-3 hash (NIST's object register) has NULL
+//! parameters, as OpenSSL writes them, and
+//! absent ones are read too; RSASSA-PSS has its `RSASSA-PSS-params` ([RFC
+//! 4055 section 3.1][rfc4055-3.1]), read with their defaults and the checks
+//! of OpenSSL's `ossl_rsa_pss_get_param_unverified` (`crypto/rsa/rsa_ameth.c`):
+//! a hash baldssl has, MGF1 with such a hash, and a trailer field of 1.
 //!
 //! [`oid_opt`] is an exhaustive `match`, so every algorithm is decided by
 //! construction: it has its name, or none (ECDSA with MD5, SHA-512/224 or
@@ -13,14 +19,23 @@
 //! [RFC 3279 section 2.2.3]: https://www.rfc-editor.org/rfc/rfc3279#section-2.2.3
 //! [RFC 5758 section 3.2]: https://www.rfc-editor.org/rfc/rfc5758#section-3.2
 //! [RFC 8410 section 3]: https://www.rfc-editor.org/rfc/rfc8410#section-3
+//! [rfc8017-a.2.4]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.2.4
+//! [rfc4055-3.1]: https://www.rfc-editor.org/rfc/rfc4055#section-3.1
 
 use baldssl_core::{
     Error, Result,
     der::syntax::{
-        Any, Map, ObjectId, ObjectIdentifier, OptionalLast, RawTlv, Sequence,
+        Any, Explicit, Map, Null, ObjectId, ObjectIdentifier, Optional,
+        OptionalLast, RawTlv, Sequence, Small, decode,
     },
 };
-use baldssl_crypto::{hash::Algorithm as Hash, signature::SignatureAlgorithm};
+use baldssl_crypto::{
+    hash::Algorithm as Hash,
+    signature::{
+        SignatureAlgorithm,
+        rsa::pss::{PssParameters, SaltLength},
+    },
+};
 
 use crate::oid::ID_ED25519;
 
@@ -66,6 +81,153 @@ const ECDSA_WITH_SHA3_512: ObjectId = ObjectId::from_static(&[
     0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x0c,
 ]);
 
+/// The PKCS#1 arc, 1.2.840.113549.1.1, of the RSA identifiers below
+/// ([RFC 8017] appendix C): each is it followed by one number.
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-C
+const fn pkcs1(last: u8) -> [u8; 9] {
+    [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, last]
+}
+
+/// `md5WithRSAEncryption`, 1.2.840.113549.1.1.4.
+const MD5_WITH_RSA: ObjectId = ObjectId::from_static(&pkcs1(0x04));
+/// `sha1WithRSAEncryption`, 1.2.840.113549.1.1.5.
+const SHA1_WITH_RSA: ObjectId = ObjectId::from_static(&pkcs1(0x05));
+/// `sha224WithRSAEncryption`, 1.2.840.113549.1.1.14.
+const SHA224_WITH_RSA: ObjectId = ObjectId::from_static(&pkcs1(0x0e));
+/// `sha256WithRSAEncryption`, 1.2.840.113549.1.1.11.
+const SHA256_WITH_RSA: ObjectId = ObjectId::from_static(&pkcs1(0x0b));
+/// `sha384WithRSAEncryption`, 1.2.840.113549.1.1.12.
+const SHA384_WITH_RSA: ObjectId = ObjectId::from_static(&pkcs1(0x0c));
+/// `sha512WithRSAEncryption`, 1.2.840.113549.1.1.13.
+const SHA512_WITH_RSA: ObjectId = ObjectId::from_static(&pkcs1(0x0d));
+/// `sha512-224WithRSAEncryption`, 1.2.840.113549.1.1.15.
+const SHA512_224_WITH_RSA: ObjectId = ObjectId::from_static(&pkcs1(0x0f));
+/// `sha512-256WithRSAEncryption`, 1.2.840.113549.1.1.16.
+const SHA512_256_WITH_RSA: ObjectId = ObjectId::from_static(&pkcs1(0x10));
+/// `id-rsassa-pkcs1-v1_5-with-sha3-224`, 2.16.840.1.101.3.4.3.13, in
+/// NIST's arc for signature algorithms ([CSOR], "sigAlgs"); OpenSSL names it
+/// `RSA-SHA3-224`.
+///
+/// [CSOR]: https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration
+const RSA_WITH_SHA3_224: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x0d,
+]);
+/// `id-rsassa-pkcs1-v1_5-with-sha3-256`, 2.16.840.1.101.3.4.3.14, in
+/// NIST's arc for signature algorithms ([CSOR], "sigAlgs"); OpenSSL names it
+/// `RSA-SHA3-256`.
+///
+/// [CSOR]: https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration
+const RSA_WITH_SHA3_256: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x0e,
+]);
+/// `id-rsassa-pkcs1-v1_5-with-sha3-384`, 2.16.840.1.101.3.4.3.15, in
+/// NIST's arc for signature algorithms ([CSOR], "sigAlgs"); OpenSSL names it
+/// `RSA-SHA3-384`.
+///
+/// [CSOR]: https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration
+const RSA_WITH_SHA3_384: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x0f,
+]);
+/// `id-rsassa-pkcs1-v1_5-with-sha3-512`, 2.16.840.1.101.3.4.3.16, in
+/// NIST's arc for signature algorithms ([CSOR], "sigAlgs"); OpenSSL names it
+/// `RSA-SHA3-512`.
+///
+/// [CSOR]: https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration
+const RSA_WITH_SHA3_512: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x10,
+]);
+/// `id-RSASSA-PSS`, 1.2.840.113549.1.1.10.
+const ID_RSASSA_PSS: ObjectId = ObjectId::from_static(&pkcs1(0x0a));
+/// `id-mgf1`, 1.2.840.113549.1.1.8 ([RFC 8017] appendix B.2.1).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.2.1
+const ID_MGF1: ObjectId = ObjectId::from_static(&pkcs1(0x08));
+
+/// RFC 4055's defaults for `RSASSA-PSS-params`: SHA-1 as the hash and as
+/// MGF1's, a salt of 20 bytes, and the trailer field 1 (`0xBC`).
+const PSS_DEFAULT_HASH: Hash = Hash::Sha1;
+/// The default salt length, in bytes.
+const PSS_DEFAULT_SALT: u64 = 20;
+/// The one trailer field RFC 8017 defines (`trailerFieldBC`).
+const PSS_TRAILER_BC: u64 = 1;
+
+/// An `AlgorithmIdentifier` as a plain SEQUENCE, for the hash and the mask
+/// generation function inside `RSASSA-PSS-params`.
+type AlgId = Sequence<(ObjectIdentifier, (OptionalLast<Any>, ()))>;
+const ALG_ID: AlgId = Sequence((ObjectIdentifier, (OptionalLast(Any), ())));
+
+/// `RSASSA-PSS-params ::= SEQUENCE { hashAlgorithm [0] HashAlgorithm
+/// DEFAULT sha1, maskGenAlgorithm [1] MaskGenAlgorithm DEFAULT mgf1SHA1,
+/// saltLength [2] INTEGER DEFAULT 20, trailerField [3] TrailerField
+/// DEFAULT trailerFieldBC }` (RFC 4055 section 3.1), explicitly tagged.
+type PssParams = Sequence<(
+    Optional<Explicit<0, AlgId>>,
+    (
+        Optional<Explicit<1, AlgId>>,
+        (
+            Optional<Explicit<2, Small>>,
+            (Optional<Explicit<3, Small>>, ()),
+        ),
+    ),
+)>;
+const PSS_PARAMS: PssParams = Sequence((
+    Optional(Explicit(ALG_ID)),
+    (
+        Optional(Explicit(ALG_ID)),
+        (Optional(Explicit(Small)), (Optional(Explicit(Small)), ())),
+    ),
+));
+
+/// The hash a hash `AlgorithmIdentifier` names, with NULL or absent
+/// parameters.
+fn hash_of(oid: &ObjectId, parameters: Option<&RawTlv>) -> Result<Hash> {
+    if parameters.is_some_and(|p| *p != RawTlv::encode(&Null, &())) {
+        return Err(Error::invalid("hash algorithm: unexpected parameters"));
+    }
+    Hash::from_oid_opt(oid).ok_or_else(|| {
+        Error::unsupported(format!(
+            "hash algorithm {}",
+            oid.to_dotted().unwrap_or_default()
+        ))
+    })
+}
+
+/// The parameters of an `id-RSASSA-PSS` identifier, as OpenSSL reads them.
+fn pss_parameters(parameters: Option<&RawTlv>) -> Result<PssParameters> {
+    let params = parameters
+        .ok_or_else(|| Error::invalid("RSASSA-PSS: no parameters"))?;
+    let (hash, (mgf, (salt, (trailer, ())))) =
+        decode(&PSS_PARAMS, params.as_bytes())?;
+    let hash = match hash {
+        Some((oid, (p, ()))) => hash_of(&oid, p.as_ref())?,
+        None => PSS_DEFAULT_HASH,
+    };
+    let mgf1 = match mgf {
+        Some((oid, (p, ()))) => {
+            if oid != ID_MGF1 {
+                return Err(Error::unsupported(
+                    "RSASSA-PSS: a mask generation function other than MGF1",
+                ));
+            }
+            let inner = p.ok_or_else(|| Error::invalid("MGF1: no hash"))?;
+            let (hoid, (hp, ())) = decode(&ALG_ID, inner.as_bytes())?;
+            hash_of(&hoid, hp.as_ref())?
+        }
+        None => PSS_DEFAULT_HASH,
+    };
+    if trailer.unwrap_or(PSS_TRAILER_BC) != PSS_TRAILER_BC {
+        return Err(Error::invalid("RSASSA-PSS: invalid trailer"));
+    }
+    let salt = usize::try_from(salt.unwrap_or(PSS_DEFAULT_SALT))
+        .map_err(|_| Error::invalid("RSASSA-PSS: salt length"))?;
+    Ok(PssParameters {
+        hash,
+        mgf1,
+        salt_length: SaltLength::Exact(salt),
+    })
+}
+
 /// `AlgorithmIdentifier ::= SEQUENCE { algorithm OBJECT IDENTIFIER,
 /// parameters ANY OPTIONAL }` ([RFC 5280 section 4.1.1.2]): of a
 /// signature, or of a public key. The one model of the structure, for
@@ -101,13 +263,16 @@ pub(crate) fn algorithm_identifier() -> AlgorithmIdentifierSyntax {
     )
 }
 
-/// Every signature algorithm: ECDSA with each hash, and Ed25519. Not every
-/// one has an identifier ([`oid_opt`]).
+/// Every signature algorithm named by its identifier alone: ECDSA and
+/// RSASSA-PKCS1-v1_5 with each hash, and Ed25519. RSASSA-PSS has one
+/// identifier for every choice of its parameters, which its parameters
+/// tell apart. Not every one has an identifier ([`oid_opt`]).
 fn all() -> impl Iterator<Item = SignatureAlgorithm> {
     Hash::ALL
         .into_iter()
         .map(SignatureAlgorithm::Ecdsa)
         .chain([SignatureAlgorithm::Ed25519])
+        .chain(Hash::ALL.into_iter().map(SignatureAlgorithm::RsaPkcs1v15))
 }
 
 /// The object identifier of an algorithm, when it has one. ECDSA with MD5,
@@ -130,6 +295,21 @@ pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
             Hash::Md5 | Hash::Sha512_224 | Hash::Sha512_256,
         ) => None,
         SignatureAlgorithm::Ed25519 => Some(ID_ED25519),
+        SignatureAlgorithm::RsaPkcs1v15(hash) => Some(match hash {
+            Hash::Md5 => MD5_WITH_RSA,
+            Hash::Sha1 => SHA1_WITH_RSA,
+            Hash::Sha224 => SHA224_WITH_RSA,
+            Hash::Sha256 => SHA256_WITH_RSA,
+            Hash::Sha384 => SHA384_WITH_RSA,
+            Hash::Sha512 => SHA512_WITH_RSA,
+            Hash::Sha512_224 => SHA512_224_WITH_RSA,
+            Hash::Sha512_256 => SHA512_256_WITH_RSA,
+            Hash::Sha3_224 => RSA_WITH_SHA3_224,
+            Hash::Sha3_256 => RSA_WITH_SHA3_256,
+            Hash::Sha3_384 => RSA_WITH_SHA3_384,
+            Hash::Sha3_512 => RSA_WITH_SHA3_512,
+        }),
+        SignatureAlgorithm::RsaPss(_) => Some(ID_RSASSA_PSS),
     }
 }
 
@@ -149,10 +329,18 @@ impl TryFrom<SignatureAlgorithm> for AlgorithmIdentifier {
                  has no algorithm identifier"
             ))
         })?;
-        Ok(AlgorithmIdentifier {
-            oid,
-            parameters: None,
-        })
+        let parameters = match algorithm {
+            SignatureAlgorithm::RsaPkcs1v15(_) => {
+                Some(RawTlv::encode(&Null, &()))
+            }
+            SignatureAlgorithm::RsaPss(_) => {
+                return Err(Error::unsupported(
+                    "signing a certificate or request with RSASSA-PSS",
+                ));
+            }
+            SignatureAlgorithm::Ecdsa(_) | SignatureAlgorithm::Ed25519 => None,
+        };
+        Ok(AlgorithmIdentifier { oid, parameters })
     }
 }
 
@@ -168,6 +356,11 @@ impl TryFrom<&AlgorithmIdentifier> for SignatureAlgorithm {
     type Error = Error;
 
     fn try_from(id: &AlgorithmIdentifier) -> Result<Self> {
+        if id.oid == ID_RSASSA_PSS {
+            return Ok(SignatureAlgorithm::RsaPss(pss_parameters(
+                id.parameters.as_ref(),
+            )?));
+        }
         let Some(algorithm) =
             all().find(|&a| oid_opt(a) == Some(id.oid.clone()))
         else {
@@ -176,9 +369,19 @@ impl TryFrom<&AlgorithmIdentifier> for SignatureAlgorithm {
                 id.oid.to_dotted()?
             )));
         };
-        if id.parameters.is_some() {
+        let null = RawTlv::encode(&Null, &());
+        let allowed = match algorithm {
+            // NULL as written, or absent as RFC 4055 section 5 also reads.
+            SignatureAlgorithm::RsaPkcs1v15(_) => {
+                id.parameters.as_ref().is_none_or(|p| *p == null)
+            }
+            SignatureAlgorithm::Ecdsa(_)
+            | SignatureAlgorithm::Ed25519
+            | SignatureAlgorithm::RsaPss(_) => id.parameters.is_none(),
+        };
+        if !allowed {
             return Err(Error::invalid(
-                "signature algorithm: parameters must be absent",
+                "signature algorithm: unexpected parameters",
             ));
         }
         Ok(algorithm)
@@ -292,5 +495,113 @@ mod tests {
                 format!("2.16.840.1.101.3.4.3.{last}")
             );
         }
+        // RFC 8017 appendix C.
+        for (hash, name) in [
+            (Hash::Md5, "1.2.840.113549.1.1.4"),
+            (Hash::Sha1, "1.2.840.113549.1.1.5"),
+            (Hash::Sha224, "1.2.840.113549.1.1.14"),
+            (Hash::Sha256, "1.2.840.113549.1.1.11"),
+            (Hash::Sha384, "1.2.840.113549.1.1.12"),
+            (Hash::Sha512, "1.2.840.113549.1.1.13"),
+            (Hash::Sha512_224, "1.2.840.113549.1.1.15"),
+            (Hash::Sha512_256, "1.2.840.113549.1.1.16"),
+            // NIST's register, as OpenSSL's obj_mac.h gives them.
+            (Hash::Sha3_224, "2.16.840.1.101.3.4.3.13"),
+            (Hash::Sha3_256, "2.16.840.1.101.3.4.3.14"),
+            (Hash::Sha3_384, "2.16.840.1.101.3.4.3.15"),
+            (Hash::Sha3_512, "2.16.840.1.101.3.4.3.16"),
+        ] {
+            assert_eq!(dotted(SignatureAlgorithm::RsaPkcs1v15(hash)), name);
+        }
+        assert_eq!(ID_RSASSA_PSS.to_dotted().unwrap(), "1.2.840.113549.1.1.10");
+        assert_eq!(ID_MGF1.to_dotted().unwrap(), "1.2.840.113549.1.1.8");
+    }
+
+    fn pss(params: Option<&[u8]>) -> Result<SignatureAlgorithm> {
+        SignatureAlgorithm::try_from(&AlgorithmIdentifier {
+            oid: ID_RSASSA_PSS,
+            parameters: params.map(|p| RawTlv::parse(p).unwrap()),
+        })
+    }
+
+    /// RSASSA-PSS's parameters: RFC 4055's defaults when absent, OpenSSL's
+    /// encoding of SHA-256, MGF1 with SHA-256 and a 32-byte salt, and what
+    /// OpenSSL refuses.
+    #[test]
+    fn pss_parameters() {
+        let p = |hash, mgf1, salt| {
+            Ok(SignatureAlgorithm::RsaPss(PssParameters {
+                hash,
+                mgf1,
+                salt_length: SaltLength::Exact(salt),
+            }))
+        };
+        assert_eq!(pss(Some(&[0x30, 0x00])), p(Hash::Sha1, Hash::Sha1, 20));
+        let sha256 = [
+            0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04,
+            0x02, 0x01, 0x05, 0x00,
+        ];
+        let mgf1_sha256 = [
+            &[
+                0x30, 0x1a, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d,
+                0x01, 0x01, 0x08,
+            ][..],
+            &sha256,
+        ]
+        .concat();
+        let openssl = [
+            &[0x30, 0x34, 0xa0, 0x0f][..],
+            &sha256,
+            &[0xa1, 0x1c],
+            &mgf1_sha256,
+            &[0xa2, 0x03, 0x02, 0x01, 0x20],
+        ]
+        .concat();
+        assert_eq!(pss(Some(&openssl)), p(Hash::Sha256, Hash::Sha256, 32));
+        // Trailer field 2.
+        let trailer =
+            [&[0x30, 0x05][..], &[0xa3, 0x03, 0x02, 0x01, 0x02]].concat();
+        assert!(matches!(pss(Some(&trailer)), Err(Error::Invalid(_))));
+        // A mask generation function other than MGF1 (the hash's OID).
+        let not_mgf1 = [&[0x30, 0x11, 0xa1, 0x0f][..], &sha256].concat();
+        assert!(matches!(pss(Some(&not_mgf1)), Err(Error::Unsupported(_))));
+        // A hash baldssl does not have (1.2.3.4).
+        let unknown = [
+            0x30, 0x09, 0xa0, 0x07, 0x30, 0x05, 0x06, 0x03, 0x2a, 0x03, 0x04,
+        ];
+        assert!(matches!(pss(Some(&unknown)), Err(Error::Unsupported(_))));
+        assert!(pss(None).is_err());
+    }
+
+    /// RSASSA-PKCS1-v1_5 reads with NULL parameters, as written, and absent
+    /// ones; not with others.
+    #[test]
+    fn pkcs1_parameters() {
+        let id = |parameters| AlgorithmIdentifier {
+            oid: SHA256_WITH_RSA,
+            parameters,
+        };
+        let expected = Ok(SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256));
+        assert_eq!(
+            SignatureAlgorithm::try_from(&id(Some(RawTlv::encode(&Null, &())))),
+            expected
+        );
+        assert_eq!(SignatureAlgorithm::try_from(&id(None)), expected);
+        assert!(
+            SignatureAlgorithm::try_from(&id(Some(
+                RawTlv::parse(&[0x30, 0x00]).unwrap()
+            )))
+            .is_err()
+        );
+        assert!(
+            AlgorithmIdentifier::try_from(SignatureAlgorithm::RsaPss(
+                PssParameters {
+                    hash: Hash::Sha256,
+                    mgf1: Hash::Sha256,
+                    salt_length: SaltLength::Digest,
+                }
+            ))
+            .is_err()
+        );
     }
 }
