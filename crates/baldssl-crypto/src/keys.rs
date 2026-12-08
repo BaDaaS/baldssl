@@ -208,5 +208,7 @@ where
     }
 }
 
+pub mod rsa;
+
 #[cfg(test)]
 mod tests;
