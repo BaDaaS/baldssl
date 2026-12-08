@@ -6,10 +6,17 @@ use std::{
     str::FromStr,
 };
 
-use baldssl_core::{Error, Result, der::syntax::RawTlv, pem};
+use baldssl_core::{
+    Error, Result, der::syntax::RawTlv, num::low_i32_of_u64, pem,
+};
+use baldssl_crypto::{
+    algebra::natural::{NaturalVartime, SemiringVartime},
+    bignum::BigUint,
+    keys::rsa::RsaKeyParameters,
+};
 use baldssl_pkey::Algorithm;
 
-use crate::input::read_input;
+use crate::{input::read_input, outputs::Outputs};
 
 /// The PEM label of EC parameters, as `openssl ecparam` writes them
 /// (`PEM_STRING_ECPARAMETERS` in `include/openssl/pem.h`).
@@ -22,12 +29,278 @@ pub(crate) enum KeyAlgorithm {
     Ec,
     /// `ED25519`.
     Ed25519,
+    /// `RSA`, with the `rsa_keygen_*` options.
+    Rsa,
 }
 
 impl KeyAlgorithm {
     /// Every algorithm, with the name OpenSSL gives it.
-    const ALL: [(&'static str, KeyAlgorithm); 2] =
-        [("EC", KeyAlgorithm::Ec), ("ED25519", KeyAlgorithm::Ed25519)];
+    const ALL: [(&'static str, KeyAlgorithm); 3] = [
+        ("EC", KeyAlgorithm::Ec),
+        ("ED25519", KeyAlgorithm::Ed25519),
+        ("RSA", KeyAlgorithm::Rsa),
+    ];
+}
+
+/// The exit code of `openssl genpkey` and `openssl req` when a key's options
+/// or its generation fail (`ret = 1` in `apps/genpkey.c` and `apps/req.c`).
+const KEYGEN_FAILED: u8 = 1;
+
+/// A failure OpenSSL reports on standard error in a line of its own,
+/// followed by its error stack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Report {
+    /// `<command>: Error setting <option> parameter:`, for a `-pkeyopt` the
+    /// key type refuses (`apps/genpkey.c`, `apps/lib/apps.c`'s
+    /// `pkey_ctrl_string` caller).
+    Setting(String),
+    /// `<command>: Error generating RSA key`, for options the key
+    /// generation refuses.
+    GeneratingRsa,
+}
+
+/// Why the options give no key: a line OpenSSL prints, or any other error.
+#[derive(Debug)]
+pub(crate) enum KeygenError {
+    /// A failure with OpenSSL's line.
+    Reported(Report),
+    /// Any other error.
+    Error(Error),
+}
+
+impl From<Error> for KeygenError {
+    fn from(e: Error) -> Self {
+        KeygenError::Error(e)
+    }
+}
+
+impl From<Report> for KeygenError {
+    fn from(r: Report) -> Self {
+        KeygenError::Reported(r)
+    }
+}
+
+impl KeygenError {
+    /// The error where no line can be written (`req` reads its options
+    /// before it has an output): only an RSA key's options are reported,
+    /// and `req` signs with its key, which an RSA key does not yet.
+    pub(crate) fn unreported(self) -> Error {
+        match self {
+            KeygenError::Error(e) => e,
+            KeygenError::Reported(
+                Report::Setting(_) | Report::GeneratingRsa,
+            ) => Error::unsupported("key algorithm rsa for signing"),
+        }
+    }
+
+    /// The error, with OpenSSL's line written on standard error for a
+    /// reported one.
+    pub(crate) fn report(self, command: &str, out: &mut Outputs) -> Error {
+        let line = match self {
+            KeygenError::Error(e) => return e,
+            KeygenError::Reported(Report::Setting(option)) => {
+                format!("{command}: Error setting {option} parameter:")
+            }
+            KeygenError::Reported(Report::GeneratingRsa) => {
+                format!("{command}: Error generating RSA key")
+            }
+        };
+        out.diagnostic(line);
+        Error::Reported {
+            code: KEYGEN_FAILED,
+            output: Vec::new(),
+        }
+    }
+}
+
+/// The key `genpkey` generates: one of the typed algorithms, or an RSA key
+/// of these parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum KeySpec {
+    /// An EC or Ed25519 key.
+    Typed(Algorithm),
+    /// An RSA key.
+    Rsa(RsaKeyParameters),
+}
+
+/// `rsa_keygen_bits`'s default (`gctx->nbits = 2048` in
+/// `providers/implementations/keymgmt/rsa_kmgmt.c`).
+const RSA_DEFAULT_BITS: u64 = 2048;
+/// `rsa_keygen_pubexp`'s default, `RSA_F4` (`include/openssl/rsa.h`).
+const RSA_DEFAULT_E: u64 = 65_537;
+/// `rsa_keygen_primes`'s default and the only count of the FIPS path,
+/// `RSA_DEFAULT_PRIME_NUM` (`include/crypto/rsa.h`).
+const RSA_TWO_PRIMES: i32 = 2;
+/// The smallest size `rsa_gen_set_params` and `rsa_multiprime_keygen`
+/// accept, `RSA_MIN_MODULUS_BITS` (`include/openssl/rsa.h`).
+const RSA_MIN_BITS: u64 = 512;
+/// The smallest size of the FIPS 186-5 path (`rsa_keygen`,
+/// `crypto/rsa/rsa_gen.c`), which baldssl implements.
+const RSA_FIPS_MIN_BITS: i32 = 2048;
+/// The bits of the largest exponent that takes the other path: `e` above
+/// `2^16` takes the FIPS path (`BN_num_bits(e) > 16`, `rsa_keygen`).
+const RSA_SMALL_E_BITS: usize = 16;
+/// The most 64-bit words a BIGNUM holds, `INT_MAX / (4 * BN_BITS2)`
+/// (`bn_expand_internal`, `crypto/bn/bn_lib.c`): beyond, `bignum too long`.
+const BN_MAX_WORDS: usize = 8_388_607;
+/// The words of `BN_value_one()`, which the FIPS path shifts left by a
+/// prime's size to make the top of its range
+/// (`ossl_bn_rsa_fips186_4_derive_prime`: `BN_lshift(range, BN_value_one(),
+/// bits)`), the first BIGNUM too long for a huge size.
+const ONE_WORDS: usize = 1;
+/// Bits in a BIGNUM word on LP64 (`BN_BITS2`).
+const BN_BITS2: usize = 64;
+
+/// The most primes `rsa_multiprime_keygen` takes for a key of `bits` bits
+/// (`ossl_rsa_multip_cap`, `crypto/rsa/rsa_mp.c`, with `RSA_MAX_PRIME_NUM`
+/// 5).
+const fn multiprime_cap(bits: i32) -> i32 {
+    if bits < 1024 {
+        2
+    } else if bits < 4096 {
+        3
+    } else if bits < 8192 {
+        4
+    } else {
+        5
+    }
+}
+
+/// A number as `params_from_text` reads an integer parameter
+/// (`BN_asc2bn`, `crypto/bn/bn_conv.c`): an optional `-`, then hexadecimal
+/// after `0x` or `0X`, or decimal, as many digits as there are; what
+/// follows is ignored (`2048abc` is 2048). `None` without a digit, or for a
+/// negative number ("invalid negative value"; zero is not negative).
+fn bn_text_opt(text: &str) -> Option<BigUint> {
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (radix, digits) = match digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"))
+    {
+        Some(hex) => (16, hex),
+        None => (10, digits),
+    };
+    let base = BigUint::from_u64(radix);
+    let mut value = BigUint::zero();
+    let mut any = false;
+    for d in digits
+        .chars()
+        .map_while(|c| c.to_digit(u32::try_from(radix).ok()?))
+    {
+        value = value
+            .mul_vartime(&base)
+            .add_vartime(&BigUint::from_u64(u64::from(d)));
+        any = true;
+    }
+    // A negative zero is zero, which BN_asc2bn does not make negative.
+    (any && (!negative || value.is_zero())).then_some(value)
+}
+
+/// `rsa_keygen_*` as OpenSSL takes them: the values as given (the sizes
+/// as `size_t`s, before the conversion to `int` of key generation).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RsaOptions {
+    /// `rsa_keygen_bits`.
+    bits: u64,
+    /// `rsa_keygen_pubexp`.
+    e: BigUint,
+    /// `rsa_keygen_primes`.
+    primes: u64,
+}
+
+impl Default for RsaOptions {
+    fn default() -> Self {
+        RsaOptions {
+            bits: RSA_DEFAULT_BITS,
+            e: BigUint::from_u64(RSA_DEFAULT_E),
+            primes: u64::from(RSA_TWO_PRIMES.unsigned_abs()),
+        }
+    }
+}
+
+impl RsaOptions {
+    /// One `-pkeyopt` of an RSA key, as `rsa_gen_set_params` takes it.
+    ///
+    /// # Errors
+    ///
+    /// [`Report::Setting`] for an option RSA has not, a value without a
+    /// digit or negative, a size or count of 64 bits or more ("too small
+    /// buffer"), and a size below 512 ("key size too small").
+    fn set(&mut self, option: &str) -> std::result::Result<(), Report> {
+        let refused = || Report::Setting(option.to_string());
+        let (name, value) = option.split_once(':').ok_or_else(refused)?;
+        let number = bn_text_opt(value).ok_or_else(refused)?;
+        let size = || number.to_u128_opt().and_then(|v| u64::try_from(v).ok());
+        match name.to_ascii_lowercase().as_str() {
+            "rsa_keygen_bits" => {
+                let bits = size().ok_or_else(refused)?;
+                if bits < RSA_MIN_BITS {
+                    return Err(refused());
+                }
+                self.bits = bits;
+            }
+            "rsa_keygen_primes" => self.primes = size().ok_or_else(refused)?,
+            "rsa_keygen_pubexp" => self.e = number,
+            _ => return Err(refused()),
+        }
+        Ok(())
+    }
+
+    /// The key these options give, as `rsa_gen` and `rsa_keygen` decide
+    /// (`crypto/rsa/rsa_gen.c`). The size and the count are first truncated
+    /// to C's `int`, as `rsa_gen` passes `(int)gctx->nbits`: OpenSSL checks
+    /// the size as a `size_t` and uses its low 32 bits, so `2^32 + 512`
+    /// gives a 512-bit key. That is an OpenSSL bug, which baldssl
+    /// reproduces. Two primes, at least 2048 bits and `e` above `2^16` take
+    /// the FIPS 186-5 path, which baldssl implements; the others
+    /// `rsa_multiprime_keygen`'s, which it does not.
+    ///
+    /// # Errors
+    ///
+    /// [`Report::GeneratingRsa`] where OpenSSL's generation fails: on the
+    /// FIPS path, an even `e`, or a size whose primes a BIGNUM cannot hold
+    /// ("bignum too long"); on the other, a size below 512, `e` even or 1,
+    /// or a count of primes outside `[2, cap]`; and [`Error::Unsupported`]
+    /// for a key of the other path.
+    fn spec(&self) -> std::result::Result<RsaKeyParameters, KeygenError> {
+        let bits = low_i32_of_u64(self.bits);
+        let primes = low_i32_of_u64(self.primes);
+        let e = &self.e;
+        let odd = e.bit_vartime(0) && *e != BigUint::one();
+        if primes == RSA_TWO_PRIMES
+            && bits >= RSA_FIPS_MIN_BITS
+            && e.bits() > RSA_SMALL_E_BITS
+        {
+            let size =
+                usize::try_from(bits).map_err(|_| Report::GeneratingRsa)?;
+            // The first BIGNUM too long: 1 shifted left by size / 2 bits,
+            // which `BN_lshift` expands to `top + nw + 1` words. So OpenSSL
+            // 3.5.9 and 4.1.0 refuse 1073741568 bits and take 1073741567.
+            let words = ONE_WORDS + (size / 2) / BN_BITS2 + 1;
+            if !odd || words > BN_MAX_WORDS {
+                return Err(Report::GeneratingRsa.into());
+            }
+            return Ok(RsaKeyParameters {
+                bits: size,
+                e: e.clone(),
+            });
+        }
+        let refused = bits < low_i32_of_u64(RSA_MIN_BITS)
+            || !odd
+            || primes < RSA_TWO_PRIMES
+            || primes > multiprime_cap(bits);
+        if refused {
+            return Err(Report::GeneratingRsa.into());
+        }
+        Err(Error::unsupported(
+            "RSA keys below 2048 bits, with e up to 2^16, or of more than two \
+             primes",
+        )
+        .into())
+    }
 }
 
 /// An algorithm name baldssl does not generate, lower case, as the error
@@ -74,6 +347,8 @@ pub(crate) struct KeyParameters {
     curve: Option<String>,
     /// The parameters file of `-newkey ec:<file>`.
     parameters: Option<OsString>,
+    /// The `rsa_keygen_*` options.
+    rsa: RsaOptions,
 }
 
 impl KeyParameters {
@@ -107,20 +382,42 @@ impl KeyParameters {
     ///
     /// # Errors
     ///
-    /// Unsupported for any option but the curve and `ec_param_enc`.
+    /// For an RSA key, the [`Report::Setting`] of `RsaOptions::set`; for
+    /// the others, unsupported for any option but the curve and
+    /// `ec_param_enc`.
     pub(crate) fn pkeyopt(
         &mut self,
         command: &str,
         value: &OsStr,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), KeygenError> {
         let v = utf8("pkeyopt", value)?;
+        if self.algorithm == Some(Ok(KeyAlgorithm::Rsa)) {
+            return Ok(self.rsa.set(v)?);
+        }
         match v.split_once(':') {
             Some(("ec_paramgen_curve" | "group", name)) => {
                 self.curve = Some(name.to_string());
                 Ok(())
             }
             Some(("ec_param_enc", "named_curve")) => Ok(()),
-            _ => Err(Error::unsupported(format!("{command} -pkeyopt {v}"))),
+            _ => {
+                Err(Error::unsupported(format!("{command} -pkeyopt {v}"))
+                    .into())
+            }
+        }
+    }
+
+    /// The key to generate, RSA included (`genpkey`).
+    ///
+    /// # Errors
+    ///
+    /// The errors of `RsaOptions::spec` for an RSA key, and of
+    /// [`KeyParameters::algorithm`] for the others.
+    pub(crate) fn key_spec(&self) -> std::result::Result<KeySpec, KeygenError> {
+        match &self.algorithm {
+            Some(Ok(KeyAlgorithm::Rsa)) => Ok(KeySpec::Rsa(self.rsa.spec()?)),
+            Some(Ok(KeyAlgorithm::Ec | KeyAlgorithm::Ed25519) | Err(_))
+            | None => Ok(KeySpec::Typed(self.algorithm()?)),
         }
     }
 
@@ -165,12 +462,17 @@ impl KeyParameters {
                     "key algorithm ed25519 with parameters",
                 )),
             },
+            // A key that signs requests and certificates: RSA keys do not
+            // sign yet.
+            Some(Ok(KeyAlgorithm::Rsa)) => {
+                Err(Error::unsupported("key algorithm rsa for signing"))
+            }
             Some(Err(UnknownAlgorithm(name))) => {
                 Err(Error::unsupported(format!("key algorithm {name}")))
             }
-            None => {
-                Err(Error::Usage("no algorithm given (EC or ED25519)".into()))
-            }
+            None => Err(Error::Usage(
+                "no algorithm given (EC, ED25519 or RSA)".into(),
+            )),
         }
     }
 }

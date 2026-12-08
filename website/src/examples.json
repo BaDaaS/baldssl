@@ -30,13 +30,14 @@
       "section": "tasks",
       "title": "Create an RSA private key",
       "explanation": "RSA is still the most widely deployed key type. 3072 bits is the size NIST SP 800-57 associates with 128-bit security.",
-      "status": "not-yet",
+      "status": "supported",
       "deterministic": false,
       "lines": [
         "openssl genpkey -algorithm RSA \\",
         "  -pkeyopt rsa_keygen_bits:3072 \\",
         "  -out rsa.pem"
-      ]
+      ],
+      "verify": ["openssl pkey -in rsa.pem -noout -check"]
     },
     {
       "id": "pkey-text",
