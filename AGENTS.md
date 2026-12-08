@@ -161,9 +161,12 @@ The scripts under `scripts/`, in one directory per purpose
 (`scripts/README.md`): the interop harness against OpenSSL (`scripts/interop`),
 the repository's checks, CI's helpers, and the generators of test data.
 
-- The standard library only. ruff and mypy in strict mode pass, with the tools
-  pinned in `uv.lock`; `make check-py` runs them, the tests and
-  `make check-nested-functions`.
+- The standard library only, with one exception: the checks that read Rust
+  (`scripts/checks/rust_source.py` and the checks importing it) parse it with
+  tree-sitter and its Rust grammar (`tree-sitter`, `tree-sitter-rust`), never
+  with regular expressions, and run through `uv run`. ruff and mypy in strict
+  mode pass, with the tools and those two packages pinned in `uv.lock`;
+  `make check-py` runs them, the tests and `make check-nested-functions`.
 - No function, lambda or class is defined inside a function
   (`make check-nested-functions`). A behaviour configured by values is a class
   whose constructor takes them and whose methods do the work (`SameFile(name)`,

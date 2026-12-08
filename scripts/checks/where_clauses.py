@@ -11,201 +11,168 @@ Without --fix, lists every inline bound in the given Rust files and exits 1
 if there is one. With --fix, moves each to the item's `where` clause
 (creating it, or prepending to an existing one); run rustfmt afterwards.
 
-Covered: the generic parameter lists of fn, struct, enum, union, impl and
-trait. Not bounds: const parameters (`const N: usize` declares a type),
-lifetimes, and supertraits (`trait A: B` declares inheritance). Comments,
-strings and char literals are skipped.
+Covered: the generic parameter lists of fn (with or without a body),
+struct, enum, union, impl and trait, read from the syntax tree
+(`rust_source.py`), in macro bodies written in braces too. A bound is
+reported whatever it contains (`I: Iterator<Item = u8>`) and whether or not
+the parameter has a default (`T: Clone = u8`). Not bounds: const parameters
+(`const N: usize` declares a type), lifetimes, and supertraits (`trait A: B`
+declares inheritance).
 
 Usage: where_clauses.py [--fix] FILE...
 """
 
-import re
+from __future__ import annotations
+
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass
+from operator import attrgetter
 from pathlib import Path
 
-KEYWORDS = ("fn", "struct", "enum", "union", "impl", "trait")
-IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+from rust_source import RustFile
+from tree_sitter import Node
+
+# The items whose generic parameters are checked.
+ITEM_KINDS = frozenset(
+    {
+        "function_item",
+        "function_signature_item",
+        "struct_item",
+        "enum_item",
+        "union_item",
+        "impl_item",
+        "trait_item",
+    }
+)
 
 
-def code_mask(src: str) -> list[bool]:
-    """True for each character that is code (not comment or literal)."""
-    mask = [True] * len(src)
-    i, n = 0, len(src)
-    while i < n:
-        c = src[i]
-        if src.startswith("//", i):
-            j = src.find("\n", i)
-            j = n if j < 0 else j
-            mask[i:j] = [False] * (j - i)
-            i = j
-        elif src.startswith("/*", i):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if src.startswith("/*", j):
-                    depth, j = depth + 1, j + 2
-                elif src.startswith("*/", j):
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
-            mask[i:j] = [False] * (j - i)
-            i = j
-        elif c == '"' or (c == "r" and re.match(r'r#*"', src[i:])):
-            m = re.match(r'r(#*)"', src[i:]) if c == "r" else None
-            if m:
-                end = src.find('"' + m.group(1), i + len(m.group(0)))
-                j = n if end < 0 else end + 1 + len(m.group(1))
-            else:
-                j = i + 1
-                while j < n and src[j] != '"':
-                    j += 2 if src[j] == "\\" else 1
-                j += 1
-            mask[i:j] = [False] * (j - i)
-            i = j
-        elif c == "'":
-            # A char literal, or a lifetime (left as code).
-            m = re.match(r"'(\\.|\\u\{[0-9a-fA-F]+\}|[^\\'])'", src[i:])
-            if m:
-                j = i + len(m.group(0))
-                mask[i:j] = [False] * (j - i)
-                i = j
-            else:
-                i += 1
-        else:
-            i += 1
-    return mask
+@dataclass(frozen=True)
+class Bound:
+    """A type parameter bounded inline: its name, its bounds as written
+    (whitespace runs made one space), and the line of its generic list."""
+
+    name: str
+    bounds: str
+    line: int
 
 
-def close_angle(src: str, mask: list[bool], start: int) -> int:
-    """Index of the `>` closing the `<` at `start`."""
-    depth, i = 0, start
-    while i < len(src):
-        if mask[i]:
-            c = src[i]
-            if c in "<([":
-                depth += 1
-            elif c == ">" and src[i - 1] != "-":
-                depth -= 1
-                if depth == 0:
-                    return i
-            elif c in ")]":
-                depth -= 1
-        i += 1
-    raise ValueError(f"unclosed < at {start}")
+@dataclass(frozen=True)
+class Edit:
+    """Replaces the bytes `start..end` of a file by `text`."""
+
+    start: int
+    end: int
+    text: str
 
 
-def split_top(text: str) -> list[str]:
-    """Splits a generic list at its top-level commas."""
-    parts, depth, cur = [], 0, ""
-    for k, c in enumerate(text):
-        if c in "<([":
-            depth += 1
-        elif (c == ">" and (k == 0 or text[k - 1] != "-")) or c in ")]":
-            depth -= 1
-        if c == "," and depth == 0:
-            parts.append(cur)
-            cur = ""
-        else:
-            cur += c
-    if cur.strip():
-        parts.append(cur)
-    return parts
+class Generics:
+    """The generic parameter list of one item, in a region of a file."""
 
+    def __init__(self, region: RustFile, params: Node, item: Node) -> None:
+        self.region = region
+        self.params = params
+        self.item = item
 
-def body_start(src: str, mask: list[bool], i: int) -> tuple[int, bool]:
-    """Where the item's signature ends: the index of its `where`, or of the
-    `{` or `;` that follows it, at depth 0. Returns (index, has_where)."""
-    depth = 0
-    while i < len(src):
-        if mask[i]:
-            c = src[i]
-            if c in "([":
-                depth += 1
-            elif c in ")]":
-                depth -= 1
-            elif c == "<":
-                depth += 1
-            elif c == ">" and src[i - 1] != "-":
-                depth -= 1
-            elif depth == 0 and c in "{;":
-                return i, False
-            elif (
-                depth == 0
-                and src.startswith("where", i)
-                and not (src[i - 1].isalnum() or src[i - 1] == "_")
-                and not (src[i + 5 : i + 6].isalnum())
-            ):
-                return i, True
-        i += 1
-    raise ValueError("no body")
+    def bounded(self) -> list[Node]:
+        """The type parameters bounded inline."""
+        return [
+            p
+            for p in self.params.named_children
+            if p.type == "type_parameter"
+            and p.child_by_field_name("bounds") is not None
+        ]
 
-
-def generic_lists(
-    src: str,
-) -> Iterator[tuple[int, int, int, list[bool]]]:
-    """(keyword index, '<' index, '>' index) of each item's generics."""
-    mask = code_mask(src)
-    for m in re.finditer(r"\b(" + "|".join(KEYWORDS) + r")\b", src):
-        if not mask[m.start()]:
-            continue
-        i = m.end()
-        while i < len(src) and src[i].isspace():
-            i += 1
-        if m.group(1) != "impl":
-            ident = IDENT.match(src, i)
-            if not ident:
-                continue  # `fn(u8) -> u8`, `impl Trait`, ...
-            i = ident.end()
-            while i < len(src) and src[i].isspace():
-                i += 1
-        if i < len(src) and src[i] == "<" and mask[i]:
-            yield m.start(), i, close_angle(src, mask, i), mask
-
-
-def inline_bounds(params: str) -> list[tuple[int, str, str]]:
-    """[(index, name, bounds)] of the parameters bounded inline."""
-    out = []
-    for k, raw in enumerate(split_top(params)):
-        p = raw.strip()
-        if p.startswith(("const ", "'")) or ":" not in p or "=" in p:
-            continue
-        name, bounds = p.split(":", 1)
-        out.append((k, name.strip(), " ".join(bounds.split())))
-    return out
-
-
-def fix(src: str) -> str:
-    """Moves every inline bound to a where clause; returns the new text."""
-    while True:
-        for _kw, lt, gt, mask in generic_lists(src):
-            params = src[lt + 1 : gt]
-            bounded = inline_bounds(params)
-            if not bounded:
+    def bounds(self) -> list[Bound]:
+        """Each inline bound."""
+        out = []
+        for p in self.bounded():
+            name = p.child_by_field_name("name")
+            bounds = p.child_by_field_name("bounds")
+            # The grammar gives every type parameter a name, and `bounded`
+            # kept only those with bounds: neither is ever skipped.
+            if name is None or bounds is None:
                 continue
-            names = {k: name for k, name, _ in bounded}
-            parts = split_top(params)
-            bare = ", ".join(
-                names.get(k, p.strip()) for k, p in enumerate(parts)
-            )
-            preds = ", ".join(f"{n}: {b}" for _, n, b in bounded)
-            at, has_where = body_start(src, mask, gt + 1)
-            if has_where:
-                after = at + len("where")
-                rest = src[after:]
-                new_tail = f" {preds},{rest}"
-                src = src[: lt + 1] + bare + src[gt:after] + new_tail
-            else:
-                head = src[gt:at].rstrip()
-                src = (
-                    src[: lt + 1]
-                    + bare
-                    + head
-                    + f"\nwhere\n    {preds},\n"
-                    + src[at:]
+            out.append(
+                Bound(
+                    self.region.text(name),
+                    self.region.words(bounds).removeprefix(":").strip(),
+                    self.region.line(self.params),
                 )
-            break
+            )
+        return out
+
+    def edits(self) -> list[Edit]:
+        """The edits that move the inline bounds to the item's where
+        clause, in the file's offsets."""
+        bounded = self.bounded()
+        if not bounded:
+            return []
+        at = self.region.offset
+        out = []
+        for p in bounded:
+            name = p.child_by_field_name("name")
+            default = p.child_by_field_name("default_type")
+            # The grammar gives every type parameter a name.
+            if name is None:
+                continue
+            bare = self.region.text(name)
+            if default is not None:
+                bare += " = " + self.region.text(default)
+            out.append(Edit(at + p.start_byte, at + p.end_byte, bare))
+        preds = ", ".join(f"{b.name}: {b.bounds}" for b in self.bounds())
+        where = next(
+            (c for c in self.item.children if c.type == "where_clause"), None
+        )
+        if where is not None:
+            keyword = at + where.children[0].end_byte
+            out.append(Edit(keyword, keyword, f" {preds},"))
         else:
-            return src
+            # Before the body, or before the `;` of an item without one
+            # (`struct S<T>(T);`, `fn f<T>();`).
+            last = self.item.children[-1]
+            out.append(
+                Edit(
+                    at + last.start_byte,
+                    at + last.start_byte,
+                    f"\nwhere\n    {preds},\n",
+                )
+            )
+        return out
+
+
+class WhereClauses:
+    """The generic parameter lists of a Rust file, checked."""
+
+    def __init__(self, rust: RustFile) -> None:
+        self.rust = rust
+
+    def generics(self) -> Iterator[Generics]:
+        """The generic parameter lists of the items of the file and of its
+        macro bodies."""
+        for region in self.rust.regions():
+            for params in region.nodes("type_parameters"):
+                item = params.parent
+                if item is not None and item.type in ITEM_KINDS:
+                    yield Generics(region, params, item)
+
+    def bounds(self) -> list[Bound]:
+        """Every inline bound."""
+        return [b for g in self.generics() for b in g.bounds()]
+
+    def edits(self) -> list[Edit]:
+        """The edits that move every inline bound to a where clause, last
+        first, so that each applies to offsets the later ones left alone."""
+        edits = [e for g in self.generics() for e in g.edits()]
+        return sorted(edits, key=attrgetter("start"), reverse=True)
+
+
+def fix(source: str) -> str:
+    """Moves every inline bound to a where clause; returns the new text."""
+    data = source.encode("utf-8")
+    for e in WhereClauses(RustFile("<fix>", data)).edits():
+        data = data[: e.start] + e.text.encode("utf-8") + data[e.end :]
+    return data.decode("utf-8")
 
 
 def main(argv: list[str]) -> int:
@@ -213,25 +180,29 @@ def main(argv: list[str]) -> int:
     files = [a for a in argv if a != "--fix"]
     found = 0
     for path in files:
-        src = Path(path).read_text(encoding="utf-8")
+        rust = RustFile.read(path)
+        errors = rust.parse_errors()
+        for error in errors:
+            print(error)
+        found += len(errors)
         if do_fix:
+            src = Path(path).read_text(encoding="utf-8")
             new = fix(src)
             if new != src:
                 Path(path).write_text(new, encoding="utf-8")
                 print(f"fixed {path}")
             continue
-        for _kw, lt, gt, _mask in generic_lists(src):
-            for _, name, bounds in inline_bounds(src[lt + 1 : gt]):
-                line = src.count("\n", 0, lt) + 1
-                print(
-                    f"{path}:{line}: bound `{name}: {bounds}` belongs in a "
-                    "where clause"
-                )
-                found += 1
+        for b in WhereClauses(rust).bounds():
+            print(
+                f"{path}:{b.line}: bound `{b.name}: {b.bounds}` belongs in a "
+                "where clause"
+            )
+            found += 1
     if found:
         print(
-            f"{found} inline bound(s); fix with "
-            "`scripts/checks/where_clauses.py --fix FILE...` then rustfmt"
+            f"{found} problem(s); fix inline bounds with "
+            "`uv run python scripts/checks/where_clauses.py --fix FILE...` "
+            "then rustfmt"
         )
         return 1
     return 0

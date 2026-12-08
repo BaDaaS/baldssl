@@ -1,6 +1,8 @@
 # Development tools for the Python scripts under scripts/. The scripts use
-# the standard library only; this file pins the tools that format, lint,
-# type-check and test them, and is not a package.
+# the standard library only, except the checks that read Rust
+# (scripts/checks/rust_source.py), which parse it with tree-sitter and its
+# Rust grammar; this file pins those two and the tools that format, lint,
+# type-check and test the scripts, and is not a package.
 [project]
 name = "baldssl-scripts"
 version = "0.0.0"
@@ -9,7 +11,13 @@ requires-python = ">=3.12"
 dependencies = []
 
 [dependency-groups]
-dev = ["mypy>=1.19", "pytest>=9.0", "ruff>=0.15.1"]
+dev = [
+  "mypy>=1.19",
+  "pytest>=9.0",
+  "ruff>=0.15.1",
+  "tree-sitter>=0.27.0",
+  "tree-sitter-rust>=0.24.2",
+]
 
 [tool.uv]
 package = false
