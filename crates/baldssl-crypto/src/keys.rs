@@ -44,6 +44,41 @@ use crate::{
     },
 };
 
+/// A key pair: a secret, and the public key it determines, built only by
+/// generation or from the secret, so the two halves agree by construction.
+///
+/// The randomness is a parameter (`FnMut(&mut [u8]) -> Result<(), E>`): the
+/// operating system's generator in use, a fixed stream in tests.
+/// Generation draws the secret uniformly from what the key type allows.
+///
+/// `generate_vartime` may take variable time: an RSA key's search for its
+/// primes branches on its candidates, as OpenSSL's does. A pair whose
+/// generation is constant time in its secret (the EC and EdDSA pairs,
+/// whose draws are rejected or kept as a whole and whose public key is a
+/// constant-time multiplication) meets that bound too, and says so.
+pub trait KeyPair: crate::sealed::Sealed + Sized {
+    /// What a generation takes besides randomness: nothing for a curve's
+    /// key, the size and the public exponent for RSA
+    /// ([`rsa::RsaKeyParameters`]).
+    type Parameters;
+
+    /// Why generation fails, given the randomness's error `E`.
+    type Error<E>;
+
+    /// A new pair, drawn with `fill`. Variable time.
+    ///
+    /// # Errors
+    ///
+    /// The key type's [`KeyPair::Error`], which includes the error of
+    /// `fill`.
+    fn generate_vartime<F, E>(
+        parameters: &Self::Parameters,
+        fill: F,
+    ) -> Result<Self, Self::Error<E>>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>;
+}
+
 /// An EC key pair on the curve `C`: a nonzero secret scalar $d$ and its
 /// public point $Q = d G$.
 pub struct EcKeyPair<C>
@@ -205,6 +240,48 @@ where
 {
     fn drop(&mut self) {
         self.wipe();
+    }
+}
+
+impl<C> crate::sealed::Sealed for EcKeyPair<C> where C: ShortWeierstrass {}
+
+/// [`EcKeyPair::generate`], which is constant time in the secret.
+impl<C> KeyPair for EcKeyPair<C>
+where
+    C: ShortWeierstrass,
+{
+    type Parameters = ();
+    type Error<E> = E;
+
+    fn generate_vartime<F, E>(&(): &(), fill: F) -> Result<Self, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        Self::generate(fill)
+    }
+}
+
+impl<P> crate::sealed::Sealed for EdDsaKeyPair<P>
+where
+    P: EddsaParameters,
+    P::Seed: AsMut<[u8]>,
+{
+}
+
+/// [`EdDsaKeyPair::generate`], which is constant time in the seed.
+impl<P> KeyPair for EdDsaKeyPair<P>
+where
+    P: EddsaParameters,
+    P::Seed: AsMut<[u8]> + Default,
+{
+    type Parameters = ();
+    type Error<E> = E;
+
+    fn generate_vartime<F, E>(&(): &(), fill: F) -> Result<Self, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        Self::generate(fill)
     }
 }
 

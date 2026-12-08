@@ -21,12 +21,13 @@ use baldssl_core::{
     hex::{self, Case},
     text::Text,
 };
-use baldssl_crypto::models::weierstrass::{
-    COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED,
+use baldssl_crypto::{
+    algebra::natural::NaturalVartime,
+    models::weierstrass::{COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED},
 };
 
 use crate::{
-    AnyPrivateKey, ED25519_KEY_LEN, PublicKey,
+    AnyPrivateKey, ED25519_KEY_LEN, PublicKey, RsaPrivateKey,
     asn1::{
         ID_EC_PUBLIC_KEY, ID_ED25519, OTHER_ALGORITHMS, PRIME256V1,
         RSA_ENCRYPTION, SECP384R1, SECP521R1, SubjectPublicKeyInfo,
@@ -447,6 +448,50 @@ impl Text for PublicKey {
             key: &spki.key,
         }
         .to_text(layout)
+    }
+}
+
+/// The primes of a key of two primes, as the header counts them.
+const RSA_TWO_PRIMES: usize = 2;
+
+/// `openssl pkey -text` of an RSA private key, by release line, as the
+/// provider's `rsa_to_text` writes it
+/// (`providers/implementations/encode_decode/encode_key2text.c`): `Private-Key:
+/// (N bit, 2 primes)`, then each part of RFC 8017's `RSAPrivateKey` under
+/// its field name, through `ASN1_bn_print`. The text holds
+/// the secret parts in memory that is not wiped.
+///
+/// # Errors
+///
+/// None: every key prints.
+impl Text for RsaPrivateKey {
+    type Layout = KeyLayout;
+
+    fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
+        let k = self.key_pair();
+        let indent = layout.indent;
+        let mut out = Vec::new();
+        out.extend_from_slice(
+            format!(
+                "{}Private-Key: ({} bit, {RSA_TWO_PRIMES} primes)\n",
+                " ".repeat(indent),
+                k.n().bits(),
+            )
+            .as_bytes(),
+        );
+        for (label, part) in [
+            ("modulus:", k.n()),
+            ("publicExponent:", k.e()),
+            ("privateExponent:", k.d()),
+            ("prime1:", k.p()),
+            ("prime2:", k.q()),
+            ("exponent1:", k.dp()),
+            ("exponent2:", k.dq()),
+            ("coefficient:", k.qinv()),
+        ] {
+            bn_print(&mut out, label, &Integer::from(part), indent, layout);
+        }
+        Ok(out)
     }
 }
 
