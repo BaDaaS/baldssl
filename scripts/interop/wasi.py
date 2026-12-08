@@ -6,7 +6,8 @@ the harness that way (`--platform wasi`).
 
 from __future__ import annotations
 
-from .cases import skip_for
+from .cases import Skip, skip_for
+from .lines import Line
 from .tools import Platform
 
 # WASI preview 1's path_open, which creates files.
@@ -30,4 +31,12 @@ NO_DEV_NULL = skip_for(
     Platform.WASI,
     reason='under wasmtime the WASI build cannot open /dev/null ("No such '
     'file or directory")',
+)
+ONESHOT_ON_UNIX = Skip(
+    frozenset({Line.V4_1}),
+    "OpenSSL 4.1 maps a named file into memory to sign it in one piece, and "
+    "leaves a read of standard input over 16 MiB unreported, on Unix only "
+    "(do_fp_oneshot_sign, apps/dgst.c); the WASI build is not Unix and "
+    "reads both as OpenSSL does elsewhere, which a Unix OpenSSL does not",
+    frozenset({Platform.WASI}),
 )

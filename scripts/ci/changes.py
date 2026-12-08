@@ -103,6 +103,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         *OPENSSL_BUILD,
         "scripts/interop/*",
         "scripts/platforms/wasmtime-baldssl.sh",
+        "scripts/platforms/wasmtime-baldssl-cwd.sh",
         "scripts/setup/find-openssl.sh",
         "scripts/gen/certs.sh",
     ),
