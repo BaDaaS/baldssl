@@ -21,16 +21,24 @@
           class="mx-auto max-w-7xl px-4 py-16 text-center sm:px-6 sm:py-20 lg:px-8 lg:py-28"
         >
           <h1 class="sr-only">baldssl</h1>
-          <img
-            src="./res/baldssl-lockup-light.svg"
-            alt="baldssl"
-            class="mx-auto h-24 w-auto sm:h-32 dark:hidden"
-          />
-          <img
-            src="./res/baldssl-lockup-dark.svg"
-            alt="baldssl"
-            class="mx-auto hidden h-24 w-auto sm:h-32 dark:block"
-          />
+          <div class="relative mx-auto w-fit">
+            <img
+              src="./res/baldssl-lockup-light.svg"
+              alt="baldssl"
+              class="h-24 w-auto sm:h-32 dark:hidden"
+            />
+            <img
+              src="./res/baldssl-lockup-dark.svg"
+              alt="baldssl"
+              class="hidden h-24 w-auto sm:h-32 dark:block"
+            />
+            <a
+              href="#dedication"
+              aria-label="Dedication"
+              class="absolute -top-1 -right-3 rounded-md font-mono text-2xl text-muted transition-colors duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+              >*</a
+            >
+          </div>
           <p class="mx-auto mt-8 max-w-2xl text-lg text-muted">
             A reimplementation of the <code class="font-mono">openssl</code>
             command-line tool in Rust, with no third-party dependencies. The
