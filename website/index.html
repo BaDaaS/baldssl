@@ -7,7 +7,7 @@
     <title>baldssl: the openssl command line, reimplemented in Rust</title>
     <meta
       name="description"
-      content="baldssl reimplements the openssl command-line tool in Rust, with no third-party dependencies and byte-for-byte compatible output with OpenSSL 3.5 and 4.1."
+      content="baldssl is a drop-in reimplementation of OpenSSL, in Rust, formally verified, including the post-quantum algorithms ML-KEM, ML-DSA and SLH-DSA, with no third-party dependencies."
     />
     <!-- meta -->
     <link rel="stylesheet" href="./src/app.css" />
@@ -40,10 +40,13 @@
             >
           </div>
           <p class="mx-auto mt-8 max-w-2xl text-lg text-muted">
-            A reimplementation of the <code class="font-mono">openssl</code>
-            command-line tool in Rust, with no third-party dependencies. The
-            goal is the same arguments and the same output bytes as OpenSSL,
-            starting with what is needed to run a certificate authority.
+            baldssl is a drop-in reimplementation of OpenSSL, in Rust, formally
+            verified, including the post-quantum algorithms ML-KEM, ML-DSA and
+            SLH-DSA. A script written for OpenSSL should run unchanged: baldssl
+            takes the same arguments and writes the same output bytes, messages
+            and exit codes. Every case is compared against real OpenSSL in CI,
+            on Linux, macOS, the BSDs, Windows, Android and WASI. It also runs
+            in the browser. It has no third-party dependencies.
           </p>
           <div class="mt-10 flex flex-wrap justify-center gap-4">
             <a
