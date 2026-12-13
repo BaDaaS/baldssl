@@ -9,8 +9,9 @@
   <a href="https://badaas.be/baldssl/">badaas.be/baldssl</a>
 </p>
 
-Developer documentation for baldssl, a reimplementation of the `openssl`
-command-line tool in Rust with no third-party dependencies.
+Developer documentation for baldssl, a drop-in reimplementation of OpenSSL, in
+Rust, formally verified, including the post-quantum algorithms ML-KEM, ML-DSA
+and SLH-DSA, with no third-party dependencies.
 
 To install and use baldssl, see the website:
 [badaas.be/baldssl](https://badaas.be/baldssl/) (installation, command status,
