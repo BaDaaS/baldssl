@@ -29,8 +29,8 @@ def test_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
     del keypairs
     cases = req.cases()
     assert len({c.name for c in cases}) == len(cases)
-    assert ran(cases, Line.V4_1) == 778
-    assert ran(cases, Line.V3_0) == 689
+    assert ran(cases, Line.V4_1) == 782
+    assert ran(cases, Line.V3_0) == 693
 
 
 def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:

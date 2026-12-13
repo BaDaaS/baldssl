@@ -159,7 +159,7 @@ fn checks() {
     assert!(refused(&["-hmac", "x", "-sign", "k"]));
     assert!(refused(&["-xoflen", "3"]));
     assert!(matches!(
-        parse_options("dgst", None, &os(&["-sm3"])),
+        parse_options("dgst", None, &os(&["-blake2b512"])),
         Err(Error::Unsupported(_))
     ));
     assert!(matches!(
