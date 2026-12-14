@@ -27,9 +27,13 @@ use crate::{
 /// truncated case (RFC 4231 test case 5, RFC 2202 test case 5) gives only
 /// the leftmost bytes of the tag.
 struct Case {
+    /// The case's number in its RFC.
     number: u32,
+    /// The key, in hexadecimal.
     key: &'static str,
+    /// The data, in hexadecimal.
     data: &'static str,
+    /// The expected tag, or its leftmost bytes, in hexadecimal.
     tag: &'static str,
 }
 

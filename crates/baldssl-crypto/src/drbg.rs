@@ -256,6 +256,7 @@ where
     value: SecretBytes,
     /// Requests since the last seeding, starting at 1.
     reseed_counter: u64,
+    /// Marks the hash `H` the generator runs HMAC over; holds no data.
     hash: core::marker::PhantomData<H>,
 }
 

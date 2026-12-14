@@ -255,8 +255,11 @@ fn mismatch() -> Error {
 /// Whether `signature` verifies under a typed key and a run-time
 /// algorithm: false when the algorithm is not one of the key's.
 struct Verify<'a> {
+    /// The algorithm named at run time.
     algorithm: SignatureAlgorithm,
+    /// The message signed.
     message: &'a [u8],
+    /// The encoded signature, as [`Signing::sign`] writes it.
     signature: &'a [u8],
 }
 
@@ -289,7 +292,9 @@ impl WithPrivateKey for DefaultAlgorithm {
 
 /// The signature of a run-time algorithm, when it is one of the key's.
 struct Sign<'a> {
+    /// The algorithm named at run time.
     algorithm: SignatureAlgorithm,
+    /// The message to sign.
     message: &'a [u8],
 }
 
@@ -344,8 +349,11 @@ pub enum SignatureCheck {
 /// What checking `signature` under a typed key and a run-time algorithm
 /// says: an error when the algorithm is not one of the key's.
 struct CheckSignature<'a> {
+    /// The algorithm named at run time.
     algorithm: SignatureAlgorithm,
+    /// The message signed.
     message: &'a [u8],
+    /// The encoded signature, as [`Signing::sign`] writes it.
     signature: &'a [u8],
 }
 

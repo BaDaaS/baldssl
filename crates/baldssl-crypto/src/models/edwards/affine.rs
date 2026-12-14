@@ -24,8 +24,11 @@ pub struct Affine<C>
 where
     C: TwistedEdwards,
 {
+    /// The coordinate $x$.
     pub(crate) x: C::Base,
+    /// The coordinate $y$.
     pub(crate) y: C::Base,
+    /// Marks the curve `C`; holds no data.
     pub(crate) _curve: PhantomData<C>,
 }
 

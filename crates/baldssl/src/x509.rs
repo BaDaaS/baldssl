@@ -398,14 +398,26 @@ impl Default for Fingerprint {
 /// Parsed `x509` invocation.
 #[derive(Debug, Default)]
 struct Options {
+    /// The file `-in` names: the certificate, or the request with `-req`;
+    /// standard input when `None`.
     input: Option<OsString>,
+    /// The file `-out` names; standard output when `None`.
     output_path: Option<OsString>,
+    /// `-inform`: the encoding of the input; detected from the input (PEM
+    /// when it holds a `BEGIN` boundary, DER otherwise) when `None`.
     inform: Option<Format>,
+    /// `-outform` and `-noout`: how the certificate is written, PEM by
+    /// default.
     output: OutputForm,
     /// The printing options, in the order they print.
     prints: Vec<Print>,
+    /// The digest of `-fingerprint`, set by the last `-<digest>` option;
+    /// SHA-256 by default.
     fingerprint: Fingerprint,
+    /// Whether the input is a certificate or, with `-req`, a request.
     source: Source,
+    /// The options that issue the certificate: its signer (`-CA`,
+    /// `-CAkey`), serial number, lifetime, digest and extensions.
     signing: Signing,
 }
 

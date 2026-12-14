@@ -370,18 +370,26 @@ struct Options {
     digest: Option<DigestChoice>,
     /// `-hex` or `-binary`, the last given.
     encoding: Option<Encoding>,
+    /// `-c` or `-r`: how a hexadecimal result is laid out, the last given.
     separator: Separator,
+    /// The file `-out` names; standard output when `None`.
     output: Option<OsString>,
     /// `-sign`, `-verify` or `-prverify`: the last key named.
     key_file: Option<OsString>,
     /// What the key is for, once one is named.
     role: Option<KeyRole>,
+    /// The file `-signature` names: the signature to verify.
     signature: Option<OsString>,
+    /// `-keyform`: the encoding of the key file; detected from the file (PEM
+    /// when it holds a `BEGIN` boundary, DER otherwise) when `None`.
     keyform: Option<Format>,
+    /// `-hmac`: the HMAC key, the argument's bytes as given.
     hmac: Option<OsString>,
     /// `-xoflen`: the output length of an extendable-output function, in
     /// bytes, as `atoi` reads it; `None` when not given or read as 0.
     xoflen: Option<u32>,
+    /// The files named after the options, in order; standard input when
+    /// empty.
     files: Vec<OsString>,
 }
 

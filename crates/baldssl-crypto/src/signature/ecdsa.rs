@@ -82,6 +82,7 @@ pub struct PublicKey<C>
 where
     C: ShortWeierstrass,
 {
+    /// The point $Q$, never the identity.
     point: Affine<C>,
 }
 
@@ -177,7 +178,9 @@ pub struct Signature<C>
 where
     C: ShortWeierstrass,
 {
+    /// $r$, in $[1, n - 1]$.
     r: C::Scalar,
+    /// $s$, in $[1, n - 1]$.
     s: C::Scalar,
 }
 
@@ -402,7 +405,11 @@ where
     C: ShortWeierstrass,
     H: DrbgHash,
 {
+    /// The HMAC_DRBG seeded with $\mathrm{int2octets}(x)$ and
+    /// $\mathrm{bits2octets}(H(m))$ (section 3.2, steps a to g), whose
+    /// output the nonces are drawn from.
     drbg: HmacDrbg<H>,
+    /// Marks the curve `C` the nonces are scalars of; holds no data.
     curve: PhantomData<C>,
 }
 
@@ -556,7 +563,9 @@ struct SignWith<'a, C>
 where
     C: ShortWeierstrass,
 {
+    /// The key pair that signs.
     pair: &'a EcKeyPair<C>,
+    /// The message, before hashing.
     message: &'a [u8],
 }
 
@@ -579,8 +588,11 @@ struct VerifyWith<'a, C>
 where
     C: ShortWeierstrass,
 {
+    /// The public key that verifies.
     key: &'a PublicKey<C>,
+    /// The message, before hashing.
     message: &'a [u8],
+    /// The signature, DER-encoded (`Ecdsa-Sig-Value`).
     signature: &'a [u8],
 }
 

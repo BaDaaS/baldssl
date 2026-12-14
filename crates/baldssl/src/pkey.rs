@@ -226,13 +226,22 @@ enum Check {
 /// The options, once read.
 #[derive(Debug, Default)]
 struct Options {
+    /// The file `-in` names; standard input when `None`.
     input: Option<OsString>,
+    /// `-inform`: the encoding of the input; detected from the input (PEM
+    /// when it holds a `BEGIN` boundary, DER otherwise) when `None`.
     inform: Option<Format>,
+    /// Whether the input is a private key or, with `-pubin`, a public key.
     key_input: KeyInput,
+    /// The file `-out` names; standard output when `None`.
     output_path: Option<OsString>,
+    /// `-outform`: the encoding of the key written, PEM when `None`.
     outform: Option<Format>,
+    /// Which key is written: `-pubout` and `-noout` move it up.
     written: Written,
+    /// What `-text` or `-text_pub` prints.
     text: Text,
+    /// Whether `-check` or `-pubcheck` asks for the key to be checked.
     check: Check,
 }
 

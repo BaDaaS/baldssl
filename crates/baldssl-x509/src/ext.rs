@@ -114,7 +114,9 @@ enum ValueLayout {
 
 /// `CONF_VALUE`: what an `i2v` method returns.
 struct Value {
+    /// The name, printed before a `:` when there is a value.
     name: Option<String>,
+    /// The value, printed alone when there is no name.
     value: Option<String>,
 }
 

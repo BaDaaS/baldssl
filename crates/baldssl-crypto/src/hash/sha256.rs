@@ -176,8 +176,13 @@ fn compress(h: &mut [u32; 8], block: &[u8; 64]) {
 /// Shared SHA-256 engine; the variants differ in IV and truncation.
 #[derive(Clone)]
 struct Engine {
+    /// The intermediate hash value $H^{(i)}$, eight 32-bit words (section
+    /// 6.2.2).
     h: [u32; 8],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful.
     buf: [u8; 64],
+    /// How many bytes of `buf` are buffered, below 64 between calls.
     buf_len: usize,
     /// Message length in bytes, modulo 2^64 (the bit length is modulo 2^64
     /// as the standard requires once multiplied by 8).

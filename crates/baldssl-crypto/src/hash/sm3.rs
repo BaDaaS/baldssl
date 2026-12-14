@@ -144,8 +144,12 @@ fn compress(v: &mut [u32; 8], block: &[u8; BLOCK]) {
 /// SM3.
 #[derive(Clone)]
 pub struct Sm3 {
+    /// The chaining value `V_i` (section 5.3.1): eight 32-bit words.
     v: [u32; 8],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful.
     buf: [u8; BLOCK],
+    /// How many bytes of `buf` are buffered, below 64 between calls.
     buf_len: usize,
     /// Message length in bytes; the 64-bit length field needs `len * 8`,
     /// modulo 2^64 (section 5.2).
