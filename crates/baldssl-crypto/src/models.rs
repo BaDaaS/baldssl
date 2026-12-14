@@ -4,7 +4,7 @@
 //!
 //! - [`weierstrass`]: affine, projective (complete formulas, a constant-time
 //!   group) and Jacobian (incomplete formulas, a variable-time group), for
-//!   short Weierstrass curves with $a = -3$.
+//!   short Weierstrass curves with $a = -3$ or $a = 0$.
 //! - [`edwards`]: affine and extended (complete formulas, a constant-time
 //!   group), for twisted Edwards curves with $a = -1$.
 //!

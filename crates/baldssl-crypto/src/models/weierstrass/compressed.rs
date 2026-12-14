@@ -8,7 +8,7 @@
 //! The encoding ([SEC 1][sec1], section 2.3.3): `02 || x` when $y$ is even,
 //! `03 || x` when it is odd, with $x$ **big-endian** on the field's byte
 //! length; the identity is the single byte `00`. Decoding (section 2.3.4)
-//! recovers $y$ as the square root of $x^3 - 3x + b$ of the given parity.
+//! recovers $y$ as the square root of $x^3 + a x + b$ of the given parity.
 //!
 //! [sec1]: https://www.secg.org/sec1-v2.pdf
 
@@ -86,7 +86,7 @@ where
 /// Decodes `00` as the identity and `02 || x` or `03 || x` as the point with
 /// that $x$ and a $y$ of that parity. Rejected: a wrong length or prefix
 /// (including the uncompressed `04` and the hybrid `06`, `07`), $x \geq p$,
-/// an $x$ with no point ($x^3 - 3x + b$ not a square), and `03` when $y = 0$
+/// an $x$ with no point ($x^3 + a x + b$ not a square), and `03` when $y = 0$
 /// (its only root is even). Variable time: for public points.
 impl<C> Decodable for Compressed<C>
 where

@@ -1,10 +1,11 @@
-//! The models of a short Weierstrass curve with $a = -3$, generic over the
-//! curve ([`crate::algebra::curve::ShortWeierstrass`]); the NIST curves
-//! P-256, P-384 and P-521 are instances ([`crate::instances`]).
+//! The models of a short Weierstrass curve, generic over the curve
+//! ([`crate::algebra::curve::ShortWeierstrass`]) and so over its $a$
+//! ([`coefficient`]: $-3$ or $0$); the NIST curves P-256, P-384 and P-521
+//! ($a = -3$) and secp256k1 ($a = 0$) are instances ([`crate::instances`]).
 //!
 //! # The curves
 //!
-//! Each is the short Weierstrass curve $y^2 = x^3 - 3x + b$ over a prime
+//! Each is the short Weierstrass curve $y^2 = x^3 + a x + b$ over a prime
 //! field $\mathbb{F}_p$, with a generator $G$ of prime order $n$. A point is a
 //! zero of $f(x, y) = y^2 - x^3 + 3x - b$ with coordinates in
 //! $\mathbb{F}_p$, together with one point at infinity $O$, the identity,
@@ -22,9 +23,9 @@
 //!
 //! | Model      | Type                         | Weights     | Equation                          | Affine point         | Identity                         |
 //! | ---------- | ---------------------------- | ----------- | --------------------------------- | -------------------- | -------------------------------- |
-//! | Affine     | [`affine::Affine`]           | none        | $y^2 = x^3 - 3x + b$              | $(x, y)$             | a flag; stored as $(0, 0)$       |
-//! | Projective | [`projective::Projective`]   | $(1, 1, 1)$ | $Y^2 Z = X^3 - 3 X Z^2 + b Z^3$   | $(X / Z, Y / Z)$     | $(0 : 1 : 0)$                    |
-//! | Jacobian   | [`jacobian::Jacobian`]       | $(2, 3, 1)$ | $Y^2 = X^3 - 3 X Z^4 + b Z^6$     | $(X / Z^2, Y / Z^3)$ | any $Z = 0$, stored as $(0, 0, 0)$ |
+//! | Affine     | [`affine::Affine`]           | none        | $y^2 = x^3 + a x + b$             | $(x, y)$             | a flag; stored as $(0, 0)$       |
+//! | Projective | [`projective::Projective`]   | $(1, 1, 1)$ | $Y^2 Z = X^3 + a X Z^2 + b Z^3$   | $(X / Z, Y / Z)$     | $(0 : 1 : 0)$                    |
+//! | Jacobian   | [`jacobian::Jacobian`]       | $(2, 3, 1)$ | $Y^2 = X^3 + a X Z^4 + b Z^6$     | $(X / Z^2, Y / Z^3)$ | any $Z = 0$, stored as $(0, 0, 0)$ |
 //!
 //! The affine model is for encoding and decoding. The projective model has
 //! complete formulas, which the constant-time scalar multiplication
@@ -83,6 +84,7 @@ pub const COMPRESSED_EVEN: u8 = 0x02;
 pub const COMPRESSED_ODD: u8 = 0x03;
 
 pub mod affine;
+pub mod coefficient;
 pub mod compressed;
 pub mod jacobian;
 pub mod maps;

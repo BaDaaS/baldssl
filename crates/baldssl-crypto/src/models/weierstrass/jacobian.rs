@@ -3,7 +3,7 @@
 //! A point is a class $(X : Y : Z)$ under
 //! $(X, Y, Z) \sim (\lambda^2 X, \lambda^3 Y, \lambda Z)$, on the curve
 //!
-//! $$Y^2 = X^3 - 3 X Z^4 + b Z^6,$$
+//! $$Y^2 = X^3 + a X Z^4 + b Z^6,$$
 //!
 //! the affine equation made homogeneous for the weights $(2, 3, 1)$, which
 //! are the orders of the poles of $x$ and $y$ at the identity. Where
@@ -16,16 +16,20 @@
 //! points (signature verification, decoding); secret scalars go through the
 //! projective model. Formulas from the Explicit-Formulas Database
 //! (Bernstein and Lange, <https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html>):
-//! [`dbl-2001-b`][dbl-2001-b] (Bernstein) for doubling with $a = -3$, and [`add-2007-bl`][add-2007-bl]
-//! for addition.
+//! [`dbl-2001-b`][dbl-2001-b] (Bernstein) for doubling with $a = -3$ and
+//! [`dbl-2009-l`][dbl-2009-l] (Lange) with $a = 0$, which differ only in the
+//! tangent's numerator $\alpha$ ([`CoefficientA::tangent`]), and
+//! [`add-2007-bl`][add-2007-bl] for addition, which does not depend on $a$.
 //!
 //! [dbl-2001-b]: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#doubling-dbl-2001-b
+//! [dbl-2009-l]: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-0.html#doubling-dbl-2009-l
 //! [add-2007-bl]: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#addition-add-2007-bl
 
 use core::{marker::PhantomData, ops::Neg};
 
 use super::{
     affine::{Affine, b},
+    coefficient::CoefficientA,
     projective::Projective,
 };
 use crate::{
@@ -152,13 +156,12 @@ where
         Self::from(Affine::<C>::generator())
     }
 
-    /// $Y^2 = X^3 - 3 X Z^4 + b Z^6$; the stored identity satisfies it.
+    /// $Y^2 = X^3 + a X Z^4 + b Z^6$; the stored identity satisfies it.
     fn is_on_curve(&self) -> Choice {
         let (x, y, z) = (self.x, self.y, self.z);
         let z2 = z.square();
         let z4 = z2.square();
-        let rhs =
-            x.square() * x - (x * z4).double() - x * z4 + b::<C>() * z4 * z2;
+        let rhs = x.square() * x + C::A::times(x * z4) + b::<C>() * z4 * z2;
         y.square().ct_eq(&rhs)
     }
 
@@ -220,20 +223,21 @@ where
         Self::new(x3, y3, z3)
     }
 
-    /// $2P$ by [`dbl-2001-b`][dbl-2001-b] ($a = -3$): $\delta = Z^2$, $\gamma = Y^2$,
-    /// $\beta = X \gamma$, $\alpha = 3 (X - \delta)(X + \delta)$,
+    /// $2P$ by [`dbl-2001-b`][dbl-2001-b] ($a = -3$) or [`dbl-2009-l`][dbl-2009-l]
+    /// ($a = 0$): $\delta = Z^2$, $\gamma = Y^2$, $\beta = X \gamma$,
+    /// $\alpha = 3 X^2 + a \delta^2$ ([`CoefficientA::tangent`]),
     /// $X_3 = \alpha^2 - 8 \beta$, $Z_3 = (Y + Z)^2 - \gamma - \delta$,
     /// $Y_3 = \alpha (4 \beta - X_3) - 8 \gamma^2$. The identity maps to
     /// $Z_3 = 0$, and there is no point of order two on a curve of odd
     /// order, so no other case.
     ///
     /// [dbl-2001-b]: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#doubling-dbl-2001-b
+    /// [dbl-2009-l]: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-0.html#doubling-dbl-2009-l
     fn double_vartime(&self) -> Self {
         let delta = self.z.square();
         let gamma = self.y.square();
         let beta = self.x * gamma;
-        let t = (self.x - delta) * (self.x + delta);
-        let alpha = t.double() + t;
+        let alpha = C::A::tangent(self.x, delta);
         let beta4 = beta.double().double();
         let x3 = alpha.square() - beta4.double();
         let z3 = (self.y + self.z).square() - gamma - delta;

@@ -21,6 +21,7 @@ use crate::{
         model::ProjectiveModel,
     },
     ct::{Choice, CtOption},
+    models::weierstrass::coefficient::AMinus3,
 };
 
 /// The base field of P-521, the Mersenne prime $p = 2^{521} - 1$.
@@ -78,6 +79,7 @@ impl Curve for P521 {
 }
 
 impl ShortWeierstrass for P521 {
+    type A = AMinus3;
     const B: &'static str = "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b3\
         15f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef\
         451fd46b503f00";
