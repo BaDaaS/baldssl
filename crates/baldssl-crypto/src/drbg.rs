@@ -19,8 +19,9 @@ use baldssl_core::num::u32_to_usize;
 
 use crate::{
     hash::{
-        Digest, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512,
-        Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, Sm3,
+        Blake2b512, Blake2s256, Digest, Md5, Ripemd160, Sha1, Sha3_224,
+        Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512,
+        Sha512_224, Sha512_256, Sm3,
     },
     mac::{Hmac, Mac},
     secret::SecretBytes,
@@ -105,6 +106,21 @@ impl DrbgHash for Ripemd160 {
 ///
 /// [SP 800-90A]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
 impl DrbgHash for Sm3 {
+    const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(256);
+}
+
+/// BLAKE2b-512 and BLAKE2s-256, which [SP 800-90A] table 2 does not list:
+/// baldssl's choice, outside the standard, 256 bits, as SHA-512's and
+/// SHA-256's, the hashes of the same output lengths. They are here so that
+/// ECDSA can sign with them, as `openssl dgst -blake2b512 -sign` does; the
+/// strength only sets the shortest entropy input and nonce accepted (see
+/// MD5's).
+///
+/// [SP 800-90A]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
+impl DrbgHash for Blake2b512 {
+    const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(256);
+}
+impl DrbgHash for Blake2s256 {
     const SECURITY_STRENGTH: SecurityStrength = SecurityStrength(256);
 }
 

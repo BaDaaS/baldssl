@@ -17,8 +17,9 @@ use super::{Hmac, Mac, Tag};
 use crate::{
     ct::CtEq,
     hash::{
-        Algorithm, Digest, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384,
-        Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, Sm3,
+        Algorithm, Blake2b512, Blake2s256, Digest, Md5, Ripemd160, Sha1,
+        Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512,
+        Sha512_224, Sha512_256, Sm3,
     },
 };
 
@@ -660,6 +661,8 @@ proptest! {
             Algorithm::Sha3_512 => Hmac::<Sha3_512>::mac(&key, &message),
             Algorithm::Ripemd160 => Hmac::<Ripemd160>::mac(&key, &message),
             Algorithm::Sm3 => Hmac::<Sm3>::mac(&key, &message),
+            Algorithm::Blake2b512 => Hmac::<Blake2b512>::mac(&key, &message),
+            Algorithm::Blake2s256 => Hmac::<Blake2s256>::mac(&key, &message),
         };
         for algorithm in Algorithm::ALL {
             prop_assert_eq!(algorithm.hmac(&key, &message), typed(algorithm));

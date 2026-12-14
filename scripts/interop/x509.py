@@ -63,6 +63,8 @@ DIGEST_NAMES = (
     "ripemd160",
     "RMD160",
     "sm3",
+    "blake2b512",
+    "BLAKE2S-256",
 )
 SAME = (SameSuccess(), SameStdout())
 
