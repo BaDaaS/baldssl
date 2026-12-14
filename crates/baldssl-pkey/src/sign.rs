@@ -17,7 +17,10 @@
 //! [RFC 6979]: https://www.rfc-editor.org/rfc/rfc6979#section-3.2
 //! [RFC 8032]: https://www.rfc-editor.org/rfc/rfc8032#section-5.1.6
 
-use baldssl_core::{Error, Result};
+use baldssl_core::{
+    Error, Result,
+    num::{BITS_PER_BYTE, u32_to_usize},
+};
 use baldssl_crypto::{
     algebra::{curve::Curve, encoding::Decodable, field::PrimeField as _},
     hash::Algorithm as Hash,
@@ -221,13 +224,11 @@ const fn ecdsa_max_len(bits: u32) -> usize {
             .saturating_add(length_octets)
             .saturating_add(IDENTIFIER_OCTETS)
     }
-    let integer = (baldssl_core::num::u32_to_usize(bits) / BITS_PER_OCTET)
-        .saturating_add(SIGN_OCTET);
+    let integer =
+        (u32_to_usize(bits) / BITS_PER_BYTE).saturating_add(SIGN_OCTET);
     tlv(tlv(integer).saturating_mul(2))
 }
 
-/// Bits in an octet.
-const BITS_PER_OCTET: usize = 8;
 /// The leading zero octet a non-negative INTEGER takes when its top bit is
 /// set (X.690 section 8.3.2).
 const SIGN_OCTET: usize = 1;

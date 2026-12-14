@@ -19,6 +19,7 @@ use baldssl_core::{
     },
     encoding::{Decodable, Encodable},
     hex::{self, Case},
+    num::BITS_PER_BYTE,
     text::Text,
 };
 use baldssl_crypto::models::weierstrass::{
@@ -41,8 +42,6 @@ const DUMP_STEP: usize = 4;
 const BN_BYTES: usize = 8;
 /// The indentation of a key printed alone (`openssl pkey -text`).
 pub const PKEY_INDENT: usize = 0;
-/// Bits per byte, for a curve's field length.
-const BITS_PER_BYTE: usize = 8;
 /// The top bit of a byte: a bignum whose first byte has it set gets a
 /// sign byte in OpenSSL 3 ([`BnSignByte::Printed`]).
 const TOP_BIT: u8 = 0x80;

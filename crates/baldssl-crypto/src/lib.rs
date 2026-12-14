@@ -15,6 +15,7 @@
 //!    edwards25519.
 //! 4. The primitives built on them: [`bignum`] (natural numbers of any
 //!    size, for RSA and Diffie-Hellman), [`signature`] (EdDSA and ECDSA),
+//!    [`agreement`] (X25519, [RFC 7748][rfc7748]),
 //!    [`keys`] (key pairs whose public part is derived from the secret),
 //!    [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
 //!    [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
@@ -63,6 +64,7 @@
 //! [rfc2104]: https://www.rfc-editor.org/rfc/rfc2104
 //! [sp800-90a]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
 //! [rfc8032]: https://www.rfc-editor.org/rfc/rfc8032
+//! [rfc7748]: https://www.rfc-editor.org/rfc/rfc7748
 //! [fips186]: https://csrc.nist.gov/pubs/fips/186-5/final
 //! [fips202]: https://csrc.nist.gov/pubs/fips/202/final
 //! [rfc6979]: https://www.rfc-editor.org/rfc/rfc6979
@@ -76,6 +78,7 @@
 #![deny(clippy::arithmetic_side_effects)]
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
+pub mod agreement;
 pub mod algebra;
 pub mod bignum;
 pub mod ct;
