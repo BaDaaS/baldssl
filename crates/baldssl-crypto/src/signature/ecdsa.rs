@@ -122,7 +122,7 @@ where
     /// The key `point` is; `None` for the identity.
     #[must_use]
     pub fn new_opt(point: Affine<C>) -> Option<Self> {
-        (!point.is_identity().to_bool_vartime()).then_some(PublicKey { point })
+        (!point.is_zero().to_bool_vartime()).then_some(PublicKey { point })
     }
 
     /// $Q = d G$ for a nonzero $d$: not the identity, as $G$ has prime

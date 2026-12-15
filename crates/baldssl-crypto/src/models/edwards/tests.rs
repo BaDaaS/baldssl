@@ -81,7 +81,7 @@ fn constants() {
         &Extended::generator(),
         &ScalarEd25519::modulus_be(),
     );
-    assert_eq!(lb, Extended::identity(), "l B = O");
+    assert_eq!(lb, Extended::zero(), "l B = O");
     // d is not a square (Euler's criterion), which makes the addition
     // complete: d^((p-1)/2) = -1.
     let mut exponent = [u64::MAX; 4];
@@ -96,8 +96,8 @@ fn constants() {
 #[test]
 fn small_multiples() {
     let b = Affine::generator();
-    let mut acc = Extended::identity();
-    let mut expected = Affine::identity();
+    let mut acc = Extended::zero();
+    let mut expected = Affine::zero();
     for k in 1..=16u8 {
         acc = acc + Extended::generator();
         expected = reference_add(&expected, &b);
@@ -109,7 +109,7 @@ fn small_multiples() {
             "2({k}B)"
         );
     }
-    let o = Extended::identity();
+    let o = Extended::zero();
     assert_eq!((o + Extended::generator()), Extended::generator());
     assert_eq!(o.double(), o);
     let minus_b = Extended::from(-b);
@@ -178,7 +178,7 @@ fn torsion_is_on_the_curve_but_not_in_the_subgroup() {
     let order_4 = Affine::from_coordinates(i, Field25519::ZERO).into_parts();
     for (name, (t, on_curve)) in [("order 2", order_2), ("order 4", order_4)] {
         assert!(on_curve.to_bool_vartime(), "{name} on the curve");
-        assert!(!t.is_identity().to_bool_vartime());
+        assert!(!t.is_zero().to_bool_vartime());
         assert!(
             !t.is_in_prime_subgroup().to_bool_vartime(),
             "{name} not in G"
@@ -196,27 +196,18 @@ fn torsion_is_on_the_curve_but_not_in_the_subgroup() {
         // [8] T = O: the torsion is killed by the cofactor.
         assert!(
             Edwards25519::scalar_mul_bytes(&e, &[8])
-                .is_identity()
+                .is_zero()
                 .to_bool_vartime()
         );
     }
     let (two_t, _) = order_2;
-    assert!(
-        Extended::from(two_t)
-            .double()
-            .is_identity()
-            .to_bool_vartime()
-    );
+    assert!(Extended::from(two_t).double().is_zero().to_bool_vartime());
     assert!(
         Extended::generator()
             .is_in_prime_subgroup()
             .to_bool_vartime()
     );
-    assert!(
-        Extended::identity()
-            .is_in_prime_subgroup()
-            .to_bool_vartime()
-    );
+    assert!(Extended::zero().is_in_prime_subgroup().to_bool_vartime());
 }
 
 /// A point off the curve is neither on the curve nor in the subgroup.
@@ -250,7 +241,7 @@ fn golden_encoding() {
     // The identity (0, 1): y = 1, x even.
     let mut one = vec![0u8; 32];
     one[0] = 1;
-    assert_eq!(Affine::identity().encode(), one);
+    assert_eq!(Affine::zero().encode(), one);
 }
 
 proptest! {
@@ -284,7 +275,7 @@ proptest! {
         laws::module(&p, &ka, &kb);
         prop_assert!(!shifted.is_in_prime_subgroup().to_bool_vartime());
         // [l] P = O on G.
-        prop_assert!(Edwards25519::scalar_mul_bytes(&p, &ScalarEd25519::modulus_be()).is_identity().to_bool_vartime());
+        prop_assert!(Edwards25519::scalar_mul_bytes(&p, &ScalarEd25519::modulus_be()).is_zero().to_bool_vartime());
     }
 }
 
@@ -334,7 +325,7 @@ fn decoding() {
     );
     let mut one = vec![0u8; 32];
     one[0] = 1;
-    assert_eq!(Affine::decode(&one), Ok(Affine::identity()));
+    assert_eq!(Affine::decode(&one), Ok(Affine::zero()));
 
     // (0, -1), of order 2: y = p - 1, x = 0, sign 0.
     let mut minus_one =

@@ -137,22 +137,13 @@ impl<C> AffineModel for Affine<C>
 where
     C: TwistedEdwards,
 {
-    /// $(0, 1)$.
-    fn identity() -> Self {
-        point(C::Base::ZERO, C::Base::ONE)
-    }
-
-    fn is_identity(&self) -> Choice {
-        self.x.is_zero() & self.y.ct_eq(&C::Base::ONE)
-    }
-
     /// The point $(x, y)$, present when it is on the curve; the
     /// placeholder is the identity.
     fn from_coordinates(x: Base<Self>, y: Base<Self>) -> CtOption<Self> {
         let candidate = point(x, y);
         let on_curve = candidate.is_on_curve();
         CtOption::new(
-            Self::select(&Self::identity(), &candidate, on_curve),
+            Self::select(&Self::zero(), &candidate, on_curve),
             on_curve,
         )
     }
@@ -160,6 +151,21 @@ where
     /// Every point is affine: the model has no point at infinity.
     fn coordinates_opt(&self) -> Option<(Base<Self>, Base<Self>)> {
         Some((self.x, self.y))
+    }
+}
+
+/// The neutral element of the group law.
+impl<C> Zero for Affine<C>
+where
+    C: TwistedEdwards,
+{
+    /// $(0, 1)$.
+    fn zero() -> Self {
+        point(C::Base::ZERO, C::Base::ONE)
+    }
+
+    fn is_zero(&self) -> Choice {
+        self.x.is_zero() & self.y.ct_eq(&C::Base::ONE)
     }
 }
 

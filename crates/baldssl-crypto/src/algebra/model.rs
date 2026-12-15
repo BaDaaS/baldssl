@@ -46,6 +46,7 @@
 //!
 //! [silverman]: https://doi.org/10.1007/978-0-387-09494-6
 
+use crate::algebra::neutral::Zero;
 use core::ops::Neg;
 
 use crate::{
@@ -89,14 +90,10 @@ pub trait CurveModel:
 
 /// The affine chart: points as coordinates $(x, y)$. No group law: the
 /// formulas live in the other models.
-pub trait AffineModel: CurveModel {
-    /// The neutral element $O$ of the curve's group.
-    #[must_use]
-    fn identity() -> Self;
-
-    /// Whether this is $O$.
-    fn is_identity(&self) -> Choice;
-
+///
+/// The chart has no group law, but it has the point $O$: [`Zero`] is a
+/// supertrait, its `zero` the neutral element of the curve's group.
+pub trait AffineModel: CurveModel + Zero {
     /// The point $(x, y)$, present when it is on the curve.
     fn from_coordinates(x: Base<Self>, y: Base<Self>) -> CtOption<Self>;
 

@@ -24,7 +24,7 @@ use crate::{
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::{Field, PrimeField},
         group::Group,
-        model::{AffineModel, CurveModel, ProjectiveModel},
+        model::{CurveModel, ProjectiveModel},
         neutral::Zero,
     },
     ct::{Choice, ConstantTime, CtEq, CtSelect},
@@ -197,16 +197,6 @@ impl<C> Group for Extended<C>
 where
     C: TwistedEdwards,
 {
-    /// $(0 : 1 : 1 : 0)$.
-    fn identity() -> Self {
-        Self::from(Affine::<C>::identity())
-    }
-
-    /// $X = 0$ and $Y = Z$.
-    fn is_identity(&self) -> Choice {
-        self.x.is_zero() & self.y.ct_eq(&self.z)
-    }
-
     /// $2P$ by [`dbl-2008-hwcd`][dbl-2008-hwcd]: $A = X^2$, $B = Y^2$,
     /// $C = 2 Z^2$, $D = a A$, $E = (X + Y)^2 - A - B$, $G = D + B$,
     /// $F = G - C$, $H = D - B$, $X_3 = E F$, $Y_3 = G H$, $T_3 = E H$,
@@ -223,6 +213,22 @@ where
         let f = g - c;
         let h = dd - b;
         Self::new(e * f, g * h, f * g, e * h)
+    }
+}
+
+/// The neutral element of the group law.
+impl<C> Zero for Extended<C>
+where
+    C: TwistedEdwards,
+{
+    /// $(0 : 1 : 1 : 0)$.
+    fn zero() -> Self {
+        Self::from(Affine::<C>::zero())
+    }
+
+    /// $X = 0$ and $Y = Z$.
+    fn is_zero(&self) -> Choice {
+        self.x.is_zero() & self.y.ct_eq(&self.z)
     }
 }
 

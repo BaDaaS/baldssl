@@ -8,7 +8,7 @@
 //!
 //! [sec1]: https://www.secg.org/sec1-v2.pdf
 
-use crate::ct::ChoiceVartime;
+use crate::{algebra::neutral::Zero, ct::ChoiceVartime};
 use core::{marker::PhantomData, ops::Neg};
 
 use super::{IDENTITY, UNCOMPRESSED, projective::Projective};
@@ -176,8 +176,29 @@ impl<C> AffineModel for Affine<C>
 where
     C: ShortWeierstrass,
 {
+    /// The point $(x, y)$, present when it is on the curve; the
+    /// placeholder is the identity.
+    fn from_coordinates(x: Base<Self>, y: Base<Self>) -> CtOption<Self> {
+        let candidate = point(x, y);
+        let on_curve = candidate.is_on_curve();
+        CtOption::new(
+            Self::select(&Self::zero(), &candidate, on_curve),
+            on_curve,
+        )
+    }
+
+    fn coordinates_opt(&self) -> Option<(Base<Self>, Base<Self>)> {
+        (!self.infinity.to_bool_vartime()).then_some((self.x, self.y))
+    }
+}
+
+/// The neutral element of the group law.
+impl<C> Zero for Affine<C>
+where
+    C: ShortWeierstrass,
+{
     /// The point at infinity.
-    fn identity() -> Self {
+    fn zero() -> Self {
         Affine {
             x: C::Base::ZERO,
             y: C::Base::ZERO,
@@ -186,23 +207,8 @@ where
         }
     }
 
-    fn is_identity(&self) -> Choice {
+    fn is_zero(&self) -> Choice {
         self.infinity
-    }
-
-    /// The point $(x, y)$, present when it is on the curve; the
-    /// placeholder is the identity.
-    fn from_coordinates(x: Base<Self>, y: Base<Self>) -> CtOption<Self> {
-        let candidate = point(x, y);
-        let on_curve = candidate.is_on_curve();
-        CtOption::new(
-            Self::select(&Self::identity(), &candidate, on_curve),
-            on_curve,
-        )
-    }
-
-    fn coordinates_opt(&self) -> Option<(Base<Self>, Base<Self>)> {
-        (!self.infinity.to_bool_vartime()).then_some((self.x, self.y))
     }
 }
 
@@ -244,7 +250,7 @@ where
 
     fn decode(bytes: &[u8]) -> Result<Self, InvalidEncoding> {
         if bytes == [IDENTITY] {
-            return Ok(Affine::<C>::identity());
+            return Ok(Affine::<C>::zero());
         }
         let len = C::Base::BYTES;
         if bytes.len() != 1 + 2 * len || bytes.first() != Some(&UNCOMPRESSED) {
@@ -261,7 +267,7 @@ where
         );
         (x.is_some() & y.is_some() & point.is_some())
             .to_bool_vartime()
-            .then(|| point.unwrap_or_ct(&Affine::identity()))
+            .then(|| point.unwrap_or_ct(&Affine::zero()))
             .ok_or(InvalidEncoding)
     }
 }

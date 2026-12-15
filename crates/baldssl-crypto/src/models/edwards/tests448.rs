@@ -2,7 +2,7 @@
 //! definitions and the affine addition law.
 
 use crate::{
-    algebra::{field::FieldVartime, fp::Exponent},
+    algebra::{field::FieldVartime, fp::Exponent, neutral::Zero},
     ct::ChoiceVartime,
 };
 use proptest::prelude::*;
@@ -80,13 +80,13 @@ fn constants() {
     let order = <Edwards448 as Curve>::Scalar::modulus_be();
     assert!(
         Edwards448::scalar_mul_bytes(&Extended::generator(), &order)
-            .is_identity()
+            .is_zero()
             .to_bool_vartime()
     );
     for small in [2u8, 4] {
         assert!(
             !Edwards448::scalar_mul_bytes(&Extended::generator(), &[small])
-                .is_identity()
+                .is_zero()
                 .to_bool_vartime()
         );
     }
@@ -101,7 +101,7 @@ fn torsion() {
     assert!(on_curve.to_bool_vartime());
     assert!(!t.is_in_prime_subgroup().to_bool_vartime());
     assert!(
-        Extended::from(t).double().is_identity().to_bool_vartime(),
+        Extended::from(t).double().is_zero().to_bool_vartime(),
         "order 2"
     );
     assert_eq!(Affine::decode(&t.encode()), Ok(t));
@@ -121,7 +121,7 @@ fn decoding() {
     p.push(0);
     assert_eq!(Affine::decode(&p), Err(InvalidEncoding));
     // The identity (0, 1) with the sign bit set.
-    let mut identity = Affine::identity().encode();
+    let mut identity = Affine::zero().encode();
     identity[56] |= 0x80;
     assert_eq!(Affine::decode(&identity), Err(InvalidEncoding));
     for bit in 0..7 {
@@ -148,7 +148,7 @@ proptest! {
         prop_assert!(ap.is_on_curve().to_bool_vartime());
         prop_assert_eq!(Affine::from(p + q), reference_add(&ap, &aq));
         prop_assert_eq!(Affine::from(p.double()), reference_add(&ap, &ap));
-        prop_assert_eq!(Affine::from(p - p), Affine::identity());
+        prop_assert_eq!(Affine::from(p - p), Affine::zero());
         // (a + b) B = a B + b B, over the integers (little-endian, carry).
         let mut sum = vec![0u8; 57];
         let mut carry = 0u16;

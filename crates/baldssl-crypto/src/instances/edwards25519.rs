@@ -74,8 +74,7 @@ impl Curve for Edwards25519 {
         P: ProjectiveModel<Curve = Self>,
     {
         let order = ScalarEd25519::modulus_be();
-        point.is_on_curve()
-            & Self::scalar_mul_bytes(point, &order).is_identity()
+        point.is_on_curve() & Self::scalar_mul_bytes(point, &order).is_zero()
     }
 }
 

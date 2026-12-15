@@ -108,7 +108,7 @@ where
         let same_x = (self.x * z2z2).ct_eq(&(other.x * z1z1));
         let same_y =
             (self.y * z2z2 * other.z).ct_eq(&(other.y * z1z1 * self.z));
-        let (o1, o2) = (self.is_identity(), other.is_identity());
+        let (o1, o2) = (self.is_zero(), other.is_zero());
         (o1 & o2) | (!o1 & !o2 & same_x & same_y)
     }
 }
@@ -183,26 +183,16 @@ impl<C> GroupVartime for Jacobian<C>
 where
     C: ShortWeierstrass,
 {
-    /// Stored as $(0, 0, 0)$.
-    fn identity() -> Self {
-        Self::new(C::Base::ZERO, C::Base::ZERO, C::Base::ZERO)
-    }
-
-    /// $Z = 0$.
-    fn is_identity(&self) -> Choice {
-        self.z.is_zero()
-    }
-
     /// $P + Q$ by [`add-2007-bl`][add-2007-bl], with the cases it does not cover handled
     /// first: either input the identity, $P = Q$ (doubling) and $P = -Q$.
     /// Variable time.
     ///
     /// [add-2007-bl]: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#addition-add-2007-bl
     fn add_vartime(&self, rhs: &Self) -> Self {
-        if self.is_identity().to_bool_vartime() {
+        if self.is_zero().to_bool_vartime() {
             return *rhs;
         }
-        if rhs.is_identity().to_bool_vartime() {
+        if rhs.is_zero().to_bool_vartime() {
             return *self;
         }
         let z1z1 = self.z.square();
@@ -217,7 +207,7 @@ where
             return if r.is_zero().to_bool_vartime() {
                 self.double_vartime()
             } else {
-                Self::identity()
+                Self::zero()
             };
         }
         let i = h.double().square();
@@ -250,6 +240,22 @@ where
         let gamma2 = gamma.square();
         let y3 = alpha * (beta4 - x3) - gamma2.double().double().double();
         Self::new(x3, y3, z3)
+    }
+}
+
+/// The neutral element of the group law.
+impl<C> Zero for Jacobian<C>
+where
+    C: ShortWeierstrass,
+{
+    /// Stored as $(0, 0, 0)$.
+    fn zero() -> Self {
+        Self::new(C::Base::ZERO, C::Base::ZERO, C::Base::ZERO)
+    }
+
+    /// $Z = 0$.
+    fn is_zero(&self) -> Choice {
+        self.z.is_zero()
     }
 }
 

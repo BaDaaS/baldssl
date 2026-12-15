@@ -55,7 +55,7 @@ where
     let (Some((x1, y1)), Some((x2, y2))) =
         (p.coordinates_opt(), q.coordinates_opt())
     else {
-        return if p.is_identity().to_bool_vartime() {
+        return if p.is_zero().to_bool_vartime() {
             *q
         } else {
             *p
@@ -63,7 +63,7 @@ where
     };
     let lambda = if x1 == x2 {
         if y1 != y2 || y1 == C::Base::ZERO {
-            return Affine::identity();
+            return Affine::zero();
         }
         let three = C::Base::from_u64(3);
         let a = C::A::times(C::Base::ONE);
@@ -83,7 +83,7 @@ fn reference_small_mul<C>(p: &Affine<C>, k: u64) -> Affine<C>
 where
     C: ShortWeierstrass,
 {
-    (0..k).fold(Affine::identity(), |acc, _| reference_add(&acc, p))
+    (0..k).fold(Affine::zero(), |acc, _| reference_add(&acc, p))
 }
 
 fn affine<C>(p: &Projective<C>) -> Affine<C>
@@ -119,13 +119,13 @@ where
     let p = mul_generator::<C>(&minus_one);
     assert_eq!(affine(&p), (-g), "{} (n - 1) G", C::NAME);
     assert!(
-        p.add_affine(&g).is_identity().to_bool_vartime(),
+        p.add_affine(&g).is_zero().to_bool_vartime(),
         "{} n G",
         C::NAME
     );
     assert!(
         mul_generator::<C>(&C::Scalar::ZERO)
-            .is_identity()
+            .is_zero()
             .to_bool_vartime()
     );
 }
@@ -144,31 +144,31 @@ where
     C: ShortWeierstrass,
 {
     let g = Projective::<C>::generator();
-    let o = Projective::<C>::identity();
+    let o = Projective::<C>::zero();
     assert_eq!((g + o), g);
     assert_eq!((o + g), g);
-    assert!(o.double().is_identity().to_bool_vartime());
-    assert!((g + (-g)).is_identity().to_bool_vartime());
-    assert_eq!(g.add_affine(&Affine::identity()), g);
+    assert!(o.double().is_zero().to_bool_vartime());
+    assert!((g + (-g)).is_zero().to_bool_vartime());
+    assert_eq!(g.add_affine(&Affine::zero()), g);
     assert_eq!(o.add_affine(&Affine::generator()), g);
-    assert_eq!(Affine::from(o), Affine::<C>::identity());
-    assert!(Jacobian::from(o).is_identity().to_bool_vartime());
+    assert_eq!(Affine::from(o), Affine::<C>::zero());
+    assert!(Jacobian::from(o).is_zero().to_bool_vartime());
     assert!(
-        Projective::from(Jacobian::<C>::identity())
-            .is_identity()
+        Projective::from(Jacobian::<C>::zero())
+            .is_zero()
             .to_bool_vartime()
     );
-    assert_eq!(Affine::from(Jacobian::<C>::identity()), Affine::identity());
+    assert_eq!(Affine::from(Jacobian::<C>::zero()), Affine::zero());
     let jg = Jacobian::from(Affine::<C>::generator());
-    assert_eq!(Affine::from(jg.add_vartime(&(-jg))), Affine::identity());
+    assert_eq!(Affine::from(jg.add_vartime(&(-jg))), Affine::zero());
     assert_eq!(
-        Affine::from(jg.add_vartime(&Jacobian::identity())),
+        Affine::from(jg.add_vartime(&Jacobian::zero())),
         Affine::generator()
     );
     assert!(
-        Jacobian::<C>::identity()
+        Jacobian::<C>::zero()
             .double_vartime()
-            .is_identity()
+            .is_zero()
             .to_bool_vartime()
     );
 }
@@ -187,8 +187,8 @@ where
     C: ShortWeierstrass,
 {
     let g = Affine::<C>::generator();
-    let mut proj = Projective::<C>::identity();
-    let mut jac = Jacobian::<C>::identity();
+    let mut proj = Projective::<C>::zero();
+    let mut jac = Jacobian::<C>::zero();
     for k in 1..=12u64 {
         proj = proj.add_affine(&g);
         jac = jac.add_vartime(&Jacobian::from(g));
@@ -305,7 +305,7 @@ where
     laws::closed(p, q);
     laws::module(&p, &k1, &k2);
     laws::encodings(&ap);
-    laws::encodings(&Affine::<C>::identity());
+    laws::encodings(&Affine::<C>::zero());
     laws::encodings(&p);
     laws::encodings(&(p + q));
     laws::encodings(&jp);
@@ -326,7 +326,7 @@ where
 
     // Encoding round trip, and rejection of a point off the curve.
     laws::round_trip(&ap);
-    laws::round_trip(&Affine::<C>::identity());
+    laws::round_trip(&Affine::<C>::zero());
     let enc = ap.encode();
     assert_eq!(Affine::<C>::decode(&enc), Ok(ap));
     let mut off = enc.clone();
@@ -345,7 +345,7 @@ where
     )
     .into_parts();
     assert!(!on_curve.to_bool_vartime());
-    assert_eq!(off_point, Affine::identity());
+    assert_eq!(off_point, Affine::zero());
 }
 
 /// $x + p$ big-endian on `len` bytes, if it fits: the same residue as $x$,
@@ -415,7 +415,7 @@ fn golden_encoding() {
     let g = hex(g);
     assert_eq!(Affine::<P256>::generator().encode(), g);
     assert_eq!(Affine::<P256>::decode(&g), Ok(Affine::generator()));
-    assert_eq!(Affine::<P256>::identity().encode(), vec![0x00]);
+    assert_eq!(Affine::<P256>::zero().encode(), vec![0x00]);
 }
 
 proptest! {
@@ -484,9 +484,9 @@ where
         *byte = 0xff;
     }
     assert_eq!(Affine::<C>::decode(&big), Err(InvalidEncoding));
-    assert_eq!(Affine::<C>::identity().encode(), vec![0x00]);
+    assert_eq!(Affine::<C>::zero().encode(), vec![0x00]);
     // SEC 1 section 2.3.4: 00 is the identity, so encoding round-trips at O.
-    assert_eq!(Affine::<C>::decode(&[0x00]), Ok(Affine::identity()));
+    assert_eq!(Affine::<C>::decode(&[0x00]), Ok(Affine::zero()));
 }
 
 /// The SEC 1 compressed encoding: it round-trips and is canonical on
@@ -512,8 +512,8 @@ where
         p = Affine::from(Projective::from(p) + Projective::from(g));
     }
     assert_eq!(parities, [true, true], "both parities seen");
-    laws::round_trip(&Compressed(Affine::<C>::identity()));
-    assert_eq!(Compressed(Affine::<C>::identity()).encode(), vec![0x00]);
+    laws::round_trip(&Compressed(Affine::<C>::zero()));
+    assert_eq!(Compressed(Affine::<C>::zero()).encode(), vec![0x00]);
 
     // An x with no point: about half of all x have none.
     let len = C::Base::BYTES;
