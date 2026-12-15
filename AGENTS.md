@@ -43,6 +43,28 @@ practices" says what the project does; this file says how to work in it.
   text form is `Display`, a sink is `io::Write`. Where it does not fit, the
   documentation says why (`Text` gives bytes and fails with a reason, which
   `Display` cannot).
+- A machine word converts into a type with `From<uW>`, for every unsigned width
+  the type holds (`From<u8>` to `From<u128>` for `BigUint`): the inclusion of
+  [0, 2^W), injective and monotone. Back is `TryFrom<&T> for uW`, whose error
+  says the value does not fit (`WordOverflow`): the retraction, `Ok` exactly on
+  the image. Never a `from_u64` or a `to_u128_opt` method. `Into` and `TryInto`
+  follow, so a parameter takes `impl Into<BigUint>`. Tests check the round trip,
+  the boundary at 2^W, and that the inclusions commute with the widenings of the
+  words (`u8` into `u64` into `T` is `u8` into `T`).
+- Every representation of a value is a trait, one per notation and per
+  direction, so that a parameter is bounded by exactly the representation it
+  uses (`where N: FromHex`): canonical bytes are `Encodable` and `Decodable`;
+  numerals are `numeral::{ToHex, FromHex, ToDecimal, FromDecimal}`; lenient and
+  fixed-length bytes are `numeral::BigEndianBytes`. A representation is an
+  encoding, not a computation, so it is never in an arithmetic trait. Each
+  states its laws, as `numeral` does: the writer is a section, whose output is
+  canonical; the reader a retraction, which may be lenient; `to . from`
+  canonicalises. A new type implements the representations it has, not new
+  methods with the same meaning.
+- A type that may hold a secret (`BigUint`, an RSA private exponent) implements
+  no `Display`, `LowerHex` or other `fmt` trait for its value, against the
+  vocabulary rule above: its text forms are the explicit `ToHex` and
+  `ToDecimal`, so that printing it is a call a reviewer sees, never a `{}`.
 - Take and return the type a value has, never its raw bytes when a type exists:
   a DER element is a `RawTlv` or a `Tlv`, not a `&[u8]` or a `Vec<u8>`.
 - Encodings and text forms do no I/O. Reading and writing files lives in
@@ -146,6 +168,24 @@ practices" says what the project does; this file says how to work in it.
 - Constant-time code takes `Choice`, never `bool`, and never branches or indexes
   on secret data. Name the property: `_ct` for constant time, `_vartime` for
   variable time.
+- A structure's operations are split by timing into two traits named for it:
+  constant time in `<Structure>Ct` (or in the `core::ops` operators, as `Group`
+  has them), variable time in `<Structure>Vartime` (`GroupVartime`,
+  `ResidueVartime`, `BigUintVartime`, `ModulusVartime`). A `_vartime` method is
+  never inherent: through the trait, variable time is an import a reviewer sees,
+  and a bound says which timing a function needs. Every constant-time structure
+  trait has the marker `ct::ConstantTime` as a supertrait (`Group`, `Field`,
+  `ResidueCt`), and every variable-time one has `ct::Vartime`, so that
+  `T: ConstantTime` is the bound for code that handles secrets and the
+  implementors of `Vartime` are the whole variable-time surface. A type may be
+  both (a residue).
+- The constants of a structure's signature are traits of their own, so that a
+  function asks for the constant alone (`where N: Zero`): `algebra::neutral`'s
+  `Zero` (with its constant-time predicate `is_zero`) and `One`, the neutral
+  elements of the additive and multiplicative monoids. A semiring implements
+  both (`BigUint`, every `Field`), never an inherent `zero()` or `one()`. A
+  `const` form (`Field::ZERO`) is allowed for `const` code, with the law
+  `zero() == ZERO` tested.
 - A function or method that can fail returns a `Result` with the reason under
   its plain name (`decode`, `from_secret`); one that returns an `Option` instead
   carries the `_opt` suffix (`decode_opt`, `from_dotted_opt`).
