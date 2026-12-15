@@ -1,5 +1,7 @@
 //! `BigUint` against `u128` on small values, and its laws on large ones.
 
+use core::fmt::Write;
+
 use proptest::prelude::*;
 
 use baldssl_core::der::{
@@ -7,7 +9,15 @@ use baldssl_core::der::{
     syntax::{Natural, Unsigned, decode, encode},
 };
 
-use super::{BigUint, DivisionByZero, NegativeInteger};
+use super::{
+    BigUint, BigUintVartime, DivisionByZero, NegativeInteger, WordOverflow,
+};
+use crate::{
+    algebra::encoding::{Decodable, Encodable, InvalidEncoding},
+    numeral::{
+        BigEndianBytes, FromDecimal, FromHex, InvalidNumeral, ToDecimal, ToHex,
+    },
+};
 
 fn n(v: u128) -> BigUint {
     BigUint::from(v)
@@ -25,20 +35,20 @@ fn natural(limbs: usize) -> impl Strategy<Value = BigUint> {
 fn edges() {
     assert!(BigUint::zero().is_zero());
     assert_eq!(BigUint::zero().bits(), 0);
-    assert_eq!(BigUint::zero().to_be_bytes(), Vec::<u8>::new());
-    assert_eq!(BigUint::from_u64(1).bits(), 1);
+    assert_eq!(BigUint::zero().encode(), Vec::<u8>::new());
+    assert_eq!(BigUint::from(1u64).bits(), 1);
     for k in 1..6 {
         let ones = BigUint::from_be_bytes(&vec![0xff; 8 * k]);
-        let carried = ones.add_vartime(&BigUint::from_u64(1));
+        let carried = ones.add_vartime(&BigUint::from(1u64));
         let mut expected = vec![1u8];
         expected.extend(vec![0u8; 8 * k]);
-        assert_eq!(carried.to_be_bytes(), expected, "{k} limbs");
+        assert_eq!(carried.encode(), expected, "{k} limbs");
         assert_eq!(carried.bits(), 64 * k + 1);
-        assert_eq!(carried.sub_vartime_opt(&BigUint::from_u64(1)), Some(ones));
+        assert_eq!(carried.sub_vartime_opt(&BigUint::from(1u64)), Some(ones));
     }
     // (2^k - 1)^2 = 2^(2k) - 2^(k + 1) + 1, for k not a multiple of 64:
     // a product whose carries run through every limb.
-    let one = BigUint::from_u64(1);
+    let one = BigUint::from(1u64);
     for k in [197, 521, 1023] {
         let m = one.shl_vartime(k).sub_vartime_opt(&one).unwrap();
         let square = m.mul_vartime(&m);
@@ -50,19 +60,19 @@ fn edges() {
         assert_eq!(square, expected, "k = {k}");
     }
     // A leading zero byte is not part of the number.
-    assert_eq!(BigUint::from_be_bytes(&[0, 0, 1, 2]).to_be_bytes(), [1, 2]);
+    assert_eq!(BigUint::from_be_bytes(&[0, 0, 1, 2]).encode(), [1, 2]);
     assert_eq!(BigUint::from_be_bytes(&[0; 20]), BigUint::zero());
     assert_eq!(
-        BigUint::from_u64(0x0102).to_be_bytes_padded_opt(4),
+        BigUint::from(0x0102u64).to_be_bytes_padded_opt(4),
         Some(vec![0, 0, 1, 2])
     );
-    assert_eq!(BigUint::from_u64(0x0102).to_be_bytes_padded_opt(1), None);
+    assert_eq!(BigUint::from(0x0102u64).to_be_bytes_padded_opt(1), None);
     assert_eq!(
-        BigUint::from_u64(1).sub_vartime_opt(&BigUint::from_u64(2)),
+        BigUint::from(1u64).sub_vartime_opt(&BigUint::from(2u64)),
         None
     );
     assert_eq!(
-        format!("{:?}", BigUint::from_u64(0x1234)),
+        format!("{:?}", BigUint::from(0x1234u64)),
         "BigUint(13 bits)",
         "Debug shows the length only"
     );
@@ -75,15 +85,15 @@ proptest! {
     #[test]
     fn against_u128(a in any::<u64>(), b in any::<u64>(), s in 0usize..64) {
         let (a, b) = (u128::from(a), u128::from(b));
-        prop_assert_eq!(n(a).add_vartime(&n(b)).to_u128_opt(), Some(a + b));
-        prop_assert_eq!(n(a).mul_vartime(&n(b)).to_u128_opt(), Some(a * b));
+        prop_assert_eq!(u128::try_from(&n(a).add_vartime(&n(b))), Ok(a + b));
+        prop_assert_eq!(u128::try_from(&n(a).mul_vartime(&n(b))), Ok(a * b));
         prop_assert_eq!(
-            n(a).sub_vartime_opt(&n(b)).and_then(|d| d.to_u128_opt()),
+            n(a).sub_vartime_opt(&n(b)).and_then(|d| u128::try_from(&d).ok()),
             a.checked_sub(b)
         );
         prop_assert_eq!(n(a).cmp(&n(b)), a.cmp(&b));
-        prop_assert_eq!(n(a).shl_vartime(s).to_u128_opt(), Some(a << s));
-        prop_assert_eq!(n(a << 64 | b).shr_vartime(s).to_u128_opt(), Some((a << 64 | b) >> s));
+        prop_assert_eq!(u128::try_from(&n(a).shl_vartime(s)), Ok(a << s));
+        prop_assert_eq!(u128::try_from(&n(a << 64 | b).shr_vartime(s)), Ok((a << 64 | b) >> s));
         prop_assert_eq!(n(a).bits(), usize::try_from(128 - a.leading_zeros()).unwrap());
         for i in 0..128 {
             prop_assert_eq!(n(a).bit_vartime(i), (a >> i) & 1 == 1);
@@ -94,7 +104,7 @@ proptest! {
     #[test]
     fn semiring(a in natural(5), b in natural(5), c in natural(5)) {
         let zero = BigUint::zero();
-        let one = BigUint::from_u64(1);
+        let one = BigUint::from(1u64);
         prop_assert_eq!(a.add_vartime(&b), b.add_vartime(&a));
         prop_assert_eq!(a.mul_vartime(&b), b.mul_vartime(&a));
         prop_assert_eq!(
@@ -133,14 +143,14 @@ proptest! {
     /// Shifts are multiplication and floor division by powers of two.
     #[test]
     fn shifts(a in natural(4), s in 0usize..200) {
-        let power = BigUint::from_u64(1).shl_vartime(s);
+        let power = BigUint::from(1u64).shl_vartime(s);
         prop_assert_eq!(power.bits(), s + 1);
         prop_assert_eq!(a.shl_vartime(s), a.mul_vartime(&power));
         prop_assert_eq!(a.shl_vartime(s).shr_vartime(s), a.clone());
         // a >> s is the floor: (a >> s) 2^s <= a < ((a >> s) + 1) 2^s.
         let q = a.shr_vartime(s);
         prop_assert!(q.mul_vartime(&power) <= a);
-        prop_assert!(q.add_vartime(&BigUint::from_u64(1)).mul_vartime(&power) > a);
+        prop_assert!(q.add_vartime(&BigUint::from(1u64)).mul_vartime(&power) > a);
     }
 
     /// The encoding is canonical and round-trips: the minimal bytes give
@@ -149,7 +159,7 @@ proptest! {
     #[test]
     fn encoding(bytes in prop::collection::vec(any::<u8>(), 0..80), pad in 0usize..10) {
         let a = BigUint::from_be_bytes(&bytes);
-        let minimal = a.to_be_bytes();
+        let minimal = a.encode();
         prop_assert_eq!(minimal.first().copied().unwrap_or(1) != 0, true);
         prop_assert_eq!(minimal.len(), a.byte_len());
         prop_assert_eq!(BigUint::from_be_bytes(&minimal), a.clone());
@@ -165,8 +175,8 @@ proptest! {
         let got = n(a).div_rem_vartime(&n(b));
         if let (Some(q), Some(r)) = (a.checked_div(b), a.checked_rem(b)) {
             let (bq, br) = got.unwrap();
-            prop_assert_eq!(bq.to_u128_opt(), Some(q));
-            prop_assert_eq!(br.to_u128_opt(), Some(r));
+            prop_assert_eq!(u128::try_from(&bq), Ok(q));
+            prop_assert_eq!(u128::try_from(&br), Ok(r));
         } else {
             prop_assert_eq!(got, Err(DivisionByZero));
         }
@@ -188,7 +198,7 @@ proptest! {
 fn division_by_zero() {
     for a in [
         BigUint::zero(),
-        BigUint::from_u64(7),
+        BigUint::from(7u64),
         BigUint::from(u128::MAX),
     ] {
         assert_eq!(a.div_rem_vartime(&BigUint::zero()), Err(DivisionByZero));
@@ -240,17 +250,20 @@ fn division_on_awkward_limbs() {
 /// values, every length up to two limbs, and the rejections.
 #[test]
 fn from_hex() {
-    assert_eq!(BigUint::from_hex_opt("ff"), Some(n(255)));
-    assert_eq!(BigUint::from_hex_opt("FF"), Some(n(255)));
-    assert_eq!(BigUint::from_hex_opt("0"), Some(BigUint::zero()));
-    assert_eq!(BigUint::from_hex_opt("000a"), Some(n(10)));
-    assert_eq!(BigUint::from_hex_opt("10000000000000000"), Some(n(1 << 64)));
+    assert_eq!(BigUint::from_hex("ff").ok(), Some(n(255)));
+    assert_eq!(BigUint::from_hex("FF").ok(), Some(n(255)));
+    assert_eq!(BigUint::from_hex("0").ok(), Some(BigUint::zero()));
+    assert_eq!(BigUint::from_hex("000a").ok(), Some(n(10)));
     assert_eq!(
-        BigUint::from_hex_opt("ffffffffffffffffffffffffffffffff"),
+        BigUint::from_hex("10000000000000000").ok(),
+        Some(n(1 << 64))
+    );
+    assert_eq!(
+        BigUint::from_hex("ffffffffffffffffffffffffffffffff").ok(),
         Some(n(u128::MAX))
     );
     for bad in ["", "0x1f", "g", "12 34", "\u{e9}"] {
-        assert_eq!(BigUint::from_hex_opt(bad), None, "{bad:?}");
+        assert_eq!(BigUint::from_hex(bad).ok(), None, "{bad:?}");
     }
 }
 
@@ -258,8 +271,8 @@ proptest! {
     /// Parsing a number's hexadecimal digits gives the number back.
     #[test]
     fn hex_round_trip(a in any::<u128>()) {
-        prop_assert_eq!(BigUint::from_hex_opt(&format!("{a:x}")), Some(n(a)));
-        prop_assert_eq!(BigUint::from_hex_opt(&format!("{a:040X}")), Some(n(a)));
+        prop_assert_eq!(BigUint::from_hex(&format!("{a:x}")).ok(), Some(n(a)));
+        prop_assert_eq!(BigUint::from_hex(&format!("{a:040X}")).ok(), Some(n(a)));
     }
 
     /// The remainder is the one of the division.
@@ -296,14 +309,183 @@ proptest! {
     #[test]
     fn der_round_trips(a in natural(20)) {
         let nat = Natural::from(&a);
-        prop_assert_eq!(nat.as_be_bytes(), &a.to_be_bytes()[..]);
+        prop_assert_eq!(nat.as_be_bytes(), &a.encode()[..]);
         prop_assert_eq!(BigUint::from(&nat), a.clone());
         let int = Integer::from(&a);
         prop_assert!(!int.is_negative());
-        prop_assert_eq!(int.magnitude(), &a.to_be_bytes()[..]);
+        prop_assert_eq!(int.magnitude(), &a.encode()[..]);
         prop_assert_eq!(BigUint::try_from(&int), Ok(a.clone()));
         let der = encode(&Unsigned, &nat);
         let back: Natural = decode(&Unsigned, &der).unwrap();
         prop_assert_eq!(BigUint::from(&back), a);
+    }
+}
+
+/// The canonical form of a numeral: lower case, without leading zeros,
+/// `"0"` when nothing is left. It is `to . from`, the idempotent whose
+/// fixed points are the canonical numerals.
+fn canonical(numeral: &str) -> String {
+    let lower = numeral.to_ascii_lowercase();
+    let digits = lower.trim_start_matches('0');
+    if digits.is_empty() {
+        String::from("0")
+    } else {
+        String::from(digits)
+    }
+}
+
+/// The hexadecimal digits of bytes, two a byte: the homomorphism of free
+/// monoids from base 256 to base 16.
+fn hex_of_bytes(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, b| {
+        // Writing to a `String` cannot fail.
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+/// The readers refuse what is not a numeral: no digit, a sign, a prefix, a
+/// space, a letter of another base, a digit that is not ASCII.
+#[test]
+fn numeral_rejections() {
+    for bad in ["", "0x1f", "g", "12 34", "-1", "+1", "\u{e9}", "\u{661}"] {
+        assert_eq!(BigUint::from_hex(bad), Err(InvalidNumeral), "{bad:?}");
+    }
+    for bad in ["", "1a", "12 34", "-1", "+1", "1_000", "\u{661}"] {
+        assert_eq!(BigUint::from_decimal(bad), Err(InvalidNumeral), "{bad:?}");
+    }
+    assert_eq!(InvalidNumeral.to_string(), "invalid numeral");
+}
+
+/// Zero's numerals are `"0"`, its encoding is empty, and both readers read
+/// it back.
+#[test]
+fn zero_numerals() {
+    assert_eq!(BigUint::zero().to_hex(), "0");
+    assert_eq!(BigUint::zero().to_decimal(), "0");
+    assert_eq!(BigUint::decode(&[]), Ok(BigUint::zero()));
+    assert_eq!(BigUint::from_decimal("000"), Ok(BigUint::zero()));
+}
+
+/// The canonical decoding refuses a leading zero byte, which the lenient
+/// reader accepts: the one place the two differ.
+#[test]
+fn decode_refuses_leading_zero() {
+    assert_eq!(BigUint::decode(&[0]), Err(InvalidEncoding));
+    assert_eq!(BigUint::decode(&[0, 1]), Err(InvalidEncoding));
+    assert_eq!(BigUint::from_be_bytes(&[0, 1]), n(1));
+    assert_eq!(BigUint::decode(&[1, 0]), Ok(n(256)));
+}
+
+/// A number overflows each machine word at the word's first power of two,
+/// and not one below it.
+#[test]
+fn word_boundaries() {
+    let two = |k: usize| BigUint::from(1u64).shl_vartime(k);
+    let below = |k: usize| two(k).sub_vartime_opt(&n(1)).unwrap();
+    assert_eq!(u8::try_from(&below(8)), Ok(u8::MAX));
+    assert_eq!(u8::try_from(&two(8)), Err(WordOverflow));
+    assert_eq!(u16::try_from(&below(16)), Ok(u16::MAX));
+    assert_eq!(u16::try_from(&two(16)), Err(WordOverflow));
+    assert_eq!(u32::try_from(&below(32)), Ok(u32::MAX));
+    assert_eq!(u32::try_from(&two(32)), Err(WordOverflow));
+    assert_eq!(u64::try_from(&below(64)), Ok(u64::MAX));
+    assert_eq!(u64::try_from(&two(64)), Err(WordOverflow));
+    assert_eq!(u128::try_from(&below(128)), Ok(u128::MAX));
+    assert_eq!(u128::try_from(&two(128)), Err(WordOverflow));
+    assert_eq!(
+        WordOverflow.to_string(),
+        "number too large for the machine word"
+    );
+}
+
+proptest! {
+    /// Each inclusion of a machine word is inverted by its retraction, and
+    /// the inclusions commute with the widenings of the words.
+    #[test]
+    fn machine_words(
+        a8 in any::<u8>(),
+        a16 in any::<u16>(),
+        a32 in any::<u32>(),
+        a64 in any::<u64>(),
+        a128 in any::<u128>(),
+    ) {
+        prop_assert_eq!(u8::try_from(&BigUint::from(a8)), Ok(a8));
+        prop_assert_eq!(u16::try_from(&BigUint::from(a16)), Ok(a16));
+        prop_assert_eq!(u32::try_from(&BigUint::from(a32)), Ok(a32));
+        prop_assert_eq!(u64::try_from(&BigUint::from(a64)), Ok(a64));
+        prop_assert_eq!(u128::try_from(&BigUint::from(a128)), Ok(a128));
+        prop_assert_eq!(BigUint::from(a8), n(u128::from(a8)));
+        prop_assert_eq!(BigUint::from(a16), n(u128::from(a16)));
+        prop_assert_eq!(BigUint::from(a32), n(u128::from(a32)));
+        prop_assert_eq!(BigUint::from(a64), n(u128::from(a64)));
+    }
+
+    /// The retraction is defined exactly on the image: a number converts to
+    /// a `u128` if and only if it has at most 128 bits, and then back to
+    /// itself.
+    #[test]
+    fn word_retraction(a in natural(4)) {
+        match u128::try_from(&a) {
+            Ok(w) => {
+                prop_assert!(a.bits() <= 128);
+                prop_assert_eq!(n(w), a);
+            }
+            Err(WordOverflow) => prop_assert!(a.bits() > 128),
+        }
+    }
+
+    /// The inclusion is additive: the sum of two words, which a `u128`
+    /// holds, is the sum of their numbers.
+    #[test]
+    fn inclusion_is_additive(a in any::<u64>(), b in any::<u64>()) {
+        prop_assert_eq!(
+            BigUint::from(a).add_vartime(&BigUint::from(b)),
+            n(u128::from(a) + u128::from(b))
+        );
+    }
+
+    /// The canonical encoding: decoding inverts it, and only its own bytes
+    /// decode (canonicity), on any bytes.
+    #[test]
+    fn canonical_encoding(
+        a in natural(6),
+        bytes in prop::collection::vec(any::<u8>(), 0..60),
+    ) {
+        prop_assert_eq!(BigUint::decode(&a.encode()), Ok(a.clone()));
+        if let Ok(x) = BigUint::decode(&bytes) {
+            prop_assert_eq!(x.encode(), bytes);
+        }
+    }
+
+    /// The hexadecimal writer against the standard library's, its round
+    /// trip, and the reader's canonicalisation.
+    #[test]
+    fn hexadecimal(a in any::<u128>(), b in natural(6), s in "[0-9a-fA-F]{1,40}") {
+        prop_assert_eq!(n(a).to_hex(), format!("{a:x}"));
+        prop_assert_eq!(BigUint::from_hex(&b.to_hex()), Ok(b.clone()));
+        prop_assert_eq!(canonical(&b.to_hex()), b.to_hex());
+        prop_assert_eq!(BigUint::from_hex(&s).unwrap().to_hex(), canonical(&s));
+    }
+
+    /// The decimal writer against the standard library's, its round trip,
+    /// and the reader's canonicalisation.
+    #[test]
+    fn decimal(a in any::<u128>(), b in natural(6), s in "[0-9]{1,60}") {
+        prop_assert_eq!(n(a).to_decimal(), a.to_string());
+        prop_assert_eq!(BigUint::from_decimal(&a.to_string()), Ok(n(a)));
+        prop_assert_eq!(BigUint::from_decimal(&b.to_decimal()), Ok(b.clone()));
+        prop_assert_eq!(
+            BigUint::from_decimal(&s).unwrap().to_decimal(),
+            canonical(&s)
+        );
+    }
+
+    /// Changing base commutes with evaluation: the hexadecimal numeral of a
+    /// number is the hexadecimal of its bytes, canonicalised (a byte below
+    /// 16 gives a leading zero digit).
+    #[test]
+    fn base_change(a in natural(6)) {
+        prop_assert_eq!(a.to_hex(), canonical(&hex_of_bytes(&a.encode())));
     }
 }

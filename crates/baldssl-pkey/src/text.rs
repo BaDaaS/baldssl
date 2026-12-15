@@ -480,7 +480,7 @@ impl Text for AnyPrivateKey {
 
 #[cfg(test)]
 mod tests {
-    use baldssl_crypto::bignum::BigUint;
+    use baldssl_crypto::{bignum::BigUint, numeral::BigEndianBytes};
     use baldssl_test_utils::strategies::{bytes, sign_magnitude};
     use proptest::prelude::*;
 
@@ -544,7 +544,7 @@ mod tests {
             bn_print(&mut out, "Modulus:", &Integer::from(&modulus), 0, layout);
             assert_eq!(String::from_utf8(out).unwrap(), expected);
             let mut out = Vec::new();
-            let e = BigUint::from_u64(65_537);
+            let e = BigUint::from(65_537u64);
             bn_print(&mut out, "Exponent:", &Integer::from(&e), 0, layout);
             assert_eq!(
                 String::from_utf8(out).unwrap(),

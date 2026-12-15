@@ -4,11 +4,13 @@
 use proptest::prelude::*;
 
 use super::{
-    Modulus, ModulusError, ModulusMismatch, ResidueCt, ResidueVartime,
+    Modulus, ModulusError, ModulusMismatch, ModulusVartime, ResidueCt,
+    ResidueVartime,
 };
 use crate::{
-    bignum::BigUint,
+    bignum::{BigUint, BigUintVartime},
     ct::{Choice, CtEq, CtSwap},
+    numeral::{BigEndianBytes, FromHex},
 };
 
 /// The 2048-bit MODP prime of [RFC 3526, section 3][rfc3526-3],
@@ -35,7 +37,7 @@ const P256: &str =
     "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff";
 
 fn from_hex(h: &str) -> BigUint {
-    BigUint::from_hex_opt(h).unwrap()
+    BigUint::from_hex(h).unwrap()
 }
 
 /// An odd modulus of up to `limbs` limbs, at least 3.
@@ -45,8 +47,8 @@ fn odd_modulus(limbs: usize) -> impl Strategy<Value = BigUint> {
             *last |= 1;
         }
         let n = BigUint::from_be_bytes(&b);
-        if n < BigUint::from_u64(3) {
-            BigUint::from_u64(3)
+        if n < BigUint::from(3u64) {
+            BigUint::from(3u64)
         } else {
             n
         }
@@ -67,20 +69,20 @@ fn pow_u128(x: u128, e: u32, n: u128) -> u128 {
 fn errors() {
     for n in [0u64, 1, 2] {
         assert_eq!(
-            Modulus::new(&BigUint::from_u64(n)).err(),
+            Modulus::new(&BigUint::from(n)).err(),
             Some(ModulusError::TooSmall),
             "{n}"
         );
     }
     for n in [4u64, 10, 1 << 40] {
         assert_eq!(
-            Modulus::new(&BigUint::from_u64(n)).err(),
+            Modulus::new(&BigUint::from(n)).err(),
             Some(ModulusError::Even),
             "{n}"
         );
     }
     assert_eq!(ModulusError::Even.to_string(), "even modulus");
-    assert!(Modulus::new(&BigUint::from_u64(3)).is_ok());
+    assert!(Modulus::new(&BigUint::from(3u64)).is_ok());
 }
 
 /// Fermat's little theorem, `x^(p - 1) = 1` modulo a prime `p`, and
@@ -92,10 +94,10 @@ fn fermat() {
     assert_eq!(modp.bits(), 2048);
     for p in [from_hex(P256), modp] {
         let m = Modulus::new(&p).unwrap();
-        let one = BigUint::from_u64(1);
+        let one = BigUint::from(1u64);
         let p_minus_1 = p.sub_vartime_opt(&one).unwrap();
         for x in [2u64, 3, 65_537] {
-            let r = m.residue_vartime(&BigUint::from_u64(x));
+            let r = m.residue_vartime(&BigUint::from(x));
             assert_eq!(r.pow_vartime(&p_minus_1).to_biguint_vartime(), one);
             assert_eq!(
                 r.pow_ct(&p_minus_1, p.bits()).to_biguint_vartime(),
@@ -103,7 +105,7 @@ fn fermat() {
             );
             assert_eq!(
                 r.pow_ct(&p, p.bits()).to_biguint_vartime(),
-                BigUint::from_u64(x)
+                BigUint::from(x)
             );
         }
     }
@@ -115,7 +117,7 @@ fn fermat() {
 fn edges() {
     let n = from_hex(P256);
     let m = Modulus::new(&n).unwrap();
-    let one = BigUint::from_u64(1);
+    let one = BigUint::from(1u64);
     let n_minus_1 = n.sub_vartime_opt(&one).unwrap();
     for a in [BigUint::zero(), one.clone(), n_minus_1.clone()] {
         assert_eq!(m.residue_vartime(&a).to_biguint_vartime(), a);
@@ -149,13 +151,13 @@ fn edges() {
 /// a wrong value or index out of bounds.
 #[test]
 fn moduli_do_not_mix() {
-    let small = Modulus::new(&BigUint::from_u64(7)).unwrap();
-    let other = Modulus::new(&BigUint::from_u64(1_000_003)).unwrap();
+    let small = Modulus::new(&BigUint::from(7u64)).unwrap();
+    let other = Modulus::new(&BigUint::from(1_000_003u64)).unwrap();
     let big = Modulus::new(&from_hex(P256)).unwrap();
-    let x = small.residue_vartime(&BigUint::from_u64(3));
+    let x = small.residue_vartime(&BigUint::from(3u64));
     for y in [
-        other.residue_vartime(&BigUint::from_u64(5)),
-        big.residue_vartime(&BigUint::from_u64(5)),
+        other.residue_vartime(&BigUint::from(5u64)),
+        big.residue_vartime(&BigUint::from(5u64)),
     ] {
         assert_eq!(x.add_ct(&y).err(), Some(ModulusMismatch));
         assert_eq!(x.sub_ct(&y).err(), Some(ModulusMismatch));
@@ -166,7 +168,7 @@ fn moduli_do_not_mix() {
     assert_eq!(ModulusMismatch.to_string(), "residues of different moduli");
     // A copy of the modulus is the same modulus.
     let copy = small.clone();
-    let z = copy.residue_vartime(&BigUint::from_u64(4));
+    let z = copy.residue_vartime(&BigUint::from(4u64));
     assert_eq!(x.add_ct(&z).unwrap().to_biguint_vartime(), BigUint::zero());
 }
 
@@ -174,10 +176,10 @@ fn moduli_do_not_mix() {
 #[test]
 fn equality() {
     let m = Modulus::new(&from_hex(P256)).unwrap();
-    let a = m.residue_vartime(&BigUint::from_u64(5));
+    let a = m.residue_vartime(&BigUint::from(5u64));
     let b =
-        m.residue_vartime(&from_hex(P256).add_vartime(&BigUint::from_u64(5)));
-    let c = m.residue_vartime(&BigUint::from_u64(6));
+        m.residue_vartime(&from_hex(P256).add_vartime(&BigUint::from(5u64)));
+    let c = m.residue_vartime(&BigUint::from(6u64));
     assert!(a.ct_eq(&b).to_bool_vartime());
     assert!(!a.ct_eq(&c).to_bool_vartime());
     assert!(a.ct_eq(&a.clone()).to_bool_vartime());
@@ -244,11 +246,11 @@ proptest! {
     #[test]
     fn against_u128(n in 3u64.., x in any::<u64>(), e in 0u32..300) {
         let n = n | 1;
-        let m = Modulus::new(&BigUint::from_u64(n)).unwrap();
-        let r = m.residue_vartime(&BigUint::from_u64(x));
+        let m = Modulus::new(&BigUint::from(n)).unwrap();
+        let r = m.residue_vartime(&BigUint::from(x));
         let expected = pow_u128(u128::from(x), e, u128::from(n));
-        let e_big = BigUint::from_u64(u64::from(e));
-        prop_assert_eq!(r.pow_vartime(&e_big).to_biguint_vartime().to_u128_opt(), Some(expected));
-        prop_assert_eq!(r.pow_ct(&e_big, 9).to_biguint_vartime().to_u128_opt(), Some(expected));
+        let e_big = BigUint::from(u64::from(e));
+        prop_assert_eq!(u128::try_from(&r.pow_vartime(&e_big).to_biguint_vartime()), Ok(expected));
+        prop_assert_eq!(u128::try_from(&r.pow_ct(&e_big, 9).to_biguint_vartime()), Ok(expected));
     }
 }

@@ -21,7 +21,9 @@
 //!    [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
 //!    [`drbg`] (HMAC_DRBG, [NIST SP 800-90A][sp800-90a]).
 //!
-//! [`ct`] (constant-time building blocks), [`secret`] (byte strings
+//! [`numeral`] (the representations of numbers as digits: hexadecimal,
+//! decimal, big-endian bytes), [`ct`] (constant-time building blocks),
+//! [`secret`] (byte strings
 //! overwritten on drop) and [`os_rng`] (randomness from the operating
 //! system, the only module allowed to use `unsafe`) support all of them.
 //! So does the sponge construction (FIPS 202 section 4), a mode of
@@ -88,6 +90,7 @@ pub mod instances;
 pub mod keys;
 pub mod mac;
 pub mod models;
+pub mod numeral;
 pub mod os_rng;
 pub mod secret;
 pub mod signature;

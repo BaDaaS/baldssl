@@ -47,7 +47,7 @@
 
 use baldssl_core::num::{low_u64, u64_to_u128};
 
-use super::{BigUint, LIMB_BITS};
+use super::{BigUint, BigUintVartime, LIMB_BITS};
 use crate::{
     ct::{Choice, CtEq, CtSwap, is_zero, select},
     secret::{Wipe, wipe},
@@ -103,7 +103,7 @@ impl From<ModulusMismatch> for baldssl_core::Error {
 /// reduction: $n' = -n^{-1} \bmod 2^{64}$ and $R^2 \bmod n$.
 ///
 /// The modulus must be public. [`Modulus::new`] and
-/// [`Modulus::residue_vartime`] divide by `n`, and the time a division takes
+/// [`ModulusVartime::residue_vartime`] divide by `n`, and the time a division takes
 /// depends on its divisor; two moduli compare limb by limb with an early
 /// exit. So a secret modulus, such as one of the primes of an RSA key, leaks
 /// through them. Only the operations of [`ResidueCt`] are constant time, and
@@ -178,7 +178,7 @@ impl Modulus {
     /// for `n < 3`.
     #[must_use = "a modulus that is not checked may be an error"]
     pub fn new(n: &BigUint) -> Result<Self, ModulusError> {
-        if *n < BigUint::from_u64(MIN_MODULUS) {
+        if *n < BigUint::from(MIN_MODULUS) {
             return Err(ModulusError::TooSmall);
         }
         if !n.bit_vartime(0) {
@@ -189,7 +189,7 @@ impl Modulus {
         let n_prime = inverse_mod_word(limbs[0]).wrapping_neg();
         // R^2 = 2^(128 k), reduced by division: the modulus is public, and
         // at least 3, so the zero of a division by zero is never reached.
-        let r2 = BigUint::from_u64(1)
+        let r2 = BigUint::from(1u64)
             .shl_vartime(2 * LIMB_BITS * k)
             .rem_vartime(n)
             .unwrap_or_default();
@@ -207,20 +207,6 @@ impl Modulus {
     #[must_use]
     pub fn value(&self) -> &BigUint {
         &self.value
-    }
-
-    /// $a R \bmod n$: `a` reduced modulo `n` by division, variable time in
-    /// `a` and in `n`, then into Montgomery form by
-    /// $\mathrm{REDC}(a \cdot R^2)$.
-    #[must_use]
-    pub fn residue_vartime(&self, a: &BigUint) -> Residue<'_> {
-        // The modulus is at least 3, so the division cannot fail.
-        let reduced = a.rem_vartime(&self.value).unwrap_or_default();
-        let mut limbs = reduced.limbs.clone();
-        limbs.resize(self.n.len(), 0);
-        let out = self.residue_of(self.mont_mul(&limbs, &self.r2));
-        wipe(&mut limbs);
-        out
     }
 
     /// The residue of these `k` limbs, already in Montgomery form.
@@ -348,6 +334,30 @@ pub trait ResidueCt: crate::sealed::Sealed + CtEq + Sized {
     /// number of limbs `e` has, which a [`BigUint`] stores, is not hidden.
     #[must_use]
     fn pow_ct(&self, e: &BigUint, bits: usize) -> Self;
+}
+
+/// The operations of a [`Modulus`] that branch on their operands, for
+/// public values only: the modulus itself is public (see [`Modulus`]).
+pub trait ModulusVartime: crate::sealed::Sealed {
+    /// $a R \bmod n$: `a` reduced modulo `n` by division, variable time in
+    /// `a` and in `n`, then into Montgomery form by
+    /// $\mathrm{REDC}(a \cdot R^2)$.
+    #[must_use]
+    fn residue_vartime(&self, a: &BigUint) -> Residue<'_>;
+}
+
+impl crate::sealed::Sealed for Modulus {}
+
+impl ModulusVartime for Modulus {
+    fn residue_vartime(&self, a: &BigUint) -> Residue<'_> {
+        // The modulus is at least 3, so the division cannot fail.
+        let reduced = a.rem_vartime(&self.value).unwrap_or_default();
+        let mut limbs = reduced.limbs.clone();
+        limbs.resize(self.n.len(), 0);
+        let out = self.residue_of(self.mont_mul(&limbs, &self.r2));
+        wipe(&mut limbs);
+        out
+    }
 }
 
 /// The operations of [`ResidueCt`] that branch on their operands, for
