@@ -44,7 +44,7 @@ use crate::{
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::{Field, PrimeField},
     },
-    ct::{Choice, CtSelect, CtSwap, is_zero},
+    ct::{Choice, ConstantTime, CtSelect, CtSwap, is_zero},
     instances::{curve448::Field448, edwards25519::Field25519},
     secret::SecretBytes,
 };
@@ -239,6 +239,8 @@ where
 }
 
 impl<F> crate::sealed::Sealed for ProjectiveU<F> where F: Field {}
+
+impl<F> ConstantTime for ProjectiveU<F> where F: Field {}
 
 /// Both coordinates selected, which gives the ladder its swap ([`CtSwap`]).
 impl<F> CtSelect for ProjectiveU<F>

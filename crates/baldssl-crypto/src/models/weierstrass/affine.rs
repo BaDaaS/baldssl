@@ -20,7 +20,7 @@ use crate::{
         field::{Field, PrimeField},
         model::{AffineModel, Base, CurveModel},
     },
-    ct::{Choice, CtEq, CtOption, CtSelect},
+    ct::{Choice, ConstantTime, CtEq, CtOption, CtSelect},
 };
 
 /// A point of the curve `C` in affine coordinates, or the identity.
@@ -91,6 +91,8 @@ impl<C> crate::sealed::Sealed for Affine<C> where C: ShortWeierstrass {}
 
 /// Equality of points: both identities are equal whatever the stored
 /// coordinates, and otherwise the coordinates are compared.
+impl<C> ConstantTime for Affine<C> where C: ShortWeierstrass {}
+
 impl<C> CtEq for Affine<C>
 where
     C: ShortWeierstrass,

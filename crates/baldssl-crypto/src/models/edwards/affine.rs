@@ -17,7 +17,7 @@ use crate::{
         model::{AffineModel, Base, CurveModel},
         neutral::Zero,
     },
-    ct::{Choice, CtEq, CtOption, CtSelect},
+    ct::{Choice, ConstantTime, CtEq, CtOption, CtSelect},
 };
 
 /// A point of the curve `C` in affine coordinates.
@@ -63,6 +63,8 @@ where
 }
 
 impl<C> crate::sealed::Sealed for Affine<C> where C: TwistedEdwards {}
+
+impl<C> ConstantTime for Affine<C> where C: TwistedEdwards {}
 
 impl<C> CtEq for Affine<C>
 where

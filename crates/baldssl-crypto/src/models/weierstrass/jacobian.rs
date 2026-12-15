@@ -41,7 +41,7 @@ use crate::{
         model::{CurveModel, JacobianModel},
         neutral::Zero,
     },
-    ct::{Choice, CtEq, CtSelect, Vartime},
+    ct::{Choice, ConstantTime, CtEq, CtSelect, Vartime},
 };
 
 /// A point $(X : Y : Z)$ of the curve `C` in Jacobian coordinates.
@@ -95,6 +95,8 @@ where
 /// $(0, 0, 0)$), so the identity is compared on its own: two points are
 /// equal when both are the identity, or neither is and the equations hold.
 impl<C> crate::sealed::Sealed for Jacobian<C> where C: ShortWeierstrass {}
+
+impl<C> ConstantTime for Jacobian<C> where C: ShortWeierstrass {}
 
 impl<C> CtEq for Jacobian<C>
 where

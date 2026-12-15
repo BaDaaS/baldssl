@@ -17,7 +17,7 @@
 //! [RFC 2104]: https://www.rfc-editor.org/rfc/rfc2104#section-2
 
 use crate::{
-    ct::{Choice, CtEq},
+    ct::{Choice, ConstantTime, CtEq},
     drbg::DrbgHash,
     hash::{Algorithm, Digest, WithHash},
     secret::SecretBytes,
@@ -84,6 +84,8 @@ impl Tag {
 }
 
 impl crate::sealed::Sealed for Tag {}
+
+impl ConstantTime for Tag {}
 
 impl CtEq for Tag {
     fn ct_eq(&self, other: &Self) -> Choice {
