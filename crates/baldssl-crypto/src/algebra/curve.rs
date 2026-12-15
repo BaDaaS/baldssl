@@ -21,7 +21,9 @@ use crate::{
         model::{CurveModel, ProjectiveModel},
     },
     ct::Choice,
-    models::weierstrass::coefficient::CoefficientA,
+    models::{
+        edwards::coefficient::EdwardsA, weierstrass::coefficient::CoefficientA,
+    },
 };
 
 /// A curve: its fields, its base point and its cofactor.
@@ -86,9 +88,11 @@ pub trait ShortWeierstrass: Curve<Base: Sqrt> {
 
 /// Sealed through [`Curve`].
 ///
-/// A twisted Edwards curve $a x^2 + y^2 = 1 + d x^2 y^2$ with $a = -1$, as
-/// edwards25519 is; the models' formulas assume it.
+/// A twisted Edwards curve $a x^2 + y^2 = 1 + d x^2 y^2$, its $a$ a type
+/// ([`EdwardsA`]): $-1$, as edwards25519 has, or $1$, as edwards448 has.
 pub trait TwistedEdwards: Curve<Base: Sqrt> {
+    /// The coefficient $a$.
+    type A: EdwardsA;
     /// The constant $d$, big-endian hexadecimal.
     const D: &'static str;
 }

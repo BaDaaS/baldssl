@@ -11,6 +11,7 @@ pub mod p384;
 pub mod p521;
 pub mod secp256k1;
 
+pub use curve448::Edwards448;
 pub use edwards25519::Edwards25519;
 pub use p256::P256;
 pub use p384::P384;
