@@ -105,6 +105,27 @@ impl CtEq for [u8] {
     }
 }
 
+/// A type with operations whose running time does not depend on the values
+/// they take: the timing of its constant-time structure. Every
+/// constant-time trait of a structure ([`crate::algebra::group::Group`],
+/// [`crate::algebra::field::Field`],
+/// [`crate::bignum::modular::ResidueCt`]) has it as a supertrait, so that
+/// `T: ConstantTime` is the bound for code that handles secrets, and its
+/// implementors are the crate's constant-time types. [`CtEq`] and
+/// [`CtSelect`] are the primitives those traits are built from.
+pub trait ConstantTime: crate::sealed::Sealed {}
+
+/// A type with operations whose running time depends on the values they
+/// take, so for public values only. Every variable-time trait
+/// ([`crate::algebra::group::GroupVartime`],
+/// [`crate::bignum::BigUintVartime`],
+/// [`crate::bignum::modular::ModulusVartime`],
+/// [`crate::bignum::modular::ResidueVartime`]) has it as a supertrait, so
+/// that its implementors are the crate's whole variable-time surface. A type
+/// may implement both markers: a residue has constant-time and
+/// variable-time operations.
+pub trait Vartime: crate::sealed::Sealed {}
+
 /// Selection without branching: `a` if `choice` is false, `b` if it is
 /// true. With [`CtEq`], what a type needs for constant-time code over it.
 pub trait CtSelect: Sized + crate::sealed::Sealed {

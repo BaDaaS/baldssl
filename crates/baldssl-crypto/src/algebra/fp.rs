@@ -47,8 +47,11 @@ use baldssl_core::num::{
     low_u32, low_u64, u8_to_u64, u32_to_usize, u64_to_u128,
 };
 
-use super::field::{Field, PrimeField};
-use crate::ct::{self, Choice, CtEq, CtOption, CtSelect};
+use super::{
+    field::{Field, PrimeField},
+    neutral::{One, Zero},
+};
+use crate::ct::{self, Choice, ConstantTime, CtEq, CtOption, CtSelect};
 
 /// A prime modulus with `N` limbs.
 pub trait Modulus<const N: usize>: crate::sealed::Sealed + 'static {
@@ -475,6 +478,15 @@ where
     fn invert(&self) -> Self {
         self.pow_vartime(&Consts::<M, N>::P_MINUS_2)
     }
+}
+
+impl<M, const N: usize> Zero for Fp<M, N>
+where
+    M: Modulus<N>,
+{
+    fn zero() -> Self {
+        Self::ZERO
+    }
 
     fn is_zero(&self) -> Choice {
         let mut acc = 0;
@@ -484,6 +496,17 @@ where
         ct::is_zero(acc)
     }
 }
+
+impl<M, const N: usize> One for Fp<M, N>
+where
+    M: Modulus<N>,
+{
+    fn one() -> Self {
+        Self::ONE
+    }
+}
+
+impl<M, const N: usize> ConstantTime for Fp<M, N> where M: Modulus<N> {}
 
 impl<M, const N: usize> crate::sealed::Sealed for Fp<M, N> where M: Modulus<N> {}
 

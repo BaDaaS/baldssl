@@ -130,7 +130,7 @@
     {
       "id": "bignum",
       "name": "Arbitrary-precision integers",
-      "purpose": "Integers of thousands of bits and modular arithmetic on them (Montgomery multiplication, exponentiation), constant time for secrets: the base of RSA, DSA and Diffie-Hellman. The natural-number type (ring arithmetic, shifts, encoding, Knuth's division) and Montgomery arithmetic for a modulus known at run time (constant-time multiplication and exponentiation) are in the library; printing as OpenSSL's -text is next.",
+      "purpose": "Integers of thousands of bits and modular arithmetic on them (Montgomery multiplication, exponentiation), constant time for secrets: the base of RSA, DSA and Diffie-Hellman. The natural-number type (ring arithmetic, shifts, encoding, Knuth's division) and Montgomery arithmetic for a modulus known at run time (constant-time multiplication and exponentiation) are in the library, and convert to the DER integers, so that keys and parameters print as OpenSSL's -text prints them.",
       "status": "in-progress",
       "link": ""
     },

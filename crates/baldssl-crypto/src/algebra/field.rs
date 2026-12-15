@@ -35,7 +35,8 @@ use core::{
 use baldssl_core::num::u32_to_usize;
 
 use crate::{
-    ct::{Choice, CtEq, CtOption, CtSelect},
+    algebra::neutral::{One, Zero},
+    ct::{Choice, ConstantTime, CtEq, CtOption, CtSelect},
     secret::{SecretBytes, SecretScalar},
 };
 
@@ -44,6 +45,9 @@ use crate::{
 /// secret.
 pub trait Field:
     crate::sealed::Sealed
+    + ConstantTime
+    + Zero
+    + One
     + Copy
     + Eq
     + CtEq
@@ -54,9 +58,11 @@ pub trait Field:
     + Mul<Output = Self>
     + Neg<Output = Self>
 {
-    /// The additive neutral element.
+    /// The additive neutral element, as a constant for `const` code:
+    /// `Self::ZERO == Zero::zero()`.
     const ZERO: Self;
-    /// The multiplicative neutral element.
+    /// The multiplicative neutral element, as a constant for `const` code:
+    /// `Self::ONE == One::one()`.
     const ONE: Self;
 
     /// $2a$.
@@ -73,12 +79,9 @@ pub trait Field:
 
     /// $a^{-1}$ for $a \neq 0$, and $0$ for $a = 0$ (so the map is total and
     /// branch-free; callers that need the inverse to exist check
-    /// [`Field::is_zero`] first).
+    /// [`Zero::is_zero`] first).
     #[must_use]
     fn invert(&self) -> Self;
-
-    /// Whether $a = 0$.
-    fn is_zero(&self) -> Choice;
 }
 
 /// A prime field $\mathbb{F}_p$, with its canonical big-endian encoding.

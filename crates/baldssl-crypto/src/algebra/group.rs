@@ -33,12 +33,13 @@
 
 use core::ops::{Add, Neg, Sub};
 
-use crate::ct::{Choice, CtEq, CtSelect};
+use crate::ct::{Choice, ConstantTime, CtEq, CtSelect, Vartime};
 
 /// An abelian group with constant-time operations. See the module
 /// documentation for the laws.
 pub trait Group:
     crate::sealed::Sealed
+    + ConstantTime
     + Copy
     + CtEq
     + CtSelect
@@ -62,7 +63,7 @@ pub trait Group:
 /// but the running time depends on the points, so only for public ones
 /// (signature verification, decoding).
 pub trait GroupVartime:
-    crate::sealed::Sealed + Copy + CtEq + Neg<Output = Self>
+    crate::sealed::Sealed + Vartime + Copy + CtEq + Neg<Output = Self>
 {
     /// The neutral element $O$.
     #[must_use]

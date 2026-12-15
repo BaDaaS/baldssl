@@ -16,6 +16,7 @@ use crate::{
         group::Group,
         laws,
         model::{AffineModel, CurveModel, ProjectiveModel},
+        neutral::Zero,
     },
     instances::{
         Edwards25519,

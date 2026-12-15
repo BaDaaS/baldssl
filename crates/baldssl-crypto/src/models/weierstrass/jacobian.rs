@@ -39,8 +39,9 @@ use crate::{
         field::{Field, PrimeField},
         group::GroupVartime,
         model::{CurveModel, JacobianModel},
+        neutral::Zero,
     },
-    ct::{Choice, CtEq, CtSelect},
+    ct::{Choice, CtEq, CtSelect, Vartime},
 };
 
 /// A point $(X : Y : Z)$ of the curve `C` in Jacobian coordinates.
@@ -170,6 +171,8 @@ where
         Projective::<C>::from(*self).is_in_prime_subgroup()
     }
 }
+
+impl<C> Vartime for Jacobian<C> where C: ShortWeierstrass {}
 
 /// The incomplete Jacobian formulas: a variable-time group, for public
 /// points only.

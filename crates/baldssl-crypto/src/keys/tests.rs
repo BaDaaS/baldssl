@@ -12,6 +12,7 @@ use crate::{
         curve::{Curve, ShortWeierstrass},
         field::{Field, PrimeField},
         model::{CurveModel, ProjectiveModel},
+        neutral::Zero,
     },
     instances::{P256, P384, P521},
     models::weierstrass::projective::Projective,

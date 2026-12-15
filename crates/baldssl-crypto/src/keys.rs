@@ -32,8 +32,9 @@
 use crate::{
     algebra::{
         curve::{Curve, ShortWeierstrass},
-        field::{Field, PrimeField},
+        field::PrimeField,
         model::{CurveModel, ProjectiveModel},
+        neutral::Zero,
     },
     models::edwards::{affine::Affine as EdwardsAffine, extended::Extended},
     secret::{SecretScalar, Wipe},
