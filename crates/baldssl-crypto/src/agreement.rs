@@ -44,7 +44,7 @@ use crate::{
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::{Field, PrimeField},
     },
-    ct::{Choice, is_zero},
+    ct::{Choice, CtSelect, CtSwap, is_zero},
     instances::{curve448::Field448, edwards25519::Field25519},
     secret::SecretBytes,
 };
@@ -238,19 +238,25 @@ where
     z: F,
 }
 
+impl<F> crate::sealed::Sealed for ProjectiveU<F> where F: Field {}
+
+/// Both coordinates selected, which gives the ladder its swap ([`CtSwap`]).
+impl<F> CtSelect for ProjectiveU<F>
+where
+    F: Field,
+{
+    fn select(a: &Self, b: &Self, choice: Choice) -> Self {
+        ProjectiveU {
+            x: F::select(&a.x, &b.x, choice),
+            z: F::select(&a.z, &b.z, choice),
+        }
+    }
+}
+
 impl<F> ProjectiveU<F>
 where
     F: Field,
 {
-    /// `(b, a)` if `swap`, `(a, b)` otherwise, in constant time.
-    fn cswap(swap: Choice, a: &Self, b: &Self) -> (Self, Self) {
-        let select = |p: &Self, q: &Self| ProjectiveU {
-            x: F::select(&p.x, &q.x, swap),
-            z: F::select(&p.z, &q.z, swap),
-        };
-        (select(a, b), select(b, a))
-    }
-
     /// `X / Z`, with Fermat's inversion, which maps 0 to 0 as the RFC's
     /// `z_2^(p - 2)` does: the point at infinity gives 0.
     fn to_affine(self) -> F {
@@ -298,11 +304,11 @@ where
         let mut swap = Choice::FALSE;
         for t in (0..M::BITS).rev() {
             let k_t = bit(k, t);
-            (p2, p3) = ProjectiveU::cswap(swap ^ k_t, &p2, &p3);
+            p2.swap_ct(&mut p3, swap ^ k_t);
             swap = k_t;
             (p2, p3) = self.step(&p2, &p3);
         }
-        let (p2, _) = ProjectiveU::cswap(swap, &p2, &p3);
+        p2.swap_ct(&mut p3, swap);
         p2.to_affine()
     }
 

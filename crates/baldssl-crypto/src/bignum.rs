@@ -80,6 +80,14 @@ fn mac(acc: u64, a: u64, b: u64, carry: u64) -> (u64, u64) {
     (low_u64(t), low_u64(t >> LIMB_BITS))
 }
 
+/// The radix of a hexadecimal digit.
+const HEX_RADIX: u32 = 16;
+/// The bits one hexadecimal digit writes.
+const HEX_DIGIT_BITS: u32 = 4;
+/// The hexadecimal digits of one limb: 64 bits of 4 each.
+const HEX_DIGITS: usize =
+    LIMB_BITS / baldssl_core::num::u32_to_usize(HEX_DIGIT_BITS);
+
 impl BigUint {
     /// Zero.
     #[must_use]
@@ -112,6 +120,26 @@ impl BigUint {
             })
             .collect();
         Self::from_limbs(limbs)
+    }
+
+    /// The number these hexadecimal digits write, most significant first,
+    /// in either case and with no prefix: `"ff"` is 255. `None` when there
+    /// is no digit or a character is not a hexadecimal digit.
+    #[must_use]
+    pub fn from_hex_opt(hex: &str) -> Option<Self> {
+        if hex.is_empty() {
+            return None;
+        }
+        let mut limbs = Vec::with_capacity(hex.len().div_ceil(HEX_DIGITS));
+        for chunk in hex.as_bytes().rchunks(HEX_DIGITS) {
+            let mut limb = 0u64;
+            for &c in chunk {
+                let digit = char::from(c).to_digit(HEX_RADIX)?;
+                limb = (limb << HEX_DIGIT_BITS) | u64::from(digit);
+            }
+            limbs.push(limb);
+        }
+        Some(Self::from_limbs(limbs))
     }
 
     /// The minimal big-endian encoding: no leading zero byte, and none at
@@ -291,6 +319,15 @@ impl BigUint {
         }
     }
 
+    /// `self mod other`: the remainder of [`BigUint::div_rem_vartime`].
+    ///
+    /// # Errors
+    ///
+    /// [`DivisionByZero`] when `other` is zero.
+    pub fn rem_vartime(&self, other: &Self) -> Result<Self, DivisionByZero> {
+        self.div_rem_vartime(other).map(|(_, r)| r)
+    }
+
     /// Division by one nonzero limb: each step divides the remainder so far,
     /// below `d`, followed by the next limb, below `2^128`.
     fn div_rem_limb(&self, d: u64) -> (Self, Self) {
@@ -452,6 +489,8 @@ impl Drop for BigUint {
         self.wipe();
     }
 }
+
+pub mod modular;
 
 #[cfg(test)]
 mod tests;

@@ -18,7 +18,7 @@ use proptest::prelude::*;
 use super::{Fp, Modulus};
 use crate::{
     algebra::field::{Field, PrimeField},
-    ct::{CtEq, CtSelect},
+    ct::{CtEq, CtSelect, CtSwap},
     instances::{
         curve448::{Curve448Base, Ed448Scalar},
         edwards25519::{Curve25519Base, Ed25519Scalar},
@@ -414,6 +414,18 @@ where
     assert_eq!(a.ct_eq(&b).to_bool_vartime(), ra == rb);
     assert_eq!(Fp::select(&a, &b, crate::ct::Choice::TRUE), b);
     assert_eq!(Fp::select(&a, &b, crate::ct::Choice::FALSE), a);
+    // The swap selection gives (`CtSwap`): it exchanges under TRUE, keeps
+    // under FALSE, and twice under one choice is the identity.
+    for (choice, expected) in [
+        (crate::ct::Choice::FALSE, (a, b)),
+        (crate::ct::Choice::TRUE, (b, a)),
+    ] {
+        let (mut x, mut y) = (a, b);
+        x.swap_ct(&mut y, choice);
+        assert_eq!((x, y), expected);
+        x.swap_ct(&mut y, choice);
+        assert_eq!((x, y), (a, b));
+    }
 }
 
 /// `from_be_digits` on one element, given as `bytes` reduced modulo `p`: its
