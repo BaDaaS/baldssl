@@ -113,6 +113,29 @@ pub trait CtSelect: Sized + crate::sealed::Sealed {
     fn select(a: &Self, b: &Self, choice: Choice) -> Self;
 }
 
+/// Swapping without branching: the step of every ladder (Montgomery's, for
+/// X25519 and X448, and the exponentiation of a residue), which keeps two
+/// values and exchanges them on each secret bit. Its laws: under
+/// [`Choice::FALSE`] it changes nothing, under [`Choice::TRUE`] it exchanges
+/// the two, and twice under one choice it is the identity (an involution).
+pub(crate) trait CtSwap: crate::sealed::Sealed {
+    /// Exchanges `self` and `other` when `choice` is set.
+    fn swap_ct(&mut self, other: &mut Self, choice: Choice);
+}
+
+/// A type that selects swaps by two selections.
+impl<T> CtSwap for T
+where
+    T: CtSelect,
+{
+    fn swap_ct(&mut self, other: &mut Self, choice: Choice) {
+        let a = T::select(self, other, choice);
+        let b = T::select(other, self, choice);
+        *self = a;
+        *other = b;
+    }
+}
+
 /// `a` if `choice` is false, `b` if it is true, without branching.
 #[must_use]
 pub fn select(a: u64, b: u64, choice: Choice) -> u64 {
