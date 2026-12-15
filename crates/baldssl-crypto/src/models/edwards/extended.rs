@@ -11,6 +11,7 @@
 //!
 //! [dbl-2008-hwcd]: https://hyperelliptic.org/EFD/g1p/auto-twisted-extended.html#doubling-dbl-2008-hwcd
 
+use crate::ct::{ChoiceVartime, CtOptionVartime};
 use core::{
     marker::PhantomData,
     ops::{Add, Neg, Sub},

@@ -8,6 +8,7 @@
 //!
 //! [RFC 6979 appendix A.2.5 to A.2.7]: https://www.rfc-editor.org/rfc/rfc6979#appendix-A.2.5
 
+use crate::{algebra::field::PrimeFieldVartime, ct::ChoiceVartime};
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
@@ -1209,7 +1210,7 @@ where
             coordinate::<C>(field(r, "Qy")),
             "{section} {i} Qy"
         );
-        let digest = super::reduce_once_vartime::<C>(&bits2int::<C>(
+        let digest = C::Scalar::reduce_once_vartime(&bits2int::<C>(
             &H::digest(&hex(field(r, "Msg"))),
         ));
         let k = SecretScalar::new(scalar_opt::<C>(field(r, "k")).unwrap());

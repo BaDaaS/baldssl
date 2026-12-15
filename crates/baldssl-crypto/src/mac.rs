@@ -17,7 +17,7 @@
 //! [RFC 2104]: https://www.rfc-editor.org/rfc/rfc2104#section-2
 
 use crate::{
-    ct::{Choice, ConstantTime, CtEq},
+    ct::{Choice, ChoiceVartime, ConstantTime, CtEq},
     drbg::DrbgHash,
     hash::{Algorithm, Digest, WithHash},
     secret::SecretBytes,

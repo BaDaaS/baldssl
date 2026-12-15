@@ -1,5 +1,6 @@
 //! `BigUint` against `u128` on small values, and its laws on large ones.
 
+use crate::ct::ChoiceVartime;
 use core::fmt::Write;
 
 use proptest::prelude::*;

@@ -1,6 +1,7 @@
 //! Montgomery arithmetic against the schoolbook reduction, its laws, and
 //! Fermat's little theorem on primes from the standards.
 
+use crate::ct::ChoiceVartime;
 use proptest::prelude::*;
 
 use super::{

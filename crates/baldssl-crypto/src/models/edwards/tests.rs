@@ -4,6 +4,10 @@
 // The carry addition truncates to bytes on purpose.
 #![allow(clippy::cast_possible_truncation)]
 
+use crate::{
+    algebra::{field::FieldVartime, fp::Exponent},
+    ct::ChoiceVartime,
+};
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
@@ -83,7 +87,10 @@ fn constants() {
     let mut exponent = [u64::MAX; 4];
     exponent[0] = 0xffff_ffff_ffff_fff6; // (p - 1) / 2 = 2^254 - 10
     exponent[3] = 0x3fff_ffff_ffff_ffff;
-    assert_eq!(d::<Edwards25519>().pow_vartime(&exponent), -Field25519::ONE);
+    assert_eq!(
+        d::<Edwards25519>().pow_vartime(&Exponent::from(exponent)),
+        -Field25519::ONE
+    );
 }
 
 #[test]
@@ -156,7 +163,7 @@ fn sqrt_minus_one() -> Field25519 {
         u64::MAX,
         0x1fff_ffff_ffff_ffff,
     ];
-    f(2).pow_vartime(&exponent)
+    f(2).pow_vartime(&Exponent::from(exponent))
 }
 
 /// The torsion: points on the curve that are not in the subgroup of order
@@ -299,7 +306,7 @@ fn square_roots() {
         let a = f(v);
         let (r, is_square) = a.sqrt().into_parts();
         let euler_square = a.is_zero().to_bool_vartime()
-            || a.pow_vartime(&half) == Field25519::ONE;
+            || a.pow_vartime(&Exponent::from(half)) == Field25519::ONE;
         assert_eq!(is_square.to_bool_vartime(), euler_square, "{v}");
         if euler_square {
             assert_eq!(r.square(), a, "sqrt({v})^2");

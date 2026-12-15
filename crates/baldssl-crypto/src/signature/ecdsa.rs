@@ -26,6 +26,11 @@
 //! only, with $r$ and $s$ in $[1, n - 1]$. A verifying key is a
 //! [`PublicKey`], a point other than the identity by construction.
 //!
+//! A hash and the $x$ coordinate of a public point become scalars by
+//! [`PrimeFieldVartime::reduce_once_vartime`], one conditional subtraction
+//! of $n$: for the curves here $2^{\mathrm{qlen}} < 2n$ and $p < 2n$, so
+//! every such integer is below $2n$.
+//!
 //! The secret scalar, the nonce, its inverse and $e + r d$ are each a
 //! [`SecretScalar`], wiped when dropped, and so is every buffer a nonce is
 //! drawn in.
@@ -41,6 +46,7 @@
               curve group, which are modular and cannot overflow"
 )]
 
+use crate::ct::{ChoiceVartime, CtOptionVartime};
 use core::marker::PhantomData;
 
 use baldssl_core::{
@@ -52,7 +58,7 @@ use crate::{
     algebra::{
         curve::ShortWeierstrass,
         encoding::{Decodable, Encodable, InvalidEncoding},
-        field::{Field, PrimeField},
+        field::{Field, PrimeField, PrimeFieldVartime},
         model::{AffineModel, CurveModel, ProjectiveModel},
         neutral::Zero,
     },
@@ -342,42 +348,13 @@ where
     out
 }
 
-/// The scalar an integer below $2n$ is congruent to: the integer itself, or
-/// the integer minus $n$. Variable time, for public values only (a hash, a
-/// coordinate of a public point): for the curves here $2^{\mathrm{qlen}} <
-/// 2n$ and $p < 2n$, so one subtraction reduces any of them.
-pub(crate) fn reduce_once_vartime<C>(bytes: &[u8]) -> C::Scalar
-where
-    C: ShortWeierstrass,
-{
-    if let Some(scalar) = C::Scalar::from_bytes_be(bytes).into_vartime_opt() {
-        return scalar;
-    }
-    let n = C::Scalar::modulus_be();
-    let mut diff = vec![0u8; bytes.len()];
-    let mut borrow = 0u16;
-    let mut n_padded = vec![0u8; bytes.len().saturating_sub(n.len())];
-    n_padded.extend_from_slice(&n);
-    for ((out, &minuend), &subtrahend) in
-        diff.iter_mut().zip(bytes).zip(&n_padded).rev()
-    {
-        let sub = u16::from(subtrahend).saturating_add(borrow);
-        let (value, under) = u16::from(minuend).overflowing_sub(sub);
-        *out = value.to_le_bytes()[0];
-        borrow = u16::from(under);
-    }
-    // Every caller's integer is below 2n (see above), so the difference is
-    // below n and the zero placeholder is never taken.
-    C::Scalar::from_bytes_be(&diff).unwrap_or_ct(&C::Scalar::ZERO)
-}
-
 /// $e$: the leftmost bits of the message's hash, reduced modulo $n$.
 fn message_scalar<C, H>(message: &[u8]) -> C::Scalar
 where
     C: ShortWeierstrass,
     H: DrbgHash,
 {
-    reduce_once_vartime::<C>(&bits2int::<C>(&H::digest(message)))
+    C::Scalar::reduce_once_vartime(&bits2int::<C>(&H::digest(message)))
 }
 
 /// $x(P) \bmod n$ for a point other than the identity.
@@ -387,7 +364,7 @@ where
 {
     point
         .coordinates_opt()
-        .map(|(x, _)| reduce_once_vartime::<C>(&x.to_bytes_be()))
+        .map(|(x, _)| C::Scalar::reduce_once_vartime(&x.to_bytes_be()))
 }
 
 /// The nonces of RFC 6979 section 3.2 for one key and one message: the
@@ -421,7 +398,8 @@ where
         hash: &[u8],
     ) -> Result<Self, DrbgError> {
         let x = SecretBytes::new(secret.expose().to_bytes_be());
-        let h = reduce_once_vartime::<C>(&bits2int::<C>(hash)).to_bytes_be();
+        let h =
+            C::Scalar::reduce_once_vartime(&bits2int::<C>(hash)).to_bytes_be();
         let drbg = HmacDrbg::new(
             Entropy(x.expose()),
             Nonce(&h),
@@ -511,7 +489,7 @@ where
         message: &[u8],
     ) -> Result<Signature<C>, SigningError> {
         let hash = H::digest(message);
-        let e = reduce_once_vartime::<C>(&bits2int::<C>(&hash));
+        let e = C::Scalar::reduce_once_vartime(&bits2int::<C>(&hash));
         let mut nonces =
             Rfc6979::<C, H>::new(key.secret(), &hash).map_err(SigningError)?;
         loop {

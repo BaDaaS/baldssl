@@ -4,6 +4,7 @@
 //!
 //! [rfc8032-5.1.2]: https://www.rfc-editor.org/rfc/rfc8032#section-5.1.2
 
+use crate::ct::ChoiceVartime;
 use core::{marker::PhantomData, ops::Neg};
 
 use baldssl_core::num::u32_to_usize;

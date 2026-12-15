@@ -8,6 +8,7 @@
 //!
 //! [sec1]: https://www.secg.org/sec1-v2.pdf
 
+use crate::ct::ChoiceVartime;
 use core::{marker::PhantomData, ops::Neg};
 
 use super::{IDENTITY, UNCOMPRESSED, projective::Projective};

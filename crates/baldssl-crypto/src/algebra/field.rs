@@ -27,6 +27,7 @@
 // overflow.
 #![allow(clippy::arithmetic_side_effects)]
 
+use crate::ct::ChoiceVartime;
 use core::{
     fmt,
     ops::{Add, Mul, Neg, Sub},
@@ -36,7 +37,10 @@ use baldssl_core::num::u32_to_usize;
 
 use crate::{
     algebra::neutral::{One, Zero},
-    ct::{Choice, ConstantTime, CtEq, CtOption, CtSelect},
+    ct::{
+        Choice, ConstantTime, CtEq, CtOption, CtOptionVartime, CtSelect,
+        Vartime,
+    },
     secret::{SecretBytes, SecretScalar},
 };
 
@@ -223,6 +227,49 @@ pub trait PrimeField: Field {
                 return Ok(x);
             }
         }
+    }
+}
+
+/// The variable-time operations of a field: correct for every input, but
+/// the running time depends on an operand, so that operand must be public.
+pub trait FieldVartime: Field + Vartime {
+    /// An exponent, as the field writes it.
+    type Exponent;
+
+    /// $a^e$ for a public exponent $e$: constant time in $a$, variable time
+    /// in $e$. Laws: $a^0 = 1$ and $a^{e+1} = a^e a$.
+    #[must_use]
+    fn pow_vartime(&self, exponent: &Self::Exponent) -> Self;
+}
+
+/// The variable-time operations of a prime field.
+pub trait PrimeFieldVartime: PrimeField + FieldVartime {
+    /// The element congruent to an integer below $2p$, given big-endian:
+    /// the integer itself when it is below $p$, the integer minus $p$
+    /// otherwise. Variable time, for public integers only (a hash, a
+    /// coordinate of a public point). For an integer of $2p$ or more the
+    /// result is not the reduction; callers state why theirs is below $2p$.
+    #[must_use]
+    fn reduce_once_vartime(bytes: &[u8]) -> Self {
+        if let Some(element) = Self::from_bytes_be(bytes).into_vartime_opt() {
+            return element;
+        }
+        let p = Self::modulus_be();
+        let mut diff = vec![0u8; bytes.len()];
+        let mut borrow = 0u16;
+        let mut p_padded = vec![0u8; bytes.len().saturating_sub(p.len())];
+        p_padded.extend_from_slice(&p);
+        for ((out, &minuend), &subtrahend) in
+            diff.iter_mut().zip(bytes).zip(&p_padded).rev()
+        {
+            let sub = u16::from(subtrahend).saturating_add(borrow);
+            let (value, under) = u16::from(minuend).overflowing_sub(sub);
+            *out = value.to_le_bytes()[0];
+            borrow = u16::from(under);
+        }
+        // Below 2p the difference is below p, so the zero placeholder is
+        // never taken.
+        Self::from_bytes_be(&diff).unwrap_or_ct(&Self::ZERO)
     }
 }
 

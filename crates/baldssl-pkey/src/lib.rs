@@ -166,6 +166,7 @@ use baldssl_core::{
 };
 use baldssl_crypto::{
     algebra::{curve::ShortWeierstrass, field::PrimeField},
+    ct::CtOptionVartime,
     instances::{P256, P384, P521},
     keys::{EcKeyPair, EdDsaKeyPair},
     models::weierstrass::{

@@ -171,11 +171,12 @@ practices" says what the project does; this file says how to work in it.
 - A structure's operations are split by timing into two traits named for it:
   constant time in `<Structure>Ct` (or in the `core::ops` operators, as `Group`
   has them), variable time in `<Structure>Vartime` (`GroupVartime`,
-  `ResidueVartime`, `BigUintVartime`, `ModulusVartime`). A `_vartime` method is
-  never inherent: through the trait, variable time is an import a reviewer sees,
-  and a bound says which timing a function needs. Every constant-time structure
-  trait has the marker `ct::ConstantTime` as a supertrait (`Group`, `Field`,
-  `ResidueCt`, and the primitives `CtEq` and `CtSelect`), and every
+  `FieldVartime`, `ResidueVartime`, `BigUintVartime`, `ModulusVartime`, and
+  declassification, `ChoiceVartime` and `CtOptionVartime`). A `_vartime` method
+  is never inherent: through the trait, variable time is an import a reviewer
+  sees, and a bound says which timing a function needs. Every constant-time
+  structure trait has the marker `ct::ConstantTime` as a supertrait (`Group`,
+  `Field`, `ResidueCt`, and the primitives `CtEq` and `CtSelect`), and every
   variable-time one has `ct::Vartime`, so that `T: ConstantTime` is the bound
   for code that handles secrets and the implementors of `Vartime` are the whole
   variable-time surface. A type may be both (a residue).
