@@ -54,6 +54,7 @@ use crate::{
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::{Field, PrimeField},
         model::{AffineModel, CurveModel, ProjectiveModel},
+        neutral::Zero,
     },
     drbg::{
         AdditionalInput, Drbg, DrbgError, DrbgHash, Entropy, HmacDrbg, Nonce,

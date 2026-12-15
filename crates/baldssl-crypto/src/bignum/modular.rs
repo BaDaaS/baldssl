@@ -49,7 +49,7 @@ use baldssl_core::num::{low_u64, u64_to_u128};
 
 use super::{BigUint, BigUintVartime, LIMB_BITS};
 use crate::{
-    ct::{Choice, CtEq, CtSwap, is_zero, select},
+    ct::{Choice, ConstantTime, CtEq, CtSwap, Vartime, is_zero, select},
     secret::{Wipe, wipe},
 };
 
@@ -295,7 +295,9 @@ impl<'m> Residue<'m> {
 /// [`ResidueCt::pow_ct`] is the monoid action of the exponents,
 /// $x^{a + b} = x^a x^b$; the tests check them through the isomorphism with
 /// $\mathbb{Z}/n$.
-pub trait ResidueCt: crate::sealed::Sealed + CtEq + Sized {
+pub trait ResidueCt:
+    crate::sealed::Sealed + ConstantTime + CtEq + Sized
+{
     /// The residue of 1 modulo the same modulus, $R \bmod n$.
     #[must_use]
     fn one(&self) -> Self;
@@ -338,7 +340,7 @@ pub trait ResidueCt: crate::sealed::Sealed + CtEq + Sized {
 
 /// The operations of a [`Modulus`] that branch on their operands, for
 /// public values only: the modulus itself is public (see [`Modulus`]).
-pub trait ModulusVartime: crate::sealed::Sealed {
+pub trait ModulusVartime: crate::sealed::Sealed + Vartime {
     /// $a R \bmod n$: `a` reduced modulo `n` by division, variable time in
     /// `a` and in `n`, then into Montgomery form by
     /// $\mathrm{REDC}(a \cdot R^2)$.
@@ -347,6 +349,8 @@ pub trait ModulusVartime: crate::sealed::Sealed {
 }
 
 impl crate::sealed::Sealed for Modulus {}
+
+impl Vartime for Modulus {}
 
 impl ModulusVartime for Modulus {
     fn residue_vartime(&self, a: &BigUint) -> Residue<'_> {
@@ -362,7 +366,7 @@ impl ModulusVartime for Modulus {
 
 /// The operations of [`ResidueCt`] that branch on their operands, for
 /// public values only (RSA's public exponent).
-pub trait ResidueVartime: crate::sealed::Sealed + Sized {
+pub trait ResidueVartime: crate::sealed::Sealed + Vartime + Sized {
     /// $x^e$ for a public exponent, by left-to-right square-and-multiply:
     /// it branches on the bits of `e`.
     #[must_use]
@@ -375,6 +379,10 @@ pub trait ResidueVartime: crate::sealed::Sealed + Sized {
 }
 
 impl crate::sealed::Sealed for Residue<'_> {}
+
+impl ConstantTime for Residue<'_> {}
+
+impl Vartime for Residue<'_> {}
 
 impl ResidueCt for Residue<'_> {
     fn one(&self) -> Self {

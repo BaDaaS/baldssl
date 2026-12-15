@@ -17,7 +17,10 @@ use proptest::prelude::*;
 
 use super::{Fp, Modulus};
 use crate::{
-    algebra::field::{Field, PrimeField},
+    algebra::{
+        field::{Field, PrimeField},
+        neutral::{One, Zero},
+    },
     ct::{CtEq, CtSelect, CtSwap},
     instances::{
         curve448::{Curve448Base, Ed448Scalar},
@@ -283,6 +286,8 @@ where
     let p_minus_1 = p.sub(&Nat::from_u64(1));
     assert_eq!(value(&F::<M, N>::ZERO), Nat(vec![]));
     assert_eq!(value(&F::<M, N>::ONE), Nat::from_u64(1));
+    assert_eq!(F::<M, N>::zero(), F::<M, N>::ZERO, "zero() is ZERO");
+    assert_eq!(F::<M, N>::one(), F::<M, N>::ONE, "one() is ONE");
     assert_eq!(F::<M, N>::from_u64(7), element(&Nat::from_u64(7)));
     let top = element::<M, N>(&p_minus_1);
     assert_eq!(top + F::<M, N>::ONE, F::<M, N>::ZERO);

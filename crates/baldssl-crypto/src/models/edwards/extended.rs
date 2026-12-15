@@ -24,8 +24,9 @@ use crate::{
         field::{Field, PrimeField},
         group::Group,
         model::{AffineModel, CurveModel, ProjectiveModel},
+        neutral::Zero,
     },
-    ct::{Choice, CtEq, CtSelect},
+    ct::{Choice, ConstantTime, CtEq, CtSelect},
 };
 
 /// A point of the curve `C` in extended coordinates.
@@ -187,6 +188,8 @@ where
         self + -rhs
     }
 }
+
+impl<C> ConstantTime for Extended<C> where C: TwistedEdwards {}
 
 /// The complete formulas: a constant-time group.
 impl<C> Group for Extended<C>

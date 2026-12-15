@@ -36,8 +36,9 @@ use crate::{
         field::{Field, PrimeField},
         group::Group,
         model::{CurveModel, ProjectiveModel},
+        neutral::Zero,
     },
-    ct::{Choice, CtEq, CtSelect},
+    ct::{Choice, ConstantTime, CtEq, CtSelect},
 };
 
 /// A point $(X : Y : Z)$ of the curve `C`; see the module documentation.
@@ -196,6 +197,8 @@ where
         self + -rhs
     }
 }
+
+impl<C> ConstantTime for Projective<C> where C: ShortWeierstrass {}
 
 /// The complete formulas of Renes, Costello and Batina: a constant-time
 /// group.

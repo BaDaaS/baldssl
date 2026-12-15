@@ -8,6 +8,7 @@ use super::{
     ResidueVartime,
 };
 use crate::{
+    algebra::neutral::Zero,
     bignum::{BigUint, BigUintVartime},
     ct::{Choice, CtEq, CtSwap},
     numeral::{BigEndianBytes, FromHex},

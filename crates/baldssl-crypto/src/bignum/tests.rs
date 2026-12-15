@@ -13,7 +13,10 @@ use super::{
     BigUint, BigUintVartime, DivisionByZero, NegativeInteger, WordOverflow,
 };
 use crate::{
-    algebra::encoding::{Decodable, Encodable, InvalidEncoding},
+    algebra::{
+        encoding::{Decodable, Encodable, InvalidEncoding},
+        neutral::{One, Zero},
+    },
     numeral::{
         BigEndianBytes, FromDecimal, FromHex, InvalidNumeral, ToDecimal, ToHex,
     },
@@ -33,7 +36,7 @@ fn natural(limbs: usize) -> impl Strategy<Value = BigUint> {
 /// limb (`2^(64 k) - 1` plus one is `2^(64 k)`).
 #[test]
 fn edges() {
-    assert!(BigUint::zero().is_zero());
+    assert!(BigUint::zero().is_zero().to_bool_vartime());
     assert_eq!(BigUint::zero().bits(), 0);
     assert_eq!(BigUint::zero().encode(), Vec::<u8>::new());
     assert_eq!(BigUint::from(1u64).bits(), 1);
@@ -186,7 +189,7 @@ proptest! {
     /// `r < b`, which determine `q` and `r`.
     #[test]
     fn division_law(a in natural(8), b in natural(5)) {
-        prop_assume!(!b.is_zero());
+        prop_assume!(!b.is_zero().to_bool_vartime());
         let (q, r) = a.div_rem_vartime(&b).unwrap();
         prop_assert!(r < b);
         prop_assert_eq!(q.mul_vartime(&b).add_vartime(&r), a);
@@ -233,7 +236,7 @@ fn division_on_awkward_limbs() {
                     .map(|k| (b / LIMBS.len().pow(k)) % LIMBS.len())
                     .collect();
                 let divisor = number(&b_digits);
-                if divisor.is_zero() {
+                if divisor.is_zero().to_bool_vartime() {
                     continue;
                 }
                 let (q, r) = dividend.div_rem_vartime(&divisor).unwrap();
@@ -487,5 +490,20 @@ proptest! {
     #[test]
     fn base_change(a in natural(6)) {
         prop_assert_eq!(a.to_hex(), canonical(&hex_of_bytes(&a.encode())));
+    }
+}
+
+proptest! {
+    /// The neutral elements: `x + 0 = x`, `x 1 = x`, `0 x = 0`, and
+    /// `is_zero` holds exactly at zero.
+    #[test]
+    fn neutral_elements(x in natural(6)) {
+        prop_assert_eq!(x.add_vartime(&BigUint::zero()), x.clone());
+        prop_assert_eq!(x.mul_vartime(&BigUint::one()), x.clone());
+        prop_assert_eq!(BigUint::zero().mul_vartime(&x), BigUint::zero());
+        prop_assert_eq!(
+            x.is_zero().to_bool_vartime(),
+            x == BigUint::zero()
+        );
     }
 }

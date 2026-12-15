@@ -23,6 +23,7 @@ use crate::{
         group::{Group, GroupVartime},
         laws,
         model::{AffineModel, CurveModel},
+        neutral::Zero,
     },
     instances::{P256, P384, P521, Secp256k1},
 };

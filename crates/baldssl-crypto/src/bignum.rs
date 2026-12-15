@@ -15,6 +15,7 @@
 //!   [`FromDecimal`]) numerals, and the machine words (`From<u8>` to
 //!   `From<u128>`, `TryFrom<&BigUint>` back), and the DER `INTEGER`s
 //!   (`From`, `TryFrom`);
+//! - its neutral elements ([`Zero`], [`One`]);
 //! - its arithmetic ([`BigUintVartime`]): the commutative semiring
 //!   $(\mathbb{N}, +, \times, 0, 1)$ with truncated subtraction refused
 //!   rather than clamped ([`BigUintVartime::sub_vartime_opt`]), shifts, and
@@ -51,6 +52,8 @@ use baldssl_core::{
 };
 
 use crate::{
+    algebra::neutral::{One, Zero},
+    ct::{Choice, Vartime},
     numeral::{
         BigEndianBytes, FromDecimal, FromHex, InvalidNumeral, ToDecimal, ToHex,
     },
@@ -111,12 +114,6 @@ const HEX_DIGITS: usize =
     LIMB_BITS / baldssl_core::num::u32_to_usize(HEX_DIGIT_BITS);
 
 impl BigUint {
-    /// Zero.
-    #[must_use]
-    pub const fn zero() -> Self {
-        BigUint { limbs: Vec::new() }
-    }
-
     /// The number of these little-endian limbs, made canonical.
     fn from_limbs(mut limbs: Vec<u64>) -> Self {
         while limbs.last() == Some(&0) {
@@ -136,12 +133,6 @@ impl BigUint {
         }
         out.push(carry);
         Self::from_limbs(out)
-    }
-
-    /// Whether it is zero.
-    #[must_use]
-    pub fn is_zero(&self) -> bool {
-        self.limbs.is_empty()
     }
 
     /// The number of bits of its binary representation: 0 for zero,
@@ -241,6 +232,26 @@ impl BigUint {
 }
 
 impl crate::sealed::Sealed for BigUint {}
+
+/// Zero is the empty limb vector. The predicate reads only the number of
+/// limbs, which a `BigUint` does not hide.
+impl Zero for BigUint {
+    fn zero() -> Self {
+        BigUint { limbs: Vec::new() }
+    }
+
+    fn is_zero(&self) -> Choice {
+        Choice::from_bit(u64::from(self.limbs.is_empty()))
+    }
+}
+
+impl One for BigUint {
+    fn one() -> Self {
+        Self::from_limbs(vec![1])
+    }
+}
+
+impl Vartime for BigUint {}
 
 /// The minimal big-endian bytes, the canonical base-256 numeral: no leading
 /// zero byte, and none at all for zero, as DER INTEGERs and RSA keys write
@@ -353,7 +364,7 @@ impl ToDecimal for BigUint {
     fn to_decimal(&self) -> String {
         let mut chunks = Vec::new();
         let mut rest = self.clone();
-        while !rest.is_zero() {
+        while !rest.is_zero().to_bool_vartime() {
             let (q, r) = rest.div_rem_limb(DECIMAL_CHUNK);
             // A zero remainder is the empty limb vector: its value is 0.
             chunks.push(r.limbs.first().copied().unwrap_or(0));
@@ -382,7 +393,7 @@ impl ToDecimal for BigUint {
 /// limbs, and in division and comparison on their values, so these are for
 /// public numbers. Secret values go through [`modular`]'s constant-time
 /// residues.
-pub trait BigUintVartime: crate::sealed::Sealed + Sized {
+pub trait BigUintVartime: crate::sealed::Sealed + Vartime + Sized {
     /// Whether bit `i` (from the least significant, 0) is set.
     #[must_use]
     fn bit_vartime(&self, i: usize) -> bool;
@@ -472,7 +483,7 @@ impl BigUintVartime for BigUint {
     }
 
     fn mul_vartime(&self, other: &Self) -> Self {
-        if self.is_zero() || other.is_zero() {
+        if (self.is_zero() | other.is_zero()).to_bool_vartime() {
             return Self::zero();
         }
         let mut out = vec![0u64; self.limbs.len() + other.limbs.len()];
@@ -490,7 +501,7 @@ impl BigUintVartime for BigUint {
     }
 
     fn shl_vartime(&self, bits: usize) -> Self {
-        if self.is_zero() {
+        if self.is_zero().to_bool_vartime() {
             return Self::zero();
         }
         let (limbs, shift) = (bits / LIMB_BITS, bits % LIMB_BITS);

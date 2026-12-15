@@ -15,6 +15,7 @@ use crate::{
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::{Field, PrimeField, Sqrt},
         model::{AffineModel, Base, CurveModel},
+        neutral::Zero,
     },
     ct::{Choice, CtEq, CtOption, CtSelect},
 };
