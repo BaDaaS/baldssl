@@ -37,6 +37,7 @@
     clippy::many_single_char_names
 )]
 
+use crate::ct::ChoiceVartime;
 use core::{
     fmt,
     marker::PhantomData,
@@ -48,10 +49,12 @@ use baldssl_core::num::{
 };
 
 use super::{
-    field::{Field, PrimeField},
+    field::{Field, FieldVartime, PrimeField, PrimeFieldVartime},
     neutral::{One, Zero},
 };
-use crate::ct::{self, Choice, ConstantTime, CtEq, CtOption, CtSelect};
+use crate::ct::{
+    self, Choice, ConstantTime, CtEq, CtOption, CtSelect, Vartime,
+};
 
 /// A prime modulus with `N` limbs.
 pub trait Modulus<const N: usize>: crate::sealed::Sealed + 'static {
@@ -328,7 +331,8 @@ where
     /// The caller guarantees $p \equiv 3 \pmod 4$; the instance tests check
     /// it.
     pub(crate) fn sqrt_3_mod_4(&self) -> CtOption<Self> {
-        let r = self.pow_vartime(&add_one(&shr(&Self::modulus(), 2)));
+        let r = self
+            .pow_vartime(&Exponent::from(add_one(&shr(&Self::modulus(), 2))));
         CtOption::new(r, r.square().ct_eq(self))
     }
 
@@ -348,28 +352,13 @@ where
         let p = Self::modulus();
         // (p - 5) / 8 + 1 = (p >> 3) + 1, and (p - 1) / 4 = p >> 2, as p = 5
         // modulo 8.
-        let root_exp = add_one(&shr(&p, 3));
-        let sqrt_minus_one = Self::from_u64(2).pow_vartime(&shr(&p, 2));
+        let root_exp = Exponent::from(add_one(&shr(&p, 3)));
+        let sqrt_minus_one =
+            Self::from_u64(2).pow_vartime(&Exponent::from(shr(&p, 2)));
         let r = self.pow_vartime(&root_exp);
         let direct = r.square().ct_eq(self);
         let r = Self::select(&(r * sqrt_minus_one), &r, direct);
         CtOption::new(r, r.square().ct_eq(self))
-    }
-
-    /// $a^e$ for a public exponent, little-endian limbs. Constant time in
-    /// $a$; the running time depends on $e$ only.
-    #[must_use]
-    pub fn pow_vartime(&self, exponent: &[u64; N]) -> Self {
-        let mut acc = Self::ONE;
-        for &limb in exponent.iter().rev() {
-            for bit in (0..64).rev() {
-                acc = acc.square();
-                if (limb >> bit) & 1 == 1 {
-                    acc = acc * *self;
-                }
-            }
-        }
-        acc
     }
 }
 
@@ -476,7 +465,7 @@ where
 
     /// $a^{-1} = a^{p-2}$ (Fermat's little theorem), and $0$ for $a = 0$.
     fn invert(&self) -> Self {
-        self.pow_vartime(&Consts::<M, N>::P_MINUS_2)
+        self.pow_vartime(&Exponent::from(Consts::<M, N>::P_MINUS_2))
     }
 }
 
@@ -507,6 +496,48 @@ where
 }
 
 impl<M, const N: usize> ConstantTime for Fp<M, N> where M: Modulus<N> {}
+
+impl<M, const N: usize> Vartime for Fp<M, N> where M: Modulus<N> {}
+
+/// An exponent of a field of `N` limbs: a natural number below
+/// $2^{64 N}$, stored as `N` **little-endian** 64-bit limbs.
+///
+/// Exponentiation is the action of the monoid $(\mathbb{N}, +, 0)$ on the
+/// multiplicative monoid of a field, $a^{e + f} = a^e a^f$ and $a^0 = 1$;
+/// this is the part of $\mathbb{N}$ the exponentiation of [`Fp`] takes. An
+/// exponent is public: [`FieldVartime::pow_vartime`] branches on its bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exponent<const N: usize>([u64; N]);
+
+/// The exponent these little-endian limbs write.
+impl<const N: usize> From<[u64; N]> for Exponent<N> {
+    fn from(limbs: [u64; N]) -> Self {
+        Exponent(limbs)
+    }
+}
+
+/// Exponents are [`Exponent`]s of as many limbs as the modulus has.
+impl<M, const N: usize> FieldVartime for Fp<M, N>
+where
+    M: Modulus<N>,
+{
+    type Exponent = Exponent<N>;
+
+    fn pow_vartime(&self, exponent: &Exponent<N>) -> Self {
+        let mut acc = Self::ONE;
+        for &limb in exponent.0.iter().rev() {
+            for bit in (0..64).rev() {
+                acc = acc.square();
+                if (limb >> bit) & 1 == 1 {
+                    acc = acc * *self;
+                }
+            }
+        }
+        acc
+    }
+}
+
+impl<M, const N: usize> PrimeFieldVartime for Fp<M, N> where M: Modulus<N> {}
 
 impl<M, const N: usize> crate::sealed::Sealed for Fp<M, N> where M: Modulus<N> {}
 

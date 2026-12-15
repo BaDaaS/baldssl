@@ -12,10 +12,14 @@
     clippy::eq_op
 )]
 
+use crate::{
+    algebra::field::FieldVartime,
+    ct::{ChoiceVartime, CtOptionVartime},
+};
 use baldssl_core::num::{low_u64, u32_to_usize};
 use proptest::prelude::*;
 
-use super::{Fp, Modulus};
+use super::{Exponent, Fp, Modulus};
 use crate::{
     algebra::{
         field::{Field, PrimeField},
@@ -355,6 +359,25 @@ where
         Nat::from_bytes_be(b_bytes).rem(&p),
     );
     let (a, b) = (element::<M, N>(&ra), element::<M, N>(&rb));
+
+    // The exponentiation's laws, a^0 = 1 and a^(e + 1) = a^e a, for an
+    // exponent taken from b's low limb (below 2^64 - 1, so e + 1 fits).
+    let mut e = [0u64; N];
+    e[0] = b.canonical()[0] >> 1;
+    let mut e_plus_1 = e;
+    e_plus_1[0] += 1;
+    assert_eq!(
+        a.pow_vartime(&Exponent::from([0u64; N])),
+        Fp::ONE,
+        "{} a^0",
+        M::NAME
+    );
+    assert_eq!(
+        a.pow_vartime(&Exponent::from(e_plus_1)),
+        a.pow_vartime(&Exponent::from(e)) * a,
+        "{} a^(e+1)",
+        M::NAME
+    );
 
     assert_eq!(value(&(a + b)), ra.add(&rb).rem(&p), "{} add", M::NAME);
     assert_eq!(

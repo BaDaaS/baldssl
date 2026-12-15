@@ -10,7 +10,7 @@
 ///
 /// [`Debug`](core::fmt::Debug) shows nothing of the value, and there is no
 /// `==` outside the tests: a choice is declassified only by
-/// [`Choice::to_bool_vartime`], where the caller says it is public.
+/// [`ChoiceVartime::to_bool_vartime`], where the caller says it is public.
 #[must_use]
 #[derive(Clone, Copy)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
@@ -38,10 +38,31 @@ impl Choice {
     pub fn mask(self) -> u64 {
         self.0
     }
+}
 
-    /// Declassifies the value. Only for results that are public.
+impl crate::sealed::Sealed for Choice {}
+
+/// Its operations hide the value.
+impl ConstantTime for Choice {}
+
+/// Its declassification reveals it.
+impl Vartime for Choice {}
+
+/// Declassification of a [`Choice`]: the secret boolean as a public one.
+///
+/// It is the component at `()` of [`CtOptionVartime`]'s map, as a choice is
+/// a [`CtOption`] of nothing (`CtOption<()>` and [`Choice`] carry the same
+/// information) and a `bool` an [`Option`] of nothing: the law
+/// `c.to_bool_vartime() == CtOption::new((), c).into_vartime_opt().is_some()`
+/// is tested.
+pub trait ChoiceVartime: crate::sealed::Sealed + Vartime + Copy {
+    /// The value, declassified. Only for results that are public.
     #[must_use]
-    pub fn to_bool_vartime(self) -> bool {
+    fn to_bool_vartime(self) -> bool;
+}
+
+impl ChoiceVartime for Choice {
+    fn to_bool_vartime(self) -> bool {
         self.0 != 0
     }
 }
@@ -123,6 +144,8 @@ pub trait ConstantTime: crate::sealed::Sealed {}
 /// A type with operations whose running time depends on the values they
 /// take, so for public values only. Every variable-time trait
 /// ([`crate::algebra::group::GroupVartime`],
+/// [`crate::algebra::field::FieldVartime`], [`ChoiceVartime`],
+/// [`CtOptionVartime`],
 /// [`crate::bignum::BigUintVartime`],
 /// [`crate::bignum::modular::ModulusVartime`],
 /// [`crate::bignum::modular::ResidueVartime`]) has it as a supertrait, so
@@ -213,12 +236,37 @@ impl<T> CtOption<T> {
     pub(crate) fn into_parts(self) -> (T, Choice) {
         (self.value, self.is_some)
     }
+}
+
+impl<T> crate::sealed::Sealed for CtOption<T> {}
+
+/// Its operations hide whether the value is present.
+impl<T> ConstantTime for CtOption<T> {}
+
+/// Its declassification reveals it.
+impl<T> Vartime for CtOption<T> {}
+
+/// Declassification of a [`CtOption`]: the value as an [`Option`].
+///
+/// For each type `T` it maps `CtOption<T>` to `Option<T>`, and it commutes
+/// with mapping the value (declassifying then applying `f` is applying `f`
+/// then declassifying): a natural transformation from the secret option to
+/// the public one. [`ChoiceVartime`] is its component at `()`.
+pub trait CtOptionVartime: crate::sealed::Sealed + Vartime {
+    /// The type of the value.
+    type Value;
 
     /// The value as an [`Option`]: declassifies whether it is present. Only
     /// for results whose presence is public (a decoding of public bytes, a
     /// rejection that leaks only how many candidates were drawn).
     #[must_use]
-    pub fn into_vartime_opt(self) -> Option<T> {
+    fn into_vartime_opt(self) -> Option<Self::Value>;
+}
+
+impl<T> CtOptionVartime for CtOption<T> {
+    type Value = T;
+
+    fn into_vartime_opt(self) -> Option<T> {
         self.is_some.to_bool_vartime().then_some(self.value)
     }
 }
@@ -266,6 +314,30 @@ mod tests {
         #[test]
         fn is_zero_matches(x in any::<u64>()) {
             prop_assert_eq!(is_zero(x).to_bool_vartime(), x == 0);
+        }
+
+        /// Declassifying a choice is declassifying the option of nothing it
+        /// stands for, and both give back the bit.
+        #[test]
+        fn choice_is_the_option_of_nothing(bit in any::<bool>()) {
+            let c = Choice::from_bit(u64::from(bit));
+            prop_assert_eq!(c.to_bool_vartime(), bit);
+            prop_assert_eq!(
+                CtOption::new((), c).into_vartime_opt().is_some(),
+                c.to_bool_vartime()
+            );
+        }
+
+        /// Naturality: declassifying, then mapping the value, is mapping the
+        /// value, then declassifying.
+        #[test]
+        fn declassification_is_natural(x in any::<u64>(), bit in any::<bool>()) {
+            let f = |v: u64| v.wrapping_mul(3) ^ 5;
+            let c = Choice::from_bit(u64::from(bit));
+            prop_assert_eq!(
+                CtOption::new(x, c).into_vartime_opt().map(f),
+                CtOption::new(f(x), c).into_vartime_opt()
+            );
         }
     }
 }

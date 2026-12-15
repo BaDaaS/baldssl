@@ -10,6 +10,7 @@
 //! [RFC 2202 sections 2 and 3]: https://www.rfc-editor.org/rfc/rfc2202#section-2
 //! [RFC 2286 section 2]: https://www.rfc-editor.org/rfc/rfc2286#section-2
 
+use crate::ct::ChoiceVartime;
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 

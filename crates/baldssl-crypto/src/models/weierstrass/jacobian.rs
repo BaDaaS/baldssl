@@ -25,6 +25,7 @@
 //! [dbl-2009-l]: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-0.html#doubling-dbl-2009-l
 //! [add-2007-bl]: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#addition-add-2007-bl
 
+use crate::ct::{ChoiceVartime, CtOptionVartime};
 use core::{marker::PhantomData, ops::Neg};
 
 use super::{

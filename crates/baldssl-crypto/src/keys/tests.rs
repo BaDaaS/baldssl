@@ -2,6 +2,7 @@
 //! sampling of the secret (by its rejections, and P-521's top byte), and
 //! that no secret is printed.
 
+use crate::ct::ChoiceVartime;
 use std::{cell::Cell, collections::VecDeque};
 
 use proptest::prelude::*;

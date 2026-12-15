@@ -43,6 +43,7 @@
     reason = "every index is below a length the same function allocated"
 )]
 
+use crate::ct::ChoiceVartime;
 use core::cmp::Ordering;
 
 use baldssl_core::{

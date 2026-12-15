@@ -20,6 +20,7 @@
 //! ([`crate::algebra::curve::Curve::scalar_mul`]) constant time: the same
 //! operations run whatever the inputs.
 
+use crate::ct::{ChoiceVartime, CtOptionVartime};
 use core::{
     marker::PhantomData,
     ops::{Add, Neg, Sub},

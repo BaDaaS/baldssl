@@ -16,11 +16,11 @@
 
 use crate::{
     algebra::{
-        field::{PrimeField, Sqrt},
+        field::{PrimeField, PrimeFieldVartime, Sqrt},
         group::{Group, ladder},
         model::{CurveModel, ProjectiveModel},
     },
-    ct::Choice,
+    ct::{Choice, CtOptionVartime},
     models::{
         edwards::coefficient::EdwardsA, weierstrass::coefficient::CoefficientA,
     },
@@ -31,7 +31,7 @@ pub trait Curve: crate::sealed::Sealed + 'static {
     /// The base field $\mathbb{F}_p$ of the coordinates.
     type Base: PrimeField;
     /// The scalar field $\mathbb{F}_\ell$, $\ell$ the order of the base point.
-    type Scalar: PrimeField;
+    type Scalar: PrimeFieldVartime;
     /// The name OpenSSL uses.
     const NAME: &'static str;
     /// The cofactor $h = |E(\mathbb{F}_p)| / \ell$.

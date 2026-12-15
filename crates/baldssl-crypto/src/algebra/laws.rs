@@ -2,6 +2,7 @@
 //! and instance call: each trait is a theory, each implementation a structure
 //! that must satisfy it, and a failing check is a countermodel.
 
+use crate::ct::ChoiceVartime;
 use core::fmt::Debug;
 
 use crate::algebra::{

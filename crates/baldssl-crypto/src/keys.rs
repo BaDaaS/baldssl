@@ -36,6 +36,7 @@ use crate::{
         model::{CurveModel, ProjectiveModel},
         neutral::Zero,
     },
+    ct::ChoiceVartime,
     models::edwards::{affine::Affine as EdwardsAffine, extended::Extended},
     secret::{SecretScalar, Wipe},
     signature::{

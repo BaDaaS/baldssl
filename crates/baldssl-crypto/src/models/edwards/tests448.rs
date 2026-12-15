@@ -1,6 +1,10 @@
 //! The Edwards models on edwards448 ($a = 1$), against the curve's
 //! definitions and the affine addition law.
 
+use crate::{
+    algebra::{field::FieldVartime, fp::Exponent},
+    ct::ChoiceVartime,
+};
 use proptest::prelude::*;
 
 use super::{affine::Affine as AffineOf, d, extended::Extended as ExtendedOf};
@@ -66,7 +70,10 @@ fn constants() {
         let start = half.len() - 8 * (i + 1);
         u64::from_be_bytes(half[start..start + 8].try_into().unwrap())
     });
-    assert_eq!(d::<Edwards448>().pow_vartime(&exponent), -Field448::ONE);
+    assert_eq!(
+        d::<Edwards448>().pow_vartime(&Exponent::from(exponent)),
+        -Field448::ONE
+    );
     let b = Affine::generator();
     assert!(b.is_on_curve().to_bool_vartime());
     assert!(b.is_in_prime_subgroup().to_bool_vartime());

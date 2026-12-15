@@ -52,6 +52,7 @@
               field and the curve group, which are modular"
 )]
 
+use crate::ct::CtOptionVartime;
 use core::marker::PhantomData;
 
 use super::{DigitalSignature, SignatureScheme, Signer, Verifier};

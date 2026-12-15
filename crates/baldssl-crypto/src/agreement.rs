@@ -35,6 +35,7 @@
     reason = "field operators are modular; lengths are bounded by the field"
 )]
 
+use crate::ct::ChoiceVartime;
 use core::marker::PhantomData;
 
 use baldssl_core::num::BITS_PER_BYTE;

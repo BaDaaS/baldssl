@@ -16,11 +16,14 @@ use super::{
     COMPRESSED_EVEN, COMPRESSED_ODD, IDENTITY,
     affine::{Affine, rhs},
 };
-use crate::algebra::{
-    curve::ShortWeierstrass,
-    encoding::{Decodable, Encodable, InvalidEncoding},
-    field::{PrimeField, Sqrt},
-    model::AffineModel,
+use crate::{
+    algebra::{
+        curve::ShortWeierstrass,
+        encoding::{Decodable, Encodable, InvalidEncoding},
+        field::{PrimeField, Sqrt},
+        model::AffineModel,
+    },
+    ct::{ChoiceVartime, CtOptionVartime},
 };
 
 /// A point of the curve `C`, encoded and decoded in the SEC 1 compressed
