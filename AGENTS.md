@@ -175,10 +175,10 @@ practices" says what the project does; this file says how to work in it.
   never inherent: through the trait, variable time is an import a reviewer sees,
   and a bound says which timing a function needs. Every constant-time structure
   trait has the marker `ct::ConstantTime` as a supertrait (`Group`, `Field`,
-  `ResidueCt`), and every variable-time one has `ct::Vartime`, so that
-  `T: ConstantTime` is the bound for code that handles secrets and the
-  implementors of `Vartime` are the whole variable-time surface. A type may be
-  both (a residue).
+  `ResidueCt`, and the primitives `CtEq` and `CtSelect`), and every
+  variable-time one has `ct::Vartime`, so that `T: ConstantTime` is the bound
+  for code that handles secrets and the implementors of `Vartime` are the whole
+  variable-time surface. A type may be both (a residue).
 - The constants of a structure's signature are traits of their own, so that a
   function asks for the constant alone (`where N: Zero`): `algebra::neutral`'s
   `Zero` (with its constant-time predicate `is_zero`) and `One`, the neutral

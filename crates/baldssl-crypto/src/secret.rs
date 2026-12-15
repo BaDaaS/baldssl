@@ -3,7 +3,7 @@
 
 use crate::{
     algebra::field::Field,
-    ct::{Choice, CtEq},
+    ct::{Choice, ConstantTime, CtEq},
 };
 
 /// Overwrites `words` with zeros, best effort (see [`SecretBytes`]): the
@@ -79,6 +79,8 @@ impl SecretBytes {
 
 impl crate::sealed::Sealed for SecretBytes {}
 
+impl ConstantTime for SecretBytes {}
+
 impl CtEq for SecretBytes {
     fn ct_eq(&self, other: &Self) -> Choice {
         self.0.ct_eq(&other.0)
@@ -134,6 +136,8 @@ where
 }
 
 impl<F> crate::sealed::Sealed for SecretScalar<F> where F: Field {}
+
+impl<F> ConstantTime for SecretScalar<F> where F: Field {}
 
 impl<F> CtEq for SecretScalar<F>
 where

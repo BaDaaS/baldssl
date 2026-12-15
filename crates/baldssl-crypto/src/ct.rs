@@ -82,7 +82,7 @@ impl core::ops::Not for Choice {
 
 /// Equality without branching on the values: the base of every structure
 /// whose elements may be secret (fields, points).
-pub trait CtEq: crate::sealed::Sealed {
+pub trait CtEq: crate::sealed::Sealed + ConstantTime {
     /// Whether `self` equals `other`.
     fn ct_eq(&self, other: &Self) -> Choice;
 }
@@ -91,6 +91,8 @@ pub trait CtEq: crate::sealed::Sealed {
 /// are public: a MAC tag or a padded key is compared without returning at
 /// the first difference.
 impl crate::sealed::Sealed for [u8] {}
+
+impl ConstantTime for [u8] {}
 
 impl CtEq for [u8] {
     fn ct_eq(&self, other: &Self) -> Choice {
@@ -111,8 +113,11 @@ impl CtEq for [u8] {
 /// [`crate::algebra::field::Field`],
 /// [`crate::bignum::modular::ResidueCt`]) has it as a supertrait, so that
 /// `T: ConstantTime` is the bound for code that handles secrets, and its
-/// implementors are the crate's constant-time types. [`CtEq`] and
-/// [`CtSelect`] are the primitives those traits are built from.
+/// implementors are the crate's constant-time types. The primitives those
+/// traits are built from, [`CtEq`] and [`CtSelect`], have it too: a type
+/// that compares or selects in constant time has constant-time operations,
+/// even when its other operations are variable time (a Jacobian point,
+/// which is also [`Vartime`]).
 pub trait ConstantTime: crate::sealed::Sealed {}
 
 /// A type with operations whose running time depends on the values they
@@ -128,7 +133,7 @@ pub trait Vartime: crate::sealed::Sealed {}
 
 /// Selection without branching: `a` if `choice` is false, `b` if it is
 /// true. With [`CtEq`], what a type needs for constant-time code over it.
-pub trait CtSelect: Sized + crate::sealed::Sealed {
+pub trait CtSelect: Sized + crate::sealed::Sealed + ConstantTime {
     /// `a` if `choice` is false, `b` if it is true.
     #[must_use]
     fn select(a: &Self, b: &Self, choice: Choice) -> Self;
