@@ -207,19 +207,25 @@ impl<C> Group for Projective<C>
 where
     C: ShortWeierstrass,
 {
+    /// $2P$ ([`CoefficientA::double`]); complete.
+    fn double(&self) -> Self {
+        C::A::double(self)
+    }
+}
+
+/// The neutral element of the group law.
+impl<C> Zero for Projective<C>
+where
+    C: ShortWeierstrass,
+{
     /// $(0 : 1 : 0)$.
-    fn identity() -> Self {
+    fn zero() -> Self {
         Self::new(C::Base::ZERO, C::Base::ONE, C::Base::ZERO)
     }
 
     /// $Z = 0$.
-    fn is_identity(&self) -> Choice {
+    fn is_zero(&self) -> Choice {
         self.z.is_zero()
-    }
-
-    /// $2P$ ([`CoefficientA::double`]); complete.
-    fn double(&self) -> Self {
-        C::A::double(self)
     }
 }
 

@@ -93,8 +93,7 @@ impl Curve for Edwards448 {
         P: ProjectiveModel<Curve = Self>,
     {
         let order = ScalarEd448::modulus_be();
-        point.is_on_curve()
-            & Self::scalar_mul_bytes(point, &order).is_identity()
+        point.is_on_curve() & Self::scalar_mul_bytes(point, &order).is_zero()
     }
 }
 

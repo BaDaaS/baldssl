@@ -22,6 +22,7 @@ use crate::{
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::{PrimeField, Sqrt},
         model::AffineModel,
+        neutral::Zero,
     },
     ct::{ChoiceVartime, CtOptionVartime},
 };
@@ -99,7 +100,7 @@ where
 
     fn decode(bytes: &[u8]) -> Result<Self, InvalidEncoding> {
         if bytes == [IDENTITY] {
-            return Ok(Compressed(Affine::identity()));
+            return Ok(Compressed(Affine::zero()));
         }
         let prefix = *bytes.first().ok_or(InvalidEncoding)?;
         let want_odd = match prefix {

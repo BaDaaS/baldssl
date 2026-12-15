@@ -4,6 +4,8 @@
 //! constant-time operations, written with the operators of [`core::ops`].
 //! Its laws are the abelian group axioms (associativity, commutativity, $O$
 //! neutral, $P + (-P) = O$), `double(P) = P + P` and $P - Q = P + (-Q)$.
+//! Its constant $O$ is [`Zero::zero`], with [`Zero::is_zero`] the predicate:
+//! the group is written additively, so its neutral element is its zero.
 //! [`GroupVartime`] is the same signature with variable-time operations, for
 //! public points only.
 //!
@@ -31,6 +33,7 @@
     reason = "group operations, not integer arithmetic"
 )]
 
+use crate::algebra::neutral::Zero;
 use core::ops::{Add, Neg, Sub};
 
 use crate::ct::{Choice, ConstantTime, CtEq, CtSelect, Vartime};
@@ -40,6 +43,7 @@ use crate::ct::{Choice, ConstantTime, CtEq, CtSelect, Vartime};
 pub trait Group:
     crate::sealed::Sealed
     + ConstantTime
+    + Zero
     + Copy
     + CtEq
     + CtSelect
@@ -47,13 +51,6 @@ pub trait Group:
     + Sub<Output = Self>
     + Neg<Output = Self>
 {
-    /// The neutral element $O$.
-    #[must_use]
-    fn identity() -> Self;
-
-    /// Whether this is $O$, constant time.
-    fn is_identity(&self) -> Choice;
-
     /// $2P$, constant time.
     #[must_use]
     fn double(&self) -> Self;
@@ -63,15 +60,8 @@ pub trait Group:
 /// but the running time depends on the points, so only for public ones
 /// (signature verification, decoding).
 pub trait GroupVartime:
-    crate::sealed::Sealed + Vartime + Copy + CtEq + Neg<Output = Self>
+    crate::sealed::Sealed + Vartime + Zero + Copy + CtEq + Neg<Output = Self>
 {
-    /// The neutral element $O$.
-    #[must_use]
-    fn identity() -> Self;
-
-    /// Whether this is $O$.
-    fn is_identity(&self) -> Choice;
-
     /// $P + Q$, variable time.
     #[must_use]
     fn add_vartime(&self, rhs: &Self) -> Self;
@@ -97,7 +87,7 @@ pub fn ladder<G>(point: &G, k_be: &[u8]) -> G
 where
     G: Group,
 {
-    let mut acc = G::identity();
+    let mut acc = G::zero();
     for &byte in k_be {
         for bit in (0..8).rev() {
             acc = acc.double();

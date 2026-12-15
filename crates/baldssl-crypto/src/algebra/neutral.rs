@@ -3,7 +3,11 @@
 //!
 //! A semiring carries both monoids, so it implements both: the natural
 //! numbers ([`crate::bignum::BigUint`]) and every field
-//! ([`crate::algebra::field::Field`] has them as supertraits). Each is the
+//! ([`crate::algebra::field::Field`] has them as supertraits). An abelian
+//! group written additively has [`Zero`] alone, its neutral element $O$
+//! ([`crate::algebra::group::Group`], [`crate::algebra::group::GroupVartime`]
+//! and [`crate::algebra::model::AffineModel`] have it as a supertrait). Each
+//! is the
 //! constant of its monoid's signature, a map from the one-point set, so a
 //! function that only needs the constant asks for it alone
 //! (`where N: Zero`), not for the whole structure.

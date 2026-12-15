@@ -19,16 +19,12 @@
 //! Each map is constant time: the identity cases are selections, and the
 //! inverse of $Z = 0$ is $0$.
 
+use crate::algebra::neutral::Zero;
 use core::marker::PhantomData;
 
 use super::{affine::Affine, jacobian::Jacobian, projective::Projective};
 use crate::{
-    algebra::{
-        curve::ShortWeierstrass,
-        field::Field,
-        group::{Group, GroupVartime},
-        model::AffineModel,
-    },
+    algebra::{curve::ShortWeierstrass, field::Field},
     ct::CtSelect,
 };
 
@@ -38,7 +34,7 @@ where
 {
     fn from(p: Affine<C>) -> Self {
         let point = Projective::new(p.x, p.y, C::Base::ONE);
-        Projective::select(&point, &Projective::identity(), p.infinity)
+        Projective::select(&point, &Projective::zero(), p.infinity)
     }
 }
 
@@ -54,7 +50,7 @@ where
             infinity: crate::ct::Choice::FALSE,
             _curve: PhantomData,
         };
-        Affine::select(&point, &Affine::identity(), p.is_identity())
+        Affine::select(&point, &Affine::zero(), p.is_zero())
     }
 }
 
@@ -64,7 +60,7 @@ where
 {
     fn from(p: Affine<C>) -> Self {
         let point = Jacobian::<C>::new(p.x, p.y, C::Base::ONE);
-        let identity = Jacobian::<C>::identity();
+        let identity = Jacobian::<C>::zero();
         Jacobian::new(
             C::Base::select(&point.x, &identity.x, p.infinity),
             C::Base::select(&point.y, &identity.y, p.infinity),
@@ -86,7 +82,7 @@ where
             infinity: crate::ct::Choice::FALSE,
             _curve: PhantomData,
         };
-        Affine::select(&point, &Affine::identity(), p.is_identity())
+        Affine::select(&point, &Affine::zero(), p.is_zero())
     }
 }
 
@@ -96,7 +92,7 @@ where
 {
     fn from(p: Jacobian<C>) -> Self {
         let point = Projective::new(p.x * p.z, p.y, p.z.square() * p.z);
-        Projective::select(&point, &Projective::identity(), p.is_identity())
+        Projective::select(&point, &Projective::zero(), p.is_zero())
     }
 }
 

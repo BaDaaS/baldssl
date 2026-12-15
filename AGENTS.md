@@ -184,9 +184,10 @@ practices" says what the project does; this file says how to work in it.
   function asks for the constant alone (`where N: Zero`): `algebra::neutral`'s
   `Zero` (with its constant-time predicate `is_zero`) and `One`, the neutral
   elements of the additive and multiplicative monoids. A semiring implements
-  both (`BigUint`, every `Field`), never an inherent `zero()` or `one()`. A
-  `const` form (`Field::ZERO`) is allowed for `const` code, with the law
-  `zero() == ZERO` tested.
+  both (`BigUint`, every `Field`), an additive group `Zero` alone (`Group`,
+  `GroupVartime`, `AffineModel`: the point `O`), never an inherent `zero()`,
+  `one()` or `identity()`. A `const` form (`Field::ZERO`) is allowed for `const`
+  code, with the law `zero() == ZERO` tested.
 - A function or method that can fail returns a `Result` with the reason under
   its plain name (`decode`, `from_secret`); one that returns an `Option` instead
   carries the `_opt` suffix (`decode_opt`, `from_dotted_opt`).

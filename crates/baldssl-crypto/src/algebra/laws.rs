@@ -2,7 +2,7 @@
 //! and instance call: each trait is a theory, each implementation a structure
 //! that must satisfy it, and a failing check is a countermodel.
 
-use crate::ct::ChoiceVartime;
+use crate::{algebra::neutral::Zero, ct::ChoiceVartime};
 use core::fmt::Debug;
 
 use crate::algebra::{
@@ -10,7 +10,7 @@ use crate::algebra::{
     encoding::{Decodable, Encodable},
     field::Field,
     group::{Group, GroupVartime},
-    model::{AffineModel, CurveModel, JacobianModel, ProjectiveModel},
+    model::{CurveModel, JacobianModel, ProjectiveModel},
 };
 
 /// The abelian group axioms for the constant-time group law, on three
@@ -21,17 +21,17 @@ pub(crate) fn group<G>(p: G, q: G, r: G)
 where
     G: Group + PartialEq + Debug,
 {
-    let o = G::identity();
+    let o = G::zero();
     assert_eq!((p + q) + r, p + (q + r), "associativity");
     assert_eq!(p + q, q + p, "commutativity");
     assert_eq!(p + o, p, "right identity");
     assert_eq!(o + p, p, "left identity");
-    assert!((p + -p).is_identity().to_bool_vartime(), "inverse");
-    assert!((p - p).is_identity().to_bool_vartime(), "p - p");
+    assert!((p + -p).is_zero().to_bool_vartime(), "inverse");
+    assert!((p - p).is_zero().to_bool_vartime(), "p - p");
     assert_eq!(p.double(), p + p, "doubling");
     assert_eq!(p - q, p + -q, "subtraction");
     assert_eq!(-(-p), p, "involution");
-    assert!(o.is_identity().to_bool_vartime(), "identity");
+    assert!(o.is_zero().to_bool_vartime(), "identity");
     assert_eq!(-o, o, "-O = O");
 }
 
@@ -40,7 +40,7 @@ pub(crate) fn group_vartime<G>(p: &G, q: &G, r: &G)
 where
     G: GroupVartime + PartialEq + Debug,
 {
-    let o = G::identity();
+    let o = G::zero();
     assert_eq!(
         p.add_vartime(q).add_vartime(r),
         p.add_vartime(&q.add_vartime(r)),
@@ -49,7 +49,7 @@ where
     assert_eq!(p.add_vartime(q), q.add_vartime(p), "commutativity");
     assert_eq!(p.add_vartime(&o), *p, "right identity");
     assert_eq!(o.add_vartime(p), *p, "left identity");
-    assert!(p.sub_vartime(p).is_identity().to_bool_vartime(), "inverse");
+    assert!(p.sub_vartime(p).is_zero().to_bool_vartime(), "inverse");
     assert_eq!(p.double_vartime(), p.add_vartime(p), "doubling");
     assert_eq!(p.sub_vartime(q), p.add_vartime(&-*q), "subtraction");
 }
@@ -77,7 +77,7 @@ where
     let a = p.to_affine();
     assert_eq!(P::from_affine(&a), *p, "from_affine . to_affine");
     assert_eq!(P::from_affine(&a).to_affine(), a, "to_affine . from_affine");
-    assert_eq!(P::identity().to_affine(), P::Affine::identity(), "identity");
+    assert_eq!(P::zero().to_affine(), P::Affine::zero(), "identity");
     assert_eq!(
         P::generator().to_affine(),
         P::Affine::generator(),
@@ -105,7 +105,7 @@ where
     let a = p.to_affine();
     assert_eq!(J::from_affine(&a), *p, "from_affine . to_affine");
     assert_eq!(J::from_affine(&a).to_affine(), a, "to_affine . from_affine");
-    assert_eq!(J::identity().to_affine(), J::Affine::identity(), "identity");
+    assert_eq!(J::zero().to_affine(), J::Affine::zero(), "identity");
     assert_eq!(
         J::generator().to_affine(),
         J::Affine::generator(),
@@ -134,10 +134,7 @@ pub(crate) fn module<P>(
     assert_eq!(mul(&(*a + *b), p), mul(a, p) + mul(b, p), "additive");
     assert_eq!(mul(&(*a * *b), p), mul(a, &mul(b, p)), "compatible");
     assert_eq!(mul(&S::<P>::ONE, p), *p, "unit");
-    assert!(
-        mul(&S::<P>::ZERO, p).is_identity().to_bool_vartime(),
-        "zero"
-    );
+    assert!(mul(&S::<P>::ZERO, p).is_zero().to_bool_vartime(), "zero");
 }
 
 /// `decode . encode` is the identity: `encode` is a section, `decode` a
