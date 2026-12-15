@@ -15,7 +15,7 @@
 //!    edwards25519.
 //! 4. The primitives built on them: [`bignum`] (natural numbers of any
 //!    size, for RSA and Diffie-Hellman), [`signature`] (EdDSA and ECDSA),
-//!    [`agreement`] (X25519, [RFC 7748][rfc7748]),
+//!    [`agreement`] (X25519 and X448, [RFC 7748][rfc7748]),
 //!    [`keys`] (key pairs whose public part is derived from the secret),
 //!    [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
 //!    [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
