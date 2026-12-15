@@ -1,7 +1,8 @@
 //! The website's command table (`website/src/commands.json`) must agree
 //! with the binary: a command is marked `supported` or `partial` exactly
 //! when `baldssl help` lists it, and every such command is one OpenSSL has
-//! (a standard command, or a digest shortcut such as `sha256`).
+//! (a standard command, a digest shortcut such as `sha256`, or a cipher
+//! command such as `base64`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::{collections::BTreeSet, fs, path::Path, process::Command};
@@ -53,7 +54,7 @@ fn website_status_matches_the_binary() {
         .filter(|(_, _, s)| s == "supported" || s == "partial")
         .map(|(k, n, _)| {
             assert!(
-                k == "standard" || k == "digest",
+                ["standard", "digest", "cipher"].contains(&k.as_str()),
                 "{n}: {k} commands are not dispatched"
             );
             n.clone()
