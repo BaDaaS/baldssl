@@ -290,23 +290,19 @@ where
 
     fn decode(der: &[u8]) -> Result<Self, InvalidEncoding> {
         let SigValue { r, s } = SigValue::decode(der)?;
-        Signature::new_opt(scalar_opt::<C>(&r)?, scalar_opt::<C>(&s)?)
+        Signature::new_opt(scalar::<C>(&r)?, scalar::<C>(&s)?)
             .ok_or(InvalidEncoding)
     }
 }
 
-/// The scalar a natural number is, when it is below $n$.
-fn scalar_opt<C>(n: &Natural) -> Result<C::Scalar, InvalidEncoding>
+/// The scalar a natural number is, when it is below $n$
+/// ([`PrimeField::from_be_digits`]); a signature is public, so the
+/// variable-time unwrapping is fine.
+fn scalar<C>(n: &Natural) -> Result<C::Scalar, InvalidEncoding>
 where
     C: ShortWeierstrass,
 {
-    let digits = n.as_be_bytes();
-    let pad = C::Scalar::BYTES
-        .checked_sub(digits.len())
-        .ok_or(InvalidEncoding)?;
-    let mut bytes = vec![0u8; pad];
-    bytes.extend_from_slice(digits);
-    C::Scalar::from_bytes_be(&bytes)
+    C::Scalar::from_be_digits(n.as_be_bytes())
         .into_vartime_opt()
         .ok_or(InvalidEncoding)
 }
