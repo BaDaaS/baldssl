@@ -238,6 +238,12 @@ pub(crate) trait Apps: Profile {
     /// `X509_V_FLAG_IGNORE_CRITICAL` and any purpose), and fails, after the
     /// printing options, on any error but a rejection.
     const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::None;
+
+    /// The options of `rand` that only some lines declare (`rand_options`,
+    /// `apps/rand.c`): `-engine` in the 3.x lines (3.0.18, 3.5.10, 3.6.5),
+    /// neither in 4.0 (4.0.4, which removed engines), and `-n`, which drops
+    /// the newline after `-hex`, from 4.1 (4.1.0).
+    const RAND_OPTIONS: RandOptions = RandOptions::Engine;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -266,6 +272,7 @@ impl Apps for baldssl_x509::OpenSsl36 {
 
 #[cfg(feature = "openssl-4")]
 impl Apps for baldssl_x509::OpenSsl4 {
+    const RAND_OPTIONS: RandOptions = RandOptions::Neither;
     const PRIVATE_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
     const GENERATED_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
     const EXTENSIONS_WITHOUT_FILE: ExtensionsWithoutFile =
@@ -288,6 +295,24 @@ impl Apps for baldssl_x509::OpenSsl41 {
     const XOFLEN_VALUE: NumberReading = NumberReading::Checked;
     const X509_DAYS: IntKind = IntKind::Positive;
     const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::MightVerify;
+    const RAND_OPTIONS: RandOptions = RandOptions::NoNewline;
+}
+
+/// The options of `rand` a line declares beyond the ones they share
+/// ([`Apps::RAND_OPTIONS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum RandOptions {
+    /// `-engine`, which baldssl does not implement.
+    Engine,
+    /// Neither.
+    Neither,
+    /// `-n`: no newline after `-hex`.
+    NoNewline,
 }
 
 /// What a second undeclared option does ([`Apps::UNDECLARED_OPTIONS`]).

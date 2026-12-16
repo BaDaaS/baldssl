@@ -13,7 +13,7 @@
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Read as _, Write as _},
+    io::{self, Read as _, Write},
     path::Path,
 };
 
@@ -102,6 +102,56 @@ pub fn write_file(path: &Path, access: Access, bytes: &[u8]) -> Result<()> {
         Access::OwnerOnly => create_owner_only(path)?.write_all(bytes),
     }
     .map_err(|e| write_error(path, &e))
+}
+
+/// Writes `chunks` one after the other to `path`, created (or truncated)
+/// with `access`, or to standard output without a path, then flushes: for
+/// an output too large to hold (`rand`), whose memory is one chunk at a
+/// time. The file is created before the first chunk is asked for, as
+/// OpenSSL opens its output before it writes.
+///
+/// # Errors
+///
+/// [`Error::Io`] when the file cannot be created or written, or standard
+/// output cannot be written; the first error a chunk carries. What was
+/// written before an error stays written.
+pub fn write_chunks<I>(
+    path: Option<&Path>,
+    access: Access,
+    chunks: I,
+) -> Result<()>
+where
+    I: IntoIterator<Item = Result<Vec<u8>>>,
+{
+    match path {
+        Some(path) => {
+            let file = match access {
+                Access::Default => {
+                    File::create(path).map_err(|e| write_error(path, &e))?
+                }
+                Access::OwnerOnly => create_owner_only(path)?,
+            };
+            copy_chunks(file, chunks, |e| write_error(path, &e))
+        }
+        None => copy_chunks(io::stdout().lock(), chunks, |e| Error::Io {
+            context: "writing stdout".into(),
+            message: e.to_string(),
+        }),
+    }
+}
+
+/// Writes every chunk to `sink`, then flushes it; an I/O error becomes the
+/// error `error` makes of it.
+fn copy_chunks<W, I, F>(mut sink: W, chunks: I, error: F) -> Result<()>
+where
+    W: Write,
+    I: IntoIterator<Item = Result<Vec<u8>>>,
+    F: Fn(io::Error) -> Error,
+{
+    for chunk in chunks {
+        sink.write_all(&chunk?).map_err(&error)?;
+    }
+    sink.flush().map_err(error)
 }
 
 /// Writes `bytes` on standard output, then flushes it.

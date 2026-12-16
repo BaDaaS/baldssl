@@ -9,7 +9,11 @@ use std::{
 };
 
 use baldssl_core::Result;
-use baldssl_fs::{Access, write_file, write_stderr, write_stdout};
+use baldssl_fs::{
+    Access, write_chunks, write_file, write_stderr, write_stdout,
+};
+
+use crate::rand::RandomOutput;
 
 /// One thing a command writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +22,17 @@ pub(crate) enum Effect {
     Stdout(Vec<u8>),
     /// Bytes for standard error.
     Stderr(Vec<u8>),
+    /// Random bytes for the file `path` names, or for standard output
+    /// without one, drawn and written a chunk at a time when the effects
+    /// are carried out (`rand`).
+    Random {
+        /// Where, if a file.
+        path: Option<PathBuf>,
+        /// Who may read the file.
+        access: Access,
+        /// What is written.
+        output: RandomOutput,
+    },
     /// A file, created or truncated.
     File {
         /// Where.
@@ -82,6 +97,21 @@ impl Outputs {
         }
     }
 
+    /// Random output ([`Effect::Random`]): to the file `-out` names,
+    /// created with `access`, or to standard output without one.
+    pub(crate) fn generated(
+        &mut self,
+        path: Option<&OsStr>,
+        access: Access,
+        output: RandomOutput,
+    ) {
+        self.effects.push(Effect::Random {
+            path: path.map(PathBuf::from),
+            access,
+            output,
+        });
+    }
+
     /// The effects, in order.
     #[cfg(test)]
     pub(crate) fn effects(&self) -> &[Effect] {
@@ -90,15 +120,19 @@ impl Outputs {
 
     /// Everything for standard output, concatenated.
     #[cfg(test)]
+    /// Random output for standard output is drawn here.
     pub(crate) fn stdout_bytes(&self) -> Vec<u8> {
         self.effects
             .iter()
-            .filter_map(|e| match e {
-                Effect::Stdout(b) => Some(b.as_slice()),
-                Effect::Stderr(_) | Effect::File { .. } => None,
+            .flat_map(|e| match e {
+                Effect::Stdout(b) => b.clone(),
+                Effect::Random {
+                    path: None, output, ..
+                } => output.chunks().flat_map(Result::unwrap).collect(),
+                Effect::Stderr(_)
+                | Effect::Random { path: Some(_), .. }
+                | Effect::File { .. } => Vec::new(),
             })
-            .flatten()
-            .copied()
             .collect()
     }
 
@@ -109,7 +143,9 @@ impl Outputs {
             .iter()
             .filter_map(|e| match e {
                 Effect::Stderr(b) => Some(b.as_slice()),
-                Effect::Stdout(_) | Effect::File { .. } => None,
+                Effect::Stdout(_)
+                | Effect::Random { .. }
+                | Effect::File { .. } => None,
             })
             .flatten()
             .copied()
@@ -135,6 +171,24 @@ impl Outputs {
                     access,
                     bytes,
                 } => write_file(&path, access, &bytes)?,
+                Effect::Random {
+                    path: Some(path),
+                    access,
+                    output,
+                } => write_chunks(Some(&path), access, output.chunks())?,
+                // Too large to buffer: what standard output holds goes
+                // first, then the chunks as they are drawn.
+                Effect::Random {
+                    path: None,
+                    access,
+                    output,
+                } => {
+                    if !stdout.is_empty() {
+                        write_stdout(&stdout)?;
+                        stdout.clear();
+                    }
+                    write_chunks(None, access, output.chunks())?;
+                }
             }
         }
         stdout.extend_from_slice(extra);
