@@ -51,10 +51,10 @@ use std::str::FromStr;
 use baldssl_core::{
     Error, Result,
     der::{
-        Time,
+        Integer, Time,
         syntax::{
-            Any, BitString, Explicit, Natural, Optional, RawTlv, Sequence,
-            SequenceOf, Unsigned, encode,
+            Any, BitString, Explicit, Optional, RawTlv, Sequence, SequenceOf,
+            Signed, encode,
         },
     },
     encoding::Encodable,
@@ -75,12 +75,12 @@ use crate::{
     version::{Version, version_field},
 };
 
-/// The most octets a serial number takes once encoded
-/// ([RFC 5280 section 4.1.2.2]: "Conforming CAs MUST NOT use serialNumber
-/// values longer than 20 octets").
+/// The octets of a random serial number once encoded, the most
+/// [RFC 5280 section 4.1.2.2] allows ("Conforming CAs MUST NOT use
+/// serialNumber values longer than 20 octets").
 ///
 /// [RFC 5280 section 4.1.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.2
-const MAX_SERIAL_OCTETS: usize = 20;
+const RANDOM_SERIAL_OCTETS: usize = 20;
 
 /// The sign bit of the first octet of a DER INTEGER ([X.690] 8.3.3): a
 /// positive value whose first magnitude octet has it set takes a leading
@@ -89,27 +89,26 @@ const MAX_SERIAL_OCTETS: usize = 20;
 /// [X.690]: https://www.itu.int/rec/T-REC-X.690
 const SIGN_BIT: u8 = 0x80;
 
-/// A certificate serial number: a positive integer of at most 20 octets
-/// ([RFC 5280 section 4.1.2.2]).
+/// A certificate serial number, as OpenSSL writes it: any INTEGER.
+///
+/// [RFC 5280 section 4.1.2.2] asks for a positive integer of at most 20
+/// octets, and the random serials are such ([`SerialNumber::random`]).
+/// OpenSSL's `-set_serial` writes zero, negative numbers and longer ones
+/// all the same (`s2i_ASN1_INTEGER`, `crypto/x509/v3_utl.c`), and so does
+/// baldssl, byte for byte.
 ///
 /// [RFC 5280 section 4.1.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.2
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SerialNumber(Natural);
+pub struct SerialNumber(Integer);
+
+/// The serial number with this value. Total.
+impl From<Integer> for SerialNumber {
+    fn from(value: Integer) -> Self {
+        SerialNumber(value)
+    }
+}
 
 impl SerialNumber {
-    /// The serial number with these big-endian bytes; `None` when it is
-    /// zero or longer than 20 octets once encoded.
-    #[must_use]
-    pub fn new_opt(be: &[u8]) -> Option<Self> {
-        let n = Natural::from_be_bytes(be);
-        let digits = n.as_be_bytes();
-        let octets = digits.len().saturating_add(usize::from(
-            digits.first().is_some_and(|&b| b & SIGN_BIT != 0),
-        ));
-        (!digits.is_empty() && octets <= MAX_SERIAL_OCTETS)
-            .then_some(SerialNumber(n))
-    }
-
     /// A random serial number of 159 bits, as OpenSSL's `rand_serial`
     /// draws it (`SERIAL_RAND_BITS`): 20 octets once encoded, positive.
     ///
@@ -117,66 +116,61 @@ impl SerialNumber {
     ///
     /// The operating system's randomness failing.
     pub fn random() -> Result<Self> {
-        loop {
-            let mut bytes = [0u8; MAX_SERIAL_OCTETS];
-            os_rng::fill(&mut bytes).map_err(|e| baldssl_core::Error::Io {
-                context: "drawing a serial number".into(),
-                message: e.to_string(),
-            })?;
-            // Clearing the sign bit leaves 159 random bits and a positive
-            // value that fits in 20 octets.
-            if let Some(first) = bytes.first_mut() {
-                *first &= !SIGN_BIT;
-            }
-            if let Some(serial) = Self::new_opt(&bytes) {
-                return Ok(serial);
-            }
+        let mut bytes = [0u8; RANDOM_SERIAL_OCTETS];
+        os_rng::fill(&mut bytes).map_err(|e| baldssl_core::Error::Io {
+            context: "drawing a serial number".into(),
+            message: e.to_string(),
+        })?;
+        // Clearing the sign bit leaves 159 random bits and a positive value
+        // that fits in 20 octets.
+        if let Some(first) = bytes.first_mut() {
+            *first &= !SIGN_BIT;
         }
+        Ok(SerialNumber(Integer::from_sign_magnitude(false, &bytes)))
     }
 
-    /// The big-endian bytes, without leading zeros.
+    /// The value.
     #[must_use]
-    pub fn as_be_bytes(&self) -> &[u8] {
-        self.0.as_be_bytes()
+    pub fn as_integer(&self) -> &Integer {
+        &self.0
     }
 
     /// The serial number following the one a serial file holds, as
     /// OpenSSL's `x509` takes it (`load_serial` in `apps/lib/apps.c`): the
     /// file's hexadecimal digits, upper or lower case, as
-    /// `a2i_ASN1_INTEGER` reads them, plus one.
+    /// `a2i_ASN1_INTEGER` reads them, plus one, of any length.
     ///
     /// # Errors
     ///
-    /// [`Error::Usage`] when the file holds no hexadecimal number, and
-    /// [`Error::Unsupported`] when the successor is longer than 20 octets.
+    /// [`Error::Usage`] when the file holds no hexadecimal number.
     pub fn following_file(text: &str) -> Result<Self> {
         let digits = text.trim();
         let held = (!digits.is_empty())
             .then(|| digits_be_opt(digits, HEX))
             .flatten()
             .ok_or_else(|| Error::Usage("unable to load number".into()))?;
-        Self::checked(digits, &increment(&held))
+        Ok(SerialNumber(Integer::from_sign_magnitude(
+            false,
+            &increment(&held),
+        )))
     }
 
     /// The contents of a serial file holding this number, as `save_serial`
-    /// in `apps/lib/apps.c` writes it: upper-case hexadecimal digits, an
-    /// even number of them, and a newline.
+    /// in `apps/lib/apps.c` writes it with `i2a_ASN1_INTEGER`: a `-` for a
+    /// negative number, upper-case hexadecimal digits, an even number of
+    /// them (`00` for zero), and a newline.
     #[must_use]
     pub fn to_serial_file(&self) -> String {
-        let mut text = hex::plain(self.as_be_bytes(), Case::Upper);
+        let magnitude = self.0.magnitude();
+        let mut text =
+            String::from(if self.0.is_negative() { "-" } else { "" });
+        if magnitude.is_empty() {
+            text.push_str("00");
+        } else {
+            text.push_str(&hex::plain(magnitude, Case::Upper));
+        }
         text.push('\n');
         text
-    }
-
-    /// The serial number of `bytes`, written `text`, or the error saying
-    /// why it cannot be one.
-    fn checked(text: &str, bytes: &[u8]) -> Result<Self> {
-        Self::new_opt(bytes).ok_or_else(|| {
-            Error::unsupported(format!(
-                "serial {text}: a serial must be positive and at most 20 \
-                 octets"
-            ))
-        })
     }
 }
 
@@ -220,27 +214,38 @@ fn increment(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The serial number of `-set_serial`: decimal digits, or hexadecimal ones
-/// after `0x`, as OpenSSL's `s2i_ASN1_INTEGER` reads them.
+/// The serial number of `-set_serial`, as OpenSSL's `s2i_ASN1_INTEGER`
+/// reads it: an optional `-`, then hexadecimal digits after `0x` or `0X`
+/// (`BN_hex2bn`) or decimal ones (`BN_dec2bn`), each of which takes a `-`
+/// of its own, and nothing else. Either sign makes a nonzero value negative;
+/// zero is never negative.
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] on anything else; [`Error::Unsupported`] for zero,
-/// negative numbers and serials longer than 20 octets.
+/// [`Error::Usage`] when no digit follows, or a character is not one.
 impl FromStr for SerialNumber {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self> {
         let invalid = || Error::Usage(format!("invalid serial number {text}"));
+        let (outer, rest) = text
+            .strip_prefix('-')
+            .map_or((false, text), |rest| (true, rest));
         let (digits, radix) = HEX_PREFIXES
             .iter()
-            .find_map(|p| text.strip_prefix(p))
-            .map_or((text, DECIMAL), |hex| (hex, HEX));
+            .find_map(|p| rest.strip_prefix(p))
+            .map_or((rest, DECIMAL), |hex| (hex, HEX));
+        let (inner, digits) = digits
+            .strip_prefix('-')
+            .map_or((false, digits), |rest| (true, rest));
         if digits.is_empty() {
             return Err(invalid());
         }
-        let bytes = digits_be_opt(digits, radix).ok_or_else(invalid)?;
-        Self::checked(text, &bytes)
+        let magnitude = digits_be_opt(digits, radix).ok_or_else(invalid)?;
+        Ok(SerialNumber(Integer::from_sign_magnitude(
+            outer || inner,
+            &magnitude,
+        )))
     }
 }
 
@@ -520,7 +525,7 @@ impl CertificateTemplate {
         let tbs = Sequence((
             version_field(),
             (
-                Unsigned,
+                Signed,
                 (
                     algorithm_identifier(),
                     (

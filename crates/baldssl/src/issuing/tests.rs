@@ -83,15 +83,29 @@ fn days() {
     assert_eq!(said, b"");
 }
 
+/// `-set_serial` as OpenSSL reads it: any INTEGER `s2i_ASN1_INTEGER`
+/// reads, the hint alone for anything else, and a second one refused with
+/// OpenSSL's line, unprefixed.
 #[test]
 fn serials() {
-    let s = |v: &str| set_serial(OsStr::new(v));
-    assert_eq!(s("0x0102").unwrap().as_be_bytes(), [1, 2]);
+    let s = |v: &str| {
+        set_serial("req", OsStr::new(v), None, &mut Outputs::default())
+    };
+    assert_eq!(s("0x0102").unwrap().as_integer().magnitude(), [1, 2]);
+    assert_eq!(s("0").unwrap().as_integer().magnitude(), [0u8; 0]);
+    assert!(s("-1").unwrap().as_integer().is_negative());
     assert_eq!(
         s("12a").err(),
-        Some(Error::Usage("invalid serial number 12a".into()))
+        Some(Error::Usage("Use -help for summary.".into()))
     );
-    assert!(matches!(s("0"), Err(Error::Unsupported(_))));
+    let first = s("1").unwrap();
+    let mut out = Outputs::default();
+    let twice = set_serial("x509", OsStr::new("2"), Some(&first), &mut out);
+    assert!(matches!(twice, Err(Error::Reported { code: 1, .. })));
+    assert_eq!(
+        out.stderr_bytes(),
+        b"Serial number supplied twice\nx509: Use -help for summary.\n"
+    );
 }
 
 #[test]
@@ -165,7 +179,7 @@ fn serial_files() {
     }
     .next(&mut out)
     .unwrap();
-    assert_eq!(used.as_be_bytes(), [0x0b]);
+    assert_eq!(used.as_integer().magnitude(), [0x0b]);
     assert_eq!(
         out.effects(),
         [Effect::File {
@@ -190,7 +204,7 @@ fn serial_files() {
     .unwrap();
     // 159 random bits: at most 20 bytes, the top bit clear, and one byte
     // shorter whenever the top 7 bits are all zero.
-    let bytes = created.as_be_bytes();
+    let bytes = created.as_integer().magnitude();
     assert!((1..=20).contains(&bytes.len()));
     assert!(bytes.len() < 20 || bytes.first().is_some_and(|b| *b < 0x80));
     assert_eq!(
