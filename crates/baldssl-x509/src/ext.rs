@@ -10,6 +10,25 @@
 //!   [`baldssl_core::Error::Unsupported`], because OpenSSL would decode it and any output
 //!   of ours would differ.
 //!
+//! Printed here: subject and authority key identifiers, basic
+//! constraints, key usage, extended key usage, subject and issuer
+//! alternative names, Authority and Subject Information Access
+//! ([RFC 5280 section 4.2.2.1], [section 4.2.2.2]) and CRL Distribution
+//! Points ([RFC 5280 section 4.2.1.13]). OpenSSL prints the last with
+//! `GENERAL_NAME_print`, the others with `i2v_GENERAL_NAME`, which differ
+//! in their directory names (`XN_FLAG_ONELINE` against
+//! `X509_NAME_oneline`) and in a name with a NUL byte (a `.` against a
+//! refusal).
+//!
+//! [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
+//! [section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
+//! [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+//!
+//! Where OpenSSL cannot decode an extension it knows, it prints the
+//! contents raw; baldssl refuses instead ([`baldssl_core::Error::Unsupported`]) where
+//! its lenient reading would otherwise print a decoded value, as for an
+//! `ediPartyName` without its `partyName`.
+//!
 //! The printer reads subject key identifiers and extended key usages
 //! through [`ExtensionValue`], whose decoding is the one baldssl verifies
 //! with; it reads the other kinds itself, leniently, because OpenSSL
@@ -20,11 +39,14 @@
 
 use crate::error::{Error, Result};
 use baldssl_core::{
-    der::{BitString, Integer, Oid, Reader, Tlv, parse_bool, tag},
+    der::{
+        BitString, Integer, Oid, Reader, Tlv, parse_bool, syntax::RawTlv, tag,
+    },
     hex::{self, Case},
 };
 
 use crate::{
+    FullNameEnd, TextLayout,
     cert::{Extension, ExtensionViews},
     extension::{
         ExtensionKind, ExtensionValue, KEY_USAGE_BITS,
@@ -33,7 +55,7 @@ use crate::{
             REGISTERED_ID, RFC822_NAME, URI, X400_ADDRESS,
         },
     },
-    name::Name,
+    name::{Name, NameStyle},
     objects,
 };
 
@@ -261,35 +283,31 @@ fn name_oneline(name: &Name<'_>) -> Result<String> {
     Ok(out)
 }
 
-/// `i2v_GENERAL_NAME` for one `GeneralName`.
-fn general_name(gn: &Tlv<'_>, out: &mut Vec<Value>) -> Result<()> {
-    match gn.octet_opt() {
+/// `i2v_GENERAL_NAME` for one `GeneralName`: its kind and its text, a
+/// `CONF_VALUE` with both.
+fn general_name(gn: &Tlv<'_>) -> Result<Value> {
+    let value = match gn.octet_opt() {
         Some(GN_OTHER_NAME) => {
             return Err(Error::unsupported("GeneralName otherName"));
         }
-        Some(GN_RFC822_NAME) => {
-            out.push(named("email", ia5_value(gn.value())?));
-        }
-        Some(GN_DNS_NAME) => out.push(named("DNS", ia5_value(gn.value())?)),
-        Some(GN_X400_ADDRESS) => {
-            out.push(named("X400Name", UNSUPPORTED_NAME.into()));
-        }
+        Some(GN_RFC822_NAME) => named("email", ia5_value(gn.value())?),
+        Some(GN_DNS_NAME) => named("DNS", ia5_value(gn.value())?),
+        Some(GN_X400_ADDRESS) => named("X400Name", UNSUPPORTED_NAME.into()),
         Some(GN_DIRECTORY_NAME) => {
             let mut r = Reader::new(gn.value());
             let name = Name::read(&mut r)?;
             r.finish()?;
-            out.push(named("DirName", name_oneline(&name)?));
+            named("DirName", name_oneline(&name)?)
         }
         Some(GN_EDI_PARTY_NAME) => {
-            out.push(named("EdiPartyName", UNSUPPORTED_NAME.into()));
+            edi_party_name(gn.value())?;
+            named("EdiPartyName", UNSUPPORTED_NAME.into())
         }
-        Some(GN_URI) => out.push(named("URI", ia5_value(gn.value())?)),
-        Some(GN_IP_ADDRESS) => {
-            out.push(named("IP Address", ip_to_string(gn.value())));
-        }
+        Some(GN_URI) => named("URI", ia5_value(gn.value())?),
+        Some(GN_IP_ADDRESS) => named("IP Address", ip_to_string(gn.value())),
         Some(GN_REGISTERED_ID) => {
             let oid = Oid::parse(gn.value())?;
-            out.push(named("Registered ID", objects::long_name(&oid)?));
+            named("Registered ID", objects::long_name(&oid)?)
         }
         Some(other) => {
             return Err(Error::invalid(format!(
@@ -299,8 +317,8 @@ fn general_name(gn: &Tlv<'_>, out: &mut Vec<Value>) -> Result<()> {
         None => {
             return Err(Error::invalid("GeneralName with a high tag number"));
         }
-    }
-    Ok(())
+    };
+    Ok(value)
 }
 
 /// Appends each `GeneralName` of `contents`, the contents of a
@@ -308,7 +326,7 @@ fn general_name(gn: &Tlv<'_>, out: &mut Vec<Value>) -> Result<()> {
 fn general_names(contents: &[u8], out: &mut Vec<Value>) -> Result<()> {
     let mut r = Reader::new(contents);
     while !r.is_empty() {
-        general_name(&r.read()?, out)?;
+        out.push(general_name(&r.read()?)?);
     }
     Ok(())
 }
@@ -336,6 +354,8 @@ enum Printed {
     /// The contents, through `ASN1_STRING_print`: an extension OpenSSL
     /// does not know.
     Raw,
+    /// What an `i2r` method writes, indented by itself.
+    Written(Vec<u8>),
 }
 
 /// Subject Key Identifier: `i2s_ASN1_OCTET_STRING`.
@@ -462,7 +482,7 @@ fn alternative_name(ext: &Extension<'_>) -> Result<Printed> {
     let mut r = seq;
     let mut values = Vec::new();
     while !r.is_empty() {
-        general_name(&r.read()?, &mut values)?;
+        values.push(general_name(&r.read()?)?);
     }
     Ok(Printed::Values {
         values,
@@ -470,8 +490,309 @@ fn alternative_name(ext: &Extension<'_>) -> Result<Printed> {
     })
 }
 
-/// What to print for one extension, by its kind.
-fn printed(ext: &Extension<'_>) -> Result<Printed> {
+/// The size of the buffer `i2v_AUTHORITY_INFO_ACCESS` gives
+/// `i2t_ASN1_OBJECT` for the access method (`char objtmp[80]`,
+/// `crypto/x509/v3_info.c`): the method's text is cut to one byte less,
+/// for the NUL.
+const ACCESS_METHOD_BUFFER: usize = 80;
+
+/// Authority and Subject Information Access ([RFC 5280 section 4.2.2.1]):
+/// `i2v_AUTHORITY_INFO_ACCESS` (`crypto/x509/v3_info.c`), one value a
+/// line, each an `AccessDescription`'s location as `i2v_GENERAL_NAME`
+/// gives it, its name prefixed by the access method's long name (or its
+/// dotted form) and `" - "`.
+///
+/// [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
+fn information_access(ext: &Extension<'_>) -> Result<Printed> {
+    let mut r = single_sequence(ext.value)?;
+    let mut values = Vec::new();
+    while !r.is_empty() {
+        let mut description = r.sequence()?;
+        let method = Oid::parse(description.expect(tag::OID)?.value())?;
+        let location = general_name(&description.read()?)?;
+        description.finish()?;
+        let mut method = objects::long_name(&method)?;
+        method.truncate(ACCESS_METHOD_BUFFER.saturating_sub(1));
+        // `general_name` names every value it gives.
+        let kind = location.name.unwrap_or_default();
+        values.push(Value {
+            name: Some(format!("{method} - {kind}")),
+            value: location.value,
+        });
+    }
+    Ok(Printed::Values {
+        values,
+        layout: ValueLayout::MultiLine,
+    })
+}
+
+/// `DistributionPoint`'s fields ([RFC 5280 section 4.2.1.13]), all
+/// IMPLICIT but the first: `distributionPoint [0]` (EXPLICIT, as its type
+/// is a CHOICE), `reasons [1]` (a BIT STRING), `cRLIssuer [2]` (a
+/// `GeneralNames`).
+///
+/// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+const DP_NAME: u8 = tag::context_constructed(0);
+/// `reasons [1]`.
+const DP_REASONS: u8 = tag::context(1);
+/// `cRLIssuer [2]`.
+const DP_CRL_ISSUER: u8 = tag::context_constructed(2);
+/// `DistributionPointName`'s alternatives, IMPLICIT: `fullName [0]` (a
+/// `GeneralNames`).
+const DPN_FULL_NAME: u8 = tag::context_constructed(0);
+/// `nameRelativeToCRLIssuer [1]` (a `RelativeDistinguishedName`).
+const DPN_RELATIVE_NAME: u8 = tag::context_constructed(1);
+
+/// `reason_flags` (`crypto/x509/v3_crld.c`): the long name of each bit of
+/// `ReasonFlags`, by bit number ([RFC 5280 section 4.2.1.13]).
+///
+/// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+const REASON_FLAGS: [&str; 9] = [
+    "Unused",
+    "Key Compromise",
+    "CA Compromise",
+    "Affiliation Changed",
+    "Superseded",
+    "Cessation Of Operation",
+    "Certificate Hold",
+    "Privilege Withdrawn",
+    "AA Compromise",
+];
+
+/// `GENERAL_NAME_print` (`crypto/x509/v3_san.c`), which the CRL
+/// Distribution Points printer uses, where the other extensions use
+/// `i2v_GENERAL_NAME`: the strings through `ASN1_STRING_print` (so a NUL
+/// is a `.`), and a directory name in `XN_FLAG_ONELINE`.
+fn print_general_name(out: &mut Vec<u8>, gn: &Tlv<'_>) -> Result<()> {
+    let (kind, text) = match gn.octet_opt() {
+        Some(GN_OTHER_NAME) => {
+            return Err(Error::unsupported("GeneralName otherName"));
+        }
+        Some(GN_RFC822_NAME) => ("email:", None),
+        Some(GN_DNS_NAME) => ("DNS:", None),
+        Some(GN_URI) => ("URI:", None),
+        Some(GN_X400_ADDRESS) => ("X400Name:<unsupported>", Some(Vec::new())),
+        Some(GN_EDI_PARTY_NAME) => {
+            edi_party_name(gn.value())?;
+            ("EdiPartyName:<unsupported>", Some(Vec::new()))
+        }
+        Some(GN_DIRECTORY_NAME) => {
+            let mut r = Reader::new(gn.value());
+            let name = Name::read(&mut r)?;
+            r.finish()?;
+            ("DirName:", Some(name.to_openssl(NameStyle::Oneline)?))
+        }
+        Some(GN_IP_ADDRESS) => {
+            ("IP Address:", Some(ip_to_string(gn.value()).into_bytes()))
+        }
+        Some(GN_REGISTERED_ID) => {
+            let oid = Oid::parse(gn.value())?;
+            (
+                "Registered ID:",
+                Some(objects::long_name(&oid)?.into_bytes()),
+            )
+        }
+        Some(other) => {
+            return Err(Error::invalid(format!(
+                "GeneralName with tag 0x{other:02x}"
+            )));
+        }
+        None => {
+            return Err(Error::invalid("GeneralName with a high tag number"));
+        }
+    };
+    out.extend_from_slice(kind.as_bytes());
+    match text {
+        Some(text) => out.extend_from_slice(&text),
+        None => asn1_string_print(out, gn.value()),
+    }
+    Ok(())
+}
+
+/// `EDIPartyName`'s fields ([RFC 5280 section 4.2.1.6]), EXPLICIT since
+/// `DirectoryString` is a CHOICE: `nameAssigner [0]` OPTIONAL, and
+/// `partyName [1]`.
+///
+/// [RFC 5280 section 4.2.1.6]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6
+const EDI_NAME_ASSIGNER: u8 = tag::context_constructed(0);
+/// `partyName [1]`.
+const EDI_PARTY: u8 = tag::context_constructed(1);
+
+/// The alternatives of `DirectoryString` ([RFC 5280 section 4.1.2.4]),
+/// as OpenSSL's `DIRECTORYSTRING` template takes them
+/// (`crypto/asn1/tasn_typ.c`).
+///
+/// [RFC 5280 section 4.1.2.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.4
+const DIRECTORY_STRINGS: [u8; 5] = [
+    tag::T61_STRING,
+    tag::PRINTABLE_STRING,
+    tag::UNIVERSAL_STRING,
+    tag::UTF8_STRING,
+    tag::BMP_STRING,
+];
+
+/// The octets of a BMPString character (UCS-2, big-endian).
+const BMP_CHAR_OCTETS: usize = 2;
+/// The octets of a UniversalString character (UCS-4, big-endian).
+const UNIVERSAL_CHAR_OCTETS: usize = 4;
+
+/// Checks the contents of an `ediPartyName` as OpenSSL's `EDIPARTYNAME`
+/// template decodes it (`crypto/x509/v3_genn.c`), with the lengths
+/// `ossl_asn1_ex_c2i` requires of a BMPString (even) and a
+/// UniversalString (a multiple of four, `crypto/asn1/tasn_dec.c`): both
+/// printers show the
+/// name as `<unsupported>`, but OpenSSL decodes it first, and where that
+/// fails it prints the whole extension raw, which baldssl does not
+/// reproduce.
+///
+/// # Errors
+///
+/// [`baldssl_core::Error::Unsupported`] where OpenSSL's decoding fails.
+fn edi_party_name(contents: &[u8]) -> Result<()> {
+    let malformed = || Error::unsupported("malformed EDIPartyName");
+    let mut r = Reader::new(contents);
+    let assigner = r.optional(EDI_NAME_ASSIGNER).map_err(|_| malformed())?;
+    let party = r.optional(EDI_PARTY).map_err(|_| malformed())?;
+    r.finish().map_err(|_| malformed())?;
+    let party = party.ok_or_else(malformed)?;
+    for field in assigner.iter().chain(Some(&party)) {
+        let mut inner = Reader::new(field.value());
+        let string = inner.read().map_err(|_| malformed())?;
+        inner.finish().map_err(|_| malformed())?;
+        let width = match string.octet_opt() {
+            Some(tag::BMP_STRING) => BMP_CHAR_OCTETS,
+            Some(tag::UNIVERSAL_STRING) => UNIVERSAL_CHAR_OCTETS,
+            Some(octet) if DIRECTORY_STRINGS.contains(&octet) => 1,
+            Some(_) | None => return Err(malformed()),
+        };
+        if !string.value().len().is_multiple_of(width) {
+            return Err(malformed());
+        }
+    }
+    Ok(())
+}
+
+/// `OSSL_GENERAL_NAMES_print` (`crypto/x509/v3_utl.c`): each name two
+/// spaces further in than `indent`, the names separated by newlines, none
+/// after the last.
+fn print_general_names(
+    out: &mut Vec<u8>,
+    contents: &[u8],
+    indent: usize,
+) -> Result<()> {
+    let pad = " ".repeat(indent.saturating_add(2));
+    let mut r = Reader::new(contents);
+    let mut first = true;
+    while !r.is_empty() {
+        if !first {
+            out.push(b'\n');
+        }
+        first = false;
+        out.extend_from_slice(pad.as_bytes());
+        print_general_name(out, &r.read()?)?;
+    }
+    Ok(())
+}
+
+/// CRL Distribution Points ([RFC 5280 section 4.2.1.13]): `i2r_crldp`
+/// (`crypto/x509/v3_crld.c`), which writes the value itself: for each
+/// point, separated by a newline, its name (`Full Name:` and the names,
+/// then a newline; or `Relative Name:` and the RDN in `XN_FLAG_ONELINE`,
+/// then a newline), its reasons (`Reasons:` and the names of the bits
+/// set, or `<EMPTY>`, then a newline) and its CRL issuer (`CRL Issuer:`
+/// and the names, without a newline after them).
+///
+/// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+fn crl_distribution_points(
+    ext: &Extension<'_>,
+    indent: usize,
+    full_name_end: FullNameEnd,
+) -> Result<Printed> {
+    let pad = " ".repeat(indent);
+    let inner = " ".repeat(indent.saturating_add(2));
+    let mut points = single_sequence(ext.value)?;
+    let mut out = Vec::new();
+    let mut first = true;
+    while !points.is_empty() {
+        if !first {
+            out.push(b'\n');
+        }
+        first = false;
+        let mut point = points.sequence()?;
+        let name = point.optional(DP_NAME)?;
+        let reasons = point.optional(DP_REASONS)?;
+        let issuer = point.optional(DP_CRL_ISSUER)?;
+        point.finish()?;
+        if let Some(name) = name {
+            let mut r = Reader::new(name.value());
+            let choice = r.read()?;
+            r.finish()?;
+            out.extend_from_slice(pad.as_bytes());
+            match choice.octet_opt() {
+                Some(DPN_FULL_NAME) => {
+                    out.extend_from_slice(b"Full Name:\n");
+                    print_general_names(&mut out, choice.value(), indent)?;
+                    match full_name_end {
+                        FullNameEnd::Newline => out.push(b'\n'),
+                        FullNameEnd::Unterminated => {}
+                    }
+                }
+                Some(DPN_RELATIVE_NAME) => {
+                    out.extend_from_slice(b"Relative Name:\n");
+                    out.extend_from_slice(inner.as_bytes());
+                    out.extend_from_slice(&relative_name(choice.value())?);
+                    out.push(b'\n');
+                }
+                Some(_) | None => {
+                    return Err(Error::invalid("DistributionPointName"));
+                }
+            }
+        }
+        if let Some(reasons) = reasons {
+            let bits = BitString::parse(reasons.value())?;
+            out.extend_from_slice(pad.as_bytes());
+            out.extend_from_slice(b"Reasons:\n");
+            out.extend_from_slice(inner.as_bytes());
+            let set = REASON_FLAGS
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| bits.bit(*i))
+                .map(|(_, name)| *name)
+                .collect::<Vec<_>>();
+            if set.is_empty() {
+                out.extend_from_slice(b"<EMPTY>");
+            } else {
+                out.extend_from_slice(set.join(", ").as_bytes());
+            }
+            out.push(b'\n');
+        }
+        if let Some(issuer) = issuer {
+            out.extend_from_slice(pad.as_bytes());
+            out.extend_from_slice(b"CRL Issuer:\n");
+            print_general_names(&mut out, issuer.value(), indent)?;
+        }
+    }
+    Ok(Printed::Written(out))
+}
+
+/// A `RelativeDistinguishedName`, from the contents of its SET, as
+/// `X509_NAME_print_ex` prints a name made of its entries with
+/// `XN_FLAG_ONELINE`: the attributes joined by `" + "`, nothing for none.
+fn relative_name(contents: &[u8]) -> Result<Vec<u8>> {
+    if contents.is_empty() {
+        return Ok(Vec::new());
+    }
+    let set = RawTlv::from_tag_and_contents(tag::SET, contents);
+    let name = Name::from_contents(set.as_bytes())?;
+    name.to_openssl(NameStyle::Oneline)
+}
+
+/// What to print for one extension, by its kind, its value at `indent`.
+fn printed(
+    ext: &Extension<'_>,
+    indent: usize,
+    layout: TextLayout,
+) -> Result<Printed> {
     let Some(kind) = ExtensionKind::from_oid_opt(&ext.oid) else {
         if objects::is_known(&ext.oid) {
             return Err(Error::unsupported(format!(
@@ -491,7 +812,49 @@ fn printed(ext: &Extension<'_>) -> Result<Printed> {
         ExtensionKind::SubjectAltName | ExtensionKind::IssuerAltName => {
             alternative_name(ext)
         }
+        ExtensionKind::AuthorityInfoAccess
+        | ExtensionKind::SubjectInfoAccess => information_access(ext),
+        ExtensionKind::CrlDistributionPoints => {
+            crl_distribution_points(ext, indent, layout.full_name_end)
+        }
     }
+}
+
+/// One extension as `X509V3_extensions_print` writes it: its name and
+/// criticality at the indentation of `indent`, then its value four further
+/// in, then a newline.
+fn print_extension(
+    out: &mut Vec<u8>,
+    ext: &Extension<'_>,
+    indent: ExtensionIndent,
+    layout: TextLayout,
+) -> Result<()> {
+    let name_pad = " ".repeat(indent.spaces());
+    let value_indent = indent.spaces().saturating_add(VALUE_STEP);
+    let value_pad = " ".repeat(value_indent);
+    out.extend_from_slice(name_pad.as_bytes());
+    out.extend_from_slice(objects::long_name(&ext.oid)?.as_bytes());
+    out.extend_from_slice(b": ");
+    if ext.critical {
+        out.extend_from_slice(b"critical");
+    }
+    out.push(b'\n');
+    match printed(ext, value_indent, layout)? {
+        Printed::Line(s) => {
+            out.extend_from_slice(value_pad.as_bytes());
+            out.extend_from_slice(s.as_bytes());
+        }
+        Printed::Values { values, layout } => {
+            val_prn(out, &values, value_indent, layout);
+        }
+        Printed::Written(bytes) => out.extend_from_slice(&bytes),
+        Printed::Raw => {
+            out.extend_from_slice(value_pad.as_bytes());
+            asn1_string_print(out, ext.value);
+        }
+    }
+    out.push(b'\n');
+    Ok(())
 }
 
 impl ExtensionViews<'_> {
@@ -505,12 +868,13 @@ impl ExtensionViews<'_> {
     pub(crate) fn print_certificate_block(
         &self,
         out: &mut Vec<u8>,
+        layout: TextLayout,
     ) -> Result<()> {
         if self.is_empty() {
             return Ok(());
         }
         out.extend_from_slice(b"        X509v3 extensions:\n");
-        self.print_list(out, ExtensionIndent::Certificate)
+        self.print_list(out, ExtensionIndent::Certificate, layout)
     }
 
     /// Each extension as `X509V3_extensions_print` writes it: its name at
@@ -523,32 +887,10 @@ impl ExtensionViews<'_> {
         &self,
         out: &mut Vec<u8>,
         indent: ExtensionIndent,
+        layout: TextLayout,
     ) -> Result<()> {
-        let name_pad = " ".repeat(indent.spaces());
-        let value_indent = indent.spaces().saturating_add(VALUE_STEP);
-        let value_pad = " ".repeat(value_indent);
         for ext in self {
-            out.extend_from_slice(name_pad.as_bytes());
-            out.extend_from_slice(objects::long_name(&ext.oid)?.as_bytes());
-            out.extend_from_slice(b": ");
-            if ext.critical {
-                out.extend_from_slice(b"critical");
-            }
-            out.push(b'\n');
-            match printed(ext)? {
-                Printed::Line(s) => {
-                    out.extend_from_slice(value_pad.as_bytes());
-                    out.extend_from_slice(s.as_bytes());
-                }
-                Printed::Values { values, layout } => {
-                    val_prn(out, &values, value_indent, layout);
-                }
-                Printed::Raw => {
-                    out.extend_from_slice(value_pad.as_bytes());
-                    asn1_string_print(out, ext.value);
-                }
-            }
-            out.push(b'\n');
+            print_extension(out, ext, indent, layout)?;
         }
         Ok(())
     }
@@ -556,7 +898,17 @@ impl ExtensionViews<'_> {
 
 #[cfg(test)]
 mod tests {
+    use baldssl_core::der::syntax::ObjectId;
+
     use super::*;
+    use crate::{
+        Compat,
+        oid::{
+            ID_CE_CRL_DISTRIBUTION_POINTS, ID_CE_SUBJECT_ALT_NAME,
+            ID_PE_AUTHORITY_INFO_ACCESS, ID_PE_SUBJECT_INFO_ACCESS,
+        },
+        profile::AnyProfile,
+    };
 
     #[test]
     fn ip_formats() {
@@ -601,5 +953,256 @@ mod tests {
         let mut out = Vec::new();
         asn1_string_print(&mut out, &[0x0c, b'h', 0x7f, 0x80, b'\n']);
         assert_eq!(out, b".h..\n");
+    }
+
+    /// The text of one extension under a certificate, in the layout of
+    /// [`AnyProfile`].
+    fn printed_text(oid: &ObjectId, value: &[u8]) -> Result<String> {
+        printed_text_in(TextLayout::of::<AnyProfile>(), oid, value)
+    }
+
+    /// The layout of the oldest release line compiled in whose full names
+    /// end as `end`, `None` when no such line is compiled in.
+    fn layout_ending_opt(end: FullNameEnd) -> Option<TextLayout> {
+        Compat::ALL
+            .into_iter()
+            .filter_map(|compat| TextLayout::try_from(compat).ok())
+            .find(|layout| layout.full_name_end == end)
+    }
+
+    /// The text of one extension under a certificate, in `layout`.
+    fn printed_text_in(
+        layout: TextLayout,
+        oid: &ObjectId,
+        value: &[u8],
+    ) -> Result<String> {
+        let ext = Extension {
+            oid: oid.as_oid(),
+            critical: false,
+            value,
+        };
+        let mut out = Vec::new();
+        print_extension(&mut out, &ext, ExtensionIndent::Certificate, layout)?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    fn unhex(text: &str) -> Vec<u8> {
+        text.as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16)
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    /// The CRL distribution points of `scripts/gen/certs.sh`'s
+    /// `p256-crldp`, as OpenSSL 3.5.10 and 4.1.1 print them: the newline
+    /// after a name and after reasons, none after a CRL issuer, and one
+    /// between points.
+    /// A CRL Distribution Points value with every field: a full name of
+    /// four names and all reasons, a relative name with empty reasons, and
+    /// a CRL issuer alone.
+    const CRLDP_EVERY_FIELD: &str = concat!(
+        "3081f23081aca067a0658618687474703a2f2f63726c2e6578616d706c652f",
+        "312e63726c86326c6461703a2f2f63726c2e6578616d706c652f636e3d4341",
+        "3f63657274696669636174655265766f636174696f6e4c6973748710000000",
+        "000000000000000000000000018203610062810307ff80a23ca43a3038310b",
+        "300906035504061302424531143012060355040a0c0b4261446161532c2053",
+        "524c3113301106035504030c0a43524c204973737565723020a01ba119300a",
+        "06035504030c0363726c300b060355040b0c04556e6974810100301fa21d86",
+        "16687474703a2f2f6973737565722e6578616d706c652f88032a0304",
+    );
+
+    /// OpenSSL 3.0's `print_gens` ends a full name without a newline, so the
+    /// reasons continue on the line of its last name (`print_distpoint` in
+    /// `crypto/x509/v3_crld.c` of 3.0.22).
+    #[test]
+    fn crl_distribution_points_as_openssl_3_0() {
+        let Some(layout) = layout_ending_opt(FullNameEnd::Unterminated) else {
+            return;
+        };
+        let der = unhex(CRLDP_EVERY_FIELD);
+        let want = concat!(
+            "            X509v3 CRL Distribution Points: \n",
+            "                Full Name:\n",
+            "                  URI:http://crl.example/1.crl\n",
+            "                  URI:ldap://crl.example/cn=CA?certificateRevocationList\n",
+            "                  IP Address:0:0:0:0:0:0:0:1\n",
+            "                  DNS:a.b                Reasons:\n",
+            "                  Unused, Key Compromise, CA Compromise, ",
+            "Affiliation Changed, Superseded, Cessation Of Operation, ",
+            "Certificate Hold, Privilege Withdrawn, AA Compromise\n",
+            "                CRL Issuer:\n",
+            "                  DirName:C = BE, O = \"BaDaaS, SRL\", CN = CRL Issuer\n",
+            "                Relative Name:\n",
+            "                  CN = crl + OU = Unit\n",
+            "                Reasons:\n",
+            "                  <EMPTY>\n",
+            "\n",
+            "                CRL Issuer:\n",
+            "                  URI:http://issuer.example/\n",
+            "                  Registered ID:1.2.3.4\n",
+        );
+        assert_eq!(
+            printed_text_in(layout, &ID_CE_CRL_DISTRIBUTION_POINTS, &der)
+                .unwrap(),
+            want
+        );
+    }
+
+    #[test]
+    fn crl_distribution_points_as_openssl() {
+        let Some(layout) = layout_ending_opt(FullNameEnd::Newline) else {
+            return;
+        };
+        let der = unhex(CRLDP_EVERY_FIELD);
+        let want = concat!(
+            "            X509v3 CRL Distribution Points: \n",
+            "                Full Name:\n",
+            "                  URI:http://crl.example/1.crl\n",
+            "                  URI:ldap://crl.example/cn=CA?certificateRevocationList\n",
+            "                  IP Address:0:0:0:0:0:0:0:1\n",
+            "                  DNS:a.b\n",
+            "                Reasons:\n",
+            "                  Unused, Key Compromise, CA Compromise, ",
+            "Affiliation Changed, Superseded, Cessation Of Operation, ",
+            "Certificate Hold, Privilege Withdrawn, AA Compromise\n",
+            "                CRL Issuer:\n",
+            "                  DirName:C = BE, O = \"BaDaaS, SRL\", CN = CRL Issuer\n",
+            "                Relative Name:\n",
+            "                  CN = crl + OU = Unit\n",
+            "                Reasons:\n",
+            "                  <EMPTY>\n",
+            "\n",
+            "                CRL Issuer:\n",
+            "                  URI:http://issuer.example/\n",
+            "                  Registered ID:1.2.3.4\n",
+        );
+        assert_eq!(
+            printed_text_in(layout, &ID_CE_CRL_DISTRIBUTION_POINTS, &der)
+                .unwrap(),
+            want
+        );
+    }
+
+    /// A single full name, the form of public web certificates: a blank
+    /// line follows, as in OpenSSL.
+    #[test]
+    fn crl_distribution_point_uri() {
+        let Some(layout) = layout_ending_opt(FullNameEnd::Newline) else {
+            return;
+        };
+        let uri = b"http://crl.example/ca.crl";
+        let mut der =
+            vec![0x30, 0x21, 0x30, 0x1f, 0xa0, 0x1d, 0xa0, 0x1b, 0x86];
+        der.push(u8::try_from(uri.len()).unwrap());
+        der.extend_from_slice(uri);
+        assert_eq!(
+            printed_text_in(layout, &ID_CE_CRL_DISTRIBUTION_POINTS, &der)
+                .unwrap(),
+            concat!(
+                "            X509v3 CRL Distribution Points: \n",
+                "                Full Name:\n",
+                "                  URI:http://crl.example/ca.crl\n",
+                "\n",
+            )
+        );
+    }
+
+    /// The access descriptions of `scripts/gen/certs.sh`'s `p256-access`,
+    /// as OpenSSL 3.5.10 and 4.1.1 print them: a directory name in
+    /// `X509_NAME_oneline`'s form (where the CRL printer uses
+    /// `XN_FLAG_ONELINE`), and a dotted method cut to 79 characters.
+    #[test]
+    fn information_access_as_openssl() {
+        let der = unhex(concat!(
+            "3081db301f06082b060105050730018613687474703a2f2f6f6373702e6578",
+            "616d706c65302406082b060105050730028618687474703a2f2f63612e6578",
+            "616d706c652f63612e637274301706042a030405820f756e6b6e6f776e2e65",
+            "78616d706c65304606082b06010505073002a43a3038310b30090603550406",
+            "1302424531143012060355040a0c0b4261446161532c2053524c3113301106",
+            "035504030c0a43524c20497373756572303106292b06010401baef9a15baef",
+            "9a16baef9a17baef9a18baef9a19baef9a1abaef9a1bbaef9a1cbaef9a1d87",
+            "040a000001",
+        ));
+        let want = concat!(
+            "            Authority Information Access: \n",
+            "                OCSP - URI:http://ocsp.example\n",
+            "                CA Issuers - URI:http://ca.example/ca.crt\n",
+            "                1.2.3.4.5 - DNS:unknown.example\n",
+            "                CA Issuers - DirName:/C=BE/O=BaDaaS, SRL/CN=CRL Issuer\n",
+            "                1.3.6.1.4.1.123456789.123456790.123456791.123456792.",
+            "123456793.123456794.1234567 - IP Address:10.0.0.1\n",
+        );
+        assert_eq!(
+            printed_text(&ID_PE_AUTHORITY_INFO_ACCESS, &der).unwrap(),
+            want
+        );
+        let sia = printed_text(&ID_PE_SUBJECT_INFO_ACCESS, &der).unwrap();
+        assert!(sia.starts_with("            Subject Information Access: \n"));
+        assert_eq!(
+            sia.lines().skip(1).collect::<Vec<_>>(),
+            want.lines().skip(1).collect::<Vec<_>>()
+        );
+    }
+
+    /// Empty lists, as OpenSSL prints them: `<EMPTY>` for the access
+    /// descriptions, nothing at all for the distribution points.
+    #[test]
+    fn empty_lists() {
+        assert_eq!(
+            printed_text(&ID_PE_AUTHORITY_INFO_ACCESS, &[0x30, 0x00]).unwrap(),
+            "            Authority Information Access: \n                <EMPTY>\n\n"
+        );
+        assert_eq!(
+            printed_text(&ID_CE_CRL_DISTRIBUTION_POINTS, &[0x30, 0x00])
+                .unwrap(),
+            "            X509v3 CRL Distribution Points: \n\n"
+        );
+    }
+
+    /// An `ediPartyName` is shown as `<unsupported>` where OpenSSL decodes
+    /// it, and refused where its decoding fails (OpenSSL then prints the
+    /// extension raw): no `partyName`, a string type `DirectoryString`
+    /// does not have, a BMPString of odd length, a UniversalString of a
+    /// length not a multiple of four.
+    #[test]
+    fn edi_party_names() {
+        let san = |edi: &[u8]| {
+            let mut der =
+                vec![0x30, u8::try_from(edi.len() + 2).unwrap(), 0xa5];
+            der.push(u8::try_from(edi.len()).unwrap());
+            der.extend_from_slice(edi);
+            printed_text(&ID_CE_SUBJECT_ALT_NAME, &der)
+        };
+        assert!(
+            san(&[0xa1, 0x03, 0x0c, 0x01, b'p'])
+                .unwrap()
+                .ends_with("EdiPartyName:<unsupported>\n")
+        );
+        assert!(
+            san(&[
+                0xa0, 0x03, 0x13, 0x01, b'a', 0xa1, 0x04, 0x1e, 0x02, 0, b'p'
+            ])
+            .is_ok()
+        );
+        for bad in [
+            &[][..],
+            &[0xa0, 0x03, 0x13, 0x01, b'a'],
+            &[0xa1, 0x03, 0x16, 0x01, b'p'],
+            &[0xa1, 0x03, 0x1e, 0x01, b'p'],
+            &[0xa1, 0x05, 0x1c, 0x03, 0, 0, b'p'],
+        ] {
+            assert!(
+                matches!(
+                    san(bad),
+                    Err(Error::Core(baldssl_core::Error::Unsupported(_)))
+                ),
+                "{bad:02x?}"
+            );
+        }
     }
 }
