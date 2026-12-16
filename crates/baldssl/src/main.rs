@@ -35,6 +35,7 @@ mod line;
 mod load;
 mod outputs;
 mod pkey;
+mod rand;
 mod req;
 mod verify;
 mod x509;
@@ -59,6 +60,8 @@ enum Command {
     Help,
     /// `pkey`.
     Pkey,
+    /// `rand`.
+    Rand,
     /// `req`.
     Req,
     /// `verify`.
@@ -77,13 +80,14 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 
 impl Command {
     /// Every command but the digest shortcuts.
-    const NAMED: [Command; 10] = [
+    const NAMED: [Command; 11] = [
         Command::Enc(enc::Name::Base64),
         Command::Dgst,
         Command::Enc(enc::Name::Enc),
         Command::Genpkey,
         Command::Help,
         Command::Pkey,
+        Command::Rand,
         Command::Req,
         Command::Verify,
         Command::Version,
@@ -109,6 +113,7 @@ impl Command {
             Command::Genpkey => "genpkey",
             Command::Help => "help",
             Command::Pkey => "pkey",
+            Command::Rand => "rand",
             Command::Req => "req",
             Command::Verify => "verify",
             Command::Version => "version",
@@ -130,6 +135,7 @@ impl Command {
             Command::Genpkey => "Generate a private key".into(),
             Command::Help => "List the commands".into(),
             Command::Pkey => "Read, convert, print and check keys".into(),
+            Command::Rand => "Generate random bytes".into(),
             Command::Req => {
                 "Create, read and verify certificate requests".into()
             }
@@ -158,6 +164,7 @@ impl Command {
                 Ok(())
             }
             Command::Pkey => pkey::run(args, out),
+            Command::Rand => rand::run(args, out),
             Command::Req => req::run(args, out),
             Command::Verify => verify::run(args, out),
             Command::Version => {

@@ -77,9 +77,9 @@ impl std::error::Error for RngError {}
 impl From<RngError> for baldssl_core::Error {
     fn from(e: RngError) -> Self {
         match e {
-            RngError::Unsupported => baldssl_core::Error::unsupported(
-                "key generation: no source of randomness",
-            ),
+            RngError::Unsupported => {
+                baldssl_core::Error::unsupported("no source of randomness")
+            }
             RngError::Os(_) | RngError::Unexpected => baldssl_core::Error::Io {
                 context: "reading randomness".into(),
                 message: e.to_string(),
