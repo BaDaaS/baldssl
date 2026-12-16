@@ -60,6 +60,23 @@ pub(crate) const ID_CE_POLICY_CONSTRAINTS: ObjectId =
 /// [RFC 5280 section 4.2.1.12]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.12
 pub(crate) const ID_CE_EXT_KEY_USAGE: ObjectId =
     ObjectId::from_static(&[0x55, 0x1d, 0x25]);
+/// `id-ce-cRLDistributionPoints`, 2.5.29.31 ([RFC 5280 section 4.2.1.13]).
+///
+/// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+pub(crate) const ID_CE_CRL_DISTRIBUTION_POINTS: ObjectId =
+    ObjectId::from_static(&[0x55, 0x1d, 0x1f]);
+/// `id-pe-authorityInfoAccess`, 1.3.6.1.5.5.7.1.1
+/// ([RFC 5280 section 4.2.2.1]).
+///
+/// [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
+pub(crate) const ID_PE_AUTHORITY_INFO_ACCESS: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x01]);
+/// `id-pe-subjectInfoAccess`, 1.3.6.1.5.5.7.1.11
+/// ([RFC 5280 section 4.2.2.2]).
+///
+/// [RFC 5280 section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
+pub(crate) const ID_PE_SUBJECT_INFO_ACCESS: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x0b]);
 /// `id-ce-inhibitAnyPolicy`, 2.5.29.54 ([RFC 5280 section 4.2.1.14]).
 ///
 /// [RFC 5280 section 4.2.1.14]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.14
@@ -130,6 +147,9 @@ mod tests {
             (&ID_CE_POLICY_CONSTRAINTS, "2.5.29.36"),
             (&ID_CE_EXT_KEY_USAGE, "2.5.29.37"),
             (&ID_CE_INHIBIT_ANY_POLICY, "2.5.29.54"),
+            (&ID_CE_CRL_DISTRIBUTION_POINTS, "2.5.29.31"),
+            (&ID_PE_AUTHORITY_INFO_ACCESS, "1.3.6.1.5.5.7.1.1"),
+            (&ID_PE_SUBJECT_INFO_ACCESS, "1.3.6.1.5.5.7.1.11"),
             (&NETSCAPE_CERT_TYPE, "2.16.840.1.113730.1.1"),
             (&ID_PE_IP_ADDR_BLOCKS, "1.3.6.1.5.5.7.1.7"),
             (&ID_PE_AUTONOMOUS_SYS_IDS, "1.3.6.1.5.5.7.1.8"),

@@ -20,7 +20,7 @@ use baldssl_core::{
 use baldssl_pkey::{KeyLayout, PKEY_INDENT, SubjectPublicKeyView, hex_dump};
 
 use crate::{
-    BnSignByte, CertificationRequest, EcKeySize,
+    BnSignByte, CertificationRequest, EcKeySize, FullNameEnd,
     algorithm::AlgorithmIdentifier,
     cert::{Certificate, SubjectPublicKeyInfo},
     ext::ExtensionIndent,
@@ -170,6 +170,8 @@ pub struct TextLayout {
     ec_key_size: EcKeySize,
     /// [`Profile::NAME_STYLE`](crate::Profile::NAME_STYLE).
     name_style: NameStyle,
+    /// [`Profile::FULL_NAME_END`](crate::Profile::FULL_NAME_END).
+    pub(crate) full_name_end: FullNameEnd,
 }
 
 impl TextLayout {
@@ -185,6 +187,7 @@ impl TextLayout {
             bn_sign_byte: P::BN_SIGN_BYTE,
             ec_key_size: P::EC_KEY_SIZE,
             name_style: P::NAME_STYLE,
+            full_name_end: P::FULL_NAME_END,
         }
     }
 }
@@ -365,7 +368,7 @@ fn print_certificate(
     out.extend_from_slice(&cert.subject.to_openssl(layout.name_style)?);
     out.push(b'\n');
     print_subject_public_key_info(&mut out, &cert.spki, layout)?;
-    cert.extensions.print_certificate_block(&mut out)?;
+    cert.extensions.print_certificate_block(&mut out, layout)?;
     print_signed(&mut out, &cert.signature_algorithm, &cert.signature, layout)?;
     Ok(out)
 }
@@ -470,7 +473,7 @@ impl Text for CertificationRequest {
             out.extend_from_slice(b"            (none)\n");
         }
         out.extend_from_slice(b"            Requested Extensions:\n");
-        extensions.print_list(&mut out, ExtensionIndent::Request)?;
+        extensions.print_list(&mut out, ExtensionIndent::Request, layout)?;
         print_signed(
             &mut out,
             self.algorithm_id(),
