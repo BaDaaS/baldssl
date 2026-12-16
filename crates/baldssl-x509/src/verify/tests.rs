@@ -4,6 +4,7 @@
 //! certificate is valid.
 
 use baldssl_core::der::{
+    Integer,
     syntax::{ObjectId, RawTlv},
     tag,
 };
@@ -68,7 +69,7 @@ fn root(k: &AnyPrivateKey, from: u64, to: u64) -> Vec<u8> {
     CertificateTemplate::self_signed(
         &name("/CN=Root"),
         &PublicKey::from(k),
-        SerialNumber::new_opt(&[1]).unwrap(),
+        SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
         Validity::from_unix_seconds(from, to),
         SelfSignedAuthorityKeyId::Written,
     )
@@ -104,7 +105,7 @@ fn issue(
         &request,
         &Certificate::from_der(ca).unwrap(),
         ca_key,
-        SerialNumber::new_opt(&[2]).unwrap(),
+        SerialNumber::from(Integer::from_sign_magnitude(false, &[2])),
         Validity::from_unix_seconds(from, to),
         &IssuedExtensions {
             extensions,
@@ -483,7 +484,7 @@ fn duplicate_extensions() {
     let mut template = CertificateTemplate::self_signed(
         &name("/CN=Root"),
         &PublicKey::from(&rk),
-        SerialNumber::new_opt(&[1]).unwrap(),
+        SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
         Validity::from_unix_seconds(span.0, span.1),
         SelfSignedAuthorityKeyId::Written,
     );
@@ -538,7 +539,7 @@ fn issuer_key_type() {
     let p256_root = CertificateTemplate::self_signed(
         &name("/CN=Root"),
         &PublicKey::from(&ec),
-        SerialNumber::new_opt(&[1]).unwrap(),
+        SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
         Validity::from_unix_seconds(span.0, span.1),
         SelfSignedAuthorityKeyId::Written,
     )

@@ -13,19 +13,26 @@ use baldssl_x509::{
     CertificationRequest, Compat, DistinguishedName, Extensions,
 };
 
-use super::{KeySource, Mode, Product, Verify, parse_options, run, verify};
+use super::{KeySource, Mode, Product, Verify, run, verify};
 use baldssl_cli::{
     input::OutputForm,
     issuing::{SerialSource, ValidityTime},
     outputs::{Effect, Outputs},
 };
 
+/// The options of `raw`, with what they write to standard error dropped.
+fn parse_options_quiet(
+    raw: &[OsString],
+) -> crate::Result<Option<super::Options>> {
+    super::parse_options(raw, &mut Outputs::default())
+}
+
 fn os(v: &[&str]) -> Vec<OsString> {
     v.iter().map(OsString::from).collect()
 }
 
 fn options(v: &[&str]) -> super::Options {
-    parse_options(&os(v)).unwrap().unwrap()
+    parse_options_quiet(&os(v)).unwrap().unwrap()
 }
 
 #[test]
@@ -65,40 +72,42 @@ fn noout_wins() {
 
 #[test]
 fn help() {
-    assert!(parse_options(&os(&["-help"])).unwrap().is_none());
+    assert!(parse_options_quiet(&os(&["-help"])).unwrap().is_none());
 }
 
 /// What is not supported says so, and SHA-1 is not a request digest here.
 #[test]
 fn refused() {
     assert_eq!(
-        parse_options(&os(&["-config", "c.cnf"])).err(),
+        parse_options_quiet(&os(&["-config", "c.cnf"])).err(),
         Some(Error::unsupported("req -config"))
     );
     assert_eq!(
-        parse_options(&os(&["-x509", "-in", "r.pem"])).err(),
+        parse_options_quiet(&os(&["-x509", "-in", "r.pem"])).err(),
         Some(Error::unsupported("req -x509 -in"))
     );
     assert_eq!(
-        parse_options(&os(&["-x509", "-verify"])).err(),
+        parse_options_quiet(&os(&["-x509", "-verify"])).err(),
         Some(Error::unsupported("req -x509 -verify"))
     );
     assert_eq!(
-        parse_options(&os(&["-newkey", "ed25519"])).err(),
+        parse_options_quiet(&os(&["-newkey", "ed25519"])).err(),
         Some(Error::unsupported(
             "req -newkey without -noenc (encrypting the key)"
         ))
     );
     assert!(matches!(
-        parse_options(&os(&["-key", "k.pem", "-newkey", "ed25519", "-noenc"])),
+        parse_options_quiet(&os(&[
+            "-key", "k.pem", "-newkey", "ed25519", "-noenc"
+        ])),
         Err(Error::Usage(_))
     ));
     assert_eq!(
-        parse_options(&os(&["-sha1"])).err(),
+        parse_options_quiet(&os(&["-sha1"])).err(),
         Some(Error::unsupported("digest sha1"))
     );
     assert!(matches!(
-        parse_options(&os(&["-outform", "XML"])),
+        parse_options_quiet(&os(&["-outform", "XML"])),
         Err(Error::Usage(_))
     ));
 }
@@ -123,7 +132,7 @@ fn certificates() {
     ]);
     assert_eq!(o.lifetime.days, 365);
     assert!(
-        matches!(&o.serial, SerialSource::Given(s) if s.as_be_bytes() == [1, 2])
+        matches!(&o.serial, SerialSource::Given(s) if s.as_integer().magnitude() == [1, 2])
     );
     let Some(ValidityTime::At(before)) = o.lifetime.not_before else {
         panic!("a time")
@@ -153,17 +162,20 @@ fn certificate_rejections() {
         &["-x509", "-not_after", "261332000000Z"],
     ] {
         assert!(
-            matches!(parse_options(&os(args)), Err(Error::Usage(_))),
+            matches!(parse_options_quiet(&os(args)), Err(Error::Usage(_))),
             "{args:?}"
         );
     }
-    // Zero, and 20 bytes with the top bit set: 21 octets once encoded.
-    for serial in ["0", "0x00", "0x8000000000000000000000000000000000000000"] {
+    // Zero, a negative number, and 20 bytes with the top bit set (21
+    // octets once encoded) are serials OpenSSL writes, and so are they here.
+    for serial in [
+        "0",
+        "-1",
+        "0x00",
+        "0x8000000000000000000000000000000000000000",
+    ] {
         assert!(
-            matches!(
-                parse_options(&os(&["-x509", "-set_serial", serial])),
-                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-            ),
+            parse_options_quiet(&os(&["-x509", "-set_serial", serial])).is_ok(),
             "{serial}"
         );
     }
@@ -211,7 +223,7 @@ fn added_extensions() {
     assert_eq!(o.extensions.as_slice().len(), 2);
     assert!(o.extensions.as_slice()[1].critical);
     assert_eq!(
-        parse_options(&os(&[
+        parse_options_quiet(&os(&[
             "-addext",
             "keyUsage=digitalSignature",
             "-addext",
@@ -221,7 +233,7 @@ fn added_extensions() {
         Some(Error::Usage("Duplicate extension name: keyUsage".into()))
     );
     assert!(matches!(
-        parse_options(&os(&["-addext", "fooBar=x"])),
+        parse_options_quiet(&os(&["-addext", "fooBar=x"])),
         Err(Error::Usage(_))
     ));
 }

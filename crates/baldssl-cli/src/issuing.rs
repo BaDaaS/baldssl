@@ -22,7 +22,7 @@ use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
 
 use crate::{
     args::{self, IntKind},
-    line::{Apps as _, EndBeforeStart, Line, NumberReading},
+    line::{Apps as _, EndBeforeStart, Line, NumberReading, TimeFieldError},
     outputs::Outputs,
     world::{DrawRandomness, ReadInput},
 };
@@ -67,18 +67,25 @@ const UTC_TIME_LEN: usize = 13;
 /// [RFC 5280 section 4.1.2.5.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5.2
 const GENERALIZED_TIME_LEN: usize = 15;
 
+/// What `set_cert_times` (`apps/lib/apps.c`) prints when the end of the
+/// validity cannot be set, past 9999.
+const NOT_AFTER_ERROR: &str = "Error setting notAfter certificate field";
+
+/// What `req` and `x509` print for a second `-set_serial` (`apps/req.c`,
+/// `apps/x509.c`).
+const SERIAL_TWICE: &str = "Serial number supplied twice";
+
 /// What `load_serial` (`apps/lib/apps.c`) prints when a serial file holds
 /// no hexadecimal number.
 const UNABLE_TO_LOAD_NUMBER: &str = "unable to load number";
 
 /// The serial number following the one a serial file holds, as OpenSSL's
 /// `x509` takes it (`load_serial` in `apps/lib/apps.c`): the file's
-/// hexadecimal digits, around white space, plus one.
+/// hexadecimal digits, around white space, plus one, of any length.
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] when the file holds no hexadecimal number, and
-/// unsupported when the successor is longer than 20 octets.
+/// [`Error::Usage`] when the file holds no hexadecimal number.
 fn following_serial_file(text: &str) -> Result<SerialNumber> {
     SerialNumber::following_hex(text.trim()).map_err(|e| match e {
         baldssl_x509::Error::Core(baldssl_core::Error::Invalid(_)) => {
@@ -92,10 +99,18 @@ fn following_serial_file(text: &str) -> Result<SerialNumber> {
 }
 
 /// The contents of a serial file holding `serial`, as `save_serial` in
-/// `apps/lib/apps.c` writes it: upper-case hexadecimal digits, an even
-/// number of them, and a newline.
+/// `apps/lib/apps.c` writes it with `i2a_ASN1_INTEGER`: a `-` for a
+/// negative number, upper-case hexadecimal digits, an even number of them
+/// (`00` for zero), and a newline.
 fn serial_file(serial: &SerialNumber) -> String {
-    let mut text = hex::plain(serial.as_be_bytes(), Case::Upper);
+    let value = serial.as_integer();
+    let magnitude = value.magnitude();
+    let mut text = String::from(if value.is_negative() { "-" } else { "" });
+    if magnitude.is_empty() {
+        text.push_str("00");
+    } else {
+        text.push_str(&hex::plain(magnitude, Case::Upper));
+    }
     text.push('\n');
     text
 }
@@ -118,21 +133,28 @@ fn prefixed(prefix: &str, error: Error) -> Error {
     }
 }
 
-/// The serial number of `-set_serial` (see the `FromStr` of
-/// [`SerialNumber`]).
+/// The serial number of `-set_serial` of `command` (see the `FromStr` of
+/// [`SerialNumber`]), read as the option is, as `apps/req.c` and
+/// `apps/x509.c` do: `previous` is the one an earlier `-set_serial` gave.
 ///
 /// # Errors
 ///
-/// A usage error on what is not a number; unsupported for zero, negative
-/// numbers and serials longer than 20 octets.
-pub fn set_serial(value: &OsStr) -> Result<SerialNumber> {
+/// [`Error::Reported`], after OpenSSL's lines on `out`, for a second
+/// `-set_serial` ("Serial number supplied twice"); OpenSSL's usage error, the hint
+/// alone, on what `s2i_ASN1_INTEGER` does not read.
+pub fn set_serial(
+    command: &str,
+    value: &OsStr,
+    previous: Option<&SerialNumber>,
+    out: &mut Outputs,
+) -> Result<SerialNumber> {
+    if previous.is_some() {
+        return Err(args::opthelp_after(command, out, SERIAL_TWICE.as_bytes()));
+    }
     value
         .to_str()
-        .ok_or_else(|| {
-            Error::Usage(format!("invalid serial number {}", value.display()))
-        })?
-        .parse()
-        .map_err(Error::from)
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| args::opthelp(command, None))
 }
 
 /// A `-not_before` or `-not_after` time: now, or a given time.
@@ -253,32 +275,21 @@ impl Lifetime {
     ///
     /// # Errors
     ///
-    /// When `-days` takes the end past what a time can hold; [`Error::Reported`], after OpenSSL's line on `out`,
-    /// when the end is before the start (`-days -1`, or `-not_after` before
-    /// `-not_before`), which `req` and `x509` refuse from 3.2
+    /// [`Error::Reported`], after OpenSSL's line on `out`, when `-days`
+    /// takes the end past 9999 (where `X509_time_adj_ex` fails; OpenSSL
+    /// says so from 3.4, see
+    /// [`Apps::TIME_FIELD_ERROR`](crate::line::Apps::TIME_FIELD_ERROR)), and when the end is before the start (`-days -1`, or
+    /// `-not_after` before `-not_before`), which `req` and `x509` refuse
+    /// from 3.2
     /// ([`Apps::END_BEFORE_START`](crate::line::Apps::END_BEFORE_START)).
     pub fn validity(&self, now: u64, out: &mut Outputs) -> Result<Validity> {
-        let too_large =
-            || Error::Usage(format!("-days {} too large", self.days));
         let not_before = self
             .not_before
             .as_ref()
             .map_or_else(|| Time::from_unix_seconds(now), |t| t.at(now));
         let not_after = match &self.not_after {
             Some(t) => t.at(now),
-            // -1 day ends before now; the clock is past 1970 by more than
-            // a day, so the end is not before 1970.
-            None => Time::from_unix_seconds(
-                i64::try_from(now)
-                    .ok()
-                    .and_then(|now| {
-                        self.days
-                            .checked_mul(SECONDS_PER_DAY)
-                            .and_then(|d| d.checked_add(now))
-                    })
-                    .and_then(|end| u64::try_from(end).ok())
-                    .ok_or_else(too_large)?,
-            ),
+            None => self.days_after(now, out)?,
         };
         let backwards =
             not_after.to_unix_seconds() < not_before.to_unix_seconds();
@@ -295,6 +306,40 @@ impl Lifetime {
         Ok(Validity {
             not_before,
             not_after,
+        })
+    }
+
+    /// The end `-days` sets, that many days after `now` (-1 day ends
+    /// before now; the clock is past 1970 by more than a day, so the end is
+    /// not before 1970).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Reported`] past the end of 9999, after OpenSSL's line on
+    /// `out` ([`NOT_AFTER_ERROR`]) where the release line prints it
+    /// ([`Apps::TIME_FIELD_ERROR`](crate::line::Apps::TIME_FIELD_ERROR)); a usage error should the sum leave 64
+    /// bits, which `-days`, an `int`, cannot make it.
+    fn days_after(&self, now: u64, out: &mut Outputs) -> Result<Time> {
+        let end = i64::try_from(now)
+            .ok()
+            .and_then(|now| {
+                self.days
+                    .checked_mul(SECONDS_PER_DAY)
+                    .and_then(|d| d.checked_add(now))
+            })
+            .and_then(|end| u64::try_from(end).ok())
+            .ok_or_else(|| {
+                Error::Usage(format!("-days {} too large", self.days))
+            })?;
+        Time::from_unix_seconds_opt(end).ok_or_else(|| {
+            match Line::TIME_FIELD_ERROR {
+                TimeFieldError::Printed => out.diagnostic(NOT_AFTER_ERROR),
+                TimeFieldError::Silent => {}
+            }
+            Error::Reported {
+                code: 1,
+                output: Vec::new(),
+            }
         })
     }
 }

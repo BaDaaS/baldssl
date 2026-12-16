@@ -10,7 +10,10 @@
 
 use crate::error::{Error, ParseError};
 use baldssl_core::{
-    der::syntax::{Any, BitString, RawTlv, Sequence, decode},
+    der::{
+        Integer,
+        syntax::{Any, BitString, RawTlv, Sequence, Signed, decode, encode},
+    },
     encoding::Decodable,
 };
 use baldssl_crypto::randomness::SeededRandomness;
@@ -54,7 +57,8 @@ fn matches_openssl() {
         let subject = DistinguishedName::from_test_text(
             core::str::from_utf8(&hex(f[2])).unwrap(),
         );
-        let serial = SerialNumber::new_opt(&hex(f[3])).unwrap();
+        let serial =
+            SerialNumber::from(Integer::from_sign_magnitude(false, &hex(f[3])));
         let validity = Validity::from_unix_seconds(
             f[4].parse().unwrap(),
             f[5].parse().unwrap(),
@@ -104,7 +108,7 @@ fn self_signed_authority_key_identifier() {
         CertificateTemplate::self_signed(
             &subject,
             &public,
-            SerialNumber::new_opt(&[1]).unwrap(),
+            SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
             Validity::from_unix_seconds(0, 1),
             authority_key_id,
         )
@@ -169,7 +173,10 @@ fn issued_matches(file: &str, key_identifiers: DefaultKeyIdentifiers) {
                 &request,
                 &ca,
                 &ca_key,
-                SerialNumber::new_opt(&[1, 2]).unwrap(),
+                SerialNumber::from(Integer::from_sign_magnitude(
+                    false,
+                    &[1, 2],
+                )),
                 validity,
                 &no_extensions(key_identifiers),
             )
@@ -219,7 +226,7 @@ fn issued_needs_the_ca_key() {
             &request,
             &ca,
             &other,
-            SerialNumber::new_opt(&[1]).unwrap(),
+            SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
             Validity::from_unix_seconds(0, 1),
             &no_extensions(DefaultKeyIdentifiers::AtSigning),
         )
@@ -239,7 +246,7 @@ fn issued_needs_a_ca_key_identifier() {
     let mut ca = CertificateTemplate::self_signed(
         &name(b"/CN=CA"),
         &PublicKey::from(&ca_key),
-        SerialNumber::new_opt(&[1]).unwrap(),
+        SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
         Validity::from_unix_seconds(0, 1),
         SelfSignedAuthorityKeyId::Written,
     );
@@ -261,7 +268,8 @@ fn issued_needs_a_ca_key_identifier() {
             Err(Error::Core(baldssl_core::Error::Unsupported(_)))
         )
     };
-    let serial = || SerialNumber::new_opt(&[2]).unwrap();
+    let serial =
+        || SerialNumber::from(Integer::from_sign_magnitude(false, &[2]));
     let validity = || Validity::from_unix_seconds(0, 1);
     let issued = |key_identifiers| {
         CertificateTemplate::issued(
@@ -283,27 +291,31 @@ fn issued_needs_a_ca_key_identifier() {
     assert!(refused(issued(DefaultKeyIdentifiers::FromConfiguration)));
 }
 
+/// Any INTEGER is a serial number, as OpenSSL writes them: zero, negative
+/// and longer than 20 octets included, and its encoding is DER's.
 #[test]
 fn serial_numbers() {
-    assert_eq!(SerialNumber::new_opt(&[]), None);
-    assert_eq!(SerialNumber::new_opt(&[0, 0]), None);
-    assert_eq!(SerialNumber::new_opt(&[0, 1]).unwrap().as_be_bytes(), [1]);
-    // 20 octets once encoded: 0x7f.. fits, 0x80.. needs a 21st.
-    assert!(SerialNumber::new_opt(&[0x7f; 20]).is_some());
-    assert!(SerialNumber::new_opt(&[0x80; 20]).is_none());
-    assert!(SerialNumber::new_opt(&[1; 21]).is_none());
+    let der = |s: &SerialNumber| encode(&Signed, s.as_integer());
+    let n = |negative, m: &[u8]| {
+        SerialNumber::from(Integer::from_sign_magnitude(negative, m))
+    };
+    assert_eq!(der(&n(false, &[])), [0x02, 0x01, 0x00]);
+    assert_eq!(der(&n(false, &[0x80])), [0x02, 0x02, 0x00, 0x80]);
+    assert_eq!(der(&n(true, &[0x80])), [0x02, 0x01, 0x80]);
+    assert_eq!(der(&n(true, &[5])), [0x02, 0x01, 0xfb]);
+    assert_eq!(der(&n(false, &[0x80; 20])).len(), 2 + 21);
 }
 
 /// Random serials are positive and at most 20 octets, as RFC 5280
-/// section 4.1.2.2 requires.
+/// section 4.1.2.2 asks.
 #[test]
 fn random_serials() {
+    let mut randomness = SeededRandomness::numbered(1);
     for _ in 0..64 {
-        let serial =
-            SerialNumber::random(&mut SeededRandomness::numbered(1)).unwrap();
-        let bytes = serial.as_be_bytes();
-        assert!(!bytes.is_empty() && bytes.len() <= 20);
-        assert_ne!(bytes[0], 0);
+        let serial = SerialNumber::random(&mut randomness).unwrap();
+        assert!(!serial.as_integer().is_negative());
+        let bytes = serial.as_integer().magnitude();
+        assert!(bytes.len() <= 20);
         assert!(bytes.len() < 20 || bytes[0] < 0x80);
     }
 }
@@ -336,43 +348,54 @@ fn copy_extension_modes() {
     ));
 }
 
-/// `-set_serial`: decimal, or hexadecimal after `0x`, positive and at most
-/// 20 octets once encoded.
+/// `-set_serial` as `s2i_ASN1_INTEGER` reads it; the expected values are
+/// what `openssl x509 -serial` printed of OpenSSL 3.5.10's and 4.1.1's
+/// certificates.
 #[test]
 fn set_serial_values() {
-    let s = |v: &str| v.parse::<SerialNumber>();
-    assert_eq!(s("258").unwrap().as_be_bytes(), [1, 2]);
-    assert_eq!(s("0x0102").unwrap().as_be_bytes(), [1, 2]);
-    assert_eq!(s("0XfF").unwrap().as_be_bytes(), [0xff]);
-    for bad in ["", "0x", "12a", "0xg", "-1"] {
+    let s = |v: &str| v.parse::<SerialNumber>().ok();
+    let n = |negative, m: &[u8]| {
+        SerialNumber::from(Integer::from_sign_magnitude(negative, m))
+    };
+    for (text, negative, magnitude) in [
+        ("258", false, &[1u8, 2][..]),
+        ("0x0102", false, &[1, 2]),
+        ("0X1f", false, &[0x1f]),
+        ("00012", false, &[0x0c]),
+        ("0x00ff", false, &[0xff]),
+        ("128", false, &[0x80]),
+        ("18446744073709551616", false, &[1, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ("--5", true, &[5]),
+        ("0x-5", true, &[5]),
+        ("-0x80", true, &[0x80]),
+        ("-0", false, &[]),
+        ("--0", false, &[]),
+        ("-0x0", false, &[]),
+        ("-00", false, &[]),
+        ("0", false, &[]),
+    ] {
+        assert_eq!(s(text), Some(n(negative, magnitude)), "{text}");
+    }
+    for bad in ["", "-", "0x", "+5", " 5", "5 ", "0x 5", "12a", "0xg"] {
         assert!(
             matches!(
-                s(bad),
+                bad.parse::<SerialNumber>(),
                 Err(Error::Parse(ParseError::SerialNumber { .. }))
             ),
-            "{bad}"
-        );
-    }
-    // Zero, and 20 bytes with the top bit set: 21 octets once encoded.
-    for refused in ["0", "0x00", "0x8000000000000000000000000000000000000000"] {
-        assert!(
-            matches!(
-                s(refused),
-                Err(Error::Core(baldssl_core::Error::Unsupported(_)))
-            ),
-            "{refused}"
+            "{bad:?}"
         );
     }
 }
 
-/// The serial after a hexadecimal number, in either case: `0A` gives
-/// `0B`, `ff` gives `0100`, `0` gives `01`; empty digits and other
-/// characters are refused, and so is a successor of 21 octets.
+/// The successor of a serial file's number, of any length: OpenSSL writes
+/// past 20 octets as well.
 #[test]
 fn following_hex() {
+    let positive =
+        |m: &[u8]| SerialNumber::from(Integer::from_sign_magnitude(false, m));
     for (held, next) in [("0A", &[0x0b][..]), ("ff", &[1, 0]), ("0", &[1])] {
         let serial = SerialNumber::following_hex(held).unwrap();
-        assert_eq!(serial.as_be_bytes(), next, "{held}");
+        assert_eq!(serial, positive(next), "{held}");
     }
     for bad in ["", " 0A", "xyz", "0x10"] {
         assert!(
@@ -383,14 +406,12 @@ fn following_hex() {
             "{bad:?}"
         );
     }
-    // The successor of 20 octets of ones carries into a 21st octet; the
-    // largest 20-octet positive serial is reached from the number below it.
+    // The successor of 20 octets of ones carries into a 21st octet.
     let carries = "FF".repeat(20);
-    assert!(matches!(
-        SerialNumber::following_hex(&carries),
-        Err(Error::Core(baldssl_core::Error::Unsupported(_)))
-    ));
-    let below_largest = format!("7F{}FE", "FF".repeat(18));
-    let largest = SerialNumber::following_hex(&below_largest).unwrap();
-    assert_eq!(largest.as_be_bytes().len(), 20);
+    let mut expected = vec![1u8];
+    expected.extend([0u8; 20]);
+    assert_eq!(
+        SerialNumber::following_hex(&carries).unwrap(),
+        positive(&expected)
+    );
 }

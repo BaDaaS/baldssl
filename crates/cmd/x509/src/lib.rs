@@ -31,7 +31,8 @@
 //! identifiers OpenSSL adds, by the release line baldssl is built for
 //! (see [`baldssl_x509::CertificateTemplate::issued`]). The serial
 //! number is
-//! `-set_serial`, or the next one of the serial file (`-CAserial`, or with
+//! `-set_serial` (any INTEGER, as `req -x509` reads it; refused when given
+//! twice), or the next one of the serial file (`-CAserial`, or with
 //! `-CAcreateserial` the `-CA` file name with `.srl`), or 159 random bits;
 //! the validity is `-days` (30 by default, `DEFAULT_DAYS` in `apps/x509.c`),
 //! `-not_before` and `-not_after`.
@@ -479,7 +480,10 @@ fn expand_fingerprint_value(args: &[OsString]) -> Vec<OsString> {
 }
 
 /// The options; `None` for `-help`.
-fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
+fn parse_options(
+    raw: &[OsString],
+    out: &mut Outputs,
+) -> Result<Option<Options>> {
     let raw = expand_fingerprint_value(raw);
     let opts =
         args::parse(COMMAND, &raw, SPECS, Unknown::Digests(digest_option_opt))?;
@@ -518,7 +522,12 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
                 o.signing.missing_serial = MissingSerialFile::Created;
             }
             Opt::SetSerial(v) => {
-                o.signing.serial = Some(set_serial(&v)?);
+                o.signing.serial = Some(set_serial(
+                    COMMAND,
+                    &v,
+                    o.signing.serial.as_ref(),
+                    out,
+                )?);
             }
             Opt::Days(v) => {
                 o.signing.lifetime.set_days(COMMAND, &v, Line::X509_DAYS)?;
@@ -756,7 +765,7 @@ pub(crate) fn run<W>(
 where
     W: Clock + DrawRandomness + ReadInput,
 {
-    let Some(o) = parse_options(raw)? else {
+    let Some(o) = parse_options(raw, outputs)? else {
         outputs.stdout(args::usage(COMMAND, SPECS));
         return Ok(());
     };
@@ -867,6 +876,7 @@ impl baldssl_cli::command::Command for X509 {
 #[cfg(test)]
 mod tests {
     use baldssl_core::der::{
+        Integer,
         syntax::{ObjectId, RawTlv},
         tag,
     };
@@ -886,8 +896,14 @@ mod tests {
         v.iter().map(OsString::from).collect()
     }
 
+    /// The options of `raw`, with what they write to standard error
+    /// dropped.
+    fn parse_options_quiet(raw: &[OsString]) -> Result<Option<Options>> {
+        parse_options(raw, &mut Outputs::default())
+    }
+
     fn options(v: &[&str]) -> Options {
-        parse_options(&os(v)).unwrap().unwrap()
+        parse_options_quiet(&os(v)).unwrap().unwrap()
     }
 
     /// A self-signed certificate with two extensions of one type, 1.2.3.4:
@@ -912,7 +928,7 @@ mod tests {
         let mut template = CertificateTemplate::self_signed(
             &name,
             &(&key).into(),
-            SerialNumber::new_opt(&[1]).unwrap(),
+            SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
             Validity::from_unix_seconds(0, 1),
             Line::SELF_SIGNED_AUTHORITY_KEY_ID,
         );
@@ -996,15 +1012,15 @@ mod tests {
             (DigestChoice::Hash(Algorithm::Sha1), "sha1".into())
         );
         assert!(matches!(
-            parse_options(&os(&["-md5-sha1"])),
+            parse_options_quiet(&os(&["-md5-sha1"])),
             Err(Error::Library(baldssl_core::Error::Unsupported(_)))
         ));
         assert!(matches!(
-            parse_options(&os(&["-inform", "XML"])),
+            parse_options_quiet(&os(&["-inform", "XML"])),
             Err(Error::Usage(_))
         ));
         assert!(matches!(
-            parse_options(&os(&["-fingerprint", "x"])),
+            parse_options_quiet(&os(&["-fingerprint", "x"])),
             Err(Error::Usage(_))
         ));
     }
@@ -1062,12 +1078,12 @@ mod tests {
         ]);
         assert!(matches!(
             serial_source(&o.signing),
-            SerialSource::Given(s) if s.as_be_bytes() == [5]
+            SerialSource::Given(s) if s.as_integer().magnitude() == [5]
         ));
         for refused in [&["-req"][..], &["-CA", "ca.crt"], &["-key", "k.pem"]] {
             assert!(
                 matches!(
-                    parse_options(&os(refused)),
+                    parse_options_quiet(&os(refused)),
                     Err(Error::Library(baldssl_core::Error::Unsupported(_)))
                 ),
                 "{refused:?}"
