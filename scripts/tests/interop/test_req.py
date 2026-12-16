@@ -42,7 +42,11 @@ def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
     del keypairs
     cases = x509_req.cases()
     assert len({c.name for c in cases}) == len(cases)
-    assert ran(cases, Line.V4_1) == ran(cases, Line.V3_0) == 240
+    # For each CA, the serial files and a missing one.
+    serial_files = len(x509_req.authorities()) * (
+        len(x509_req.SERIAL_FILES) + 1
+    )
+    assert ran(cases, Line.V4_1) == ran(cases, Line.V3_0) == 240 + serial_files
 
 
 def test_the_cas_are_the_first_key_of_each_curve(keypairs: Path) -> None:
