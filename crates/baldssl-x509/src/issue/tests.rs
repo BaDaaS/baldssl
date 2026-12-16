@@ -18,6 +18,7 @@ use baldssl_core::{
 };
 use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use baldssl_test_utils::{fixture, hex};
+use proptest::prelude::*;
 
 use super::{
     CertificateTemplate, CopyExtensions, IssuedExtensions, SerialNumber,
@@ -459,18 +460,79 @@ fn set_serial_values() {
     }
 }
 
-/// A serial file's number is read, incremented, and written back as
-/// `save_serial` writes it: `0A` gives `0B`, `ff` gives `0100`.
+/// A serial file's number is read as `a2i_ASN1_INTEGER` reads it,
+/// incremented, and written back as `save_serial` writes it. Every answer
+/// is what `openssl x509 -req -CAserial` left in the file, in 3.5.10 and
+/// 4.1.1 alike.
 #[test]
 fn serial_files() {
-    for (held, written) in [("0A\n", "0B\n"), ("ff", "0100\n")] {
-        let next = SerialNumber::following_file(held).unwrap();
-        assert_eq!(next.to_serial_file(), written);
+    let ff20 = format!("{}\n", "FF".repeat(20));
+    let carried = format!("01{}\n", "00".repeat(20));
+    for (held, written) in [
+        ("0A\n", "0B\n"),
+        ("ff", "0100\n"),
+        ("0A", "0B\n"),
+        ("0a\n", "0B\n"),
+        ("0A\r\n", "0B\n"),
+        ("0A\r\r\n", "0B\n"),
+        ("0A\n0B\n", "0B\n"),
+        ("0A\n\n", "0B\n"),
+        ("0A zz\n", "0B\n"),
+        ("000A\n", "0B\n"),
+        ("00\n", "01\n"),
+        ("0A0\\\n0C\n", "0A0D\n"),
+        (ff20.as_str(), carried.as_str()),
+    ] {
+        let next = SerialNumber::following_file_opt(held.as_bytes());
+        assert_eq!(
+            next.map(|n| n.to_serial_file()).as_deref(),
+            Some(written),
+            "{held:?}"
+        );
     }
-    for bad in ["", "\n", "xyz"] {
-        assert!(
-            matches!(SerialNumber::following_file(bad), Err(Error::Usage(_))),
+    for bad in [
+        "",
+        "\n",
+        "xyz\n",
+        "ABC\n",
+        " 0A \n",
+        "-05\n",
+        "0\n",
+        "0A0B\\\n0C\n",
+    ] {
+        assert_eq!(
+            SerialNumber::following_file_opt(bad.as_bytes()),
+            None,
             "{bad:?}"
         );
     }
+}
+
+proptest! {
+    /// A line longer than `BIO_gets` reads is cut at 1023 bytes: an even
+    /// number of digits up to the limit reads whole, and 1024 digits read
+    /// as 1023, an odd count, which fails.
+    #[test]
+    fn serial_lines_are_cut(pairs in 1usize..=511) {
+        let held = format!("{}\n", "AB".repeat(pairs));
+        prop_assert!(SerialNumber::following_file_opt(held.as_bytes()).is_some());
+    }
+}
+
+/// Past 35 bytes, `save_serial` continues the number on the next line,
+/// as OpenSSL 3.5.10 and 4.1.1 wrote it from `AB` 36 times; and the file
+/// cannot be read back, as in OpenSSL.
+#[test]
+fn long_serial_files() {
+    let held = format!("{}\n", "AB".repeat(36));
+    let next = SerialNumber::following_file_opt(held.as_bytes()).unwrap();
+    let written = next.to_serial_file();
+    assert_eq!(written, format!("{}\\\nAC\n", "AB".repeat(35)));
+    assert_eq!(SerialNumber::following_file_opt(written.as_bytes()), None);
+}
+
+#[test]
+fn serial_line_limit() {
+    let long = format!("{}\n", "AB".repeat(512));
+    assert_eq!(SerialNumber::following_file_opt(long.as_bytes()), None);
 }

@@ -194,8 +194,16 @@ fn serial_files() {
         path: path.clone(),
         missing: MissingSerialFile::Refused,
     };
-    assert!(matches!(missing.next(&mut out), Err(Error::Io { .. })));
-    assert_eq!(out.effects(), []);
+    // `perror(serialfile)`, unprefixed, as `load_serial` reports it.
+    assert!(matches!(
+        missing.next(&mut out),
+        Err(Error::Reported { code: 1, .. })
+    ));
+    assert_eq!(
+        out.stderr_bytes(),
+        format!("{}: No such file or directory\n", path.display()).into_bytes()
+    );
+    let mut out = Outputs::default();
     let created = SerialSource::File {
         path: path.clone(),
         missing: MissingSerialFile::Created,

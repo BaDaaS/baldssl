@@ -137,28 +137,36 @@ impl SerialNumber {
 
     /// The serial number following the one a serial file holds, as
     /// OpenSSL's `x509` takes it (`load_serial` in `apps/lib/apps.c`): the
-    /// file's hexadecimal digits, upper or lower case, as
-    /// `a2i_ASN1_INTEGER` reads them, plus one, of any length.
+    /// number `a2i_ASN1_INTEGER` (`crypto/asn1/f_int.c`) reads, plus one, of
+    /// any length; `None` where it fails.
     ///
-    /// # Errors
-    ///
-    /// [`Error::Usage`] when the file holds no hexadecimal number.
-    pub fn following_file(text: &str) -> Result<Self> {
-        let digits = text.trim();
-        let held = (!digits.is_empty())
-            .then(|| digits_be_opt(digits, HEX))
-            .flatten()
-            .ok_or_else(|| Error::Usage("unable to load number".into()))?;
-        Ok(SerialNumber(Integer::from_sign_magnitude(
+    /// It reads a line of at most 1023 bytes at a time: one `\n`, then one
+    /// `\r`, are dropped from the end; a line ending in `\` continues on
+    /// the next; a line stops at its first byte that is not a hexadecimal
+    /// digit and needs two digits at least; the first line loses a leading
+    /// `00`; a continued line loses one more digit (OpenSSL subtracts the
+    /// `\` it already cut, reproduced here); and the count of digits must be
+    /// even. Anything after the last line read is ignored.
+    #[must_use]
+    pub fn following_file_opt(bytes: &[u8]) -> Option<Self> {
+        let held = read_serial_file_opt(bytes)?;
+        Some(SerialNumber(Integer::from_sign_magnitude(
             false,
             &increment(&held),
         )))
     }
 
     /// The contents of a serial file holding this number, as `save_serial`
-    /// in `apps/lib/apps.c` writes it with `i2a_ASN1_INTEGER`: a `-` for a
-    /// negative number, upper-case hexadecimal digits, an even number of
-    /// them (`00` for zero), and a newline.
+    /// in `apps/lib/apps.c` writes it with `i2a_ASN1_INTEGER`
+    /// (`crypto/asn1/f_int.c`): a `-` for a negative number, then two
+    /// upper-case hexadecimal digits a byte (`00` for zero), a `\` and a
+    /// newline after every 35 bytes, and a newline.
+    ///
+    /// A number of more than 35 bytes is written on
+    /// continued lines that [`SerialNumber::following_file_opt`] then
+    /// refuses, as `a2i_ASN1_INTEGER` counts the continuation twice: OpenSSL
+    /// cannot read back the serial files it writes past 35 bytes, and
+    /// baldssl, which reproduces both, cannot either.
     #[must_use]
     pub fn to_serial_file(&self) -> String {
         let magnitude = self.0.magnitude();
@@ -166,8 +174,14 @@ impl SerialNumber {
             String::from(if self.0.is_negative() { "-" } else { "" });
         if magnitude.is_empty() {
             text.push_str("00");
-        } else {
-            text.push_str(&hex::plain(magnitude, Case::Upper));
+        }
+        for (index, line) in
+            magnitude.chunks(SERIAL_FILE_LINE_BYTES).enumerate()
+        {
+            if index > 0 {
+                text.push_str("\\\n");
+            }
+            text.push_str(&hex::plain(line, Case::Upper));
         }
         text.push('\n');
         text
@@ -198,6 +212,68 @@ fn digits_be_opt(digits: &str, radix: u16) -> Option<Vec<u8>> {
         }
     }
     Some(bytes)
+}
+
+/// The bytes `i2a_ASN1_INTEGER` writes on a line of a serial file before
+/// it continues on the next with a `\` (`i % 35 == 0`).
+const SERIAL_FILE_LINE_BYTES: usize = 35;
+
+/// The most bytes `BIO_gets` reads into `load_serial`'s buffer of 1024 at
+/// a time, the terminating NUL left out.
+const SERIAL_LINE_LIMIT: usize = 1023;
+
+/// The big-endian bytes of the number in a serial file, as OpenSSL's
+/// `a2i_ASN1_INTEGER` (`crypto/asn1/f_int.c`, identical in 3.5 and 4.1)
+/// reads it, a line of at most [`SERIAL_LINE_LIMIT`] bytes at a time: one
+/// `\n`, then one `\r`, are dropped from the end; a line ending in `\`
+/// continues on the next; the line stops at its first byte that is not a
+/// hexadecimal digit, and needs two digits at least; the first line loses
+/// a leading `00`; a continued line loses one more digit (the `\` was
+/// already cut, so a digit goes: OpenSSL's arithmetic, reproduced); and
+/// the count of digits must be even. Anything after the last line read is
+/// ignored. `None` where `a2i_ASN1_INTEGER` fails.
+fn read_serial_file_opt(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut rest = bytes;
+    let mut out = Vec::new();
+    let mut first = true;
+    loop {
+        let take = rest
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(rest.len(), |p| p.saturating_add(1))
+            .min(SERIAL_LINE_LIMIT);
+        let (line, tail) = rest.split_at(take);
+        rest = tail;
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        let line = (!line.is_empty()).then_some(line)?;
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let continued = line.last() == Some(&b'\\');
+        let hex = line
+            .iter()
+            .position(|b| !b.is_ascii_hexdigit())
+            .unwrap_or(line.len());
+        let digits = line.get(..hex)?;
+        if digits.len() < 2 {
+            return None;
+        }
+        let digits = match (first, digits.strip_prefix(b"00")) {
+            (true, Some(stripped)) => stripped,
+            (true, None) | (false, _) => digits,
+        };
+        first = false;
+        let kept = digits.len().checked_sub(usize::from(continued))?;
+        if kept % 2 != 0 {
+            return None;
+        }
+        let (pairs, _) = digits.get(..kept)?.as_chunks::<2>();
+        for pair in pairs {
+            let text = core::str::from_utf8(pair).ok()?;
+            out.push(u8::from_str_radix(text, 16).ok()?);
+        }
+        if !continued {
+            return Some(out);
+        }
+    }
 }
 
 /// One more than the big-endian `bytes`.

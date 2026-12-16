@@ -33,6 +33,20 @@ pub(crate) const DEFAULT_DAYS: i64 = 30;
 /// validity cannot be set, past 9999.
 const NOT_AFTER_ERROR: &str = "Error setting notAfter certificate field";
 
+/// What `load_serial` (`apps/lib/apps.c`) prints, before the file's name,
+/// when `a2i_ASN1_INTEGER` reads no number in it.
+const UNABLE_TO_LOAD: &str = "Unable to load number from";
+
+/// A failure whose line OpenSSL prints on its own, without the command's
+/// name: the line goes to `out`, and the failure carries nothing more.
+fn reported(out: &mut Outputs, line: &str) -> Error {
+    out.diagnostic(line);
+    Error::Reported {
+        code: 1,
+        output: Vec::new(),
+    }
+}
+
 /// What `req` and `x509` print for a second `-set_serial` (`apps/req.c`,
 /// `apps/x509.c`).
 const SERIAL_TWICE: &str = "Serial number supplied twice";
@@ -372,24 +386,21 @@ impl SerialSource {
             SerialSource::File { path, missing } => {
                 let shown = path.display().to_string();
                 let serial = match (read_if_present(path)?, missing) {
-                    (Some(bytes), _) => {
-                        let text =
-                            std::str::from_utf8(&bytes).map_err(|_| {
-                                Error::Usage(format!(
-                                    "{shown}: unable to load number"
-                                ))
-                            })?;
-                        SerialNumber::following_file(text)
-                            .map_err(|e| prefixed(&shown, e))?
-                    }
+                    (Some(bytes), _) => SerialNumber::following_file_opt(
+                        &bytes,
+                    )
+                    .ok_or_else(|| {
+                        reported(out, &format!("{UNABLE_TO_LOAD} {shown}"))
+                    })?,
                     (None, MissingSerialFile::Created) => {
                         SerialNumber::random()?
                     }
+                    // `perror(serialfile)` in `load_serial`.
                     (None, MissingSerialFile::Refused) => {
-                        return Err(Error::Io {
-                            context: shown,
-                            message: "No such file or directory".into(),
-                        });
+                        return Err(reported(
+                            out,
+                            &format!("{shown}: No such file or directory"),
+                        ));
                     }
                 };
                 out.file(path, Access::Default, serial.to_serial_file());
