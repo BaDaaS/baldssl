@@ -121,6 +121,20 @@ POLICIES="${POLICIES}010505070202300e30081a014f30030201fd1e020041300806032a03"
 POLICIES="${POLICIES}05020101300706032a03063000"
 gen p256-policies "${P256[@]}" -- -subj "/CN=policies" \
     -addext "certificatePolicies=DER:$POLICIES"
+# Name constraints as OpenSSL encodes them from its configuration syntax
+# (DNS, email, IPv4 and IPv6 with masks), then an empty permitted field,
+# IP constraints of 5 and 20 octets, bounds, a directory name and a NUL.
+NC_CONF="critical,permitted;DNS:.example.com,permitted;email:.example.com"
+NC_CONF="$NC_CONF,permitted;IP:10.0.0.0/255.0.0.0"
+NC_CONF="$NC_CONF,permitted;IP:2001:db8::/ffff:ffff::"
+NC_CONF="$NC_CONF,excluded;DNS:bad.example.com,excluded;IP:0.0.0.0/0.0.0.0"
+gen p256-name-constraints "${P256[@]}" -- -subj "/CN=name-constraints" \
+    -addext "nameConstraints=$NC_CONF"
+NC=304ba000a14730078705010203040530168714000102030405060708090a0b0c0d0e0f101
+NC="${NC}1121330098201788001058101073012a410300e310c300a060355040"
+NC="${NC}30c034f726730058203610062"
+gen p256-name-constraints-edges "${P256[@]}" -- -subj "/CN=nc-edges" \
+    -addext "nameConstraints=DER:$NC"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \
