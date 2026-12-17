@@ -19,7 +19,8 @@
 //! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]), and Policy
 //! Mappings, Policy Constraints and Inhibit anyPolicy (in
 //! [`policy_processing`]), and Certificate Transparency's timestamps and
-//! precertificate poison (in [`ct`]). OpenSSL prints
+//! precertificate poison (in [`ct`]), and TLS Feature (in
+//! [`tls_feature`]). OpenSSL prints
 //! the names of CRL Distribution Points and Name Constraints with
 //! `GENERAL_NAME_print` (except an IP address constraint, which Name
 //! Constraints prints with its mask), those of the other extensions with
@@ -50,6 +51,7 @@ mod ct;
 mod name_constraints;
 mod policies;
 mod policy_processing;
+mod tls_feature;
 
 use baldssl_core::{
     Error, Result,
@@ -364,6 +366,21 @@ enum Printed {
     Raw,
     /// What an `i2r` method writes, indented by itself.
     Written(Vec<u8>),
+}
+
+/// A one-line list an `i2v` method returns, or, where it returns no value,
+/// the raw contents: `X509V3_EXT_print` fails on an empty list, and
+/// `X509V3_extensions_print` then prints the contents through
+/// `ASN1_STRING_print`, without an error.
+fn values_or_raw(values: Vec<Value>) -> Printed {
+    if values.is_empty() {
+        Printed::Raw
+    } else {
+        Printed::Values {
+            values,
+            layout: ValueLayout::OneLine,
+        }
+    }
 }
 
 /// Subject Key Identifier: `i2s_ASN1_OCTET_STRING`.
@@ -844,6 +861,7 @@ fn printed(
             ct::sct_list(ext, indent)
         }
         ExtensionKind::PrecertificatePoison => ct::precertificate_poison(ext),
+        ExtensionKind::TlsFeature => tls_feature::tls_feature(ext),
     }
 }
 
