@@ -43,8 +43,9 @@ use crate::{
         ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS,
         ID_CE_CERTIFICATE_POLICIES, ID_CE_CRL_DISTRIBUTION_POINTS,
         ID_CE_EXT_KEY_USAGE, ID_CE_ISSUER_ALT_NAME, ID_CE_KEY_USAGE,
-        ID_CE_SUBJECT_ALT_NAME, ID_CE_SUBJECT_KEY_IDENTIFIER,
-        ID_PE_AUTHORITY_INFO_ACCESS, ID_PE_SUBJECT_INFO_ACCESS,
+        ID_CE_NAME_CONSTRAINTS, ID_CE_SUBJECT_ALT_NAME,
+        ID_CE_SUBJECT_KEY_IDENTIFIER, ID_PE_AUTHORITY_INFO_ACCESS,
+        ID_PE_SUBJECT_INFO_ACCESS,
     },
 };
 use general_name_tag::{DNS_NAME, IP_ADDRESS, RFC822_NAME, URI};
@@ -75,11 +76,13 @@ pub(crate) enum ExtensionKind {
     SubjectInfoAccess,
     /// `certificatePolicies`.
     CertificatePolicies,
+    /// `nameConstraints`.
+    NameConstraints,
 }
 
 impl ExtensionKind {
     /// Every kind.
-    const ALL: [ExtensionKind; 11] = [
+    const ALL: [ExtensionKind; 12] = [
         ExtensionKind::SubjectKeyIdentifier,
         ExtensionKind::AuthorityKeyIdentifier,
         ExtensionKind::KeyUsage,
@@ -91,6 +94,7 @@ impl ExtensionKind {
         ExtensionKind::AuthorityInfoAccess,
         ExtensionKind::SubjectInfoAccess,
         ExtensionKind::CertificatePolicies,
+        ExtensionKind::NameConstraints,
     ];
 
     /// The kind's object identifier.
@@ -111,6 +115,7 @@ impl ExtensionKind {
             ExtensionKind::AuthorityInfoAccess => ID_PE_AUTHORITY_INFO_ACCESS,
             ExtensionKind::SubjectInfoAccess => ID_PE_SUBJECT_INFO_ACCESS,
             ExtensionKind::CertificatePolicies => ID_CE_CERTIFICATE_POLICIES,
+            ExtensionKind::NameConstraints => ID_CE_NAME_CONSTRAINTS,
         }
     }
 
@@ -616,7 +621,8 @@ impl Extension {
             | ExtensionKind::CrlDistributionPoints
             | ExtensionKind::AuthorityInfoAccess
             | ExtensionKind::SubjectInfoAccess
-            | ExtensionKind::CertificatePolicies => return Err(unsupported()),
+            | ExtensionKind::CertificatePolicies
+            | ExtensionKind::NameConstraints => return Err(unsupported()),
         };
         Ok(Extension { critical, value })
     }
