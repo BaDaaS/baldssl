@@ -4,7 +4,10 @@
 //! `scripts/gen/objects.py` (see `make objects`).
 
 use crate::{error::Result, objects_table::OBJECTS};
-use baldssl_core::der::{Oid, syntax::ObjectId};
+use baldssl_core::{
+    der::{Oid, syntax::ObjectId},
+    utils::c_buffer,
+};
 
 /// Compares two dotted object identifiers arc by arc, as numbers (an arc has
 /// no leading zero, so the longer is the larger): the order of [`OBJECTS`].
@@ -54,6 +57,27 @@ pub(crate) fn short_name(oid: &Oid<'_>) -> Result<String> {
 pub(crate) fn long_name(oid: &Oid<'_>) -> Result<String> {
     let dotted = oid.to_dotted()?;
     Ok(find_opt(&dotted).map_or(dotted, |(_, ln)| ln.to_string()))
+}
+
+/// OpenSSL's texts of an object identifier written into a C buffer, as
+/// methods of the identifier: what an `i2v` method gets from
+/// `OBJ_nid2sn` or `i2t_ASN1_OBJECT` into its fixed buffer.
+pub(crate) trait ObjectText {
+    /// The short name, or the dotted form, cut to a buffer of `size`
+    /// bytes.
+    ///
+    /// # Errors
+    ///
+    /// When the OID cannot be rendered (see [`Oid::to_dotted`]).
+    fn short_name_in(&self, size: usize) -> Result<String>;
+}
+
+impl ObjectText for Oid<'_> {
+    fn short_name_in(&self, size: usize) -> Result<String> {
+        let name = short_name(self)?;
+        let written = c_buffer(&name, size);
+        Ok(written.to_owned())
+    }
 }
 
 /// The identifier of a table entry's dotted form, `None` for the three

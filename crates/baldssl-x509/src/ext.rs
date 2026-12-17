@@ -80,7 +80,7 @@ use crate::{
             REGISTERED_ID, RFC822_NAME, URI, X400_ADDRESS,
         },
     },
-    name::{Name, NameStyle},
+    name::{BMP_CHAR_OCTETS, Name, NameStyle, UNIVERSAL_CHAR_OCTETS},
     objects,
 };
 
@@ -629,11 +629,6 @@ const DIRECTORY_STRINGS: [u8; 5] = [
     tag::UTF8_STRING,
     tag::BMP_STRING,
 ];
-
-/// The octets of a BMPString character (UCS-2, big-endian).
-const BMP_CHAR_OCTETS: usize = 2;
-/// The octets of a UniversalString character (UCS-4, big-endian).
-const UNIVERSAL_CHAR_OCTETS: usize = 4;
 
 /// Checks the contents of an `ediPartyName` as OpenSSL's `EDIPARTYNAME`
 /// template decodes it (`crypto/x509/v3_genn.c`), with the lengths
