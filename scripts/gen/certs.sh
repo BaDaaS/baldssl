@@ -78,7 +78,8 @@ AIA_WEB="$AIA_WEB,caIssuers;URI:http://ca.example.com/ca.crt"
 gen p256-web "${P256[@]}" -- -subj "/CN=web.example" \
     -addext "authorityInfoAccess=$AIA_WEB" \
     -addext "crlDistributionPoints=URI:http://crl.example.com/ca.crl" \
-    -addext "subjectInfoAccess=caRepository;URI:rsync://r.example.com/"
+    -addext "subjectInfoAccess=caRepository;URI:rsync://r.example.com/" \
+    -addext "certificatePolicies=2.23.140.1.2.1"
 # CRL distribution points with every field: full names of several kinds (a
 # NUL in a name), all nine reasons, a directory name as CRL issuer; a
 # multi-valued relative name with no reason set; an issuer alone.
@@ -103,6 +104,23 @@ AIA="${AIA}0a43524c20497373756572303106292b06010401baef9a15baef9a16baef9a17"
 AIA="${AIA}baef9a18baef9a19baef9a1abaef9a1bbaef9a1cbaef9a1d87040a000001"
 gen p256-access "${P256[@]}" -- -subj "/CN=access" \
     -addext "authorityInfoAccess=DER:$AIA"
+# Certificate policies with every field, as OpenSSL encodes them from its
+# configuration syntax (CPS and user notices, several notice numbers, one
+# too large for decimal), then a CPS with a NUL, a BMPString explicit text,
+# an unknown qualifier and empty qualifiers.
+POLICIES=308201283008060667810c01020130060604551d200030819a060b2b0601040182df13
+POLICIES="${POLICIES}01010130818a302306082b060105050702011617687474703a2f2f63"
+POLICIES="${POLICIES}70732e6578616d706c652e636f6d2f302406082b0601050507020116"
+POLICIES="${POLICIES}18687474703a2f2f637073322e6578616d706c652e636f6d2f303d06"
+POLICIES="${POLICIES}082b06010505070202303130201a034f726730190201010201020211"
+POLICIES="${POLICIES}00e1b1e5f90f944d6e1c9e66c0000000001a0d4578706c6963697420"
+POLICIES="${POLICIES}746578743027060567810c0101301e301c06082b0601050507020230"
+POLICIES="${POLICIES}10300e1607494135204f72673003020107304506032a0304303e3016"
+POLICIES="${POLICIES}06082b06010505070201160a687474703a2f2f610062301a06082b06"
+POLICIES="${POLICIES}010505070202300e30081a014f30030201fd1e020041300806032a03"
+POLICIES="${POLICIES}05020101300706032a03063000"
+gen p256-policies "${P256[@]}" -- -subj "/CN=policies" \
+    -addext "certificatePolicies=DER:$POLICIES"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \
