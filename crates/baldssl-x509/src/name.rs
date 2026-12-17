@@ -24,6 +24,8 @@ use baldssl_core::{
 
 use crate::objects;
 
+mod oneline;
+
 /// How names are printed; see the module documentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameStyle {
