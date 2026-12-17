@@ -18,7 +18,8 @@
 //! ([RFC 5280 section 4.2.1.4], in [`policies`]), Name Constraints
 //! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]), and Policy
 //! Mappings, Policy Constraints and Inhibit anyPolicy (in
-//! [`policy_processing`]). OpenSSL prints
+//! [`policy_processing`]), and Certificate Transparency's timestamps and
+//! precertificate poison (in [`ct`]). OpenSSL prints
 //! the names of CRL Distribution Points and Name Constraints with
 //! `GENERAL_NAME_print` (except an IP address constraint, which Name
 //! Constraints prints with its mask), those of the other extensions with
@@ -45,6 +46,7 @@
 //! zero bits, the name kinds of `GeneralName` baldssl does not write, an IP
 //! address of any length).
 
+mod ct;
 mod name_constraints;
 mod policies;
 mod policy_processing;
@@ -838,6 +840,10 @@ fn printed(
         ExtensionKind::InhibitAnyPolicy => {
             policy_processing::inhibit_any_policy(ext)
         }
+        ExtensionKind::PrecertificateScts | ExtensionKind::CertificateScts => {
+            ct::sct_list(ext, indent)
+        }
+        ExtensionKind::PrecertificatePoison => ct::precertificate_poison(ext),
     }
 }
 

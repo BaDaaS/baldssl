@@ -245,18 +245,25 @@ const MONTHS: [&str; 12] = [
 /// [RFC 822 section 5]: https://www.rfc-editor.org/rfc/rfc822#section-5
 #[must_use]
 pub fn time_rfc822(t: &Time) -> String {
-    // A `Time` holds a month from 1 to 12 (`Time::parse` refuses others),
-    // so the lookup always finds one and the fallback is never printed.
-    let month = MONTHS
-        .get(usize::from(t.month().saturating_sub(1)))
-        .copied()
-        .unwrap_or("???");
     let frac = if t.kind() == TimeKind::Generalized && !t.fraction().is_empty()
     {
         format!(".{}", t.fraction())
     } else {
         String::new()
     };
+    time_rfc822_with_fraction(t, &frac)
+}
+
+/// `ASN1_TIME_print` of `t` with the fraction of a second `frac` (empty,
+/// or a `.` and its digits) after the seconds, as it prints a
+/// GeneralizedTime that has one.
+pub(crate) fn time_rfc822_with_fraction(t: &Time, frac: &str) -> String {
+    // A `Time` holds a month from 1 to 12 (`Time::parse` refuses others),
+    // so the lookup always finds one and the fallback is never printed.
+    let month = MONTHS
+        .get(usize::from(t.month().saturating_sub(1)))
+        .copied()
+        .unwrap_or("???");
     format!(
         "{month} {:2} {:02}:{:02}:{:02}{frac} {} GMT",
         t.day(),
