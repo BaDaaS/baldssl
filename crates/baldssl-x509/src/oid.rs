@@ -89,6 +89,40 @@ pub(crate) const ID_QT_CPS: ObjectId =
 /// [RFC 5280 section 4.2.1.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.4
 pub(crate) const ID_QT_UNOTICE: ObjectId =
     ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x02, 0x02]);
+/// `ct_precert_scts`, 1.3.6.1.4.1.11129.2.4.2: the Signed Certificate
+/// Timestamps a certificate carries ([RFC 6962 section 3.3]).
+///
+/// [RFC 6962 section 3.3]: https://www.rfc-editor.org/rfc/rfc6962#section-3.3
+pub(crate) const ID_CT_PRECERT_SCTS: ObjectId = ObjectId::from_static(&[
+    0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x02,
+]);
+/// `ct_precert_poison`, 1.3.6.1.4.1.11129.2.4.3: the critical extension
+/// that marks a precertificate ([RFC 6962 section 3.1]).
+///
+/// [RFC 6962 section 3.1]: https://www.rfc-editor.org/rfc/rfc6962#section-3.1
+pub(crate) const ID_CT_PRECERT_POISON: ObjectId = ObjectId::from_static(&[
+    0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x03,
+]);
+/// `ct_cert_scts`, 1.3.6.1.4.1.11129.2.4.5: Signed Certificate Timestamps
+/// in an OCSP response ([RFC 6962 section 3.3]), which OpenSSL prints
+/// wherever it finds them.
+///
+/// [RFC 6962 section 3.3]: https://www.rfc-editor.org/rfc/rfc6962#section-3.3
+pub(crate) const ID_CT_CERT_SCTS: ObjectId = ObjectId::from_static(&[
+    0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x05,
+]);
+/// `ecdsa-with-SHA256`, 1.2.840.10045.4.3.2 ([RFC 5758 section 3.2]).
+///
+/// [RFC 5758 section 3.2]: https://www.rfc-editor.org/rfc/rfc5758#section-3.2
+pub(crate) const ECDSA_WITH_SHA256: ObjectId =
+    ObjectId::from_static(&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]);
+/// `sha256WithRSAEncryption`, 1.2.840.113549.1.1.11 ([RFC 4055 section 5]).
+///
+/// [RFC 4055 section 5]: https://www.rfc-editor.org/rfc/rfc4055#section-5
+pub(crate) const SHA256_WITH_RSA_ENCRYPTION: ObjectId =
+    ObjectId::from_static(&[
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b,
+    ]);
 /// `id-ce-inhibitAnyPolicy`, 2.5.29.54 ([RFC 5280 section 4.2.1.14]).
 ///
 /// [RFC 5280 section 4.2.1.14]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.14
@@ -148,6 +182,11 @@ mod tests {
     fn dotted_forms() {
         for (oid, dotted) in [
             (&ID_CE_SUBJECT_KEY_IDENTIFIER, "2.5.29.14"),
+            (&ID_CT_PRECERT_SCTS, "1.3.6.1.4.1.11129.2.4.2"),
+            (&ID_CT_PRECERT_POISON, "1.3.6.1.4.1.11129.2.4.3"),
+            (&ID_CT_CERT_SCTS, "1.3.6.1.4.1.11129.2.4.5"),
+            (&ECDSA_WITH_SHA256, "1.2.840.10045.4.3.2"),
+            (&SHA256_WITH_RSA_ENCRYPTION, "1.2.840.113549.1.1.11"),
             (&ID_CE_KEY_USAGE, "2.5.29.15"),
             (&ID_CE_SUBJECT_ALT_NAME, "2.5.29.17"),
             (&ID_CE_ISSUER_ALT_NAME, "2.5.29.18"),

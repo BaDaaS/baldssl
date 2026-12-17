@@ -1021,6 +1021,11 @@ fn rfc5280_kind(year: u16) -> TimeKind {
 }
 
 impl Time {
+    /// The last second a four-digit year can write, 9999-12-31T23:59:59Z,
+    /// in seconds after the Unix epoch: [`Time::from_unix_seconds`] clamps
+    /// later times to it.
+    pub const LAST_UNIX_SECOND: u64 = 253_402_300_799;
+
     /// The time `seconds` after the Unix epoch, in the encoding RFC 5280
     /// requires of a certificate ([section 4.1.2.5]): UTCTime through 2049,
     /// GeneralizedTime from 2050, never with a fraction. The date is
@@ -1524,6 +1529,17 @@ mod tests {
 
     /// `from_unix_seconds` against dates computed independently (Python's
     /// `datetime`), and RFC 5280's switch to GeneralizedTime in 2050.
+    #[test]
+    fn last_unix_second() {
+        assert_eq!(i64::try_from(Time::LAST_UNIX_SECOND), Ok(END_OF_9999));
+        let last = Time::from_unix_seconds(Time::LAST_UNIX_SECOND);
+        assert_eq!(
+            (last.year(), last.month(), last.day(), last.hour()),
+            (9999, 12, 31, 23)
+        );
+        assert_eq!(Time::from_unix_seconds(Time::LAST_UNIX_SECOND + 1), last);
+    }
+
     #[test]
     fn times_from_unix_seconds() {
         for (seconds, utc_or_generalized) in [
