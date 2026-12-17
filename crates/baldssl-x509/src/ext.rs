@@ -25,8 +25,9 @@
 //! `GENERAL_NAME_print` (except an IP address constraint, which Name
 //! Constraints prints with its mask), those of the other extensions with
 //! `i2v_GENERAL_NAME`, which differ in their
-//! directory names (`XN_FLAG_ONELINE` against `X509_NAME_oneline`) and in
-//! a name with a NUL byte (a `.` against a refusal).
+//! directory names (`XN_FLAG_ONELINE` against `X509_NAME_oneline`, whose
+//! escaping and 255-character cut the `name` module documents) and in a
+//! name with a NUL byte (a `.` against a refusal).
 //!
 //! [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
 //! [section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
@@ -266,35 +267,6 @@ fn ip_to_string(bytes: &[u8]) -> String {
     }
 }
 
-/// `X509_NAME_oneline` for the plain-ASCII names baldssl supports so far.
-fn name_oneline(name: &Name<'_>) -> Result<String> {
-    let mut out = String::new();
-    for rdn in &name.rdns {
-        for (i, atv) in rdn.iter().enumerate() {
-            out.push(if i == 0 { '/' } else { '+' });
-            out.push_str(&objects::short_name(&atv.oid)?);
-            out.push('=');
-            let printable = matches!(
-                atv.value.octet_opt(),
-                Some(
-                    tag::PRINTABLE_STRING | tag::IA5_STRING | tag::UTF8_STRING
-                )
-            ) && atv
-                .value
-                .value()
-                .iter()
-                .all(|&b| (b' '..=b'~').contains(&b));
-            if !printable {
-                return Err(Error::unsupported(
-                    "DirName with non-ASCII or non-string values",
-                ));
-            }
-            out.push_str(&String::from_utf8_lossy(atv.value.value()));
-        }
-    }
-    Ok(out)
-}
-
 /// `i2v_GENERAL_NAME` for one `GeneralName`: its kind and its text, a
 /// `CONF_VALUE` with both.
 fn general_name(gn: &Tlv<'_>) -> Result<Value> {
@@ -309,7 +281,7 @@ fn general_name(gn: &Tlv<'_>) -> Result<Value> {
             let mut r = Reader::new(gn.value());
             let name = Name::read(&mut r)?;
             r.finish()?;
-            named("DirName", name_oneline(&name)?)
+            named("DirName", name.oneline()?)
         }
         Some(GN_EDI_PARTY_NAME) => {
             edi_party_name(gn.value())?;

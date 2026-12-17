@@ -179,6 +179,19 @@ gen p256-precert "${P256[@]}" -- -subj "/CN=precert" \
 # TLS features OpenSSL names and does not name, a negative one among them.
 gen p256-tls-features "${P256[@]}" -- -subj "/CN=tls-features" \
     -addext "1.3.6.1.5.5.7.1.24=DER:300c0201110201060201050201fb"
+# Directory names outside ASCII, as the slash-separated form prints them:
+# UTF-8 with the separators / and +, a BMPString and a UniversalString in
+# one RDN, a T61String under a type OpenSSL does not name; and a CA
+# Issuers directory name with a tab.
+DIRNAMES=305aa4253023310b300906035504061302424531143012060355040a
+DIRNAMES="${DIRNAMES}0c0b436166c3a92fe282ac2b78a41e301c311a300b060355040a1e04"
+DIRNAMES="${DIRNAMES}006800e9300b06035504031c0400000079a411300f310d300b06032a"
+DIRNAMES="${DIRNAMES}03041404636166e9"
+AIA_DIRNAME=301e301c06082b06010505073002a410300e310c300a060355040a
+AIA_DIRNAME="${AIA_DIRNAME}0c03c3a909"
+gen p256-dirnames "${P256[@]}" -- -subj "/CN=dirnames" \
+    -addext "subjectAltName=DER:$DIRNAMES" \
+    -addext "authorityInfoAccess=DER:$AIA_DIRNAME"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \
