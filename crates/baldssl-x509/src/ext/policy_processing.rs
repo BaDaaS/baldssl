@@ -25,8 +25,8 @@ use baldssl_core::{
 };
 
 use super::{
-    Value, ValueLayout, bare, integer_to_string, line_text, named, raw_text,
-    single_sequence, value_list_text,
+    Value, bare, integer_to_string, line_text, named, single_sequence,
+    values_or_raw,
 };
 use crate::{
     cert::Extension,
@@ -55,16 +55,6 @@ fn malformed() -> Error {
 /// empty, minimal).
 fn integer(contents: &[u8]) -> Result<Integer> {
     Integer::parse(contents).map_err(|_| malformed())
-}
-
-/// The text at `indent` of a list `i2v` returns, on one line, or of the
-/// raw contents `value` where it returns none.
-fn values_or_raw(value: &[u8], values: &[Value], indent: usize) -> Vec<u8> {
-    if values.is_empty() {
-        raw_text(value, indent)
-    } else {
-        value_list_text(values, indent, ValueLayout::OneLine)
-    }
 }
 
 /// A policy of a mapping: an OBJECT IDENTIFIER.
