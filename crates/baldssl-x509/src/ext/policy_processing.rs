@@ -23,7 +23,9 @@ use baldssl_core::{
     der::{Integer, Oid, Reader, Tlv, tag},
 };
 
-use super::{Printed, Value, ValueLayout, integer_to_string, single_sequence};
+use super::{
+    Printed, Value, integer_to_string, single_sequence, values_or_raw,
+};
 use crate::{cert::Extension, objects};
 
 /// `PolicyConstraints`' fields, IMPLICIT INTEGERs: `requireExplicitPolicy
@@ -48,18 +50,6 @@ fn malformed() -> Error {
 fn integer_text(contents: &[u8]) -> Result<String> {
     let int = Integer::parse(contents).map_err(|_| malformed())?;
     Ok(integer_to_string(&int))
-}
-
-/// A list `i2v` returns, or the raw contents where it returns none.
-fn values_or_raw(values: Vec<Value>) -> Printed {
-    if values.is_empty() {
-        Printed::Raw
-    } else {
-        Printed::Values {
-            values,
-            layout: ValueLayout::OneLine,
-        }
-    }
 }
 
 /// `i2t_ASN1_OBJECT` into `i2v_POLICY_MAPPINGS`' buffer: the long name or
