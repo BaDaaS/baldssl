@@ -13,12 +13,14 @@
 //! Printed here: subject and authority key identifiers, basic
 //! constraints, key usage, extended key usage, subject and issuer
 //! alternative names, Authority and Subject Information Access
-//! ([RFC 5280 section 4.2.2.1], [section 4.2.2.2]) and CRL Distribution
-//! Points ([RFC 5280 section 4.2.1.13]). OpenSSL prints the last with
-//! `GENERAL_NAME_print`, the others with `i2v_GENERAL_NAME`, which differ
-//! in their directory names (`XN_FLAG_ONELINE` against
-//! `X509_NAME_oneline`) and in a name with a NUL byte (a `.` against a
-//! refusal): the two styles of a [`GeneralName`]'s one text form.
+//! ([RFC 5280 section 4.2.2.1], [section 4.2.2.2]), CRL Distribution
+//! Points ([RFC 5280 section 4.2.1.13]) and Certificate Policies
+//! ([RFC 5280 section 4.2.1.4], in [`policies`]). OpenSSL prints the
+//! names of CRL Distribution Points with `GENERAL_NAME_print`, those of
+//! the other extensions with `i2v_GENERAL_NAME`, which differ in their
+//! directory names (`XN_FLAG_ONELINE` against `X509_NAME_oneline`) and in
+//! a name with a NUL byte (a `.` against a refusal): the two styles of a
+//! [`GeneralName`]'s one text form.
 //!
 //! Each object has one text form, its [`Text`] impl, whose layout carries
 //! what OpenSSL varies: an extension and a list of extensions
@@ -30,6 +32,7 @@
 //! [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
 //! [section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
 //! [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+//! [RFC 5280 section 4.2.1.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.4
 //!
 //! Where OpenSSL cannot decode an extension it knows, it prints the
 //! contents raw; baldssl refuses instead ([`baldssl_core::Error::Unsupported`]) where
@@ -43,6 +46,8 @@
 //! negative path length in basic constraints, a key usage with trailing
 //! zero bits, the name kinds of `GeneralName` baldssl does not write, an IP
 //! address of any length).
+
+mod policies;
 
 use crate::error::{Error, Result};
 use baldssl_core::{
@@ -782,6 +787,9 @@ fn value_text(
         | ExtensionKind::SubjectInfoAccess => information_access(ext, indent),
         ExtensionKind::CrlDistributionPoints => {
             crl_distribution_points(ext, indent, layout.full_name_end)
+        }
+        ExtensionKind::CertificatePolicies => {
+            policies::certificate_policies(ext, indent)
         }
     }
 }

@@ -39,10 +39,10 @@ use crate::{
     objects,
     oid::{
         ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS,
-        ID_CE_CRL_DISTRIBUTION_POINTS, ID_CE_EXT_KEY_USAGE,
-        ID_CE_ISSUER_ALT_NAME, ID_CE_KEY_USAGE, ID_CE_SUBJECT_ALT_NAME,
-        ID_CE_SUBJECT_KEY_IDENTIFIER, ID_PE_AUTHORITY_INFO_ACCESS,
-        ID_PE_SUBJECT_INFO_ACCESS,
+        ID_CE_CERTIFICATE_POLICIES, ID_CE_CRL_DISTRIBUTION_POINTS,
+        ID_CE_EXT_KEY_USAGE, ID_CE_ISSUER_ALT_NAME, ID_CE_KEY_USAGE,
+        ID_CE_SUBJECT_ALT_NAME, ID_CE_SUBJECT_KEY_IDENTIFIER,
+        ID_PE_AUTHORITY_INFO_ACCESS, ID_PE_SUBJECT_INFO_ACCESS,
     },
 };
 use general_name_tag::{DNS_NAME, IP_ADDRESS, RFC822_NAME, URI};
@@ -71,11 +71,13 @@ pub(crate) enum ExtensionKind {
     AuthorityInfoAccess,
     /// `subjectInfoAccess`.
     SubjectInfoAccess,
+    /// `certificatePolicies`.
+    CertificatePolicies,
 }
 
 impl ExtensionKind {
     /// Every kind.
-    const ALL: [ExtensionKind; 10] = [
+    const ALL: [ExtensionKind; 11] = [
         ExtensionKind::SubjectKeyIdentifier,
         ExtensionKind::AuthorityKeyIdentifier,
         ExtensionKind::KeyUsage,
@@ -86,6 +88,7 @@ impl ExtensionKind {
         ExtensionKind::CrlDistributionPoints,
         ExtensionKind::AuthorityInfoAccess,
         ExtensionKind::SubjectInfoAccess,
+        ExtensionKind::CertificatePolicies,
     ];
 
     /// The kind's object identifier.
@@ -105,6 +108,7 @@ impl ExtensionKind {
             }
             ExtensionKind::AuthorityInfoAccess => ID_PE_AUTHORITY_INFO_ACCESS,
             ExtensionKind::SubjectInfoAccess => ID_PE_SUBJECT_INFO_ACCESS,
+            ExtensionKind::CertificatePolicies => ID_CE_CERTIFICATE_POLICIES,
         }
     }
 
@@ -624,7 +628,8 @@ impl Extension {
             | ExtensionKind::IssuerAltName
             | ExtensionKind::CrlDistributionPoints
             | ExtensionKind::AuthorityInfoAccess
-            | ExtensionKind::SubjectInfoAccess => return Err(unsupported()),
+            | ExtensionKind::SubjectInfoAccess
+            | ExtensionKind::CertificatePolicies => return Err(unsupported()),
         };
         Ok(Extension { critical, value })
     }
