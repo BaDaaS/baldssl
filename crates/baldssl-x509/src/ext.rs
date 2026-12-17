@@ -15,8 +15,10 @@
 //! alternative names, Authority and Subject Information Access
 //! ([RFC 5280 section 4.2.2.1], [section 4.2.2.2]), CRL Distribution
 //! Points ([RFC 5280 section 4.2.1.13]), Certificate Policies
-//! ([RFC 5280 section 4.2.1.4], in [`policies`]) and Name Constraints
-//! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]). OpenSSL prints
+//! ([RFC 5280 section 4.2.1.4], in [`policies`]), Name Constraints
+//! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]), and Policy
+//! Mappings, Policy Constraints and Inhibit anyPolicy (in
+//! [`policy_processing`]). OpenSSL prints
 //! the names of CRL Distribution Points and Name Constraints with
 //! `GENERAL_NAME_print` (except an IP address constraint, which Name
 //! Constraints prints with its mask), those of the other extensions with
@@ -45,6 +47,7 @@
 
 mod name_constraints;
 mod policies;
+mod policy_processing;
 
 use baldssl_core::{
     Error, Result,
@@ -825,6 +828,15 @@ fn printed(
         }
         ExtensionKind::NameConstraints => {
             name_constraints::name_constraints(ext, indent)
+        }
+        ExtensionKind::PolicyMappings => {
+            policy_processing::policy_mappings(ext)
+        }
+        ExtensionKind::PolicyConstraints => {
+            policy_processing::policy_constraints(ext)
+        }
+        ExtensionKind::InhibitAnyPolicy => {
+            policy_processing::inhibit_any_policy(ext)
         }
     }
 }

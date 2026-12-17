@@ -42,8 +42,9 @@ use crate::{
     oid::{
         ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS,
         ID_CE_CERTIFICATE_POLICIES, ID_CE_CRL_DISTRIBUTION_POINTS,
-        ID_CE_EXT_KEY_USAGE, ID_CE_ISSUER_ALT_NAME, ID_CE_KEY_USAGE,
-        ID_CE_NAME_CONSTRAINTS, ID_CE_SUBJECT_ALT_NAME,
+        ID_CE_EXT_KEY_USAGE, ID_CE_INHIBIT_ANY_POLICY, ID_CE_ISSUER_ALT_NAME,
+        ID_CE_KEY_USAGE, ID_CE_NAME_CONSTRAINTS, ID_CE_POLICY_CONSTRAINTS,
+        ID_CE_POLICY_MAPPINGS, ID_CE_SUBJECT_ALT_NAME,
         ID_CE_SUBJECT_KEY_IDENTIFIER, ID_PE_AUTHORITY_INFO_ACCESS,
         ID_PE_SUBJECT_INFO_ACCESS,
     },
@@ -78,11 +79,17 @@ pub(crate) enum ExtensionKind {
     CertificatePolicies,
     /// `nameConstraints`.
     NameConstraints,
+    /// `policyMappings`.
+    PolicyMappings,
+    /// `policyConstraints`.
+    PolicyConstraints,
+    /// `inhibitAnyPolicy`.
+    InhibitAnyPolicy,
 }
 
 impl ExtensionKind {
     /// Every kind.
-    const ALL: [ExtensionKind; 12] = [
+    const ALL: [ExtensionKind; 15] = [
         ExtensionKind::SubjectKeyIdentifier,
         ExtensionKind::AuthorityKeyIdentifier,
         ExtensionKind::KeyUsage,
@@ -95,6 +102,9 @@ impl ExtensionKind {
         ExtensionKind::SubjectInfoAccess,
         ExtensionKind::CertificatePolicies,
         ExtensionKind::NameConstraints,
+        ExtensionKind::PolicyMappings,
+        ExtensionKind::PolicyConstraints,
+        ExtensionKind::InhibitAnyPolicy,
     ];
 
     /// The kind's object identifier.
@@ -116,6 +126,9 @@ impl ExtensionKind {
             ExtensionKind::SubjectInfoAccess => ID_PE_SUBJECT_INFO_ACCESS,
             ExtensionKind::CertificatePolicies => ID_CE_CERTIFICATE_POLICIES,
             ExtensionKind::NameConstraints => ID_CE_NAME_CONSTRAINTS,
+            ExtensionKind::PolicyMappings => ID_CE_POLICY_MAPPINGS,
+            ExtensionKind::PolicyConstraints => ID_CE_POLICY_CONSTRAINTS,
+            ExtensionKind::InhibitAnyPolicy => ID_CE_INHIBIT_ANY_POLICY,
         }
     }
 
@@ -622,7 +635,10 @@ impl Extension {
             | ExtensionKind::AuthorityInfoAccess
             | ExtensionKind::SubjectInfoAccess
             | ExtensionKind::CertificatePolicies
-            | ExtensionKind::NameConstraints => return Err(unsupported()),
+            | ExtensionKind::NameConstraints
+            | ExtensionKind::PolicyMappings
+            | ExtensionKind::PolicyConstraints
+            | ExtensionKind::InhibitAnyPolicy => return Err(unsupported()),
         };
         Ok(Extension { critical, value })
     }
