@@ -29,6 +29,7 @@ fn algorithm_opt(name: &str) -> Option<Algorithm> {
         "P-256" => Some(Algorithm::P256),
         "P-384" => Some(Algorithm::P384),
         "P-521" => Some(Algorithm::P521),
+        "secp256k1" => Some(Algorithm::Secp256k1),
         "ED25519" => Some(Algorithm::Ed25519),
         _ => None,
     }
@@ -44,7 +45,7 @@ fn secret(alg: Algorithm, printed: &str) -> Vec<u8> {
     out
 }
 
-/// Same public key and byte-identical PKCS#8 for the sixteen keys OpenSSL
+/// Same public key and byte-identical PKCS#8 for the twenty keys OpenSSL
 /// generated (`scripts/gen/ec-vectors.sh`).
 #[test]
 fn pkcs8_matches_openssl() {
@@ -66,7 +67,7 @@ fn pkcs8_matches_openssl() {
         records_round_trip(&key.encode());
         seen += 1;
     }
-    assert_eq!(seen, 16);
+    assert_eq!(seen, 20);
 }
 
 /// For one algorithm, as a type: two generated keys differ, re-deriving
@@ -130,7 +131,10 @@ fn der_forms() {
         let expected = key.traditional_opt().unwrap_or_else(|| key.pkcs8());
         assert_eq!(traditional.expose(), expected.expose());
         match alg {
-            Algorithm::P256 | Algorithm::P384 | Algorithm::P521 => {
+            Algorithm::P256
+            | Algorithm::P384
+            | Algorithm::P521
+            | Algorithm::Secp256k1 => {
                 assert_ne!(traditional.expose(), pkcs8.expose());
             }
             Algorithm::Ed25519 => {

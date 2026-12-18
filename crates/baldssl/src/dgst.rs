@@ -506,15 +506,20 @@ impl Operation {
             Operation::Sign(
                 AnyPrivateKey::P256(_)
                 | AnyPrivateKey::P384(_)
-                | AnyPrivateKey::P521(_),
+                | AnyPrivateKey::P521(_)
+                | AnyPrivateKey::Secp256k1(_),
             )
             | Operation::VerifyWhileSigning(
                 AnyPrivateKey::P256(_)
                 | AnyPrivateKey::P384(_)
-                | AnyPrivateKey::P521(_),
+                | AnyPrivateKey::P521(_)
+                | AnyPrivateKey::Secp256k1(_),
             )
             | Operation::Verify(
-                PublicKey::P256(_) | PublicKey::P384(_) | PublicKey::P521(_),
+                PublicKey::P256(_)
+                | PublicKey::P384(_)
+                | PublicKey::P521(_)
+                | PublicKey::Secp256k1(_),
                 _,
             ) => Signer::Digest,
         }

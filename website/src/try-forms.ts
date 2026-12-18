@@ -157,6 +157,7 @@ const KEY_TYPES = [
   { value: 'P-256', label: 'EC, curve P-256 (the usual choice)' },
   { value: 'P-384', label: 'EC, curve P-384' },
   { value: 'P-521', label: 'EC, curve P-521' },
+  { value: 'secp256k1', label: 'EC, curve secp256k1 (Bitcoin and Ethereum)' },
   { value: 'ed25519', label: 'Ed25519' },
 ] as const;
 const ED25519 = 'ed25519';

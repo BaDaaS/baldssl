@@ -26,6 +26,21 @@
       "verify": ["openssl pkey -in ed25519.pem -noout -check"]
     },
     {
+      "id": "genpkey-secp256k1",
+      "section": "tasks",
+      "title": "Create a secp256k1 private key",
+      "explanation": "secp256k1 is the elliptic curve Bitcoin and Ethereum sign with. The key is written to secp256k1.pem in PKCS#8 PEM format.",
+      "status": "supported",
+      "deterministic": false,
+      "lines": [
+        "openssl genpkey -algorithm EC \\",
+        "  -pkeyopt \\",
+        "  ec_paramgen_curve:secp256k1 \\",
+        "  -out secp256k1.pem"
+      ],
+      "verify": ["openssl pkey -in secp256k1.pem -noout -check"]
+    },
+    {
       "id": "genpkey-rsa",
       "section": "tasks",
       "title": "Create an RSA private key",
