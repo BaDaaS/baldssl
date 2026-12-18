@@ -886,6 +886,11 @@ where
         (Some(Purpose::Verifies), Some(_))
         | (Some(Purpose::Signs) | None, _) => {}
     }
+    // OpenSSL opens the output here (`bio_open_default` in `apps/dgst.c`),
+    // after these checks and before the key loads, so every failure from
+    // here on leaves the file `-out` names, empty; a result replaces it.
+    let nothing_yet = Vec::new();
+    out.output(o.output.as_deref(), Access::Default, nothing_yet);
     if o.hmac.is_some() && o.key_file.is_some() {
         return Err(report(out, MAC_AND_KEY));
     }

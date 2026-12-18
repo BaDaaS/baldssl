@@ -742,8 +742,7 @@ def _rsa_cases() -> list[Case]:
         dd = (d,) if d else ()
         files = _rsa_files(d)
         # PKCS#1 v1.5 is deterministic: the signature is OpenSSL's. Where
-        # the digest is refused, `-sign -hex` below compares the refusal:
-        # OpenSSL creates `-out` before it, baldssl does not.
+        # the digest is refused, `-sign -hex` below compares the refusal.
         if d not in NOT_WITH_RSA:
             out.append(
                 Case(
@@ -825,6 +824,37 @@ def _rsa_cases() -> list[Case]:
     return out
 
 
+# The file the failures below name with `-out`.
+OUT = "out.bin"
+
+
+def _output_cases() -> list[Case]:
+    """`-out` once a check of the options has passed: OpenSSL opens it
+    (`bio_open_default` in `apps/dgst.c`) before it loads a key, so every
+    later failure leaves it, empty."""
+    files: dict[str, Input] = {
+        "ec.pem": Shared("ec.pem"),
+        "ed.pem": Shared("ed.pem"),
+    }
+    out = []
+    for args in (
+        ("dgst", "-sign", "missing.pem", "-out", OUT, "abc.txt"),
+        ("dgst", "-hmac", "k", "-sign", "ec.pem", "-out", OUT, "abc.txt"),
+        ("dgst", "-sha256", "-sign", "ed.pem", "-out", OUT, "abc.txt"),
+        ("dgst", "-sign", "ed.pem", "-out", OUT, "abc.txt"),
+    ):
+        named = {**INPUTS, **files}
+        out.append(
+            Case(
+                _name(args, "abc.txt"),
+                args,
+                (*SAME, SameFile(OUT)),
+                files={n: v for n, v in named.items() if n in args},
+            )
+        )
+    return out
+
+
 def cases() -> list[Case]:
     """Digests and MACs, signatures with every key, one-shot inputs, and
     errors."""
@@ -838,6 +868,7 @@ def cases() -> list[Case]:
         *_one_shot_cases(),
         *_error_cases(),
         *_rsa_cases(),
+        *_output_cases(),
     ]
 
 
