@@ -234,6 +234,12 @@ impl sealed::Sealed for Ed25519 {}
 /// [rfc8032-5.1.5]: https://www.rfc-editor.org/rfc/rfc8032#section-5.1.5
 pub const ED25519_KEY_LEN: usize = 32;
 
+/// The length of an Ed448 public key, in bytes: 57 ([RFC 8032, section
+/// 5.2.5][rfc8032-5.2.5]).
+///
+/// [rfc8032-5.2.5]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2.5
+pub(crate) const ED448_KEY_LEN: usize = 57;
+
 /// A key type, named at run time (the command line's `-algorithm`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Algorithm {
