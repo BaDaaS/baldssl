@@ -152,6 +152,7 @@
 //! [pkey35]: https://docs.openssl.org/3.5/man1/openssl-pkey/
 //! [pkey41]: https://docs.openssl.org/4.1/man1/openssl-pkey/
 
+mod agree;
 mod any;
 mod asn1;
 mod parse;
@@ -160,6 +161,7 @@ mod rsa;
 mod sign;
 mod text;
 
+pub use agree::{Agreeing, AgreeingKey, AgreementError, NotAgreeing};
 pub use any::{Pkey, PkeyPublic, PkeyType};
 pub use asn1::{ID_MGF1, PrivateKeyRecord};
 pub use parse::{Ed25519PublicKey, PublicKey};
