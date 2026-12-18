@@ -59,8 +59,8 @@ practices" says what the project does; this file says how to work in it.
   whether it runs.
 - An argument whose meaning the call does not show (a bare `None`, `true`, `0`
   or other literal) is bound with `let` to a name that says what it is. The
-  bindings that build one value are scoped in a block that gives that value,
-  so that they end with it:
+  bindings that build one value are scoped in a block that gives that value, so
+  that they end with it:
 
   ```rust
   let sources = {
@@ -69,6 +69,7 @@ practices" says what the project does; this file says how to work in it.
       Sources::new(max, max, orchard, sapling)
   };
   ```
+
 - Model structures as traits that compose: a trait has the traits it needs as
   supertraits (a projective model is a constant-time group). A plain `impl`
   holds only what is specific to one type.
