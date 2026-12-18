@@ -60,6 +60,12 @@ pub(crate) const PRIME256V1: ObjectId =
 /// [RFC 5480]: https://www.rfc-editor.org/rfc/rfc5480#section-2.1.1.1
 pub(crate) const SECP384R1: ObjectId =
     ObjectId::from_static(&[0x2b, 0x81, 0x04, 0x00, 0x22]);
+/// `secp256k1`, 1.3.132.0.10 ([SEC 2] section 2.4.1): the Koblitz curve
+/// over a 256-bit prime field.
+///
+/// [SEC 2]: https://www.secg.org/sec2-v2.pdf
+pub(crate) const SECP256K1: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x81, 0x04, 0x00, 0x0a]);
 /// `secp521r1`, 1.3.132.0.35 ([RFC 5480] section 2.1.1.1).
 ///
 /// [RFC 5480]: https://www.rfc-editor.org/rfc/rfc5480#section-2.1.1.1
@@ -391,6 +397,7 @@ mod tests {
     #[test]
     fn identifiers() {
         for (oid, dotted) in [
+            (&SECP256K1, "1.3.132.0.10"),
             (&RSA_ENCRYPTION, "1.2.840.113549.1.1.1"),
             (&ID_MGF1, "1.2.840.113549.1.1.8"),
             (&ID_RSASSA_PSS, "1.2.840.113549.1.1.10"),
