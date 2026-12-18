@@ -28,6 +28,7 @@ KEYS = (
     ("EC", "ec_paramgen_curve:P-521"),
     ("EC", "ec_paramgen_curve:secp256k1"),
     ("ED25519", None),
+    ("ED448", None),
     ("X25519", None),
     ("X448", None),
 )

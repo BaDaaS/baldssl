@@ -50,6 +50,7 @@ impl Agreeing for X25519 {
             | PublicKey::P521(_)
             | PublicKey::Secp256k1(_)
             | PublicKey::Ed25519(_)
+            | PublicKey::Ed448(_)
             | PublicKey::X448(_) => None,
         }
     }
@@ -71,6 +72,7 @@ impl Agreeing for X448 {
             | PublicKey::P521(_)
             | PublicKey::Secp256k1(_)
             | PublicKey::Ed25519(_)
+            | PublicKey::Ed448(_)
             | PublicKey::X25519(_) => None,
         }
     }
@@ -144,13 +146,13 @@ impl AnyPrivateKey {
     ///
     /// # Errors
     ///
-    /// [`NotAgreeing::Signing`] for an Ed25519 key, and
+    /// [`NotAgreeing::Signing`] for an Ed25519 or Ed448 key, and
     /// [`NotAgreeing::Unsupported`] for an EC key.
     pub fn agreeing(&self) -> Result<AgreeingKey<'_>, NotAgreeing> {
         match self {
             AnyPrivateKey::X25519(k) => Ok(AgreeingKey(Typed::X25519(k))),
             AnyPrivateKey::X448(k) => Ok(AgreeingKey(Typed::X448(k))),
-            AnyPrivateKey::Ed25519(_) => {
+            AnyPrivateKey::Ed25519(_) | AnyPrivateKey::Ed448(_) => {
                 Err(NotAgreeing::Signing(self.algorithm()))
             }
             AnyPrivateKey::P256(_)

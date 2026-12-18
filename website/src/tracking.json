@@ -126,6 +126,7 @@
   "tasks": {
     "genpkey-ec": [13],
     "genpkey-ed25519": [13],
+    "genpkey-ed448": [311],
     "genpkey-secp256k1": [308],
     "genpkey-x25519": [313],
     "pkey-x25519-pubout": [313],
