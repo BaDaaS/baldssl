@@ -24,6 +24,7 @@ use baldssl_core::{
 use baldssl_crypto::{
     algebra::{curve::Curve, encoding::Decodable, field::PrimeField as _},
     hash::Algorithm as Hash,
+    instances::{P256, P384, P521, Secp256k1},
     signature::{
         SignEncoded, SignatureAlgorithm, VerifyEncoded,
         ecdsa::{SigValue, sign_with_hash, verify_with_hash},
@@ -33,7 +34,7 @@ use baldssl_crypto::{
 
 use crate::{
     AnyPrivateKey, Ed25519PublicKey, KeyAlgorithm, NamedCurve, PrivateKey,
-    PublicKey, WithPrivateKey, parse::WithPublicKey,
+    PublicKey,
 };
 
 /// How keys of an algorithm sign: the choice a key leaves open, and the
@@ -253,6 +254,67 @@ fn mismatch() -> Error {
     Error::invalid("the signature algorithm does not match the key")
 }
 
+/// A computation on a typed private key that signs: the signing half of
+/// [`AnyPrivateKey`]'s eliminators, beside the one every key algorithm
+/// takes ([`crate::WithPrivateKey`]).
+pub(crate) trait WithSigningKey {
+    /// What the computation gives.
+    type Output;
+
+    /// The computation on a typed key that signs.
+    fn run<A>(self, key: &PrivateKey<A>) -> Self::Output
+    where
+        A: Signing;
+}
+
+/// A computation on a typed public key that verifies: the verifying half
+/// of [`PublicKey`]'s eliminators, beside the one every key algorithm takes
+/// ([`crate::parse::WithPublicKey`]).
+pub(crate) trait WithVerifyingKey {
+    /// What the computation gives.
+    type Output;
+
+    /// The computation on a typed key that verifies.
+    fn run<A>(self, key: &A::SubjectPublicKey) -> Self::Output
+    where
+        A: Signing;
+}
+
+impl AnyPrivateKey {
+    /// Runs `computation` on the typed key this value holds, as a key that
+    /// signs: the only place a run-time key becomes a typed signing key.
+    pub(crate) fn with_signing<W>(&self, computation: W) -> W::Output
+    where
+        W: WithSigningKey,
+    {
+        match self {
+            AnyPrivateKey::P256(k) => computation.run(k),
+            AnyPrivateKey::P384(k) => computation.run(k),
+            AnyPrivateKey::P521(k) => computation.run(k),
+            AnyPrivateKey::Secp256k1(k) => computation.run(k),
+            AnyPrivateKey::Ed25519(k) => computation.run(k),
+        }
+    }
+}
+
+impl PublicKey {
+    /// Runs `computation` on the typed public key this value holds, as a
+    /// key that verifies: the only place a run-time public key becomes a
+    /// typed verifying key.
+    pub(crate) fn with_signing<W>(&self, computation: W) -> W::Output
+    where
+        W: WithVerifyingKey,
+    {
+        match self {
+            PublicKey::P256(q) => computation.run::<P256>(q),
+            PublicKey::P384(q) => computation.run::<P384>(q),
+            PublicKey::P521(q) => computation.run::<P521>(q),
+            PublicKey::Secp256k1(q) => computation.run::<Secp256k1>(q),
+            PublicKey::Ed25519(key) => computation.run::<Ed25519>(key),
+        }
+    }
+}
+
 /// Whether `signature` verifies under a typed key and a run-time
 /// algorithm: false when the algorithm is not one of the key's.
 struct Verify<'a> {
@@ -261,7 +323,7 @@ struct Verify<'a> {
     signature: &'a [u8],
 }
 
-impl WithPublicKey for Verify<'_> {
+impl WithVerifyingKey for Verify<'_> {
     type Output = bool;
 
     fn run<A>(self, key: &A::SubjectPublicKey) -> bool
@@ -277,7 +339,7 @@ impl WithPublicKey for Verify<'_> {
 /// [`Signing::DEFAULT`], as a signature algorithm.
 struct DefaultAlgorithm;
 
-impl WithPrivateKey for DefaultAlgorithm {
+impl WithSigningKey for DefaultAlgorithm {
     type Output = SignatureAlgorithm;
 
     fn run<A>(self, _key: &PrivateKey<A>) -> SignatureAlgorithm
@@ -294,7 +356,7 @@ struct Sign<'a> {
     message: &'a [u8],
 }
 
-impl WithPrivateKey for Sign<'_> {
+impl WithSigningKey for Sign<'_> {
     type Output = Result<Vec<u8>>;
 
     fn run<A>(self, key: &PrivateKey<A>) -> Result<Vec<u8>>
@@ -310,7 +372,7 @@ impl AnyPrivateKey {
     /// curve, Ed25519 for an Ed25519 key.
     #[must_use]
     pub fn default_signature_algorithm(&self) -> SignatureAlgorithm {
-        self.with(DefaultAlgorithm)
+        self.with_signing(DefaultAlgorithm)
     }
 
     /// The encoded signature of `message` with `algorithm`.
@@ -325,7 +387,7 @@ impl AnyPrivateKey {
         algorithm: SignatureAlgorithm,
         message: &[u8],
     ) -> Result<Vec<u8>> {
-        self.with(Sign { algorithm, message })
+        self.with_signing(Sign { algorithm, message })
     }
 }
 
@@ -350,7 +412,7 @@ struct CheckSignature<'a> {
     signature: &'a [u8],
 }
 
-impl WithPublicKey for CheckSignature<'_> {
+impl WithVerifyingKey for CheckSignature<'_> {
     type Output = Result<SignatureCheck>;
 
     fn run<A>(self, key: &A::SubjectPublicKey) -> Result<SignatureCheck>
@@ -371,7 +433,7 @@ impl WithPublicKey for CheckSignature<'_> {
 /// [`Signing::MAX_SIGNATURE_LEN`] of a typed key.
 struct MaxSignatureLen;
 
-impl WithPublicKey for MaxSignatureLen {
+impl WithVerifyingKey for MaxSignatureLen {
     type Output = usize;
 
     fn run<A>(self, _key: &A::SubjectPublicKey) -> usize
@@ -387,7 +449,7 @@ impl PublicKey {
     /// ([`Signing::MAX_SIGNATURE_LEN`]).
     #[must_use]
     pub fn max_signature_len(&self) -> usize {
-        self.with(MaxSignatureLen)
+        self.with_signing(MaxSignatureLen)
     }
 
     /// What the encoded `signature` of `message` is under this key with
@@ -403,7 +465,7 @@ impl PublicKey {
         message: &[u8],
         signature: &[u8],
     ) -> Result<SignatureCheck> {
-        self.with(CheckSignature {
+        self.with_signing(CheckSignature {
             algorithm,
             message,
             signature,
@@ -419,7 +481,7 @@ impl PublicKey {
         message: &[u8],
         signature: &[u8],
     ) -> bool {
-        self.with(Verify {
+        self.with_signing(Verify {
             algorithm,
             message,
             signature,

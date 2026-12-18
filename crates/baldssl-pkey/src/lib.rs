@@ -335,7 +335,7 @@ pub(crate) trait WithKeyAlgorithm {
     /// The computation with the key algorithm `A`.
     fn run<A>(self) -> Self::Output
     where
-        A: Signing;
+        A: KeyAlgorithm;
 }
 
 /// [`KeyAlgorithm::CURVE`].
@@ -346,7 +346,7 @@ impl WithKeyAlgorithm for CurveOid {
 
     fn run<A>(self) -> Self::Output
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::CURVE
     }
@@ -360,7 +360,7 @@ impl WithKeyAlgorithm for Identifier {
 
     fn run<A>(self) -> AlgorithmIdentifierValue
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         let parameters =
             A::CURVE.map(|curve| RawTlv::encode(&ObjectIdentifier, &curve));
@@ -376,7 +376,7 @@ impl WithKeyAlgorithm for SecretLen {
 
     fn run<A>(self) -> usize
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::SECRET_LEN
     }
@@ -390,7 +390,7 @@ impl WithKeyAlgorithm for Names {
 
     fn run<A>(self) -> &'static [&'static str]
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::NAMES
     }
@@ -404,7 +404,7 @@ impl WithKeyAlgorithm for Generate {
 
     fn run<A>(self) -> Result<AnyPrivateKey>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         Ok(A::private_into_any(PrivateKey::<A>::generate()?))
     }
@@ -423,7 +423,7 @@ impl WithKeyAlgorithm for FromSecret<'_> {
 
     fn run<A>(self) -> Result<AnyPrivateKey>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         Ok(A::private_into_any(PrivateKey::<A>::from_secret_with(
             self.secret,
@@ -440,7 +440,7 @@ impl WithKeyAlgorithm for ReadPublic<'_> {
 
     fn run<A>(self) -> Result<PublicKey>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         Ok(A::public_into_any(A::read_public(self.0)?))
     }
@@ -1061,7 +1061,7 @@ pub(crate) trait WithPrivateKey {
     /// The computation on a typed key.
     fn run<A>(self, key: &PrivateKey<A>) -> Self::Output
     where
-        A: Signing;
+        A: KeyAlgorithm;
 }
 
 /// [`PrivateKey::algorithm`].
@@ -1072,7 +1072,7 @@ impl WithPrivateKey for AlgorithmOf {
 
     fn run<A>(self, key: &PrivateKey<A>) -> Algorithm
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.algorithm()
     }
@@ -1086,7 +1086,7 @@ impl WithPrivateKey for PublicKeyBytes {
 
     fn run<A>(self, key: &PrivateKey<A>) -> Vec<u8>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.public_key_bytes()
     }
@@ -1100,7 +1100,7 @@ impl WithPrivateKey for Traditional {
 
     fn run<A>(self, key: &PrivateKey<A>) -> Self::Output
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.traditional_opt()
     }
@@ -1114,7 +1114,7 @@ impl WithPrivateKey for PublicKeyFieldOf {
 
     fn run<A>(self, key: &PrivateKey<A>) -> PublicKeyField
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.public_key_field()
     }
@@ -1128,7 +1128,7 @@ impl WithPrivateKey for Secret {
 
     fn run<A>(self, key: &PrivateKey<A>) -> SecretBytes
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.secret()
     }
@@ -1142,7 +1142,7 @@ impl WithPrivateKey for Pkcs8 {
 
     fn run<A>(self, key: &PrivateKey<A>) -> SecretBytes
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.pkcs8()
     }
@@ -1156,7 +1156,7 @@ impl WithPrivateKey for PublicOf {
 
     fn run<A>(self, key: &PrivateKey<A>) -> PublicKey
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::public_into_any(A::subject_public_key(key.key_pair()))
     }
@@ -1170,7 +1170,7 @@ impl WithPrivateKey for DebugOf<'_, '_> {
 
     fn run<A>(self, key: &PrivateKey<A>) -> core::fmt::Result
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         core::fmt::Debug::fmt(key, self.0)
     }

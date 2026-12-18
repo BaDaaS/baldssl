@@ -17,6 +17,7 @@ use baldssl_crypto::{
 use super::{
     Algorithm, AnyPrivateKey, ED25519_KEY_LEN, KeyAlgorithm, PrivateKey,
     PrivateKeyDer, PublicKey, PublicKeyField, Signing, WithKeyAlgorithm,
+    sign::WithSigningKey,
 };
 use crate::asn1::{
     CURVE_PRIVATE_KEY, EC_PRIVATE_KEY, ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519,
@@ -246,7 +247,7 @@ impl WithKeyAlgorithm for Name {
 
     fn run<A>(self) -> Algorithm
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::ALGORITHM
     }
@@ -269,7 +270,7 @@ impl WithKeyAlgorithm for Agrees<'_> {
 
     fn run<A>(self) -> Self::Output
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         let typed = PrivateKey::<A>::from_secret(self.0).ok()?;
         let any = AnyPrivateKey::from_secret(A::ALGORITHM, self.0).unwrap();
@@ -293,12 +294,29 @@ impl WithKeyAlgorithm for Agrees<'_> {
             typed.public_key_bytes()
         );
         assert_eq!(PublicKey::from(&any).algorithm(), A::ALGORITHM);
-        assert_eq!(any.default_signature_algorithm(), A::algorithm(A::DEFAULT));
-        assert_eq!(
-            any.sign(A::algorithm(A::DEFAULT), b"m").unwrap(),
-            typed.sign(A::DEFAULT, b"m").unwrap()
-        );
+        any.with_signing(SignsAsTyped(self.0));
         Some(())
+    }
+}
+
+/// For a key that signs, the run-time key signs as the typed key of the
+/// same secret: the signing eliminator is the typed path too.
+struct SignsAsTyped<'a>(&'a [u8]);
+
+impl WithSigningKey for SignsAsTyped<'_> {
+    type Output = ();
+
+    fn run<A>(self, _key: &PrivateKey<A>)
+    where
+        A: Signing,
+    {
+        let typed = PrivateKey::<A>::from_secret(self.0).unwrap();
+        let any = AnyPrivateKey::from_secret(A::ALGORITHM, self.0).unwrap();
+        let exp_algorithm = A::algorithm(A::DEFAULT);
+        assert_eq!(any.default_signature_algorithm(), exp_algorithm);
+        let signature = any.sign(exp_algorithm, b"m").unwrap();
+        let exp_signature = typed.sign(A::DEFAULT, b"m").unwrap();
+        assert_eq!(signature, exp_signature);
     }
 }
 
@@ -311,7 +329,7 @@ impl WithKeyAlgorithm for Laws<'_> {
 
     fn run<A>(self) -> Self::Output
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         let pair = A::from_secret(self.0).ok()?;
         // from_secret(secret(p)) is p.

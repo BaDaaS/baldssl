@@ -49,8 +49,8 @@ use baldssl_crypto::{
 };
 
 use crate::{
-    Algorithm, AnyPrivateKey, ED25519_KEY_LEN, PublicKeyField, PublicOf,
-    ReadPublic, Signing,
+    Algorithm, AnyPrivateKey, ED25519_KEY_LEN, KeyAlgorithm, PublicKeyField,
+    PublicOf, ReadPublic,
     asn1::{
         ALGORITHM_IDENTIFIER, AlgorithmIdentifierValue, EC_PRIVATE_KEY_VERSION,
         ID_EC_PUBLIC_KEY, ID_ED25519, OTHER_ALGORITHMS, SubjectPublicKeyInfo,
@@ -199,7 +199,7 @@ impl Encodable for Ed25519PublicKey {
 /// A public key, read from a SubjectPublicKeyInfo: the point for the EC
 /// curves, whatever SEC 1 form it was read in, and the 32 bytes of an
 /// [`Ed25519PublicKey`] for Ed25519. Each variant holds the
-/// [`KeyAlgorithm::SubjectPublicKey`](crate::KeyAlgorithm::SubjectPublicKey)
+/// [`KeyAlgorithm::SubjectPublicKey`]
 /// of its algorithm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PublicKey {
@@ -224,7 +224,7 @@ pub(crate) trait WithPublicKey {
     /// The computation on a typed public key.
     fn run<A>(self, key: &A::SubjectPublicKey) -> Self::Output
     where
-        A: Signing;
+        A: KeyAlgorithm;
 }
 
 /// The algorithm of a typed public key.
@@ -235,7 +235,7 @@ impl WithPublicKey for AlgorithmOf {
 
     fn run<A>(self, _key: &A::SubjectPublicKey) -> Algorithm
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::ALGORITHM
     }
@@ -249,7 +249,7 @@ impl WithPublicKey for KeyBytes {
 
     fn run<A>(self, key: &A::SubjectPublicKey) -> Vec<u8>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.encode()
     }
@@ -258,7 +258,7 @@ impl WithPublicKey for KeyBytes {
 impl PublicKey {
     /// Runs `computation` on the typed public key this value holds: the only
     /// place a run-time public key becomes a typed one, the inverse of
-    /// [`KeyAlgorithm::public_into_any`](crate::KeyAlgorithm::public_into_any).
+    /// [`KeyAlgorithm::public_into_any`].
     pub(crate) fn with<W>(&self, computation: W) -> W::Output
     where
         W: WithPublicKey,
