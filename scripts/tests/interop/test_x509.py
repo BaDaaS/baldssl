@@ -37,7 +37,9 @@ def fixtures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_the_generated_certificates_are_those_certs_sh_makes() -> None:
     script = x509.GEN_CERTS.read_text()
-    assert x509.generated() == sorted(re.findall(r"^gen (\S+)", script, re.M))
+    made = re.findall(r"^gen(?:-forced)? (\S+)", script, re.M)
+    assert x509.generated() == sorted(made)
+    assert "x25519" in x509.generated()
     assert "rsa3072" in x509.generated()
     assert len(set(x509.generated())) == len(x509.generated())
 

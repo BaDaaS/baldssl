@@ -38,8 +38,9 @@ from .tools import ROOT, SetupError
 FIXTURES = ROOT / "tests" / "fixtures" / "certs"
 ARGUMENT_SETS = ROOT / "tests" / "fixtures" / "cases.txt"
 GEN_CERTS = ROOT / "scripts" / "gen" / "certs.sh"
-# A certificate scripts/gen/certs.sh makes: a line `gen <name> ...`.
-GEN_LINE = re.compile(r"^gen (\S+)", re.MULTILINE)
+# A certificate scripts/gen/certs.sh makes: a line `gen <name> ...`, or
+# `gen-forced <name> ...` for a key forced into a certificate it cannot sign.
+GEN_LINE = re.compile(r"^gen(?:-forced)? (\S+)", re.MULTILINE)
 CERT = "cert.crt"
 CERT_DER = "cert.der"
 OUT_DER = "out.der"
