@@ -30,6 +30,8 @@ use crate::{
     version::Version,
 };
 
+mod pss;
+
 /// The indentation of the public key inside a certificate's or a
 /// request's `Subject Public Key Info:` block (`X509_print_ex` calls
 /// `EVP_PKEY_print_public` with 16).
@@ -42,7 +44,7 @@ const SIGNATURE_INDENT: usize = 8;
 const BN_BYTES: usize = 8;
 /// The bytes `i2a_ASN1_INTEGER` writes before a backslash-newline
 /// (`crypto/asn1/f_int.c`).
-const SERIAL_BYTES_PER_LINE: usize = 35;
+const I2A_BYTES_PER_LINE: usize = 35;
 
 /// Which OpenSSL release line's output to reproduce, as a value: each
 /// [`Profile`](crate::Profile) names its line ([`Profile::COMPAT`]), and
@@ -310,19 +312,30 @@ fn print_serial(out: &mut Vec<u8>, serial: &Integer) {
     }
 }
 
-/// The name of a signature algorithm, refusing those whose OpenSSL
-/// `sig_print` adds parameter lines baldssl does not print (RSASSA-PSS,
-/// SM2 with SM3).
+/// The name of a signature algorithm, refusing SM2 with SM3, whose
+/// OpenSSL `sig_print` adds lines baldssl does not print.
 fn signature_name(alg: &AlgorithmIdentifier) -> Result<String> {
-    if alg.oid == ID_RSASSA_PSS {
-        return Err(Error::unsupported(
-            "RSASSA-PSS parameters in -text output",
-        ));
-    }
     if alg.oid == SM2_WITH_SM3 {
         return Err(Error::unsupported("SM2 signatures"));
     }
     objects::long_name(&alg.oid.as_oid())
+}
+
+/// What `X509_signature_print` writes after the algorithm's name (and
+/// after `Signature Value:` before a signature): the `sig_print` of the
+/// algorithm's key type, which for RSASSA-PSS is its parameters at
+/// [`SIGNATURE_INDENT`], and a newline otherwise.
+fn print_signature_parameters(
+    out: &mut Vec<u8>,
+    alg: &AlgorithmIdentifier,
+) -> Result<()> {
+    if alg.oid == ID_RSASSA_PSS {
+        let parameters = alg.parameters.as_ref();
+        pss::print_signature_parameters(out, parameters, SIGNATURE_INDENT)
+    } else {
+        out.push(b'\n');
+        Ok(())
+    }
 }
 
 /// The version line, as OpenSSL prints it: `n+1 (0xn)` for v1 to v3,
@@ -367,8 +380,10 @@ fn print_certificate(
     out.extend_from_slice(version_line(&cert.version).as_bytes());
     print_serial(&mut out, &cert.serial);
     out.extend_from_slice(b"        Signature Algorithm: ");
-    out.extend_from_slice(signature_name(&cert.tbs_signature)?.as_bytes());
-    out.extend_from_slice(b"\n        Issuer: ");
+    let tbs_signature = signature_name(&cert.tbs_signature)?;
+    out.extend_from_slice(tbs_signature.as_bytes());
+    print_signature_parameters(&mut out, &cert.tbs_signature)?;
+    out.extend_from_slice(b"        Issuer: ");
     out.extend_from_slice(&cert.issuer.to_openssl(layout.name_style)?);
     out.extend_from_slice(b"\n        Validity\n            Not Before: ");
     out.extend_from_slice(time_rfc822(&cert.validity.not_before).as_bytes());
@@ -435,8 +450,10 @@ fn print_signed(
     layout: TextLayout,
 ) -> Result<()> {
     out.extend_from_slice(b"    Signature Algorithm: ");
-    out.extend_from_slice(signature_name(algorithm)?.as_bytes());
-    out.extend_from_slice(b"\n    Signature Value:\n");
+    let name = signature_name(algorithm)?;
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(b"\n    Signature Value:");
+    print_signature_parameters(out, algorithm)?;
     if signature.unused() != 0 {
         return Err(Error::unsupported(
             "signature BIT STRING with unused bits",
@@ -494,24 +511,31 @@ impl Text for CertificationRequest {
     }
 }
 
-/// `-serial`: `i2a_ASN1_INTEGER` (upper-case hex, `00` for zero, a
-/// backslash-newline every 35 bytes).
+/// `-serial`: `serial=` and the serial as `i2a_ASN1_INTEGER` writes it
+/// (upper-case hex, `00` for zero, a backslash-newline every 35 bytes).
 #[must_use]
 pub fn serial_line(serial: &Integer) -> String {
-    let mut s = String::from("serial=");
-    if serial.is_negative() {
+    let hex = i2a_integer(serial);
+    format!("serial={hex}\n")
+}
+
+/// `i2a_ASN1_INTEGER` (`crypto/asn1/f_int.c`): a `-` for a negative value,
+/// the magnitude in upper-case hex (`00` for zero), and a backslash-newline
+/// before every 35th byte after the first.
+pub(crate) fn i2a_integer(int: &Integer) -> String {
+    let mut s = String::new();
+    if int.is_negative() {
         s.push('-');
     }
-    if serial.magnitude().is_empty() {
+    if int.magnitude().is_empty() {
         s.push_str("00");
     }
-    for (i, b) in serial.magnitude().iter().enumerate() {
-        if i > 0 && i % SERIAL_BYTES_PER_LINE == 0 {
+    for (i, b) in int.magnitude().iter().enumerate() {
+        if i > 0 && i % I2A_BYTES_PER_LINE == 0 {
             s.push_str("\\\n");
         }
         s.push_str(&hex::plain(&[*b], Case::Upper));
     }
-    s.push('\n');
     s
 }
 
