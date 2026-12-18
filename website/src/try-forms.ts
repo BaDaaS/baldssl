@@ -379,6 +379,10 @@ const CA_CERT = 'ca.crt';
 const KEY = 'key.pem';
 const REQUEST = 'request.csr';
 const ISSUED = 'issued.crt';
+/** A public key, as `pkey -pubout` writes it. */
+const PUBLIC_KEY = 'pub.pem';
+/** A shared secret, as `pkeyutl -derive` writes it. */
+const SHARED = 'shared.bin';
 
 /**
  * The subject the name fields give, from the broadest attribute to the
@@ -571,6 +575,56 @@ export const TASKS: readonly Task[] = [
       get(v, 'show') === 'pubout'
         ? ['pkey', '-in', get(v, 'file'), '-pubout']
         : ['pkey', '-in', get(v, 'file'), '-noout', '-text'],
+  },
+  {
+    id: 'public-key',
+    title: 'Write a public key',
+    description:
+      'The public half of a private key, which is safe to share, in its own file.',
+    fields: [
+      input('file', 'Key', ['private key'], KEY),
+      output('out', 'Write it to', PUBLIC_KEY),
+    ],
+    build: v => [
+      'pkey',
+      '-in',
+      get(v, 'file'),
+      '-pubout',
+      '-out',
+      get(v, 'out'),
+    ],
+  },
+  {
+    id: 'derive',
+    title: 'Derive a shared secret',
+    description:
+      "The secret two parties share, from your X25519 or X448 key and the other party's public key of the same type (RFC 7748): make each key with Make a private key, and write the other party's public key with Write a public key.",
+    fields: [
+      input('key', 'Your key', ['private key'], KEY),
+      input('peer', "The other party's public key", ['public key'], PUBLIC_KEY),
+      {
+        id: 'written',
+        type: 'choice',
+        label: 'Written as',
+        options: [
+          { value: 'raw', label: 'The bytes themselves' },
+          { value: 'hexdump', label: 'A hex dump' },
+        ],
+        initial: 'raw',
+      },
+      output('out', 'Write it to', SHARED),
+    ],
+    build: v => [
+      'pkeyutl',
+      '-derive',
+      '-inkey',
+      get(v, 'key'),
+      '-peerkey',
+      get(v, 'peer'),
+      ...(get(v, 'written') === 'hexdump' ? ['-hexdump'] : []),
+      '-out',
+      get(v, 'out'),
+    ],
   },
   {
     id: 'read-request',

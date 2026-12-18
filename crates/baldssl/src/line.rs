@@ -238,6 +238,26 @@ pub(crate) trait Apps: Profile {
     /// `X509_V_FLAG_IGNORE_CRITICAL` and any purpose), and fails, after the
     /// printing options, on any error but a rejection.
     const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::None;
+
+    /// How `openssl pkeyutl` checks `-peerkey` against the operation, in
+    /// `apps/pkeyutl.c`. 3.0 tests `peerkey != NULL && pkey_op !=
+    /// EVP_PKEY_OP_DERIVE` and prints "no peer key given (-peerkey
+    /// parameter).", the message of the opposite case, which it does not
+    /// check: `-derive` without `-peerkey` goes on, and fails to derive.
+    /// 3.5 and later check both cases, each with its own message.
+    const PKEYUTL_PEER_OPTION: PeerKeyOption = PeerKeyOption::Checked;
+
+    /// What `openssl pkeyutl` prints when its key does not load, after the
+    /// loader's own line (`apps/pkeyutl.c`): 3.0 loads it in `init_ctx`,
+    /// and reports "Error initializing context"; 3.5 and later load it in
+    /// `get_pkey`, and report "Error loading key".
+    const PKEYUTL_KEY_FAILURE: &'static str = PKEYUTL_ERROR_LOADING_KEY;
+
+    /// What `openssl pkeyutl` does with a peer key of another type than
+    /// its own (`setup_peer` in `apps/pkeyutl.c`): 3.0 hands it to
+    /// `EVP_PKEY_derive_set_peer`, which refuses it; 3.5 and later compare
+    /// the types first, and name both.
+    const PKEYUTL_PEER_TYPE: PeerTypeCheck = PeerTypeCheck::Named;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -254,6 +274,9 @@ impl Apps for baldssl_x509::OpenSsl30 {
         CertificateLoadSummary::Printed;
     const DGST_ONESHOT: OneshotSigning = OneshotSigning::Refused;
     const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Accepted;
+    const PKEYUTL_PEER_OPTION: PeerKeyOption = PeerKeyOption::Inverted;
+    const PKEYUTL_KEY_FAILURE: &'static str = PKEYUTL_ERROR_INITIALIZING;
+    const PKEYUTL_PEER_TYPE: PeerTypeCheck = PeerTypeCheck::Library;
 }
 
 #[cfg(feature = "openssl-3-5")]
@@ -478,6 +501,44 @@ pub(crate) enum EndBeforeStart {
     Accepted,
     /// It is refused (from 3.2).
     Refused,
+}
+
+/// `openssl pkeyutl`'s report of a key that does not load, from 3.5
+/// ([`Apps::PKEYUTL_KEY_FAILURE`]).
+const PKEYUTL_ERROR_LOADING_KEY: &str = "Error loading key";
+/// The same in 3.0, and every line's report of a key that does not derive
+/// (`apps/pkeyutl.c`).
+pub(crate) const PKEYUTL_ERROR_INITIALIZING: &str =
+    "Error initializing context";
+
+/// How `pkeyutl` checks `-peerkey` ([`Apps::PKEYUTL_PEER_OPTION`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum PeerKeyOption {
+    /// `-peerkey` without `-derive` is refused with the message for a
+    /// missing peer key, and `-derive` without one is not (3.0).
+    Inverted,
+    /// Each case is refused with its own message (from 3.5).
+    Checked,
+}
+
+/// What `pkeyutl` does with a peer key of another type
+/// ([`Apps::PKEYUTL_PEER_TYPE`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub(crate) enum PeerTypeCheck {
+    /// The library refuses it, and the application names nothing (3.0).
+    Library,
+    /// The application names both types (from 3.5).
+    Named,
 }
 
 /// What `x509` checks of a certificate ([`Apps::CERTIFICATE_CHECK`]).

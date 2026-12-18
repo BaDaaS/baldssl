@@ -36,7 +36,7 @@
     {"name": "pkcs8", "kind": "standard", "openssl": ["3.5", "4.1"], "description": "PKCS#8 format private key conversion command", "status": "not-started", "note": ""},
     {"name": "pkey", "kind": "standard", "openssl": ["3.5", "4.1"], "description": "public or private key processing command", "status": "partial", "note": "EC (P-256, P-384, P-521, secp256k1), Ed25519, X25519 and X448 keys: -in -inform -pubin -out -outform -pubout -noout -text -text_pub -check -pubcheck. RSA, encrypted keys and -traditional not yet."},
     {"name": "pkeyparam", "kind": "standard", "openssl": ["3.5", "4.1"], "description": "public key algorithm parameter processing command", "status": "not-started", "note": ""},
-    {"name": "pkeyutl", "kind": "standard", "openssl": ["3.5", "4.1"], "description": "asymmetric key command", "status": "not-started", "note": ""},
+    {"name": "pkeyutl", "kind": "standard", "openssl": ["3.5", "4.1"], "description": "asymmetric key command", "status": "partial", "note": "-derive with X25519 and X448 keys (-inkey, -keyform, -peerkey, -peerform, -out, -hexdump), as OpenSSL 3.0 to 4.1 report every failure. Signing, verifying, encrypting and decrypting, ECDH with EC keys, and -kdf are not supported."},
     {"name": "prime", "kind": "standard", "openssl": ["3.5", "4.1"], "description": "compute prime numbers", "status": "not-started", "note": ""},
     {"name": "rand", "kind": "standard", "openssl": ["3.5", "4.1"], "description": "generate pseudo-random bytes", "status": "not-started", "note": ""},
     {"name": "rehash", "kind": "standard", "openssl": ["3.5", "4.1"], "description": "Create symbolic links to files named by the hash values", "status": "not-started", "note": ""},
