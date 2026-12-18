@@ -223,7 +223,9 @@ impl PublicKey {
                     signature: &signature,
                 })
             }
-            SignatureAlgorithm::Ecdsa(_) | SignatureAlgorithm::Ed25519 => false,
+            SignatureAlgorithm::Ecdsa(_)
+            | SignatureAlgorithm::Ed25519
+            | SignatureAlgorithm::Ed448 => false,
         }
     }
 }
@@ -249,7 +251,8 @@ impl RsaKeyPair {
             }
             SignatureAlgorithm::RsaPss(_)
             | SignatureAlgorithm::Ecdsa(_)
-            | SignatureAlgorithm::Ed25519 => Err(SigningError::Algorithm),
+            | SignatureAlgorithm::Ed25519
+            | SignatureAlgorithm::Ed448 => Err(SigningError::Algorithm),
         }
     }
 }

@@ -45,7 +45,10 @@ use baldssl_crypto::{
     agreement::{MontgomeryPublicKey, X448, X25519},
     signature::{
         ecdsa::PublicKey as EcdsaPublicKey,
-        eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
+        eddsa::{
+            Ed448, Ed448Parameters, Ed25519, Ed25519Parameters,
+            PublicKey as EddsaPublicKey,
+        },
     },
 };
 use baldssl_math::{
@@ -294,6 +297,8 @@ pub enum PublicKey {
     Secp256k1(EcdsaPublicKey<Secp256k1>),
     /// An Ed25519 public key.
     Ed25519(Ed25519PublicKey),
+    /// An Ed448 public key.
+    Ed448(EdwardsPublicKey<Ed448Parameters>),
     /// An X25519 public key.
     X25519(MontgomeryPublicKey<X25519>),
     /// An X448 public key.
@@ -354,6 +359,7 @@ impl PublicKey {
             PublicKey::P521(q) => computation.run::<P521>(q),
             PublicKey::Secp256k1(q) => computation.run::<Secp256k1>(q),
             PublicKey::Ed25519(key) => computation.run::<Ed25519>(key),
+            PublicKey::Ed448(key) => computation.run::<Ed448>(key),
             PublicKey::X25519(key) => computation.run::<X25519>(key),
             PublicKey::X448(key) => computation.run::<X448>(key),
         }
@@ -698,7 +704,10 @@ fn pkcs8(version: u64, mut seq: Reader<'_>) -> Result<AnyPrivateKey> {
         (OneAsymmetricKeyVersion::V2, Some(public)) => Some(public),
     };
     let key = match algorithm {
-        Algorithm::Ed25519 | Algorithm::X25519 | Algorithm::X448 => {
+        Algorithm::Ed25519
+        | Algorithm::Ed448
+        | Algorithm::X25519
+        | Algorithm::X448 => {
             // CurvePrivateKey ::= OCTET STRING (RFC 8410 section 7).
             let mut inner = Reader::new(private);
             let secret = inner.expect(tag::OCTET_STRING)?.value();

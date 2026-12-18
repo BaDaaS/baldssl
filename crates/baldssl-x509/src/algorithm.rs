@@ -41,7 +41,7 @@ use baldssl_crypto::{
 use baldssl_pkey::{AlgorithmParameters, ID_MGF1, pss_params};
 
 use crate::{
-    oid::{ECDSA_WITH_SHA256, ID_ED25519, ID_RSASSA_PSS},
+    oid::{ECDSA_WITH_SHA256, ID_ED448, ID_ED25519, ID_RSASSA_PSS},
     profile::{AlgorithmPair, Profile},
 };
 
@@ -267,14 +267,14 @@ pub(crate) fn algorithm_identifier() -> AlgorithmIdentifierSyntax {
 }
 
 /// Every signature algorithm named by its identifier alone: ECDSA and
-/// RSASSA-PKCS1-v1_5 with each hash, and Ed25519. RSASSA-PSS has one
+/// RSASSA-PKCS1-v1_5 with each hash, Ed25519 and Ed448. RSASSA-PSS has one
 /// identifier for every choice of its parameters, which its parameters
 /// tell apart. Not every one has an identifier ([`oid_opt`]).
 fn all() -> impl Iterator<Item = SignatureAlgorithm> {
     Hash::ALL
         .into_iter()
         .map(SignatureAlgorithm::Ecdsa)
-        .chain([SignatureAlgorithm::Ed25519])
+        .chain([SignatureAlgorithm::Ed25519, SignatureAlgorithm::Ed448])
         .chain(Hash::ALL.into_iter().map(SignatureAlgorithm::RsaPkcs1v15))
 }
 
@@ -313,6 +313,7 @@ pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
             Hash::Sm3 | Hash::Blake2b512 | Hash::Blake2s256,
         ) => None,
         SignatureAlgorithm::Ed25519 => Some(ID_ED25519),
+        SignatureAlgorithm::Ed448 => Some(ID_ED448),
         SignatureAlgorithm::RsaPkcs1v15(Hash::Md5) => Some(MD5_WITH_RSA),
         SignatureAlgorithm::RsaPkcs1v15(Hash::Sha1) => Some(SHA1_WITH_RSA),
         SignatureAlgorithm::RsaPkcs1v15(Hash::Sha224) => Some(SHA224_WITH_RSA),
@@ -378,7 +379,8 @@ where
             | Hash::Ripemd160,
         )
         | SignatureAlgorithm::RsaPss(_)
-        | SignatureAlgorithm::Ed25519 => AlgorithmPair::Listed,
+        | SignatureAlgorithm::Ed25519
+        | SignatureAlgorithm::Ed448 => AlgorithmPair::Listed,
         SignatureAlgorithm::Ecdsa(
             Hash::Md5
             | Hash::Sha512_224
@@ -420,7 +422,9 @@ impl TryFrom<SignatureAlgorithm> for AlgorithmIdentifier {
                     "signing a certificate or request with RSASSA-PSS",
                 ));
             }
-            SignatureAlgorithm::Ecdsa(_) | SignatureAlgorithm::Ed25519 => None,
+            SignatureAlgorithm::Ecdsa(_)
+            | SignatureAlgorithm::Ed25519
+            | SignatureAlgorithm::Ed448 => None,
         };
         Ok(AlgorithmIdentifier { oid, parameters })
     }
@@ -460,6 +464,7 @@ impl TryFrom<&AlgorithmIdentifier> for SignatureAlgorithm {
             }
             SignatureAlgorithm::Ecdsa(_)
             | SignatureAlgorithm::Ed25519
+            | SignatureAlgorithm::Ed448
             | SignatureAlgorithm::RsaPss(_) => id.parameters.is_none(),
         };
         if !allowed {
@@ -638,6 +643,7 @@ mod tests {
             "1.2.840.10045.4.3.2"
         );
         assert_eq!(dotted(SignatureAlgorithm::Ed25519), "1.3.101.112");
+        assert_eq!(dotted(SignatureAlgorithm::Ed448), "1.3.101.113");
         for (hash, last) in [
             (Hash::Sha3_224, 9),
             (Hash::Sha3_256, 10),

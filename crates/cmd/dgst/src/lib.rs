@@ -520,7 +520,7 @@ enum Operation {
     VerifyWhileSigning(Pkey),
 }
 
-/// How a key signs: the message itself, in one shot (Ed25519), or its
+/// How a key signs: the message itself, in one shot (EdDSA), or its
 /// digest (ECDSA, RSA).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Signer {
@@ -528,7 +528,7 @@ enum Signer {
     None,
     /// ECDSA or RSA, over the digest.
     Digest,
-    /// Ed25519, over the message, with no digest.
+    /// EdDSA (Ed25519 or Ed448), over the message, with no digest.
     Oneshot,
     /// No signing at all: an X25519 or X448 key, which agrees keys only.
     /// OpenSSL fails to set up the signing context ("Error setting
@@ -562,7 +562,7 @@ impl Operation {
     fn signer(&self) -> Signer {
         match self.key_type_opt() {
             None => Signer::None,
-            Some(PkeyType::Ed25519) => Signer::Oneshot,
+            Some(PkeyType::Ed25519 | PkeyType::Ed448) => Signer::Oneshot,
             Some(PkeyType::Ec | PkeyType::Rsa) => Signer::Digest,
             Some(PkeyType::X25519 | PkeyType::X448) => Signer::Agreement,
         }
@@ -1000,6 +1000,7 @@ fn rsa_refuses(operation: &Operation, digest: Option<DigestChoice>) -> bool {
             Some(
                 PkeyType::Ec
                 | PkeyType::Ed25519
+                | PkeyType::Ed448
                 | PkeyType::X25519
                 | PkeyType::X448,
             )
@@ -1033,6 +1034,7 @@ fn sigopts(
             Some(
                 PkeyType::Ec
                 | PkeyType::Ed25519
+                | PkeyType::Ed448
                 | PkeyType::X25519
                 | PkeyType::X448,
             )
@@ -1276,6 +1278,7 @@ fn process(
     // The algorithm of a key of this type.
     let algorithm = |key_type| match key_type {
         PkeyType::Ed25519 => Ok(SignatureAlgorithm::Ed25519),
+        PkeyType::Ed448 => Ok(SignatureAlgorithm::Ed448),
         PkeyType::Ec => Ok(SignatureAlgorithm::Ecdsa(digest)),
         PkeyType::Rsa => padding.algorithm(digest),
         // An agreement key is refused before any input is read

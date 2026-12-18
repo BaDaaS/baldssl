@@ -52,6 +52,8 @@ pub enum PkeyType {
     Ec,
     /// An Ed25519 key.
     Ed25519,
+    /// An Ed448 key.
+    Ed448,
     /// An RSA key.
     Rsa,
     /// An X25519 key.
@@ -61,7 +63,7 @@ pub enum PkeyType {
 }
 
 impl PkeyType {
-    /// OpenSSL's name: `EC`, `ED25519`, `RSA`, `X25519` or `X448` (the key
+    /// OpenSSL's name: `EC`, `ED25519`, `ED448`, `RSA`, `X25519` or `X448` (the key
     /// managers' first names,
     /// `providers/implementations/include/prov/names.h`).
     #[must_use]
@@ -69,6 +71,7 @@ impl PkeyType {
         match self {
             PkeyType::Ec => "EC",
             PkeyType::Ed25519 => "ED25519",
+            PkeyType::Ed448 => "ED448",
             PkeyType::Rsa => "RSA",
             PkeyType::X25519 => "X25519",
             PkeyType::X448 => "X448",
@@ -85,6 +88,7 @@ impl From<Algorithm> for PkeyType {
             | Algorithm::P521
             | Algorithm::Secp256k1 => PkeyType::Ec,
             Algorithm::Ed25519 => PkeyType::Ed25519,
+            Algorithm::Ed448 => PkeyType::Ed448,
             Algorithm::X25519 => PkeyType::X25519,
             Algorithm::X448 => PkeyType::X448,
         }
@@ -254,7 +258,7 @@ impl PkeyPublic {
     }
 
     /// Whether `algorithm` is one of this key's: ECDSA for an EC key,
-    /// Ed25519 for an Ed25519 key, and both RSA schemes for an RSA key.
+    /// EdDSA for an EdDSA key, and both RSA schemes for an RSA key.
     #[must_use]
     pub fn signs_with(&self, algorithm: SignatureAlgorithm) -> bool {
         match (self, algorithm) {
@@ -266,7 +270,9 @@ impl PkeyPublic {
             ) => true,
             (
                 PkeyPublic::Rsa(_),
-                SignatureAlgorithm::Ecdsa(_) | SignatureAlgorithm::Ed25519,
+                SignatureAlgorithm::Ecdsa(_)
+                | SignatureAlgorithm::Ed25519
+                | SignatureAlgorithm::Ed448,
             ) => false,
         }
     }
