@@ -1,5 +1,6 @@
 //! EdDSA ([RFC 8032, section 5][rfc8032-5]), generic over its parameters,
-//! and Ed25519, its instance over edwards25519 with SHA-512.
+//! and its instances: Ed25519, over edwards25519 with SHA-512, and Ed448,
+//! over edwards448 with SHAKE256.
 //!
 //! RFC 8032 defines EdDSA by a parameter set: the curve, a hash $H$ of
 //! $2b$ bits, the length $b$ of encodings, $c = \log_2$ of the cofactor, and
@@ -59,10 +60,12 @@ use baldssl_math::{
         curve::{Curve, TwistedEdwards},
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::PrimeField,
+        group::Group as _,
         model::{CurveModel, ProjectiveModel},
+        neutral::Zero as _,
     },
-    ct::CtOptionVartime,
-    instances::Edwards25519,
+    ct::{ChoiceVartime as _, CtOptionVartime},
+    instances::{Edwards448, Edwards25519},
     models::edwards::{
         affine::{Affine, DecodingRules},
         extended::Extended,
@@ -71,7 +74,11 @@ use baldssl_math::{
 };
 
 use super::{DigitalSignature, SignatureScheme, Signer, Verifier};
-use crate::{Digest, Sha512, keys::EdDsaKeyPair};
+use crate::{
+    Digest, Sha512,
+    hash::{FixedLength, Shake256},
+    keys::EdDsaKeyPair,
+};
 
 /// The parameters of an EdDSA instance ([RFC 8032, section 5][rfc8032-5]).
 ///
@@ -97,6 +104,35 @@ pub trait EddsaParameters: crate::sealed::Sealed + 'static {
     const C: usize;
     /// $n$, the position of the top bit of secret scalars.
     const N: usize;
+    /// What every hash of signing and verifying starts with, never that of
+    /// key expansion: nothing for Ed25519, $\mathrm{dom4}(0, \epsilon)$ for
+    /// Ed448 (section 5.2).
+    const DOM: &'static [u8];
+    /// The all-zero secret key, which [`EdDsaKeyPair::generate`] fills.
+    ///
+    /// [`EdDsaKeyPair::generate`]: crate::keys::EdDsaKeyPair::generate
+    const ZERO_SEED: Self::Seed;
+    /// How a public key (and, for [`Equation::Cofactored`], $R$) is
+    /// decoded, as OpenSSL decodes it for the instance.
+    const DECODING: DecodingRules;
+    /// The equation verification checks, as OpenSSL checks it for the
+    /// instance.
+    const EQUATION: Equation;
+}
+
+/// The verification equation of an EdDSA instance (section 5.1.7, step 3,
+/// and section 5.2.7, step 3, which allow either).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Equation {
+    /// $S B - k A$ encodes to $\underline{R}$, byte for byte: what OpenSSL
+    /// checks for Ed25519 (`ossl_ed25519_verify` compares encodings).
+    Cofactorless,
+    /// $\underline{R}$ decodes to a point $R$ and $2^c (S B - k A - R) = O$:
+    /// what OpenSSL checks for Ed448 (`ossl_c448_ed448_verify` compares the
+    /// images of $S B - k A$ and $R$ under the 4-isogeny of
+    /// `ossl_curve448_point_decode_like_eddsa_and_mul_by_ratio`, whose kernel
+    /// holds every rational point of order dividing 4).
+    Cofactored,
 }
 
 /// EdDSA over the parameter set `P`.
@@ -203,13 +239,19 @@ where
 /// The scalar field of the parameter set's curve.
 type Scalar<P> = <<P as EddsaParameters>::Curve as Curve>::Scalar;
 
-/// A hash of the concatenation of `parts`, read as a little-endian integer
-/// modulo $\ell$.
+/// A hash of [`EddsaParameters::DOM`] and `parts`, concatenated, read as
+/// a little-endian integer modulo $\ell$: the hashes of signing and
+/// verifying.
 fn hash_scalar<P>(parts: &[&[u8]]) -> Scalar<P>
 where
     P: EddsaParameters,
 {
-    Scalar::<P>::from_le_bytes_mod_order(&P::Hash::digest_parts(parts))
+    let mut h = P::Hash::new();
+    h.update(P::DOM);
+    for part in parts {
+        h.update(part);
+    }
+    Scalar::<P>::from_le_bytes_mod_order(&h.finalize())
 }
 
 /// An EdDSA public key as a verifier holds it: the encoding as given
@@ -294,12 +336,14 @@ where
     }
 }
 
-/// Decoded as OpenSSL 3.5 and 4.1 decode an Ed25519 public key
-/// ([`DecodingRules::OpenSsl`]): $y$ modulo $p$, and the sign bit ignored
-/// when $x = 0$. This deviates from RFC 8032 section 5.1.3, which rejects
-/// both, so that baldssl's verdicts are OpenSSL's on every edge case; the
-/// challenge hash covers the bytes as given, as in OpenSSL. A $y$ with no
-/// point is [`InvalidEncoding`].
+/// Decoded as OpenSSL decodes a public key of the instance
+/// ([`EddsaParameters::DECODING`]): for Ed25519, $y$ modulo $p$ and the
+/// sign bit ignored when $x = 0$ ([`DecodingRules::OpenSsl`]); for Ed448,
+/// a canonical $y$ and the sign bit ignored when $x = 0$
+/// ([`DecodingRules::OpenSslEd448`]). Both deviate from RFC 8032 sections
+/// 5.1.3 and 5.2.3, so that baldssl's verdicts are OpenSSL's on every edge
+/// case; the challenge hash covers the bytes as given, as in OpenSSL. A $y$
+/// with no point is [`InvalidEncoding`].
 impl<P> Decodable for PublicKey<P>
 where
     P: EddsaParameters,
@@ -307,8 +351,7 @@ where
     type Error = InvalidEncoding;
 
     fn decode(bytes: &[u8]) -> Result<Self, InvalidEncoding> {
-        let point =
-            Affine::<P::Curve>::decode_with(bytes, DecodingRules::OpenSsl)?;
+        let point = Affine::<P::Curve>::decode_with(bytes, P::DECODING)?;
         Ok(PublicKey {
             encoding: bytes.to_vec(),
             point: Extended::from(point),
@@ -451,8 +494,8 @@ where
     P: EddsaParameters,
     P::Seed: AsMut<[u8]>,
 {
-    /// Section 5.1.7, cofactorless, comparing encodings (see the module
-    /// documentation).
+    /// Section 5.1.7 (5.2.7 for Ed448), by the instance's
+    /// [`EddsaParameters::EQUATION`] (see the module documentation).
     fn verify(
         key: &PublicKey<P>,
         message: &[u8],
@@ -462,7 +505,21 @@ where
         let generator = Extended::<P::Curve>::generator();
         let check = <P::Curve as Curve>::scalar_mul(&generator, &signature.s)
             - <P::Curve as Curve>::scalar_mul(&key.point, &k);
-        check.to_affine().encode() == signature.r
+        match P::EQUATION {
+            Equation::Cofactorless => check.to_affine().encode() == signature.r,
+            Equation::Cofactored => {
+                let Ok(r) =
+                    Affine::<P::Curve>::decode_with(&signature.r, P::DECODING)
+                else {
+                    return false;
+                };
+                let mut difference = check - Extended::from(r);
+                for _ in 0..P::C {
+                    difference = difference.double();
+                }
+                difference.is_zero().to_bool_vartime()
+            }
+        }
     }
 }
 
@@ -481,10 +538,48 @@ impl EddsaParameters for Ed25519Parameters {
     const B: usize = 256;
     const C: usize = 3;
     const N: usize = 254;
+    const DOM: &'static [u8] = &[];
+    const ZERO_SEED: [u8; 32] = [0; 32];
+    const DECODING: DecodingRules = DecodingRules::OpenSsl;
+    const EQUATION: Equation = Equation::Cofactorless;
 }
 
 /// Ed25519.
 pub type Ed25519 = EdDSA<Ed25519Parameters>;
 
+/// $\mathrm{dom4}(0, \epsilon)$ ([RFC 8032, section 2][rfc8032-2]): the
+/// octets of "SigEd448", then the flag 0 (no prehash) and the length 0 of
+/// an empty context. Pure Ed448, as OpenSSL signs with it.
+///
+/// [rfc8032-2]: https://www.rfc-editor.org/rfc/rfc8032#section-2
+const DOM4_PURE: &[u8] = b"SigEd448\x00\x00";
+
+/// The parameters of Ed448 ([RFC 8032, section 5.2][rfc8032-5.2]):
+/// edwards448, SHAKE256 with 114 bytes of output, $b = 456$, $c = 2$,
+/// $n = 447$, and $\mathrm{dom4}(0, \epsilon)$ before the hashes of signing.
+///
+/// [rfc8032-5.2]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2
+pub enum Ed448Parameters {}
+
+impl crate::sealed::Sealed for Ed448Parameters {}
+
+impl EddsaParameters for Ed448Parameters {
+    type Curve = Edwards448;
+    type Hash = FixedLength<Shake256, 114>;
+    type Seed = [u8; 57];
+    const B: usize = 456;
+    const C: usize = 2;
+    const N: usize = 447;
+    const DOM: &'static [u8] = DOM4_PURE;
+    const ZERO_SEED: [u8; 57] = [0; 57];
+    const DECODING: DecodingRules = DecodingRules::OpenSslEd448;
+    const EQUATION: Equation = Equation::Cofactored;
+}
+
+/// Ed448.
+pub type Ed448 = EdDSA<Ed448Parameters>;
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests448;
