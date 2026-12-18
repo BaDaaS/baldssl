@@ -7,12 +7,15 @@
 use proptest::prelude::*;
 
 use super::{
-    GenerateError, MIN_ROUNDS, MIN_ROUNDS_LARGE, MORE_ROUNDS_ABOVE_BITS,
-    NUMPRIMES, Primality, PrimalityVartime, PrimeGenerationVartime, PrimeKind,
-    SMALL_PRIMES, Sieve, miller_rabin_rounds, trial_divisions,
+    Bottom, GenerateError, MIN_ROUNDS, MIN_ROUNDS_LARGE,
+    MORE_ROUNDS_ABOVE_BITS, NUMPRIMES, Primality, PrimalityVartime,
+    PrimeGenerationVartime, PrimeKind, RandomBits, SMALL_PRIMES, Sieve, Top,
+    miller_rabin_rounds, trial_divisions,
 };
 use crate::{
+    algebra::neutral::Zero,
     bignum::{BigUint, BigUintVartime},
+    ct::ChoiceVartime,
     drbg::{
         AdditionalInput, Drbg, DrbgError, Entropy, HmacDrbg, Nonce,
         Personalization,
@@ -26,7 +29,9 @@ const BASES_NONCE: [u8; 16] = [0; 16];
 
 /// A source of bases for the tests: HMAC_DRBG over SHA-256 seeded with
 /// `seed`, so that a case is reproducible from its seed.
-fn bases(seed: [u8; 32]) -> impl FnMut(&mut [u8]) -> Result<(), DrbgError> {
+pub(super) fn bases(
+    seed: [u8; 32],
+) -> impl FnMut(&mut [u8]) -> Result<(), DrbgError> {
     let mut drbg = {
         let personalization: &[u8] = &[];
         HmacDrbg::<Sha256>::new(
@@ -304,7 +309,7 @@ proptest! {
 
 /// A seed for [`bases`] made from a counter, big-endian in the first eight
 /// bytes, for the tests that draw many generations in a row.
-fn counter_seed(i: u64) -> [u8; 32] {
+pub(super) fn counter_seed(i: u64) -> [u8; 32] {
     let mut seed = [0u8; 32];
     seed.iter_mut()
         .zip(i.to_be_bytes())
@@ -456,4 +461,36 @@ proptest! {
             prop_assert_eq!(verdict, Primality::ProbablyPrime);
         }
     }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// `bnrand`'s top modes: with the top two bits, exactly `bits` bits and
+    /// both set; with the top one, exactly `bits`; with none, at most. The
+    /// bottom bit is set when asked.
+    #[test]
+    fn random_bits_layouts(bits in 2usize..200, seed in any::<[u8; 32]>()) {
+        let mut fill = bases(seed);
+        let two = BigUint::random_bits(bits, Top::Two, Bottom::Odd, &mut fill)
+            .unwrap();
+        prop_assert_eq!(two.bits(), bits);
+        prop_assert!(two.bit_vartime(bits - 1) && two.bit_vartime(bits - 2));
+        prop_assert!(two.bit_vartime(0));
+        let one = BigUint::random_bits(bits, Top::One, Bottom::Any, &mut fill)
+            .unwrap();
+        prop_assert_eq!(one.bits(), bits);
+        let any = BigUint::random_bits(bits, Top::Any, Bottom::Any, &mut fill)
+            .unwrap();
+        prop_assert!(any.bits() <= bits);
+    }
+}
+
+/// Zero bits give zero, whatever the modes.
+#[test]
+fn random_bits_of_nothing() {
+    let mut fill = bases(counter_seed(0));
+    let zero =
+        BigUint::random_bits(0, Top::Any, Bottom::Odd, &mut fill).unwrap();
+    assert!(zero.is_zero().to_bool_vartime());
 }

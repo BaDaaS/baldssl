@@ -441,6 +441,24 @@ pub trait BigUintVartime: crate::sealed::Sealed + Vartime + Sized {
     ///
     /// [`DivisionByZero`] when `other` is zero.
     fn rem_vartime(&self, other: &Self) -> Result<Self, DivisionByZero>;
+
+    /// The greatest common divisor, by Euclid's algorithm ([TAOCP vol. 2,
+    /// section 4.5.2][knuth], Algorithm A). `gcd(a, 0) = a`, so
+    /// `gcd(0, 0) = 0`.
+    ///
+    /// [knuth]: https://www-cs-faculty.stanford.edu/~knuth/taocp.html
+    #[must_use]
+    fn gcd_vartime(&self, other: &Self) -> Self;
+
+    /// The inverse of `self` modulo `m`: the `x < m` with `self x = 1 mod
+    /// m`, by the extended Euclidean algorithm ([HAC][hac2] Algorithm
+    /// 2.142), keeping the coefficient reduced modulo `m` so that it stays
+    /// a natural number. `None` when `gcd(self, m) != 1` or `m` is zero;
+    /// modulo 1, the inverse is 0, as `BN_mod_inverse` gives it.
+    ///
+    /// [hac2]: https://cacr.uwaterloo.ca/hac/about/chap2.pdf
+    #[must_use]
+    fn inverse_mod_vartime_opt(&self, m: &Self) -> Option<Self>;
 }
 
 impl BigUintVartime for BigUint {
@@ -555,6 +573,42 @@ impl BigUintVartime for BigUint {
 
     fn rem_vartime(&self, other: &Self) -> Result<Self, DivisionByZero> {
         self.div_rem_vartime(other).map(|(_, r)| r)
+    }
+
+    fn gcd_vartime(&self, other: &Self) -> Self {
+        let mut a = self.clone();
+        let mut b = other.clone();
+        // (a, b) becomes (b, a mod b) while b is nonzero: the division by
+        // zero ends the loop.
+        while let Ok(r) = a.rem_vartime(&b) {
+            a = core::mem::replace(&mut b, r);
+        }
+        a
+    }
+
+    fn inverse_mod_vartime_opt(&self, m: &Self) -> Option<Self> {
+        let one = Self::one();
+        // Both remainders fail only on a zero m, which has no inverse.
+        let mut r0 = m.clone();
+        let mut r1 = self.rem_vartime(m).ok()?;
+        let mut t0 = Self::zero();
+        let mut t1 = one.rem_vartime(m).ok()?;
+        // Invariant: t0 self = r0 and t1 self = r1, modulo m.
+        while !r1.is_zero().to_bool_vartime() {
+            // r1 is nonzero here, and m is nonzero, so no division fails;
+            // qt is below m, so m - qt exists.
+            let (q, r) = r0.div_rem_vartime(&r1).ok()?;
+            r0 = core::mem::replace(&mut r1, r);
+            // t0 - q t1 mod m, as t0 + (m - (q t1 mod m)) mod m.
+            let next = {
+                let qt = q.mul_vartime(&t1).rem_vartime(m).ok()?;
+                let minus_qt = m.sub_vartime_opt(&qt)?;
+                t0.add_vartime(&minus_qt).rem_vartime(m).ok()?
+            };
+            t0 = core::mem::replace(&mut t1, next);
+        }
+        let invertible = r0 == one || *m == one;
+        invertible.then_some(t0)
     }
 }
 
