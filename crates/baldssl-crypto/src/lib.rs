@@ -61,6 +61,9 @@
 //! - **PKCS#8**, Public-Key Cryptography Standards #8, the format of
 //!   private keys ([RFC 5958][rfc5958]), which stores both the secret and
 //!   the public key of a pair.
+//! - **HAC**, the [Handbook of Applied Cryptography][hac] (Menezes, van
+//!   Oorschot and Vanstone), whose chapter 4 gives the primality tests of
+//!   [`bignum::prime`].
 //!
 //! [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
 //! [rfc2104]: https://www.rfc-editor.org/rfc/rfc2104
@@ -76,6 +79,7 @@
 //! [sp800-186]: https://csrc.nist.gov/pubs/sp/800/186/final
 //! [x690]: https://www.itu.int/rec/T-REC-X.690
 //! [rfc5958]: https://www.rfc-editor.org/rfc/rfc5958
+//! [hac]: https://cacr.uwaterloo.ca/hac/
 
 #![deny(clippy::arithmetic_side_effects)]
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
