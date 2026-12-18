@@ -155,7 +155,7 @@ mod text;
 
 pub use agree::{Agreeing, AgreeingKey, AgreementError, NotAgreeing};
 pub use asn1::ID_MGF1;
-pub use parse::{Ed25519PublicKey, PublicKey};
+pub use parse::{Ed25519PublicKey, EdwardsPublicKey, PublicKey};
 pub use pss::{PssDecoding, PssParameters};
 pub use sign::{SignatureCheck, Signing};
 pub use text::{
@@ -184,8 +184,12 @@ use baldssl_crypto::{
     os_rng,
     secret::SecretBytes,
     signature::{
+        SignatureAlgorithm,
         ecdsa::PublicKey as EcdsaPublicKey,
-        eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
+        eddsa::{
+            Ed25519, Ed25519Parameters, EdDSA, EddsaParameters,
+            PublicKey as EddsaPublicKey,
+        },
     },
 };
 
@@ -217,7 +221,8 @@ impl sealed::Sealed for P256 {}
 impl sealed::Sealed for P384 {}
 impl sealed::Sealed for P521 {}
 impl sealed::Sealed for Secp256k1 {}
-impl sealed::Sealed for Ed25519 {}
+impl<P> sealed::Sealed for EdDSA<P> where P: EdwardsKeys {}
+impl sealed::Sealed for Ed25519Parameters {}
 impl sealed::Sealed for X25519 {}
 impl sealed::Sealed for X448 {}
 
@@ -823,68 +828,46 @@ where
     }
 }
 
-/// Ed25519 keys (RFC 8410 inside PKCS#8).
-impl KeyAlgorithm for Ed25519 {
+/// The EdDSA parameter sets whose keys baldssl reads and writes: what is
+/// particular to each algorithm's keys, beside the scheme's parameters.
+/// Sealed, as [`KeyAlgorithm`] is, which is implemented once for
+/// `EdDSA<P>` over every set.
+pub trait EdwardsKeys: sealed::Sealed + EddsaParameters + Sized {
+    /// The algorithm's run-time name.
+    const ALGORITHM: Algorithm;
+    /// The names OpenSSL accepts for the algorithm, in lower case.
+    const NAMES: &'static [&'static str];
+    /// The name OpenSSL gives a key ([`KeyAlgorithm::TYPE_NAME`]).
+    const TYPE_NAME: &'static str;
+    /// The algorithm's object identifier (RFC 8410 section 3).
+    const OID: ObjectId;
+    /// The length of a secret key, the seed, and of a public key: $b / 8$.
+    const KEY_LEN: usize;
+    /// The signature algorithm of the keys.
+    const SIGNATURE: SignatureAlgorithm;
+
+    /// The seed of `secret`, when it has the seed's length.
+    fn seed_opt(secret: &[u8]) -> Option<Self::Seed>;
+
+    /// A private key, as a run-time key.
+    fn private_into_any(key: PrivateKey<EdDSA<Self>>) -> AnyPrivateKey
+    where
+        EdDSA<Self>: KeyAlgorithm;
+
+    /// A public key, as a run-time key.
+    fn public_into_any(key: EdwardsPublicKey<Self>) -> PublicKey;
+}
+
+impl EdwardsKeys for Ed25519Parameters {
     const ALGORITHM: Algorithm = Algorithm::Ed25519;
     const NAMES: &'static [&'static str] = &["ed25519"];
     const TYPE_NAME: &'static str = "ED25519";
     const OID: ObjectId = ID_ED25519;
-    const CURVE: Option<ObjectId> = None;
-    const SECRET_LEN: usize = ED25519_KEY_LEN;
-    type KeyPair = EdDsaKeyPair<Ed25519Parameters>;
-    type PublicKey = EddsaPublicKey<Ed25519Parameters>;
-    type SubjectPublicKey = Ed25519PublicKey;
+    const KEY_LEN: usize = ED25519_KEY_LEN;
+    const SIGNATURE: SignatureAlgorithm = SignatureAlgorithm::Ed25519;
 
-    fn generate<F, E>(
-        fill: F,
-    ) -> core::result::Result<EdDsaKeyPair<Ed25519Parameters>, E>
-    where
-        F: FnMut(&mut [u8]) -> core::result::Result<(), E>,
-    {
-        EdDsaKeyPair::generate(fill)
-    }
-
-    fn from_secret(secret: &[u8]) -> Result<EdDsaKeyPair<Ed25519Parameters>> {
-        let seed: [u8; ED25519_KEY_LEN] = secret
-            .try_into()
-            .map_err(|_| Error::invalid("private key length"))?;
-        Ok(EdDsaKeyPair::from_seed(seed))
-    }
-
-    fn public_key(
-        pair: &EdDsaKeyPair<Ed25519Parameters>,
-    ) -> &EddsaPublicKey<Ed25519Parameters> {
-        pair.public()
-    }
-
-    fn subject_public_key(
-        pair: &EdDsaKeyPair<Ed25519Parameters>,
-    ) -> Ed25519PublicKey {
-        Ed25519PublicKey::from(pair.public())
-    }
-
-    fn read_public(key: &[u8]) -> Result<Ed25519PublicKey> {
-        Ed25519PublicKey::try_from(key)
-    }
-
-    /// Version 0, which has no public key, so `public` does not apply: as
-    /// OpenSSL 4.1 writes even a version 1 key it read.
-    fn pkcs8(
-        pair: &EdDsaKeyPair<Ed25519Parameters>,
-        _public: PublicKeyField,
-    ) -> SecretBytes {
-        curve_key_pkcs8(Algorithm::Ed25519, pair.seed())
-    }
-
-    fn traditional_opt(
-        _pair: &EdDsaKeyPair<Ed25519Parameters>,
-        _public: PublicKeyField,
-    ) -> Option<SecretBytes> {
-        None
-    }
-
-    fn secret(pair: &EdDsaKeyPair<Ed25519Parameters>) -> SecretBytes {
-        SecretBytes::new(pair.seed().to_vec())
+    fn seed_opt(secret: &[u8]) -> Option<[u8; ED25519_KEY_LEN]> {
+        secret.try_into().ok()
     }
 
     fn private_into_any(key: PrivateKey<Ed25519>) -> AnyPrivateKey {
@@ -893,6 +876,72 @@ impl KeyAlgorithm for Ed25519 {
 
     fn public_into_any(key: Ed25519PublicKey) -> PublicKey {
         PublicKey::Ed25519(key)
+    }
+}
+
+/// EdDSA keys (RFC 8410 inside PKCS#8).
+impl<P> KeyAlgorithm for EdDSA<P>
+where
+    P: EdwardsKeys,
+{
+    const ALGORITHM: Algorithm = P::ALGORITHM;
+    const NAMES: &'static [&'static str] = P::NAMES;
+    const TYPE_NAME: &'static str = P::TYPE_NAME;
+    const OID: ObjectId = P::OID;
+    const CURVE: Option<ObjectId> = None;
+    const SECRET_LEN: usize = P::KEY_LEN;
+    type KeyPair = EdDsaKeyPair<P>;
+    type PublicKey = EddsaPublicKey<P>;
+    type SubjectPublicKey = EdwardsPublicKey<P>;
+
+    fn generate<F, E>(fill: F) -> core::result::Result<EdDsaKeyPair<P>, E>
+    where
+        F: FnMut(&mut [u8]) -> core::result::Result<(), E>,
+    {
+        EdDsaKeyPair::generate(fill)
+    }
+
+    fn from_secret(secret: &[u8]) -> Result<EdDsaKeyPair<P>> {
+        let seed = P::seed_opt(secret)
+            .ok_or_else(|| Error::invalid("private key length"))?;
+        Ok(EdDsaKeyPair::from_seed(seed))
+    }
+
+    fn public_key(pair: &EdDsaKeyPair<P>) -> &EddsaPublicKey<P> {
+        pair.public()
+    }
+
+    fn subject_public_key(pair: &EdDsaKeyPair<P>) -> EdwardsPublicKey<P> {
+        EdwardsPublicKey::from(pair.public())
+    }
+
+    fn read_public(key: &[u8]) -> Result<EdwardsPublicKey<P>> {
+        EdwardsPublicKey::try_from(key)
+    }
+
+    /// Version 0, which has no public key, so `public` does not apply: as
+    /// OpenSSL 4.1 writes even a version 1 key it read.
+    fn pkcs8(pair: &EdDsaKeyPair<P>, _public: PublicKeyField) -> SecretBytes {
+        curve_key_pkcs8(P::ALGORITHM, pair.seed().as_ref())
+    }
+
+    fn traditional_opt(
+        _pair: &EdDsaKeyPair<P>,
+        _public: PublicKeyField,
+    ) -> Option<SecretBytes> {
+        None
+    }
+
+    fn secret(pair: &EdDsaKeyPair<P>) -> SecretBytes {
+        SecretBytes::new(pair.seed().as_ref().to_vec())
+    }
+
+    fn private_into_any(key: PrivateKey<EdDSA<P>>) -> AnyPrivateKey {
+        P::private_into_any(key)
+    }
+
+    fn public_into_any(key: EdwardsPublicKey<P>) -> PublicKey {
+        P::public_into_any(key)
     }
 }
 
