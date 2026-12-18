@@ -192,6 +192,20 @@ AIA_DIRNAME="${AIA_DIRNAME}0c03c3a909"
 gen p256-dirnames "${P256[@]}" -- -subj "/CN=dirnames" \
     -addext "subjectAltName=DER:$DIRNAMES" \
     -addext "authorityInfoAccess=DER:$AIA_DIRNAME"
+# Every otherName type OpenSSL names, one it does not with a string and
+# one with an INTEGER, a known object without a name of its own; and the
+# same kinds in a CRL distribution point, which prints them otherwise.
+ON_XMPP="otherName:1.3.6.1.5.5.7.8.5;UTF8:j@example.com"
+ON_SRV="otherName:1.3.6.1.5.5.7.8.7;IA5:_imap.example.com"
+ON_OTHERS="otherName:1.3.6.1.5.5.7.8.9;UTF8:m@example.com"
+ON_OTHERS="$ON_OTHERS,otherName:1.3.6.1.4.1.311.20.2.3;UTF8:u@example.com"
+ON_OTHERS="$ON_OTHERS,otherName:1.3.6.1.5.5.7.8.8;UTF8:example.com"
+ON_OTHERS="$ON_OTHERS,otherName:1.2.3.4;UTF8:other"
+ON_OTHERS="$ON_OTHERS,otherName:2.5.4.3;IA5:cn"
+ON_OTHERS="$ON_OTHERS,otherName:1.2.3.5;INTEGER:5"
+gen p256-othernames "${P256[@]}" -- -subj "/CN=othernames" \
+    -addext "subjectAltName=$ON_XMPP,$ON_SRV,$ON_OTHERS" \
+    -addext "crlDistributionPoints=$ON_XMPP,$ON_SRV,otherName:1.2.3.4;UTF8:u"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \
