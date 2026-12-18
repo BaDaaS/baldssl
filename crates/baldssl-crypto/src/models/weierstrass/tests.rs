@@ -638,9 +638,10 @@ fn openssl_key_pairs() {
             ["P-256", d, q, ..] => check::<P256>(d, q),
             ["P-384", d, q, ..] => check::<P384>(d, q),
             ["P-521", d, q, ..] => check::<P521>(d, q),
+            ["secp256k1", d, q, ..] => check::<Secp256k1>(d, q),
             _ => continue,
         }
         seen += 1;
     }
-    assert_eq!(seen, 12);
+    assert_eq!(seen, 16);
 }
