@@ -438,12 +438,36 @@ fn basic_constraints(ext: &Extension<'_>) -> Result<Printed> {
     })
 }
 
-/// Key Usage: `i2v_ASN1_BIT_STRING` over the named bits.
-fn key_usage(ext: &Extension<'_>) -> Result<Printed> {
-    let mut r = Reader::new(ext.value);
-    let bits = BitString::parse(r.expect(tag::BIT_STRING)?.value())?;
+/// The largest count of unused bits a BIT STRING's first content octet
+/// may give ([X.690] 8.6.2.2).
+///
+/// [X.690]: https://www.itu.int/rec/T-REC-X.690
+const MAX_UNUSED_BITS: u8 = 7;
+
+/// `i2v_ASN1_BIT_STRING` (`crypto/x509/v3_bitst.c`): the long name of each
+/// bit of `names` set in the BIT STRING `value`, in bit order.
+///
+/// This is a second decoder of BIT STRINGs beside [`BitString::parse`],
+/// which refuses non-zero unused bits as DER requires: OpenSSL's
+/// (`ossl_c2i_ASN1_BIT_STRING`, `crypto/asn1/a_bitstr.c`) clears them and
+/// prints the rest, and so does this one. It refuses what OpenSSL fails
+/// to decode: no content octet, or more than seven unused bits.
+fn named_bits(value: &[u8], names: &[(&str, &str)]) -> Result<Vec<Value>> {
+    let mut r = Reader::new(value);
+    let contents = r.expect(tag::BIT_STRING)?.value();
     r.finish()?;
-    let values = KEY_USAGE_BITS
+    let Some((&unused, bytes)) = contents.split_first() else {
+        return Err(Error::unsupported("BIT STRING without contents"));
+    };
+    if unused > MAX_UNUSED_BITS {
+        return Err(Error::unsupported("BIT STRING with over 7 unused bits"));
+    }
+    let mut bytes = bytes.to_vec();
+    if let Some(last) = bytes.last_mut() {
+        *last &= u8::MAX << unused;
+    }
+    let bits = BitString::from_bytes(&bytes);
+    Ok(names
         .iter()
         .enumerate()
         .filter(|(i, _)| bits.bit(*i))
@@ -451,7 +475,20 @@ fn key_usage(ext: &Extension<'_>) -> Result<Printed> {
             name: Some((*long).to_string()),
             value: None,
         })
-        .collect();
+        .collect())
+}
+
+/// Key Usage: `i2v_ASN1_BIT_STRING` over the named bits.
+///
+/// With no bit set, `i2v_ASN1_BIT_STRING` gives no value and OpenSSL
+/// prints the extension raw; OpenSSL 4.1 also reports the certificate
+/// invalid on standard error (`ossl_x509v3_cache_extensions`,
+/// `crypto/x509/v3_purp.c`), so this printer refuses it.
+fn key_usage(ext: &Extension<'_>) -> Result<Printed> {
+    let values = named_bits(ext.value, &KEY_USAGE_BITS)?;
+    if values.is_empty() {
+        return Err(Error::unsupported("Key Usage with no bit set"));
+    }
     Ok(Printed::Values {
         values,
         layout: ValueLayout::OneLine,
@@ -938,8 +975,9 @@ mod tests {
     use crate::{
         Compat,
         oid::{
-            ID_CE_CRL_DISTRIBUTION_POINTS, ID_CE_SUBJECT_ALT_NAME,
-            ID_PE_AUTHORITY_INFO_ACCESS, ID_PE_SUBJECT_INFO_ACCESS,
+            ID_CE_CRL_DISTRIBUTION_POINTS, ID_CE_KEY_USAGE,
+            ID_CE_SUBJECT_ALT_NAME, ID_PE_AUTHORITY_INFO_ACCESS,
+            ID_PE_SUBJECT_INFO_ACCESS,
         },
         profile::AnyProfile,
     };
@@ -1259,5 +1297,31 @@ mod tests {
         )
         .unwrap();
         assert!(out.ends_with(b" DNS:a\xffb\n"), "{out:02x?}");
+    }
+
+    /// Key Usage as OpenSSL 3.5.10 and 4.1.1 print it: unused bits that
+    /// are set are cleared (`03 02 07 81` is Digital Signature alone); no
+    /// bit set prints the extension raw, which 4.1 reports on standard
+    /// error, so it is refused, as are a BIT STRING without contents and
+    /// one with eight unused bits, which OpenSSL fails to decode.
+    #[test]
+    fn key_usage_bits_as_openssl_decodes_them() {
+        let padded =
+            printed_text(&ID_CE_KEY_USAGE, &[0x03, 0x02, 0x07, 0x81]).unwrap();
+        let exp_padded = "            X509v3 Key Usage: \n                Digital Signature\n";
+        assert_eq!(padded, exp_padded);
+        for bad in [
+            &[0x03, 0x01, 0x00][..],
+            &[0x03, 0x02, 0x00, 0x00],
+            &[0x03, 0x01, 0x03],
+            &[0x03, 0x00],
+            &[0x03, 0x02, 0x08, 0x00],
+        ] {
+            let refused = printed_text(&ID_CE_KEY_USAGE, bad);
+            assert!(
+                matches!(refused, Err(Error::Unsupported(_))),
+                "{bad:02x?}"
+            );
+        }
     }
 }
