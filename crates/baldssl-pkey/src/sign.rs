@@ -33,8 +33,8 @@ use baldssl_crypto::{
 };
 
 use crate::{
-    AnyPrivateKey, Ed25519PublicKey, KeyAlgorithm, NamedCurve, PrivateKey,
-    PublicKey,
+    Algorithm, AnyPrivateKey, Ed25519PublicKey, KeyAlgorithm, NamedCurve,
+    PrivateKey, PublicKey,
 };
 
 /// How keys of an algorithm sign: the choice a key leaves open, and the
@@ -280,19 +280,32 @@ pub(crate) trait WithVerifyingKey {
         A: Signing;
 }
 
+/// The refusal of a key algorithm that agrees keys and does not sign, as
+/// OpenSSL refuses to sign or verify with one ("operation not supported
+/// for this keytype", `do_sigver_init` in `crypto/evp/m_sigver.c`).
+fn does_not_sign(algorithm: Algorithm) -> Error {
+    Error::invalid(format!("{algorithm:?} keys do not sign"))
+}
+
 impl AnyPrivateKey {
     /// Runs `computation` on the typed key this value holds, as a key that
     /// signs: the only place a run-time key becomes a typed signing key.
-    pub(crate) fn with_signing<W>(&self, computation: W) -> W::Output
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for an X25519 or X448 key, which does not sign.
+    pub(crate) fn with_signing<W>(&self, computation: W) -> Result<W::Output>
     where
         W: WithSigningKey,
     {
         match self {
-            AnyPrivateKey::P256(k) => computation.run(k),
-            AnyPrivateKey::P384(k) => computation.run(k),
-            AnyPrivateKey::P521(k) => computation.run(k),
-            AnyPrivateKey::Secp256k1(k) => computation.run(k),
-            AnyPrivateKey::Ed25519(k) => computation.run(k),
+            AnyPrivateKey::P256(k) => Ok(computation.run(k)),
+            AnyPrivateKey::P384(k) => Ok(computation.run(k)),
+            AnyPrivateKey::P521(k) => Ok(computation.run(k)),
+            AnyPrivateKey::Secp256k1(k) => Ok(computation.run(k)),
+            AnyPrivateKey::Ed25519(k) => Ok(computation.run(k)),
+            AnyPrivateKey::X25519(_) => Err(does_not_sign(Algorithm::X25519)),
+            AnyPrivateKey::X448(_) => Err(does_not_sign(Algorithm::X448)),
         }
     }
 }
@@ -301,16 +314,22 @@ impl PublicKey {
     /// Runs `computation` on the typed public key this value holds, as a
     /// key that verifies: the only place a run-time public key becomes a
     /// typed verifying key.
-    pub(crate) fn with_signing<W>(&self, computation: W) -> W::Output
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for an X25519 or X448 key, which does not verify.
+    pub(crate) fn with_signing<W>(&self, computation: W) -> Result<W::Output>
     where
         W: WithVerifyingKey,
     {
         match self {
-            PublicKey::P256(q) => computation.run::<P256>(q),
-            PublicKey::P384(q) => computation.run::<P384>(q),
-            PublicKey::P521(q) => computation.run::<P521>(q),
-            PublicKey::Secp256k1(q) => computation.run::<Secp256k1>(q),
-            PublicKey::Ed25519(key) => computation.run::<Ed25519>(key),
+            PublicKey::P256(q) => Ok(computation.run::<P256>(q)),
+            PublicKey::P384(q) => Ok(computation.run::<P384>(q)),
+            PublicKey::P521(q) => Ok(computation.run::<P521>(q)),
+            PublicKey::Secp256k1(q) => Ok(computation.run::<Secp256k1>(q)),
+            PublicKey::Ed25519(key) => Ok(computation.run::<Ed25519>(key)),
+            PublicKey::X25519(_) => Err(does_not_sign(Algorithm::X25519)),
+            PublicKey::X448(_) => Err(does_not_sign(Algorithm::X448)),
         }
     }
 }
@@ -370,8 +389,11 @@ impl WithSigningKey for Sign<'_> {
 impl AnyPrivateKey {
     /// What OpenSSL signs with by default: ECDSA with SHA-256 on every
     /// curve, Ed25519 for an Ed25519 key.
-    #[must_use]
-    pub fn default_signature_algorithm(&self) -> SignatureAlgorithm {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a key that does not sign (X25519, X448).
+    pub fn default_signature_algorithm(&self) -> Result<SignatureAlgorithm> {
         self.with_signing(DefaultAlgorithm)
     }
 
@@ -387,7 +409,7 @@ impl AnyPrivateKey {
         algorithm: SignatureAlgorithm,
         message: &[u8],
     ) -> Result<Vec<u8>> {
-        self.with_signing(Sign { algorithm, message })
+        self.with_signing(Sign { algorithm, message })?
     }
 }
 
@@ -447,8 +469,11 @@ impl WithVerifyingKey for MaxSignatureLen {
 impl PublicKey {
     /// The length of the longest signature under this key
     /// ([`Signing::MAX_SIGNATURE_LEN`]).
-    #[must_use]
-    pub fn max_signature_len(&self) -> usize {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a key that does not verify (X25519, X448).
+    pub fn max_signature_len(&self) -> Result<usize> {
         self.with_signing(MaxSignatureLen)
     }
 
@@ -469,11 +494,12 @@ impl PublicKey {
             algorithm,
             message,
             signature,
-        })
+        })?
     }
 
     /// Whether the encoded `signature` of `message` verifies under this key
-    /// with `algorithm`: false when the algorithm is not one of the key's.
+    /// with `algorithm`: false when the algorithm is not one of the key's,
+    /// or the key does not verify at all (X25519, X448).
     #[must_use]
     pub fn verify(
         &self,
@@ -486,6 +512,8 @@ impl PublicKey {
             message,
             signature,
         })
+        // A key that does not verify verifies nothing.
+        .unwrap_or(false)
     }
 }
 

@@ -481,12 +481,9 @@ fn key(o: &Options, out: &mut Outputs) -> Result<AnyPrivateKey> {
 /// A new request, from `-key` and `-subj`.
 fn create(o: &Options, out: &mut Outputs) -> Result<CertificationRequest> {
     let key = key(o, out)?;
-    CertificationRequest::sign(
-        &subject(o, out)?,
-        &key,
-        signature_algorithm(&key, o.digest),
-        &o.extensions,
-    )
+    let subject = subject(o, out)?;
+    let algorithm = signature_algorithm(&key, o.digest)?;
+    CertificationRequest::sign(&subject, &key, algorithm, &o.extensions)
 }
 
 /// A new self-signed certificate, DER, from `-key`, `-subj` and the
@@ -503,7 +500,8 @@ fn self_sign(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
     // -addext replaces v3_ca's extension of the same kind (which moves to
     // the end) and adds the others, as OpenSSL's replace mode does.
     template.extensions = template.extensions.override_with(&o.extensions);
-    template.sign(&key, signature_algorithm(&key, o.digest))
+    let algorithm = signature_algorithm(&key, o.digest)?;
+    template.sign(&key, algorithm)
 }
 
 /// One `-addext`: the extension, refused when its name was given before

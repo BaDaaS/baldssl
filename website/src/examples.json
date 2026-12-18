@@ -41,6 +41,16 @@
       "verify": ["openssl pkey -in secp256k1.pem -noout -check"]
     },
     {
+      "id": "genpkey-x25519",
+      "section": "tasks",
+      "title": "Create an X25519 private key",
+      "explanation": "X25519 keys agree on a shared secret (ECDH, RFC 7748), as TLS 1.3 does; they cannot sign.",
+      "status": "supported",
+      "deterministic": false,
+      "lines": ["openssl genpkey -algorithm X25519 \\", "  -out x25519.pem"],
+      "verify": ["openssl pkey -in x25519.pem -noout -check"]
+    },
+    {
       "id": "genpkey-rsa",
       "section": "tasks",
       "title": "Create an RSA private key",

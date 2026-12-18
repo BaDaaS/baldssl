@@ -160,7 +160,18 @@ const KEY_TYPES = [
   { value: 'secp256k1', label: 'EC, curve secp256k1 (Bitcoin and Ethereum)' },
   { value: 'ed25519', label: 'Ed25519' },
 ] as const;
+/** The key types `genpkey` also makes, which agree keys and cannot sign. */
+const AGREEMENT_KEY_TYPES = [
+  { value: 'x25519', label: 'X25519 (key agreement only)' },
+  { value: 'x448', label: 'X448 (key agreement only)' },
+] as const;
 const ED25519 = 'ed25519';
+/** The key types named by `-algorithm` alone, with no curve option. */
+const NAMED_ALGORITHMS: Record<string, string> = {
+  ed25519: 'ED25519',
+  x25519: 'X25519',
+  x448: 'X448',
+};
 
 /** `req -newkey`'s arguments for a key type. */
 const newKey = (type: string): string[] =>
@@ -169,10 +180,12 @@ const newKey = (type: string): string[] =>
     : ['-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${type}`];
 
 /** `genpkey`'s arguments for a key type. */
-const genKey = (type: string): string[] =>
-  type === ED25519
-    ? ['-algorithm', 'ED25519']
+const genKey = (type: string): string[] => {
+  const algorithm = NAMED_ALGORITHMS[type];
+  return algorithm !== undefined
+    ? ['-algorithm', algorithm]
     : ['-algorithm', 'EC', '-pkeyopt', `ec_paramgen_curve:${type}`];
+};
 
 const keyType: ChoiceField = {
   id: 'keyType',
@@ -180,6 +193,11 @@ const keyType: ChoiceField = {
   label: 'Key type',
   options: KEY_TYPES,
   initial: 'P-256',
+};
+/** `genpkey`'s key types: those that sign, and those that agree keys. */
+const anyKeyType: ChoiceField = {
+  ...keyType,
+  options: [...KEY_TYPES, ...AGREEMENT_KEY_TYPES],
 };
 const commonName: TextField = {
   id: 'commonName',
@@ -427,7 +445,7 @@ export const TASKS: readonly Task[] = [
     id: 'key',
     title: 'Make a private key',
     description: 'A new private key, in PKCS #8 PEM. The file is a secret.',
-    fields: [keyType, output('out', 'Write it to', KEY)],
+    fields: [anyKeyType, output('out', 'Write it to', KEY)],
     build: v => [
       'genpkey',
       ...genKey(get(v, 'keyType')),

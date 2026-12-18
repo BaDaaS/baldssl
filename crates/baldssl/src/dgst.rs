@@ -493,6 +493,11 @@ enum Signer {
     Digest,
     /// Ed25519, over the message, with no digest.
     Oneshot,
+    /// No signing at all: an X25519 or X448 key, which agrees keys only.
+    /// OpenSSL fails to set up the signing context ("Error setting
+    /// context", `apps/dgst.c`), and [`prepare`] refuses it there, so no
+    /// later step sees one.
+    Agreement,
 }
 
 impl Operation {
@@ -503,6 +508,15 @@ impl Operation {
             Operation::Sign(AnyPrivateKey::Ed25519(_))
             | Operation::VerifyWhileSigning(AnyPrivateKey::Ed25519(_))
             | Operation::Verify(PublicKey::Ed25519(_), _) => Signer::Oneshot,
+            Operation::Sign(
+                AnyPrivateKey::X25519(_) | AnyPrivateKey::X448(_),
+            )
+            | Operation::VerifyWhileSigning(
+                AnyPrivateKey::X25519(_) | AnyPrivateKey::X448(_),
+            )
+            | Operation::Verify(PublicKey::X25519(_) | PublicKey::X448(_), _) => {
+                Signer::Agreement
+            }
             Operation::Sign(
                 AnyPrivateKey::P256(_)
                 | AnyPrivateKey::P384(_)
@@ -532,7 +546,11 @@ impl Operation {
             (Operation::Digest, _) => None,
             (Operation::Hmac(_), _) => Some(HMAC_KEY_TYPE),
             (_, Signer::Oneshot) => Some(ED25519_KEY_TYPE),
-            (_, Signer::Digest | Signer::None) => Some(EC_KEY_TYPE),
+            // An agreement key is refused before anything is printed
+            // ([`Signer::Agreement`]).
+            (_, Signer::Digest | Signer::None | Signer::Agreement) => {
+                Some(EC_KEY_TYPE)
+            }
         }
     }
 }
@@ -636,7 +654,10 @@ fn read_signature(
     let Ok(mut bytes) = read_input(Some(path)) else {
         return Err(report(out, &format!("{OPENING_SIGNATURE} {label}")));
     };
-    bytes.truncate(public.max_signature_len());
+    // An agreement key is refused before a signature is read
+    // ([`Signer::Agreement`]), so it never reaches here.
+    let max = public.max_signature_len().unwrap_or_default();
+    bytes.truncate(max);
     if bytes.is_empty() {
         return Err(report(out, &format!("{READING_SIGNATURE} {label}")));
     }
@@ -690,7 +711,8 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
         (Signer::Oneshot, OneshotSigning::Refused, _) => {
             return Err(report(out, KEY_TYPE_UNSUPPORTED));
         }
-        (Signer::Oneshot, OneshotSigning::Supported, Some(_)) => {
+        (Signer::Agreement, _, _)
+        | (Signer::Oneshot, OneshotSigning::Supported, Some(_)) => {
             return Err(report(out, ERROR_SETTING_CONTEXT));
         }
         (Signer::Oneshot, OneshotSigning::Supported, None)
@@ -794,7 +816,9 @@ impl Options {
     /// none for Ed25519.
     fn digest_label_opt(&self, operation: &Operation) -> Option<&'static str> {
         match (self.digest, operation.signer()) {
-            (_, Signer::Oneshot) => None,
+            // An agreement key is refused before anything is printed
+            // ([`Signer::Agreement`]).
+            (_, Signer::Oneshot | Signer::Agreement) => None,
             (Some(d), Signer::None | Signer::Digest) => Some(d.fetched_name()),
             (None, Signer::Digest) => Some(Algorithm::Sha256.fetched_name()),
             (None, Signer::None) => Some(DEFAULT_DIGEST_NAME),
@@ -892,9 +916,11 @@ fn mapping_failure_opt(
                 }
             }
         }
+        // An agreement key is refused before any input is read
+        // ([`Signer::Agreement`]).
         (Signer::Oneshot, OneshotInput::Buffered)
         | (
-            Signer::None | Signer::Digest,
+            Signer::None | Signer::Digest | Signer::Agreement,
             OneshotInput::Buffered | OneshotInput::MappedFiles,
         ) => None,
     }
@@ -929,8 +955,10 @@ fn process(
         (Signer::Oneshot, OneshotInput::MappedFiles, None) if over_limit => {
             return Ok(Outcome::Failed);
         }
+        // An agreement key is refused before any input is read
+        // ([`Signer::Agreement`]).
         (
-            Signer::Oneshot | Signer::None | Signer::Digest,
+            Signer::Oneshot | Signer::None | Signer::Digest | Signer::Agreement,
             OneshotInput::Buffered | OneshotInput::MappedFiles,
             _,
         ) => {}
@@ -942,9 +970,13 @@ fn process(
         Some(DigestChoice::Hash(algorithm)) => algorithm,
         Some(DigestChoice::Xof(_)) | None => Algorithm::Sha256,
     };
+    // An agreement key is refused before any input is read
+    // ([`Signer::Agreement`]), so its algorithm here is never used.
     let algorithm = match signer {
         Signer::Oneshot => SignatureAlgorithm::Ed25519,
-        Signer::None | Signer::Digest => SignatureAlgorithm::Ecdsa(digest),
+        Signer::None | Signer::Digest | Signer::Agreement => {
+            SignatureAlgorithm::Ecdsa(digest)
+        }
     };
     let result = match (operation, signer, o.digest) {
         (Operation::Digest, _, Some(DigestChoice::Xof(xof))) => {
@@ -965,9 +997,11 @@ fn process(
             out.diagnostic(ERROR_VERIFYING);
             return Ok(Outcome::Failed);
         }
+        // An agreement key is refused before any input is read
+        // ([`Signer::Agreement`]).
         (
             Operation::VerifyWhileSigning(_),
-            Signer::None | Signer::Digest,
+            Signer::None | Signer::Digest | Signer::Agreement,
             _,
         ) => {
             results.extend_from_slice(VERIFICATION_FAILURE.as_bytes());

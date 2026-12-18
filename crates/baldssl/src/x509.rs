@@ -664,7 +664,7 @@ fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
             )));
         }
     };
-    CertificateTemplate::issued::<Line>(
+    let template = CertificateTemplate::issued::<Line>(
         &request,
         &ca,
         &ca_key,
@@ -680,8 +680,9 @@ fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
                 None => ExtensionFile::Absent,
             },
         },
-    )?
-    .sign(&ca_key, signature_algorithm(&ca_key, digest))
+    )?;
+    let algorithm = signature_algorithm(&ca_key, digest)?;
+    template.sign(&ca_key, algorithm)
 }
 
 /// The error that the release line's check of the certificate finds

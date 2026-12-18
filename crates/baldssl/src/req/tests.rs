@@ -286,10 +286,11 @@ fn new_key_effects() {
 fn verified_stream() {
     let key =
         AnyPrivateKey::generate(baldssl_pkey::Algorithm::Ed25519).unwrap();
+    let algorithm = key.default_signature_algorithm().unwrap();
     let request = CertificationRequest::sign(
         &DistinguishedName::default(),
         &key,
-        key.default_signature_algorithm(),
+        algorithm,
         &Extensions::new(),
     )
     .unwrap();

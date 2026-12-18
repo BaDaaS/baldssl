@@ -76,7 +76,7 @@ fn matches_openssl() {
         );
         let theirs = hex(f[6]);
         let public = PublicKey::from(&key);
-        let signature_algorithm = key.default_signature_algorithm();
+        let signature_algorithm = key.default_signature_algorithm().unwrap();
         let ours = CertificateTemplate::self_signed::<OpenSsl35>(
             &subject, &public, serial, validity,
         )
@@ -215,7 +215,8 @@ where
             let request = CertificationRequest::decode(&hex(f[3])).unwrap();
             let theirs = hex(f[4]);
             let validity = Certificate::from_der(&theirs).unwrap().validity;
-            let signature_algorithm = ca_key.default_signature_algorithm();
+            let signature_algorithm =
+                ca_key.default_signature_algorithm().unwrap();
             let ours = CertificateTemplate::issued::<P>(
                 &request,
                 &ca,
