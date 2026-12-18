@@ -130,7 +130,10 @@ fn der_forms() {
         let expected = key.traditional_opt().unwrap_or_else(|| key.pkcs8());
         assert_eq!(traditional.expose(), expected.expose());
         match alg {
-            Algorithm::P256 | Algorithm::P384 | Algorithm::P521 => {
+            Algorithm::P256
+            | Algorithm::P384
+            | Algorithm::P521
+            | Algorithm::Secp256k1 => {
                 assert_ne!(traditional.expose(), pkcs8.expose());
             }
             Algorithm::Ed25519 => {
