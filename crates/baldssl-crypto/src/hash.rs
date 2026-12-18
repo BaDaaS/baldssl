@@ -38,8 +38,8 @@ pub use md5::Md5;
 pub use ripemd160::Ripemd160;
 pub use sha1::Sha1;
 pub use sha3::{
-    Bits224, Bits256, Bits384, Bits512, Capacity256, Capacity512, Sha3,
-    Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha3Params, Shake, Shake128,
+    Bits224, Bits256, Bits384, Bits512, Capacity256, Capacity512, FixedLength,
+    Sha3, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha3Params, Shake, Shake128,
     Shake256, ShakeParams, Xof,
 };
 pub use sha256::{Sha224, Sha256};
