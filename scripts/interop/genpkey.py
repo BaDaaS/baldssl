@@ -40,6 +40,7 @@ KEYS = (
     ("RSA", "rsa_keygen_bits:3072"),
     ("RSA", "rsa_keygen_bits:1024"),
     ("RSA", "rsa_keygen_pubexp:3"),
+    ("ED448", None),
     ("X25519", None),
     ("X448", None),
 )
