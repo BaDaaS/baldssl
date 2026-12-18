@@ -3,13 +3,24 @@
 
 from __future__ import annotations
 
-from . import dgst, genpkey, pkey, req, usage, verify, x509, x509_req
+from . import (
+    dgst,
+    genpkey,
+    pkey,
+    pkeyutl,
+    req,
+    usage,
+    verify,
+    x509,
+    x509_req,
+)
 from .cases import Suite
 
 SUITES: tuple[Suite, ...] = (
     x509.SUITE,
     genpkey.SUITE,
     pkey.SUITE,
+    pkeyutl.SUITE,
     dgst.SUITE,
     verify.SUITE,
     req.SUITE,
