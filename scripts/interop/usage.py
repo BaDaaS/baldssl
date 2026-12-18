@@ -19,13 +19,14 @@ COMMANDS = (
     "x509",
     "req",
     "pkey",
+    "pkeyutl",
     "genpkey",
     "dgst",
     "sha256",
     "verify",
 )
 # The commands that take no operand.
-NO_OPERANDS = ("x509", "req", "pkey", "genpkey")
+NO_OPERANDS = ("x509", "req", "pkey", "pkeyutl", "genpkey")
 # Option errors every command reports.
 OPTION_ERRORS = (
     "-nosuch",
@@ -58,6 +59,8 @@ FORMAT_OPTIONS = (
     ("req", "-outform"),
     ("pkey", "-inform"),
     ("pkey", "-outform"),
+    ("pkeyutl", "-keyform"),
+    ("pkeyutl", "-peerform"),
     ("genpkey", "-outform"),
     ("dgst", "-keyform"),
 )
