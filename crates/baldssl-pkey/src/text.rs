@@ -21,16 +21,18 @@ use baldssl_core::{
     num::BITS_PER_BYTE,
     text::Text,
 };
+use baldssl_crypto::hash::Algorithm as Hash;
 use baldssl_math::{
     algebra::natural::NaturalVartime,
     models::weierstrass::{COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED},
 };
 
 use crate::{
-    AnyPrivateKey, ED25519_KEY_LEN, PublicKey, RsaPrivateKey, RsaPublicKey,
+    AnyPrivateKey, ED25519_KEY_LEN, PssParameters, PublicKey, RsaPrivateKey,
+    RsaPublicKey,
     asn1::{
-        ID_EC_PUBLIC_KEY, ID_ED25519, OTHER_ALGORITHMS, PRIME256V1,
-        RSA_ENCRYPTION, SECP384R1, SECP521R1, SubjectPublicKeyInfo,
+        ID_EC_PUBLIC_KEY, ID_ED25519, ID_RSASSA_PSS, OTHER_ALGORITHMS,
+        PRIME256V1, RSA_ENCRYPTION, SECP384R1, SECP521R1, SubjectPublicKeyInfo,
     },
 };
 
@@ -349,6 +351,252 @@ fn unsupported_algorithm(alg: &ObjectId) -> Result<Error> {
     ))
 }
 
+/// An RSA public key's modulus and exponent, from the
+/// `RSAPublicKey ::= SEQUENCE { n INTEGER, e INTEGER }` of
+/// [RFC 8017 appendix A.1.1].
+///
+/// [RFC 8017 appendix A.1.1]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.1
+struct RsaKeyParts {
+    /// The modulus.
+    n: Integer,
+    /// The public exponent.
+    e: Integer,
+}
+
+impl TryFrom<&[u8]> for RsaKeyParts {
+    type Error = Error;
+
+    fn try_from(key: &[u8]) -> Result<Self> {
+        let mut outer = Reader::new(key);
+        let mut seq = outer.sequence()?;
+        outer.finish()?;
+        let n = Integer::parse(seq.expect(tag::INTEGER)?.value())?;
+        let e = Integer::parse(seq.expect(tag::INTEGER)?.value())?;
+        seq.finish()?;
+        Ok(RsaKeyParts { n, e })
+    }
+}
+
+/// The size, modulus and exponent of an RSA public key, as `rsa_to_text`
+/// (`providers/implementations/encode_decode/encode_key2text.c`) prints
+/// them.
+impl Text for RsaKeyParts {
+    type Layout = KeyLayout;
+    type Error = Error;
+
+    fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
+        let pad = " ".repeat(layout.indent);
+        let bits = self.n.bits();
+        let mut out = format!("{pad}Public-Key: ({bits} bit)\n").into_bytes();
+        bn_print(&mut out, "Modulus:", &self.n, layout.indent, layout);
+        bn_print(&mut out, "Exponent:", &self.e, layout.indent, layout);
+        Ok(out)
+    }
+}
+
+/// The digests `ossl_rsa_oaeppss_nid2name` names (`oaeppss_name_nid_map`,
+/// `crypto/rsa/rsa_schemes.c`); OpenSSL prints any other as a null
+/// string, which differs between release lines.
+const PSS_DIGESTS: [Hash; 7] = [
+    Hash::Sha1,
+    Hash::Sha224,
+    Hash::Sha256,
+    Hash::Sha384,
+    Hash::Sha512,
+    Hash::Sha512_224,
+    Hash::Sha512_256,
+];
+
+/// RFC 8017's default hash and MGF1 hash.
+const DEFAULT_PSS_DIGEST: Hash = Hash::Sha1;
+/// RFC 8017's default salt length.
+const DEFAULT_SALT_LENGTH: i32 = 20;
+/// RFC 8017's default trailer field.
+const DEFAULT_TRAILER_FIELD: i32 = 1;
+/// What OpenSSL appends to a restriction equal to its default.
+const DEFAULT_MARK: &str = " (default)";
+/// `SN_mgf1`, the name `ossl_rsa_mgf_nid2name` gives MGF1.
+const MGF1_NAME: &str = "MGF1";
+
+/// A digest an RSA-PSS key is restricted to: one of [`PSS_DIGESTS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PssDigest(Hash);
+
+impl TryFrom<Option<&ObjectId>> for PssDigest {
+    type Error = Error;
+
+    /// The digest `oid` names among [`PSS_DIGESTS`], RFC 8017's default for
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a digest OpenSSL does not name.
+    fn try_from(oid: Option<&ObjectId>) -> Result<Self> {
+        let Some(oid) = oid else {
+            return Ok(PssDigest(DEFAULT_PSS_DIGEST));
+        };
+        Hash::from_oid_opt(oid)
+            .filter(|hash| PSS_DIGESTS.contains(hash))
+            .map(PssDigest)
+            .ok_or_else(|| {
+                Error::unsupported(
+                    "RSA-PSS key restricted to a digest OpenSSL does not name",
+                )
+            })
+    }
+}
+
+/// A salt length or trailer field as `ASN1_INTEGER_get` gives it to an
+/// `int`, `DEFAULT` when absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PssNumber<const DEFAULT: i32>(i32);
+
+/// The minimum salt length.
+type SaltLength = PssNumber<DEFAULT_SALT_LENGTH>;
+/// The trailer field.
+type TrailerField = PssNumber<DEFAULT_TRAILER_FIELD>;
+
+impl<const DEFAULT: i32> TryFrom<Option<&Integer>> for PssNumber<DEFAULT> {
+    type Error = Error;
+
+    /// The number, `DEFAULT` for none.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a number past an `int`.
+    fn try_from(int: Option<&Integer>) -> Result<Self> {
+        let Some(int) = int else {
+            return Ok(PssNumber(DEFAULT));
+        };
+        int.to_i64_opt()
+            .and_then(|n| i32::try_from(n).ok())
+            .map(PssNumber)
+            .ok_or_else(|| {
+                Error::unsupported("RSA-PSS key restriction past an int")
+            })
+    }
+}
+
+/// A restriction OpenSSL marks when it equals RFC 8017's default.
+trait Restriction {
+    /// Whether the restriction is the default.
+    fn is_default(&self) -> bool;
+
+    /// The suffix of the restriction: [`DEFAULT_MARK`] for the default.
+    fn default_mark(&self) -> &'static str {
+        if self.is_default() { DEFAULT_MARK } else { "" }
+    }
+}
+
+impl Restriction for PssDigest {
+    fn is_default(&self) -> bool {
+        self.0 == DEFAULT_PSS_DIGEST
+    }
+}
+
+impl<const DEFAULT: i32> Restriction for PssNumber<DEFAULT> {
+    fn is_default(&self) -> bool {
+        self.0 == DEFAULT
+    }
+}
+
+/// The restrictions of an RSA-PSS key, from the parameters of its
+/// algorithm: none without parameters, or each restriction with its
+/// default filled in.
+enum PssRestrictions {
+    /// No parameters.
+    None,
+    /// The restrictions.
+    Restricted {
+        /// The hash.
+        hash: PssDigest,
+        /// MGF1's hash.
+        mask_hash: PssDigest,
+        /// The minimum salt length.
+        salt: SaltLength,
+        /// The trailer field.
+        trailer: TrailerField,
+    },
+}
+
+impl TryFrom<Option<&RawTlv>> for PssRestrictions {
+    type Error = Error;
+
+    /// Decodes the parameters as OpenSSL loads a key's ([`PssParameters`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for parameters OpenSSL cannot load, a digest
+    /// it does not name, a number past an `int`, or a negative trailer
+    /// field.
+    fn try_from(parameters: Option<&RawTlv>) -> Result<Self> {
+        if parameters.is_none() {
+            return Ok(PssRestrictions::None);
+        }
+        let fields = match PssParameters::try_from(parameters)? {
+            PssParameters::Valid(fields) => fields,
+            PssParameters::Invalid => {
+                return Err(Error::unsupported(
+                    "RSA-PSS key parameters OpenSSL cannot load",
+                ));
+            }
+        };
+        let trailer = TrailerField::try_from(fields.trailer_opt())?;
+        if trailer.0 < 0 {
+            return Err(Error::unsupported(
+                "RSA-PSS key with a negative trailer field",
+            ));
+        }
+        Ok(PssRestrictions::Restricted {
+            hash: PssDigest::try_from(fields.hash_opt())?,
+            mask_hash: PssDigest::try_from(fields.mask_hash_opt())?,
+            salt: SaltLength::try_from(fields.salt_opt())?,
+            trailer,
+        })
+    }
+}
+
+/// The lines `rsa_to_text` prints after an RSA-PSS key's exponent, at
+/// `indent`: none of the restrictions, or each, named as the providers
+/// name digests (`SHA2-256`), in decimal, marked when it is the default.
+impl Text for PssRestrictions {
+    type Layout = usize;
+    type Error = Error;
+
+    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+        let pad = " ".repeat(indent);
+        let text = match *self {
+            PssRestrictions::None => {
+                format!("{pad}No PSS parameter restrictions\n")
+            }
+            PssRestrictions::Restricted {
+                hash,
+                mask_hash,
+                salt,
+                trailer,
+            } => {
+                let hash_name = hash.0.fetched_name();
+                let hash_mark = hash.default_mark();
+                let mask_name = mask_hash.0.fetched_name();
+                let mask_mark = mask_hash.default_mark();
+                let salt_length = salt.0;
+                let salt_mark = salt.default_mark();
+                let trailer_field = trailer.0;
+                let trailer_mark = trailer.default_mark();
+                format!(
+                    "{pad}PSS parameter restrictions:\n\
+                     {pad}  Hash Algorithm: {hash_name}{hash_mark}\n\
+                     {pad}  Mask Algorithm: {MGF1_NAME} with \
+                     {mask_name}{mask_mark}\n\
+                     {pad}  Minimum Salt Length: {salt_length}{salt_mark}\n\
+                     {pad}  Trailer Field: 0x{trailer_field:x}{trailer_mark}\n"
+                )
+            }
+        };
+        Ok(text.into_bytes())
+    }
+}
+
 /// A key as OpenSSL's text printers write it: a header, the secret when
 /// there is one (`priv:`, at its full length), then the public key
 /// (`pub:`) and, for EC, the curve.
@@ -378,9 +626,6 @@ fn print_key(
         layout,
     };
     if *alg == RSA_ENCRYPTION {
-        // RSAPublicKey ::= SEQUENCE { n INTEGER, e INTEGER }, RFC 8017
-        // appendix A.1.1:
-        // https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.1
         if secret.is_some() {
             return Err(Error::unsupported("RSA private keys"));
         }
@@ -389,17 +634,16 @@ fn print_key(
         {
             return Err(Error::invalid("rsaEncryption parameters"));
         }
-        let mut outer = Reader::new(key);
-        let mut seq = outer.sequence()?;
-        outer.finish()?;
-        let n = Integer::parse(seq.expect(tag::INTEGER)?.value())?;
-        let e = Integer::parse(seq.expect(tag::INTEGER)?.value())?;
-        seq.finish()?;
-        out.extend_from_slice(
-            format!("{pad}Public-Key: ({} bit)\n", n.bits()).as_bytes(),
-        );
-        bn_print(out, "Modulus:", &n, indent, layout);
-        bn_print(out, "Exponent:", &e, indent, layout);
+        out.extend(RsaKeyParts::try_from(key)?.to_text(layout)?);
+    } else if *alg == ID_RSASSA_PSS {
+        if secret.is_some() {
+            return Err(Error::unsupported("RSA-PSS private keys"));
+        }
+        // The restrictions are decoded first: OpenSSL loads no key whose
+        // parameters it cannot use.
+        let restrictions = PssRestrictions::try_from(spki.parameters)?;
+        out.extend(RsaKeyParts::try_from(key)?.to_text(layout)?);
+        out.extend(restrictions.to_text(indent)?);
     } else if *alg == ID_EC_PUBLIC_KEY {
         print_ec_key(out, spki, &block)?;
     } else if *alg == ID_ED25519 {
@@ -551,7 +795,131 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::Algorithm;
+    use crate::{Algorithm, ID_MGF1};
+
+    /// A TLV of `tag` and `contents`.
+    fn tlv(tag: u8, contents: &[u8]) -> Vec<u8> {
+        RawTlv::from_tag_and_contents(tag, contents)
+            .as_bytes()
+            .to_vec()
+    }
+
+    /// The `AlgorithmIdentifier` of the SHA-2 digest whose identifier ends
+    /// with `last` (2.16.840.1.101.3.4.2.`last`), without parameters.
+    fn sha(last: u8) -> Vec<u8> {
+        let oid = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, last];
+        tlv(tag::SEQUENCE, &tlv(tag::OID, &oid))
+    }
+
+    /// MGF1 with the hash `hash`.
+    fn mgf1(hash: &[u8]) -> Vec<u8> {
+        let mut contents = tlv(tag::OID, ID_MGF1.as_oid().as_bytes());
+        contents.extend_from_slice(hash);
+        tlv(tag::SEQUENCE, &contents)
+    }
+
+    /// A field `[n]` of `RSASSA-PSS-params` holding `inner`.
+    fn field(n: u8, inner: &[u8]) -> Vec<u8> {
+        tlv(tag::context_constructed(n), inner)
+    }
+
+    /// `RSASSA-PSS-params` of `fields`.
+    fn params(fields: &[Vec<u8>]) -> RawTlv {
+        RawTlv::from_tag_and_contents(tag::SEQUENCE, &fields.concat())
+    }
+
+    /// The restriction lines at an indentation of 16.
+    fn lines(hash: &str, mask: &str, salt: &str, trailer: &str) -> String {
+        let pad = " ".repeat(16);
+        format!(
+            "{pad}PSS parameter restrictions:\n\
+             {pad}  Hash Algorithm: {hash}\n\
+             {pad}  Mask Algorithm: MGF1 with {mask}\n\
+             {pad}  Minimum Salt Length: {salt}\n\
+             {pad}  Trailer Field: 0x{trailer}\n"
+        )
+    }
+
+    /// An RSA-PSS key's parameters and their restrictions, as OpenSSL
+    /// 3.5.10 and 4.1.1 print them under a certificate's key (at an
+    /// indentation of 16): none for no parameters; the defaults, marked,
+    /// for an empty SEQUENCE; the given values otherwise, a negative salt
+    /// length included.
+    fn restriction_texts() -> [(Option<RawTlv>, String); 5] {
+        let (sha256, sha384, sha512) = (0x01, 0x02, 0x03);
+        [
+            (
+                None,
+                format!("{}No PSS parameter restrictions\n", " ".repeat(16)),
+            ),
+            (
+                Some(params(&[])),
+                lines(
+                    "SHA1 (default)",
+                    "SHA1 (default)",
+                    "20 (default)",
+                    "1 (default)",
+                ),
+            ),
+            (
+                Some(params(&[
+                    field(0, &sha(sha512)),
+                    field(1, &mgf1(&sha(sha512))),
+                    field(2, &tlv(tag::INTEGER, &[0x40])),
+                ])),
+                lines("SHA2-512", "SHA2-512", "64", "1 (default)"),
+            ),
+            (
+                Some(params(&[
+                    field(0, &sha(sha256)),
+                    field(1, &mgf1(&sha(sha384))),
+                    field(2, &tlv(tag::INTEGER, &[0x00])),
+                    field(3, &tlv(tag::INTEGER, &[0x02])),
+                ])),
+                lines("SHA2-256", "SHA2-384", "0", "2"),
+            ),
+            (
+                Some(params(&[field(2, &tlv(tag::INTEGER, &[0xff]))])),
+                lines("SHA1 (default)", "SHA1 (default)", "-1", "1 (default)"),
+            ),
+        ]
+    }
+
+    #[test]
+    fn rsa_pss_restrictions() {
+        for (parameters, exp_text) in restriction_texts() {
+            let text = PssRestrictions::try_from(parameters.as_ref())
+                .and_then(|restrictions| restrictions.to_text(16))
+                .unwrap();
+            assert_eq!(String::from_utf8(text).unwrap(), exp_text);
+        }
+    }
+
+    /// Parameters refused: a digest OpenSSL does not name (MD5), a salt
+    /// length past an `int`, parameters OpenSSL cannot load (a NULL).
+    fn refused_restrictions() -> [RawTlv; 3] {
+        let md5 = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x05];
+        [
+            params(&[field(0, &tlv(tag::SEQUENCE, &tlv(tag::OID, &md5)))]),
+            params(&[field(
+                2,
+                &tlv(tag::INTEGER, &[0x7f, 0xff, 0xff, 0xff, 0xff]),
+            )]),
+            RawTlv::from_tag_and_contents(tag::NULL, &[]),
+        ]
+    }
+
+    #[test]
+    fn refused_rsa_pss_restrictions() {
+        for parameters in refused_restrictions() {
+            let text = PssRestrictions::try_from(Some(&parameters))
+                .and_then(|restrictions| restrictions.to_text(16));
+            assert!(
+                matches!(text, Err(Error::Unsupported(_))),
+                "{parameters:?}"
+            );
+        }
+    }
 
     fn int(bytes: &[u8]) -> Integer {
         Integer::parse(bytes).unwrap()
