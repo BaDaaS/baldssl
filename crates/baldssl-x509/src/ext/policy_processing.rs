@@ -77,7 +77,7 @@ pub(super) fn policy_mappings(ext: &Extension<'_>) -> Result<Printed> {
         mapping.finish().map_err(|_| malformed())?;
         values.push(Value {
             name: Some(issuer),
-            value: Some(subject),
+            value: Some(subject.into_bytes()),
         });
     }
     Ok(values_or_raw(values))
@@ -98,7 +98,7 @@ pub(super) fn policy_constraints(ext: &Extension<'_>) -> Result<Printed> {
         {
             values.push(Value {
                 name: Some(name.to_string()),
-                value: Some(integer_text(skip.value())?),
+                value: Some(integer_text(skip.value())?.into_bytes()),
             });
         }
     }
