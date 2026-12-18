@@ -48,6 +48,8 @@ enum Command {
     Help,
     /// `pkey`.
     Pkey,
+    /// `pkeyutl`.
+    Pkeyutl,
     /// `rand`.
     Rand,
     /// `req`.
@@ -68,13 +70,14 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 
 impl Command {
     /// Every command but the digest shortcuts.
-    const NAMED: [Command; 11] = [
+    const NAMED: [Command; 12] = [
         Command::Enc(baldssl_cmd_enc::Name::Base64),
         Command::Dgst,
         Command::Enc(baldssl_cmd_enc::Name::Enc),
         Command::Genpkey,
         Command::Help,
         Command::Pkey,
+        Command::Pkeyutl,
         Command::Rand,
         Command::Req,
         Command::Verify,
@@ -106,6 +109,7 @@ impl Command {
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::NAME,
             Command::Help => "help",
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::NAME,
+            Command::Pkeyutl => baldssl_cmd_pkeyutl::Pkeyutl::NAME,
             Command::Rand => baldssl_cmd_rand::Rand::NAME,
             Command::Req => baldssl_cmd_req::Req::NAME,
             Command::Verify => baldssl_cmd_verify::Verify::NAME,
@@ -128,6 +132,7 @@ impl Command {
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::ABOUT.into(),
             Command::Help => "List the commands".into(),
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::ABOUT.into(),
+            Command::Pkeyutl => baldssl_cmd_pkeyutl::Pkeyutl::ABOUT.into(),
             Command::Rand => baldssl_cmd_rand::Rand::ABOUT.into(),
             Command::Req => baldssl_cmd_req::Req::ABOUT.into(),
             Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
@@ -176,6 +181,9 @@ impl Command {
             }
             Command::Pkey => {
                 baldssl_cmd_pkey::PkeyCommand::run(args, world, out)
+            }
+            Command::Pkeyutl => {
+                baldssl_cmd_pkeyutl::Pkeyutl::run(args, world, out)
             }
             Command::Rand => baldssl_cmd_rand::Rand::run(args, world, out),
             Command::Req => baldssl_cmd_req::Req::run(args, world, out),

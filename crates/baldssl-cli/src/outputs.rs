@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use baldssl_crypto::randomness::Randomness;
 #[cfg(any(test, feature = "testing"))]
 use baldssl_crypto::randomness::SeededRandomness;
@@ -70,6 +70,16 @@ impl Outputs {
         let mut bytes = line.as_ref().to_vec();
         bytes.push(b'\n');
         self.stderr(bytes);
+    }
+
+    /// A failure OpenSSL reports with `line` on standard error and exits
+    /// with `code`: the line recorded, and the error that says it was.
+    pub fn fail(&mut self, code: u8, line: impl AsRef<[u8]>) -> Error {
+        self.diagnostic(line);
+        Error::Reported {
+            code,
+            output: Vec::new(),
+        }
     }
 
     /// A file written with `access`.
@@ -195,7 +205,7 @@ impl Outputs {
     /// Carries the effects out: standard error and the files in order, as
     /// they come, and standard output, which OpenSSL buffers when it is
     /// not a terminal, at the end. `extra` is what goes to standard output
-    /// after the rest (the output of [`Error::Reported`](crate::error::Error::Reported)).
+    /// after the rest (the output of [`Error::Reported`]).
     ///
     /// Random output is drawn from `randomness`.
     ///

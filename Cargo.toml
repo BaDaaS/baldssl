@@ -20,6 +20,7 @@ members = [
   "crates/cmd/pkey",
   "crates/cmd/genpkey",
   "crates/cmd/verify",
+  "crates/cmd/pkeyutl",
 ]
 
 [workspace.package]
@@ -42,6 +43,7 @@ baldssl-cmd-req = { path = "crates/cmd/req", version = "0.1.0", default-features
 baldssl-cmd-x509 = { path = "crates/cmd/x509", version = "0.1.0", default-features = false }
 baldssl-cmd-enc = { path = "crates/cmd/enc", version = "0.1.0", default-features = false }
 baldssl-cmd-rand = { path = "crates/cmd/rand", version = "0.1.0", default-features = false }
+baldssl-cmd-pkeyutl = { path = "crates/cmd/pkeyutl", version = "0.1.0", default-features = false }
 baldssl-core = { path = "crates/baldssl-core", version = "0.1.0" }
 baldssl-crypto = { path = "crates/baldssl-crypto", version = "0.1.0" }
 baldssl-math = { path = "crates/baldssl-math", version = "0.1.0" }
