@@ -647,6 +647,31 @@ def _output_cases() -> list[Case]:
     return out
 
 
+def _ed448_cases() -> list[Case]:
+    """Ed448, from a key OpenSSL made: signing (refused by 3.0, which signs
+    no key in one shot), verifying both tools' signatures, and the hex
+    output's label."""
+    files: dict[str, Input] = {
+        "ed448.pem": Shared("ed448.pem"),
+        "ed448pub.pem": Shared("ed448pub.pem"),
+    }
+    out = [
+        _case(args, files=files)
+        for args in (
+            ("dgst", "-sign", "ed448.pem", "-hex", "abc.txt"),
+            ("dgst", "-sign", "ed448.pem", "-out", "s.bin", "abc.txt"),
+            ("dgst", "-sha256", "-sign", "ed448.pem", "abc.txt"),
+        )
+    ]
+    out[1] = Case(
+        out[1].name,
+        out[1].args,
+        (*SAME, SameFile("s.bin")),
+        files=out[1].files,
+    )
+    return out
+
+
 def cases() -> list[Case]:
     """Digests and MACs, signatures with every key, one-shot inputs, and
     errors."""
@@ -660,6 +685,7 @@ def cases() -> list[Case]:
         *_one_shot_cases(),
         *_error_cases(),
         *_output_cases(),
+        *_ed448_cases(),
     ]
 
 
@@ -729,6 +755,12 @@ def setup(s: SuiteSetup) -> None:
     (s.directory / "trail.sig").write_bytes(good + b"\0")
     # The SEQUENCE's length in BER's long form, which DER forbids.
     (s.directory / "ber.sig").write_bytes(b"\x30\x81" + good[1:])
+    # An Ed448 key, which the fixtures do not have: EdDSA is
+    # deterministic, so both sides still sign it to the same bytes.
+    s.run(openssl, "genpkey", "-algorithm", "ED448", "-out", "ed448.pem")
+    s.run(
+        openssl, "pkey", "-in", "ed448.pem", "-pubout", "-out", "ed448pub.pem"
+    )
 
 
 SUITE = Suite("dgst", cases, setup)
