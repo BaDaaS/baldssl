@@ -146,12 +146,14 @@
 //! [pkey35]: https://docs.openssl.org/3.5/man1/openssl-pkey/
 //! [pkey41]: https://docs.openssl.org/4.1/man1/openssl-pkey/
 
+mod agree;
 mod asn1;
 mod parse;
 mod pss;
 mod sign;
 mod text;
 
+pub use agree::{Agreeing, AgreeingKey, AgreementError, NotAgreeing};
 pub use asn1::ID_MGF1;
 pub use parse::{Ed25519PublicKey, PublicKey};
 pub use pss::{PssDecoding, PssParameters};
@@ -320,6 +322,12 @@ impl Algorithm {
     fn names(self) -> &'static [&'static str] {
         self.with(Names)
     }
+    /// The name OpenSSL gives a key of the algorithm
+    /// ([`KeyAlgorithm::TYPE_NAME`]): `EC`, `ED25519`, `X25519` or `X448`.
+    #[must_use]
+    pub fn type_name(self) -> &'static str {
+        self.with(TypeName)
+    }
 }
 
 /// The algorithm a name gives, as OpenSSL spells it, ignoring case: a curve
@@ -382,6 +390,20 @@ impl WithKeyAlgorithm for Identifier {
         let parameters =
             A::CURVE.map(|curve| RawTlv::encode(&ObjectIdentifier, &curve));
         (A::OID, (parameters, ()))
+    }
+}
+
+/// [`KeyAlgorithm::TYPE_NAME`].
+struct TypeName;
+
+impl WithKeyAlgorithm for TypeName {
+    type Output = &'static str;
+
+    fn run<A>(self) -> &'static str
+    where
+        A: KeyAlgorithm,
+    {
+        A::TYPE_NAME
     }
 }
 
@@ -508,6 +530,11 @@ pub trait KeyAlgorithm: sealed::Sealed + Sized + 'static {
     const ALGORITHM: Algorithm;
     /// The names OpenSSL accepts for the algorithm, in lower case.
     const NAMES: &'static [&'static str];
+    /// The name OpenSSL gives a key of the algorithm
+    /// (`EVP_PKEY_get0_type_name`): the first name of its key manager in
+    /// `providers/implementations/include/prov/names.h`, `EC` for every
+    /// curve.
+    const TYPE_NAME: &'static str;
     /// The algorithm's object identifier in an AlgorithmIdentifier.
     const OID: ObjectId;
     /// The curve's object identifier, the AlgorithmIdentifier's parameter,
@@ -726,6 +753,7 @@ where
 {
     const ALGORITHM: Algorithm = <C as NamedCurve>::ALGORITHM;
     const NAMES: &'static [&'static str] = <C as NamedCurve>::NAMES;
+    const TYPE_NAME: &'static str = "EC";
     const OID: ObjectId = ID_EC_PUBLIC_KEY;
     const CURVE: Option<ObjectId> = Some(<C as NamedCurve>::OID);
     const SECRET_LEN: usize = C::Scalar::BYTES;
@@ -799,6 +827,7 @@ where
 impl KeyAlgorithm for Ed25519 {
     const ALGORITHM: Algorithm = Algorithm::Ed25519;
     const NAMES: &'static [&'static str] = &["ed25519"];
+    const TYPE_NAME: &'static str = "ED25519";
     const OID: ObjectId = ID_ED25519;
     const CURVE: Option<ObjectId> = None;
     const SECRET_LEN: usize = ED25519_KEY_LEN;
@@ -904,6 +933,7 @@ where
 impl KeyAlgorithm for X25519 {
     const ALGORITHM: Algorithm = Algorithm::X25519;
     const NAMES: &'static [&'static str] = &["x25519"];
+    const TYPE_NAME: &'static str = "X25519";
     const OID: ObjectId = ID_X25519;
     const CURVE: Option<ObjectId> = None;
     const SECRET_LEN: usize = X25519_KEY_LEN;
@@ -973,6 +1003,7 @@ impl KeyAlgorithm for X25519 {
 impl KeyAlgorithm for X448 {
     const ALGORITHM: Algorithm = Algorithm::X448;
     const NAMES: &'static [&'static str] = &["x448"];
+    const TYPE_NAME: &'static str = "X448";
     const OID: ObjectId = ID_X448;
     const CURVE: Option<ObjectId> = None;
     const SECRET_LEN: usize = X448_KEY_LEN;

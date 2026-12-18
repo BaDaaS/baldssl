@@ -8,16 +8,18 @@ from interop.lines import Line
 from interop.suites import SUITES
 
 # Every command with every option error, the operands, genpkey's cipher,
-# and the digests: the cases the Bash ran before they moved here.
-BASH_CASES = 7 * 6 + 4 * 2 + 3 + 3
+# and the digests: the cases the Bash ran before they moved here, with
+# pkeyutl since.
+BASH_CASES = 8 * 6 + 5 * 2 + 3 + 3
 
 
 def test_every_case_of_the_bash_is_here() -> None:
     cases = usage.cases()
-    assert len(cases) == BASH_CASES
+    assert len(cases) == BASH_CASES + len(usage.FORMAT_OPTIONS)
     names = {c.name for c in cases}
     assert {"x509 -nosuch", "verify -nosuch -in", "genpkey"} <= names
     assert {"x509 two digests", "dgst digest then unknown"} <= names
+    assert {"pkeyutl -peerform XML", "x509 -inform XML"} <= names
 
 
 def test_only_x509_digest_options_are_skipped_and_only_on_3_0() -> None:

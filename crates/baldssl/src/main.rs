@@ -34,6 +34,7 @@ mod line;
 mod load;
 mod outputs;
 mod pkey;
+mod pkeyutl;
 mod req;
 mod verify;
 mod x509;
@@ -56,6 +57,8 @@ enum Command {
     Help,
     /// `pkey`.
     Pkey,
+    /// `pkeyutl`.
+    Pkeyutl,
     /// `req`.
     Req,
     /// `verify`.
@@ -74,11 +77,12 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 
 impl Command {
     /// Every command but the digest shortcuts.
-    const NAMED: [Command; 8] = [
+    const NAMED: [Command; 9] = [
         Command::Dgst,
         Command::Genpkey,
         Command::Help,
         Command::Pkey,
+        Command::Pkeyutl,
         Command::Req,
         Command::Verify,
         Command::Version,
@@ -103,6 +107,7 @@ impl Command {
             Command::Genpkey => "genpkey",
             Command::Help => "help",
             Command::Pkey => "pkey",
+            Command::Pkeyutl => "pkeyutl",
             Command::Req => "req",
             Command::Verify => "verify",
             Command::Version => "version",
@@ -118,6 +123,9 @@ impl Command {
             Command::Genpkey => "Generate a private key".into(),
             Command::Help => "List the commands".into(),
             Command::Pkey => "Read, convert, print and check keys".into(),
+            Command::Pkeyutl => {
+                "Derive shared secrets with X25519 and X448 keys".into()
+            }
             Command::Req => {
                 "Create, read and verify certificate requests".into()
             }
@@ -145,6 +153,7 @@ impl Command {
                 Ok(())
             }
             Command::Pkey => pkey::run(args, out),
+            Command::Pkeyutl => pkeyutl::run(args, out),
             Command::Req => req::run(args, out),
             Command::Verify => verify::run(args, out),
             Command::Version => {

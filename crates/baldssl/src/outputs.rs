@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use baldssl_core::Result;
+use baldssl_core::{Error, Result};
 use baldssl_fs::{Access, write_file, write_stderr, write_stdout};
 
 /// One thing a command writes.
@@ -52,6 +52,16 @@ impl Outputs {
         let mut bytes = line.as_ref().to_vec();
         bytes.push(b'\n');
         self.stderr(bytes);
+    }
+
+    /// A failure OpenSSL reports with `line` on standard error and exits
+    /// with `code`: the line recorded, and the error that says it was.
+    pub(crate) fn fail(&mut self, code: u8, line: impl AsRef<[u8]>) -> Error {
+        self.diagnostic(line);
+        Error::Reported {
+            code,
+            output: Vec::new(),
+        }
     }
 
     /// A file written with `access`.

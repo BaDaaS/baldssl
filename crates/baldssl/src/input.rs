@@ -4,7 +4,7 @@
 use std::{ffi::OsStr, path::Path};
 
 use baldssl_core::{
-    Error, Result,
+    Result,
     encoding::Decodable,
     pem::{self, Pem},
 };
@@ -12,11 +12,13 @@ use baldssl_fs::read_input as read_fs;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{CertificationRequest, Format};
 
+use crate::args;
+
 /// The bytes of the file `path`, or of standard input without one.
 ///
 /// # Errors
 ///
-/// [`Error::NotFound`] for a missing file, [`Error::Io`] otherwise.
+/// [`Error::NotFound`](baldssl_core::Error::NotFound) for a missing file, [`Error::Io`](baldssl_core::Error::Io) otherwise.
 pub(crate) fn read_input(path: Option<&OsStr>) -> Result<Vec<u8>> {
     read_fs(path.map(Path::new))
 }
@@ -33,22 +35,26 @@ const INVALID_FORMAT: &str = "Invalid format";
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] for anything else, with OpenSSL's two lines: `Bad
-/// format "<value>"` from `opt_format`, then `<command>: Invalid format
-/// "<value>" for option -<option>` from `opt_next` (`apps/lib/opt.c`).
+/// [`Error::Usage`](baldssl_core::Error::Usage) for anything else, with OpenSSL's three lines: `Bad
+/// format "<value>"` from `opt_format`, `<command>: Invalid format
+/// "<value>" for option -<option>` from `opt_next` (`apps/lib/opt.c`), and
+/// `<command>: Use -help for summary.`, as every application ends a usage
+/// error.
 pub(crate) fn format_value(
     value: &OsStr,
     command: &str,
     option: &str,
 ) -> Result<Format> {
     value.to_str().and_then(|v| v.parse().ok()).ok_or_else(|| {
-        // OpenSSL's two lines; the command name in front of the first is
-        // the one every usage error gets.
+        // `opt_format`'s two lines, then the hint every application ends a
+        // usage error with (`goto opthelp`); the command name in front of
+        // the first is the one every usage error gets.
         let value = value.to_string_lossy();
-        Error::Usage(format!(
+        let lines = format!(
             "{BAD_FORMAT} \"{value}\"\n{command}: {INVALID_FORMAT} \
              \"{value}\" for option -{option}"
-        ))
+        );
+        args::opthelp(command, Some(&lines))
     })
 }
 
@@ -132,7 +138,7 @@ mod tests {
             value("xyz").err(),
             Some(Error::Usage(
                 "Bad format \"xyz\"\nx509: Invalid format \"xyz\" for option \
-                 -inform"
+                 -inform\nx509: Use -help for summary."
                     .into()
             ))
         );

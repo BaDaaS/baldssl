@@ -561,11 +561,7 @@ const DGST_FAILED: u8 = 1;
 
 /// A failure OpenSSL reports with this line on standard error.
 fn report(out: &mut Outputs, line: &str) -> Error {
-    out.diagnostic(line);
-    Error::Reported {
-        code: DGST_FAILED,
-        output: Vec::new(),
-    }
+    out.fail(DGST_FAILED, line)
 }
 
 /// The line OpenSSL prints when it cannot load the key of `-sign` or

@@ -15,9 +15,18 @@ from .lines import Line
 from .tools import ROOT
 
 # The commands whose option errors are compared.
-COMMANDS = ("x509", "req", "pkey", "genpkey", "dgst", "sha256", "verify")
+COMMANDS = (
+    "x509",
+    "req",
+    "pkey",
+    "pkeyutl",
+    "genpkey",
+    "dgst",
+    "sha256",
+    "verify",
+)
 # The commands that take no operand.
-NO_OPERANDS = ("x509", "req", "pkey", "genpkey")
+NO_OPERANDS = ("x509", "req", "pkey", "pkeyutl", "genpkey")
 # Option errors every command reports.
 OPTION_ERRORS = (
     "-nosuch",
@@ -27,6 +36,21 @@ OPTION_ERRORS = (
     "-a -b",
     "-nosuch -in",
 )
+# A format option of each command that has one, for a value no format is.
+FORMAT_OPTIONS = (
+    ("x509", "-inform"),
+    ("req", "-inform"),
+    ("req", "-keyform"),
+    ("req", "-outform"),
+    ("pkey", "-inform"),
+    ("pkey", "-outform"),
+    ("pkeyutl", "-keyform"),
+    ("pkeyutl", "-peerform"),
+    ("genpkey", "-outform"),
+    ("dgst", "-keyform"),
+)
+# A value no format option takes.
+BAD_FORMAT = "XML"
 # A certificate, for the cases that read one.
 CERTIFICATE = ROOT / "tests" / "fixtures" / "certs" / "ed25519.crt"
 CERT = "cert.crt"
@@ -80,6 +104,10 @@ def cases() -> list[Case]:
         )
     )
     out.append(_case("genpkey", "genpkey"))
+    for cmd, option in FORMAT_OPTIONS:
+        out.append(
+            _case(f"{cmd} {option} {BAD_FORMAT}", cmd, option, BAD_FORMAT)
+        )
     # A digest is an undeclared option too.
     out.append(
         _case(

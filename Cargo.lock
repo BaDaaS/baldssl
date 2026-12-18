@@ -16,6 +16,7 @@ dependencies = [
  "baldssl-crypto",
  "baldssl-fs",
  "baldssl-pkey",
+ "baldssl-test-utils",
  "baldssl-x509",
  "proptest",
 ]

@@ -128,6 +128,8 @@
     "genpkey-ed25519": [13],
     "genpkey-secp256k1": [308],
     "genpkey-x25519": [313],
+    "pkey-x25519-pubout": [313],
+    "pkeyutl-derive": [313],
     "genpkey-rsa": [41],
     "pkey-text": [22],
     "pkey-pubout": [22],

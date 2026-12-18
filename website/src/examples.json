@@ -51,6 +51,29 @@
       "verify": ["openssl pkey -in x25519.pem -noout -check"]
     },
     {
+      "id": "pkey-x25519-pubout",
+      "section": "tasks",
+      "title": "Write an X25519 public key",
+      "explanation": "The public half of the X25519 key, the one to send the other party, to x25519.pub.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl pkey -in x25519.pem -pubout \\", "  -out x25519.pub"]
+    },
+    {
+      "id": "pkeyutl-derive",
+      "section": "tasks",
+      "title": "Derive a shared secret with X25519",
+      "explanation": "Each party derives the same 32-byte secret from its own private key and the other's public key (RFC 7748). Give the other party's public key as -peerkey; here it is your own, so that the command runs as it is.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": [
+        "openssl pkeyutl -derive \\",
+        "  -inkey x25519.pem \\",
+        "  -peerkey x25519.pub \\",
+        "  -out shared.bin"
+      ]
+    },
+    {
       "id": "genpkey-rsa",
       "section": "tasks",
       "title": "Create an RSA private key",
