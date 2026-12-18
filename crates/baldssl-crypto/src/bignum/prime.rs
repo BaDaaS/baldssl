@@ -49,7 +49,7 @@ use crate::{
     algebra::neutral::{One, Zero},
     ct::{ChoiceVartime, CtEq},
     numeral::BigEndianBytes,
-    secret::SecretBytes,
+    secret::{SecretBytes, wipe},
 };
 
 /// The length of OpenSSL's table of small primes (`NUMPRIMES`,
@@ -240,32 +240,8 @@ impl PrimalityVartime for BigUint {
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
-        let n = self;
-        if let Some(verdict) = n.small_verdict_vartime_opt() {
-            return Ok(verdict);
-        }
-        let odd_primes = {
-            // The table's first prime is 2, which the parity check covers.
-            let first_odd = 1;
-            let count = trial_divisions(n.bits());
-            SMALL_PRIMES.iter().take(count).skip(first_odd)
-        };
-        for &p in odd_primes {
-            let p = BigUint::from(p);
-            // The divisor is nonzero, so the division cannot fail.
-            let divides = n
-                .div_rem_vartime(&p)
-                .is_ok_and(|(_, r)| r.is_zero().to_bool_vartime());
-            if divides {
-                return Ok(if *n == p {
-                    Primality::ProbablyPrime
-                } else {
-                    Primality::Composite
-                });
-            }
-        }
-        let rounds = miller_rabin_rounds(n.bits());
-        n.miller_rabin_vartime(rounds, fill)
+        let rounds = miller_rabin_rounds(self.bits());
+        self.is_prime_int_vartime(rounds, TrialDivision::Performed, fill)
     }
 
     #[allow(
@@ -336,6 +312,17 @@ impl PrimalityVartime for BigUint {
     }
 }
 
+/// Whether [`Candidate::is_prime_int_vartime`] divides by the small primes
+/// before Miller-Rabin: OpenSSL's `do_trial_division`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrialDivision {
+    /// It does, as `BN_check_prime` asks.
+    Performed,
+    /// It does not: the candidate was sieved by them already, as in prime
+    /// generation.
+    Skipped,
+}
+
 /// The steps of the tests that are not Miller-Rabin rounds. Private: they
 /// hold only for the candidates the tests pass them.
 trait Candidate: BigUintVartime {
@@ -344,6 +331,27 @@ trait Candidate: BigUintVartime {
     /// are composite, 2 and 3 prime; `None` on an odd number from 5, for
     /// which a test must run.
     fn small_verdict_vartime_opt(&self) -> Option<Primality>;
+
+    /// The verdict of trial division by the first odd primes of the table
+    /// (as many as [`trial_divisions`] gives for the size) on an odd
+    /// candidate from 5: composite if one divides it, prime if it is one;
+    /// `None` if none divides it, for which Miller-Rabin must run.
+    fn trial_division_verdict_vartime_opt(&self) -> Option<Primality>;
+
+    /// OpenSSL's `bn_is_prime_int`: the small cases, trial division when
+    /// `trial` says so, then `rounds` rounds of Miller-Rabin.
+    ///
+    /// # Errors
+    ///
+    /// The error of `fill`.
+    fn is_prime_int_vartime<F, E>(
+        &self,
+        rounds: usize,
+        trial: TrialDivision,
+        fill: F,
+    ) -> Result<Primality, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>;
 
     /// A uniformly random base in $[2, n - 2]$, by rejection: draw
     /// `n.bits()` bits until the value is in range. On an odd `n` from 5,
@@ -384,6 +392,54 @@ impl Candidate for BigUint {
         None
     }
 
+    fn trial_division_verdict_vartime_opt(&self) -> Option<Primality> {
+        let n = self;
+        let odd_primes = {
+            // The table's first prime is 2, which the parity check covers.
+            let first_odd = 1;
+            let count = trial_divisions(n.bits());
+            SMALL_PRIMES.iter().take(count).skip(first_odd)
+        };
+        for &p in odd_primes {
+            let p = BigUint::from(p);
+            // The divisor is nonzero, so the division cannot fail.
+            let divides = n
+                .div_rem_vartime(&p)
+                .is_ok_and(|(_, r)| r.is_zero().to_bool_vartime());
+            if divides {
+                return Some(if *n == p {
+                    Primality::ProbablyPrime
+                } else {
+                    Primality::Composite
+                });
+            }
+        }
+        None
+    }
+
+    fn is_prime_int_vartime<F, E>(
+        &self,
+        rounds: usize,
+        trial: TrialDivision,
+        fill: F,
+    ) -> Result<Primality, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        let n = self;
+        if let Some(verdict) = n.small_verdict_vartime_opt() {
+            return Ok(verdict);
+        }
+        let divided = match trial {
+            TrialDivision::Performed => n.trial_division_verdict_vartime_opt(),
+            TrialDivision::Skipped => None,
+        };
+        if let Some(verdict) = divided {
+            return Ok(verdict);
+        }
+        n.miller_rabin_vartime(rounds, fill)
+    }
+
     fn random_base_vartime<F, E>(&self, fill: &mut F) -> Result<BigUint, E>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
@@ -411,6 +467,441 @@ impl Candidate for BigUint {
             let a = BigUint::from_be_bytes(buf.expose());
             if a >= two && a <= top {
                 return Ok(a);
+            }
+        }
+    }
+}
+
+/// The smallest size of a prime, in bits: there is none of one bit
+/// ([`BN_generate_prime_ex2`][generate]).
+///
+/// [generate]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L133-L136
+const MIN_BITS: usize = 2;
+
+/// The size of the smallest safe prime, 7, in bits.
+const SAFE_SMALLEST_BITS: usize = 3;
+
+/// The smallest size above [`SAFE_SMALLEST_BITS`] at which a safe prime is
+/// reachable: 11 and 23 lack the top two bits `BN_RAND_TOP_TWO` sets
+/// ([`BN_generate_prime_ex2`][generate]).
+///
+/// [generate]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L137-L145
+const SAFE_MIN_BITS: usize = 6;
+
+/// Up to this size, in bits, a candidate fits a word and the sieve stops at
+/// its square root ([`probable_prime`][probable_prime]'s `bits <= 31`).
+///
+/// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L518-L520
+const SMALL_CANDIDATE_BITS: usize = 31;
+
+/// The largest offset at which that shortcut holds
+/// ([`probable_prime`][probable_prime]'s `delta <= 0x7fffffff`).
+///
+/// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L518-L520
+const SMALL_CANDIDATE_DELTA: u64 = 0x7fff_ffff;
+
+/// The top bit of a byte.
+const BYTE_TOP_BIT: u8 = 0x80;
+
+/// Two adjacent bits, the low one at bit 0: the top two bits
+/// `BN_RAND_TOP_TWO` sets, shifted into place ([`bnrand`][bnrand]).
+///
+/// [bnrand]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rand.c#L74-L89
+const TWO_BITS: u8 = 0b11;
+
+/// Which primes [`PrimeGenerationVartime::generate_prime_vartime`] gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrimeKind {
+    /// Any prime of the size.
+    Any,
+    /// A safe prime: `p` with `(p - 1) / 2` prime as well (OpenSSL's
+    /// `safe`).
+    Safe,
+}
+
+impl PrimeKind {
+    /// Whether OpenSSL refuses to generate a prime of this kind of `bits`
+    /// bits, with `BN_R_BITS_TOO_SMALL` ([`BN_generate_prime_ex2`][generate]):
+    /// below [`MIN_BITS`], and for a safe prime below [`SAFE_MIN_BITS`]
+    /// other than [`SAFE_SMALLEST_BITS`].
+    ///
+    /// [generate]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L133-L145
+    const fn refuses(self, bits: usize) -> bool {
+        match self {
+            PrimeKind::Any => bits < MIN_BITS,
+            PrimeKind::Safe => {
+                bits < MIN_BITS
+                    || (bits < SAFE_MIN_BITS && bits != SAFE_SMALLEST_BITS)
+            }
+        }
+    }
+
+    /// The low bits a candidate has set: bit 0 (`BN_RAND_BOTTOM_ODD`), and
+    /// bit 1 too for a safe prime (`BN_set_bit(rnd, 1)`,
+    /// [`probable_prime`][probable_prime]), so that `(p - 1) / 2` is odd.
+    ///
+    /// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L496-L500
+    const fn low_bits(self) -> u8 {
+        match self {
+            PrimeKind::Any => 0b01,
+            PrimeKind::Safe => 0b11,
+        }
+    }
+
+    /// The sieve's step, which keeps the low bits: 2 keeps a candidate odd,
+    /// 4 keeps it 3 mod 4 ([`probable_prime`][probable_prime]'s
+    /// `safe ? 4 : 2`).
+    ///
+    /// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L523
+    const fn sieve_step(self) -> u64 {
+        match self {
+            PrimeKind::Any => 2,
+            PrimeKind::Safe => 4,
+        }
+    }
+
+    /// Whether the sieve rejects a candidate `p` whose residue modulo a
+    /// small odd prime `q` is `residue` ([`probable_prime`][probable_prime]):
+    /// `0` means `q` divides `p`; for a safe prime, `1` means `q` divides
+    /// `p - 1`, hence `(p - 1) / 2`, as `q` is odd.
+    ///
+    /// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L521-L522
+    const fn sieve_rejects(self, residue: u64) -> bool {
+        match self {
+            PrimeKind::Any => residue == 0,
+            PrimeKind::Safe => residue <= 1,
+        }
+    }
+}
+
+/// Why [`PrimeGenerationVartime::generate_prime_vartime`] gave no prime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GenerateError<E> {
+    /// No prime of this kind and size can be generated: OpenSSL's
+    /// `BN_R_BITS_TOO_SMALL` ([`crypto/bn/bn_err.c`][bn_err]).
+    ///
+    /// [bn_err]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_err.c#L21
+    BitsTooSmall,
+    /// The randomness failed.
+    Random(E),
+}
+
+impl<E> core::fmt::Display for GenerateError<E>
+where
+    E: core::fmt::Display,
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            // OpenSSL's reason string for BN_R_BITS_TOO_SMALL.
+            GenerateError::BitsTooSmall => f.write_str("bits too small"),
+            GenerateError::Random(e) => e.fmt(f),
+        }
+    }
+}
+
+/// Random primes of a given size, as OpenSSL generates them. Variable time,
+/// as OpenSSL's generation is: it branches on the candidate's residues.
+pub trait PrimeGenerationVartime: PrimalityVartime {
+    /// A random prime of exactly `bits` bits, as OpenSSL's
+    /// [`BN_generate_prime_ex2`][generate] without `add`: a random candidate
+    /// with its top two bits and its low bits set ([`PrimeKind`]), moved up
+    /// to the first one no small odd prime divides (nor divides
+    /// `(p - 1) / 2`, for a safe prime), then [`miller_rabin_rounds`] rounds
+    /// of Miller-Rabin without trial division. For a safe prime, a single
+    /// round on `p` then one on `(p - 1) / 2`, that many times, stopping at
+    /// the first composite, as OpenSSL.
+    ///
+    /// # Errors
+    ///
+    /// [`GenerateError::BitsTooSmall`] below 2 bits, and for a safe prime of
+    /// 2, 4 or 5 bits, as OpenSSL; [`GenerateError::Random`] when `fill`
+    /// fails.
+    ///
+    /// [generate]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L123-L208
+    fn generate_prime_vartime<F, E>(
+        bits: usize,
+        kind: PrimeKind,
+        fill: F,
+    ) -> Result<Self, GenerateError<E>>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>;
+}
+
+impl PrimeGenerationVartime for BigUint {
+    fn generate_prime_vartime<F, E>(
+        bits: usize,
+        kind: PrimeKind,
+        mut fill: F,
+    ) -> Result<Self, GenerateError<E>>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        if kind.refuses(bits) {
+            return Err(GenerateError::BitsTooSmall);
+        }
+        let rounds = miller_rabin_rounds(bits);
+        loop {
+            let p = BigUint::probable_prime_vartime(bits, kind, &mut fill)
+                .map_err(GenerateError::Random)?;
+            let verdict = p
+                .generation_test_vartime(kind, rounds, &mut fill)
+                .map_err(GenerateError::Random)?;
+            match verdict {
+                Primality::ProbablyPrime => return Ok(p),
+                Primality::Composite => {}
+            }
+        }
+    }
+}
+
+/// The steps of prime generation. Private: they hold only for the sizes
+/// [`PrimeGenerationVartime::generate_prime_vartime`] accepts.
+trait Sieve: Candidate + Sized {
+    /// A random number of `bits` bits, from [`MIN_BITS`], as
+    /// `BN_priv_rand_ex(rnd, bits, BN_RAND_TOP_TWO, BN_RAND_BOTTOM_ODD)`
+    /// makes it ([`bnrand`][bnrand]), then bit 1 set for a safe prime:
+    /// `bits.div_ceil(8)` random bytes, big-endian, the bits above `bits`
+    /// cleared, the top two bits and the kind's
+    /// [low bits](PrimeKind::low_bits) set. The bytes are drawn in a
+    /// [`SecretBytes`], wiped on every return.
+    ///
+    /// # Errors
+    ///
+    /// The error of `fill`.
+    ///
+    /// [bnrand]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rand.c#L25-L96
+    fn random_candidate_vartime<F, E>(
+        bits: usize,
+        kind: PrimeKind,
+        fill: &mut F,
+    ) -> Result<Self, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>;
+
+    /// OpenSSL's [`probable_prime`][probable_prime]: a random candidate of
+    /// `bits` bits moved up by the [sieve's offset](Sieve::sieve_offset_vartime_opt),
+    /// redrawn when there is none or when the sum outgrows `bits` bits.
+    ///
+    /// # Errors
+    ///
+    /// The error of `fill`.
+    ///
+    /// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L487-L535
+    fn probable_prime_vartime<F, E>(
+        bits: usize,
+        kind: PrimeKind,
+        fill: &mut F,
+    ) -> Result<Self, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>;
+
+    /// The smallest multiple `delta` of the kind's
+    /// [step](PrimeKind::sieve_step) for which the sieve rejects
+    /// `self + delta` modulo none of the odd primes `primes`
+    /// ([`probable_prime`][probable_prime]); `None` when it passes
+    /// `max_delta`, and OpenSSL draws again. A candidate of at most
+    /// [`SMALL_CANDIDATE_BITS`] bits is sieved only by the primes up to its
+    /// square root while `delta` is at most [`SMALL_CANDIDATE_DELTA`]. The
+    /// residues are wiped once used.
+    ///
+    /// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L501-L528
+    fn sieve_offset_vartime_opt(
+        &self,
+        primes: &[u64],
+        kind: PrimeKind,
+        max_delta: u64,
+    ) -> Option<u64>;
+
+    /// The test OpenSSL runs on a sieved candidate
+    /// ([`BN_generate_prime_ex2`][generate]): `rounds` rounds of
+    /// Miller-Rabin without trial division; for a safe prime, a single round
+    /// on `p` then one on `(p - 1) / 2`, `rounds` times, stopping at the
+    /// first composite.
+    ///
+    /// # Errors
+    ///
+    /// The error of `fill`.
+    ///
+    /// [generate]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L169-L200
+    fn generation_test_vartime<F, E>(
+        &self,
+        kind: PrimeKind,
+        rounds: usize,
+        fill: &mut F,
+    ) -> Result<Primality, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>;
+}
+
+impl Sieve for BigUint {
+    fn random_candidate_vartime<F, E>(
+        bits: usize,
+        kind: PrimeKind,
+        fill: &mut F,
+    ) -> Result<Self, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        let mut buf = {
+            let bytes = bits.div_ceil(BITS_PER_BYTE);
+            SecretBytes::filled(0, bytes)
+        };
+        fill(buf.expose_mut())?;
+        // The position of the top bit in the first (big-endian) byte. bits
+        // is at least 2, so the subtraction does not saturate.
+        let top = bits.saturating_sub(1) % BITS_PER_BYTE;
+        if let Some((first, rest)) = buf.expose_mut().split_first_mut() {
+            // Clears the bits above `bits`.
+            let highest_bit = BITS_PER_BYTE - 1;
+            *first &= u8::MAX >> (highest_bit - top);
+            if let Some(below_top) = top.checked_sub(1) {
+                *first |= TWO_BITS << below_top;
+            } else {
+                // The top two bits straddle the first two bytes; bits is at
+                // least 2, so a second byte exists when the top bit is the
+                // first byte's lowest.
+                *first |= 1;
+                if let Some(second) = rest.first_mut() {
+                    *second |= BYTE_TOP_BIT;
+                }
+            }
+        }
+        if let Some(last) = buf.expose_mut().last_mut() {
+            *last |= kind.low_bits();
+        }
+        Ok(BigUint::from_be_bytes(buf.expose()))
+    }
+
+    fn probable_prime_vartime<F, E>(
+        bits: usize,
+        kind: PrimeKind,
+        fill: &mut F,
+    ) -> Result<Self, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        let primes: Vec<u64> = {
+            // The table's first prime is 2: every candidate is odd.
+            let first_odd = 1;
+            let count = trial_divisions(bits);
+            SMALL_PRIMES
+                .iter()
+                .take(count)
+                .skip(first_odd)
+                .map(|&p| u64::from(p))
+                .collect()
+        };
+        // OpenSSL's `BN_MASK2 - primes[trial_divisions - 1]`, so that a
+        // residue plus the offset fits a word. The list holds at least 63
+        // primes for every size, so the fallback is never taken.
+        let max_delta = {
+            let largest = primes.last().copied().unwrap_or_default();
+            u64::MAX - largest
+        };
+        loop {
+            let n = BigUint::random_candidate_vartime(bits, kind, fill)?;
+            let Some(delta) =
+                n.sieve_offset_vartime_opt(&primes, kind, max_delta)
+            else {
+                continue;
+            };
+            let candidate = n.add_vartime(&BigUint::from(delta));
+            if candidate.bits() == bits {
+                return Ok(candidate);
+            }
+        }
+    }
+
+    fn sieve_offset_vartime_opt(
+        &self,
+        primes: &[u64],
+        kind: PrimeKind,
+        max_delta: u64,
+    ) -> Option<u64> {
+        let n = self;
+        // The candidate as a word, when the sieve may stop at its square
+        // root.
+        let word = if n.bits() <= SMALL_CANDIDATE_BITS {
+            u64::try_from(n).ok()
+        } else {
+            None
+        };
+        let mut residues: Vec<u64> = primes
+            .iter()
+            .map(|&p| {
+                // The divisor is nonzero and the remainder below it, below
+                // 2^32: neither fallback is taken.
+                n.rem_vartime(&BigUint::from(p))
+                    .ok()
+                    .and_then(|r| u64::try_from(&r).ok())
+                    .unwrap_or_default()
+            })
+            .collect();
+        let step = kind.sieve_step();
+        let mut delta = 0u64;
+        let offset = loop {
+            // Above the square root of a one-word candidate, no prime
+            // divides it that a smaller one does not.
+            let below_root = |p: u64| match word {
+                Some(v) if delta <= SMALL_CANDIDATE_DELTA => p * p <= v + delta,
+                Some(_) | None => true,
+            };
+            // A residue is below its prime, at most the largest, and delta
+            // at most the word's maximum less the largest prime, so the sum
+            // does not overflow.
+            let rejected = primes
+                .iter()
+                .zip(&residues)
+                .take_while(|&(&p, _)| below_root(p))
+                .any(|(&p, &r)| kind.sieve_rejects((r + delta) % p));
+            if !rejected {
+                break Some(delta);
+            }
+            delta += step;
+            if delta > max_delta {
+                break None;
+            }
+        };
+        wipe(&mut residues);
+        offset
+    }
+
+    fn generation_test_vartime<F, E>(
+        &self,
+        kind: PrimeKind,
+        rounds: usize,
+        fill: &mut F,
+    ) -> Result<Primality, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        match kind {
+            PrimeKind::Any => {
+                self.is_prime_int_vartime(rounds, TrialDivision::Skipped, fill)
+            }
+            PrimeKind::Safe => {
+                // (p - 1) / 2, as p is odd.
+                let q = {
+                    let halving = 1;
+                    self.shr_vartime(halving)
+                };
+                let single_round = 1;
+                for _ in 0..rounds {
+                    for n in [self, &q] {
+                        let verdict = n.is_prime_int_vartime(
+                            single_round,
+                            TrialDivision::Skipped,
+                            &mut *fill,
+                        )?;
+                        match verdict {
+                            Primality::ProbablyPrime => {}
+                            Primality::Composite => {
+                                return Ok(Primality::Composite);
+                            }
+                        }
+                    }
+                }
+                Ok(Primality::ProbablyPrime)
             }
         }
     }
