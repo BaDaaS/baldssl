@@ -38,14 +38,20 @@ pub enum KeyAlgorithm {
     Ed25519,
     /// `RSA`, with the `rsa_keygen_*` options.
     Rsa,
+    /// `X25519`.
+    X25519,
+    /// `X448`.
+    X448,
 }
 
 impl KeyAlgorithm {
     /// Every algorithm, with the name OpenSSL gives it.
-    const ALL: [(&'static str, KeyAlgorithm); 3] = [
+    const ALL: [(&'static str, KeyAlgorithm); 5] = [
         ("EC", KeyAlgorithm::Ec),
         ("ED25519", KeyAlgorithm::Ed25519),
         ("RSA", KeyAlgorithm::Rsa),
+        ("X25519", KeyAlgorithm::X25519),
+        ("X448", KeyAlgorithm::X448),
     ];
 }
 
@@ -439,7 +445,15 @@ impl KeyParameters {
     {
         match &self.algorithm {
             Some(Ok(KeyAlgorithm::Rsa)) => Ok(KeySpec::Rsa(self.rsa.spec()?)),
-            Some(Ok(KeyAlgorithm::Ec | KeyAlgorithm::Ed25519) | Err(_))
+            Some(
+                Ok(
+                    KeyAlgorithm::Ec
+                    | KeyAlgorithm::Ed25519
+                    | KeyAlgorithm::X25519
+                    | KeyAlgorithm::X448,
+                )
+                | Err(_),
+            )
             | None => Ok(KeySpec::Typed(self.algorithm(input)?)),
         }
     }
@@ -475,20 +489,31 @@ impl KeyParameters {
                         "EC needs -pkeyopt ec_paramgen_curve:<curve>".into(),
                     )
                 })?;
-                // Ed25519 is not a curve EC parameters can name.
+                // RFC 8410's keys are not curves EC parameters can name.
                 match name.parse() {
-                    Ok(Algorithm::Ed25519) | Err(_) => {
+                    Ok(
+                        curve @ (Algorithm::P256
+                        | Algorithm::P384
+                        | Algorithm::P521
+                        | Algorithm::Secp256k1),
+                    ) => Ok(curve),
+                    Ok(
+                        Algorithm::Ed25519
+                        | Algorithm::X25519
+                        | Algorithm::X448,
+                    )
+                    | Err(_) => {
                         Err(Error::unsupported(format!("EC curve {name}")))
                     }
-                    Ok(curve) => Ok(curve),
                 }
             }
-            Some(Ok(KeyAlgorithm::Ed25519)) => match self.parameters {
-                None => Ok(Algorithm::Ed25519),
-                Some(_) => Err(Error::unsupported(
-                    "key algorithm ed25519 with parameters",
-                )),
-            },
+            Some(Ok(KeyAlgorithm::Ed25519)) => {
+                self.parameterless(Algorithm::Ed25519)
+            }
+            Some(Ok(KeyAlgorithm::X25519)) => {
+                self.parameterless(Algorithm::X25519)
+            }
+            Some(Ok(KeyAlgorithm::X448)) => self.parameterless(Algorithm::X448),
             // A key that signs requests and certificates: RSA keys do not
             // sign yet.
             Some(Ok(KeyAlgorithm::Rsa)) => {
@@ -498,9 +523,24 @@ impl KeyParameters {
                 Err(Error::unsupported(format!("key algorithm {name}")))
             }
             None => Err(Error::Usage(
-                "no algorithm given (EC, ED25519 or RSA)".into(),
+                "no algorithm given (EC, ED25519, RSA, X25519 or X448)".into(),
             )),
         }
+    }
+
+    /// An algorithm of RFC 8410, which takes no parameters file.
+    ///
+    /// # Errors
+    ///
+    /// [`baldssl_core::Error::Unsupported`] with a parameters file.
+    fn parameterless(&self, algorithm: Algorithm) -> Result<Algorithm> {
+        if self.parameters.is_none() {
+            return Ok(algorithm);
+        }
+        let name = format!("{algorithm:?}").to_ascii_lowercase();
+        Err(Error::unsupported(format!(
+            "key algorithm {name} with parameters"
+        )))
     }
 }
 

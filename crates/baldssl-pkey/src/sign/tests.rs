@@ -61,7 +61,10 @@ where
                 assert_eq!(any.sign(a, message).unwrap(), typed, "{a:?}");
                 assert!(typed.len() <= A::MAX_SIGNATURE_LEN, "{a:?}");
                 assert!(A::is_signature(&typed));
-                assert_eq!(public.max_signature_len(), A::MAX_SIGNATURE_LEN);
+                assert_eq!(
+                    public.max_signature_len(),
+                    Ok(A::MAX_SIGNATURE_LEN)
+                );
                 assert_eq!(
                     public.check_signature(a, message, &typed),
                     Ok(SignatureCheck::Verified)
@@ -137,13 +140,13 @@ fn defaults() {
         let key = AnyPrivateKey::from_secret(algorithm, &vec![1; len]).unwrap();
         assert_eq!(
             key.default_signature_algorithm(),
-            SignatureAlgorithm::Ecdsa(Hash::Sha256)
+            Ok(SignatureAlgorithm::Ecdsa(Hash::Sha256))
         );
     }
     let key = AnyPrivateKey::from_secret(Algorithm::Ed25519, &[1; 32]).unwrap();
     assert_eq!(
         key.default_signature_algorithm(),
-        SignatureAlgorithm::Ed25519
+        Ok(SignatureAlgorithm::Ed25519)
     );
 }
 

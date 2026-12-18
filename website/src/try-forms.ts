@@ -160,7 +160,18 @@ const KEY_TYPES = [
   { value: 'secp256k1', label: 'EC, curve secp256k1 (Bitcoin and Ethereum)' },
   { value: 'ed25519', label: 'Ed25519' },
 ] as const;
+/** The key types `genpkey` also makes, which agree keys and cannot sign. */
+const AGREEMENT_KEY_TYPES = [
+  { value: 'x25519', label: 'X25519 (key agreement only)' },
+  { value: 'x448', label: 'X448 (key agreement only)' },
+] as const;
 const ED25519 = 'ed25519';
+/** The key types named by `-algorithm` alone, with no curve option. */
+const NAMED_ALGORITHMS: Record<string, string> = {
+  ed25519: 'ED25519',
+  x25519: 'X25519',
+  x448: 'X448',
+};
 
 /** `req -newkey`'s arguments for a key type. */
 const newKey = (type: string): string[] =>
@@ -169,24 +180,25 @@ const newKey = (type: string): string[] =>
     : ['-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${type}`];
 
 /**
- * The key types `genpkey` makes: those of `req`, and RSA, which `req`
- * cannot sign with yet.
+ * The key types `genpkey` makes: those of `req`, RSA, which `req` cannot
+ * sign with yet, and those that agree keys and cannot sign.
  */
 const RSA_2048 = 'rsa-2048';
 const GENKEY_TYPES = [
   ...KEY_TYPES,
   { value: RSA_2048, label: 'RSA, 2048 bits' },
+  ...AGREEMENT_KEY_TYPES,
 ] as const;
 
 /** `genpkey`'s arguments for a key type. */
 const genKey = (type: string): string[] => {
-  if (type === ED25519) {
-    return ['-algorithm', 'ED25519'];
-  }
   if (type === RSA_2048) {
     return ['-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048'];
   }
-  return ['-algorithm', 'EC', '-pkeyopt', `ec_paramgen_curve:${type}`];
+  const algorithm = NAMED_ALGORITHMS[type];
+  return algorithm !== undefined
+    ? ['-algorithm', algorithm]
+    : ['-algorithm', 'EC', '-pkeyopt', `ec_paramgen_curve:${type}`];
 };
 
 const keyType: ChoiceField = {

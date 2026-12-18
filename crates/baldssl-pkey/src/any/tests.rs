@@ -220,7 +220,7 @@ fn rsa_signatures() {
 
     let signature = key.sign(pkcs1, message).unwrap();
 
-    assert_eq!(signature.len(), public.max_signature_len());
+    assert_eq!(signature.len(), public.max_signature_len().unwrap());
     let short = signature.get(..10).unwrap();
     for (algorithm, message, signature, exp_check) in [
         (pkcs1, &b"abc"[..], &signature[..], SignatureCheck::Verified),
@@ -244,7 +244,7 @@ fn keys_and_algorithms() {
             &mut SeededRandomness::numbered(2),
         )
         .unwrap();
-        let signing = key.default_signature_algorithm();
+        let signing = key.default_signature_algorithm().unwrap();
         (Pkey::Typed(key), signing)
     };
     let pkcs1 = SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256);
@@ -273,6 +273,6 @@ fn keys_and_algorithms() {
         }
         let signature = key.sign(*own, b"abc").unwrap();
         assert!(public.verify(*own, b"abc", &signature));
-        assert!(signature.len() <= public.max_signature_len());
+        assert!(signature.len() <= public.max_signature_len().unwrap());
     }
 }

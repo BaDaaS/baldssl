@@ -86,7 +86,7 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
     Spec {
         name: "algorithm",
         kind: Kind::Value(Opt::Algorithm),
-        help: "The key algorithm: EC, ED25519 or RSA",
+        help: "The key algorithm: EC, ED25519, RSA, X25519 or X448",
     },
     Spec {
         name: "pkeyopt",
