@@ -26,7 +26,7 @@ use baldssl_crypto::{
     signature::{
         SignEncoded, SignatureAlgorithm, VerifyEncoded,
         ecdsa::{SigValue, sign_with_hash, verify_with_hash},
-        eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
+        eddsa::{Ed25519, EdDSA, PublicKey as EddsaPublicKey},
     },
 };
 use baldssl_math::{
@@ -35,8 +35,8 @@ use baldssl_math::{
 };
 
 use crate::{
-    Algorithm, AnyPrivateKey, Ed25519PublicKey, KeyAlgorithm, NamedCurve,
-    PrivateKey, PublicKey,
+    Algorithm, AnyPrivateKey, EdwardsKeys, EdwardsPublicKey, KeyAlgorithm,
+    NamedCurve, PrivateKey, PublicKey,
 };
 
 /// How keys of an algorithm sign: the choice a key leaves open, and the
@@ -141,22 +141,29 @@ where
     }
 }
 
-/// Ed25519, which leaves nothing to choose.
-impl Signing for Ed25519 {
+/// EdDSA, which leaves nothing to choose.
+impl<P> Signing for EdDSA<P>
+where
+    P: EdwardsKeys,
+{
     type Choice = ();
 
     const DEFAULT: () = ();
 
-    /// The 64 bytes of RFC 8032 section 5.1.6, step 6.
-    const MAX_SIGNATURE_LEN: usize = 64;
+    /// The $2b$ bits of RFC 8032 sections 5.1.6 and 5.2.6, step 6: 64
+    /// bytes for Ed25519, 114 for Ed448.
+    const MAX_SIGNATURE_LEN: usize = 2 * P::KEY_LEN;
 
     fn algorithm((): ()) -> SignatureAlgorithm {
-        SignatureAlgorithm::Ed25519
+        P::SIGNATURE
     }
 
     fn choice_opt(algorithm: SignatureAlgorithm) -> Option<()> {
         match algorithm {
-            SignatureAlgorithm::Ed25519 => Some(()),
+            // The EdDSA algorithm of this parameter set, and no other.
+            SignatureAlgorithm::Ed25519 => {
+                (algorithm == P::SIGNATURE).then_some(())
+            }
             SignatureAlgorithm::Ecdsa(_)
             | SignatureAlgorithm::RsaPkcs1v15(_)
             | SignatureAlgorithm::RsaPss(_) => None,
@@ -164,7 +171,7 @@ impl Signing for Ed25519 {
     }
 
     fn sign(pair: &Self::KeyPair, (): (), message: &[u8]) -> Result<Vec<u8>> {
-        match Ed25519::sign_encoded(pair, message) {
+        match EdDSA::<P>::sign_encoded(pair, message) {
             Ok(signature) => Ok(signature),
             Err(never) => match never {},
         }
@@ -177,13 +184,14 @@ impl Signing for Ed25519 {
     }
 
     fn verify(
-        key: &Ed25519PublicKey,
+        key: &EdwardsPublicKey<P>,
         (): (),
         message: &[u8],
         signature: &[u8],
     ) -> bool {
-        EddsaPublicKey::<Ed25519Parameters>::decode(key.as_bytes())
-            .is_ok_and(|key| Ed25519::verify_encoded(&key, message, signature))
+        EddsaPublicKey::<P>::decode(key.as_bytes()).is_ok_and(|key| {
+            EdDSA::<P>::verify_encoded(&key, message, signature)
+        })
     }
 }
 
