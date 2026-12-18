@@ -278,13 +278,10 @@ const ZERO_SIGNATURE_BUFFER: &str =
 const DEFAULT_DIGEST_NAME: &str = "SHA256";
 /// The label of standard input (`apps/dgst.c`).
 const STDIN_LABEL: &str = "stdin";
-/// The key types OpenSSL prints in front of a result
-/// (`EVP_PKEY_get0_type_name`).
+/// The key type OpenSSL prints in front of a MAC
+/// (`EVP_PKEY_get0_type_name`); a key's is its algorithm's
+/// ([`Algorithm::type_name`](baldssl_pkey::Algorithm::type_name)).
 const HMAC_KEY_TYPE: &str = "HMAC";
-/// See [`HMAC_KEY_TYPE`].
-const EC_KEY_TYPE: &str = "EC";
-/// See [`HMAC_KEY_TYPE`].
-const ED25519_KEY_TYPE: &str = "ED25519";
 /// How OpenSSL describes the key it loads (`load_key` and `load_pubkey` in
 /// `apps/lib/apps.c`): a private key.
 const PRIVATE_KEY_DESC: &str = "private key";
@@ -483,7 +480,7 @@ enum Operation {
     VerifyWhileSigning(AnyPrivateKey),
 }
 
-/// How a key signs: the message itself, in one shot (Ed25519), or its
+/// How a key signs: the message itself, in one shot (EdDSA), or its
 /// digest (ECDSA).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Signer {
@@ -491,8 +488,9 @@ enum Signer {
     None,
     /// ECDSA, over the digest.
     Digest,
-    /// Ed25519, over the message, with no digest.
-    Oneshot,
+    /// EdDSA, over the message, with no digest: the signature algorithm
+    /// of the key, Ed25519 or Ed448.
+    Oneshot(SignatureAlgorithm),
     /// No signing at all: an X25519 or X448 key, which agrees keys only.
     /// OpenSSL fails to set up the signing context ("Error setting
     /// context", `apps/dgst.c`), and [`prepare`] refuses it there, so no
@@ -507,7 +505,14 @@ impl Operation {
             Operation::Digest | Operation::Hmac(_) => Signer::None,
             Operation::Sign(AnyPrivateKey::Ed25519(_))
             | Operation::VerifyWhileSigning(AnyPrivateKey::Ed25519(_))
-            | Operation::Verify(PublicKey::Ed25519(_), _) => Signer::Oneshot,
+            | Operation::Verify(PublicKey::Ed25519(_), _) => {
+                Signer::Oneshot(SignatureAlgorithm::Ed25519)
+            }
+            Operation::Sign(AnyPrivateKey::Ed448(_))
+            | Operation::VerifyWhileSigning(AnyPrivateKey::Ed448(_))
+            | Operation::Verify(PublicKey::Ed448(_), _) => {
+                Signer::Oneshot(SignatureAlgorithm::Ed448)
+            }
             Operation::Sign(
                 AnyPrivateKey::X25519(_) | AnyPrivateKey::X448(_),
             )
@@ -542,15 +547,13 @@ impl Operation {
     /// The key type OpenSSL prints in front of a result
     /// (`EVP_PKEY_get0_type_name`).
     fn key_type_opt(&self) -> Option<&'static str> {
-        match (self, self.signer()) {
-            (Operation::Digest, _) => None,
-            (Operation::Hmac(_), _) => Some(HMAC_KEY_TYPE),
-            (_, Signer::Oneshot) => Some(ED25519_KEY_TYPE),
-            // An agreement key is refused before anything is printed
-            // ([`Signer::Agreement`]).
-            (_, Signer::Digest | Signer::None | Signer::Agreement) => {
-                Some(EC_KEY_TYPE)
+        match self {
+            Operation::Digest => None,
+            Operation::Hmac(_) => Some(HMAC_KEY_TYPE),
+            Operation::Sign(key) | Operation::VerifyWhileSigning(key) => {
+                Some(key.algorithm().type_name())
             }
+            Operation::Verify(key, _) => Some(key.algorithm().type_name()),
         }
     }
 }
@@ -709,14 +712,14 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Operation> {
         return Err(report(out, ERROR_SETTING_CONTEXT));
     }
     match (operation.signer(), Line::DGST_ONESHOT, o.digest) {
-        (Signer::Oneshot, OneshotSigning::Refused, _) => {
+        (Signer::Oneshot(_), OneshotSigning::Refused, _) => {
             return Err(report(out, KEY_TYPE_UNSUPPORTED));
         }
         (Signer::Agreement, _, _)
-        | (Signer::Oneshot, OneshotSigning::Supported, Some(_)) => {
+        | (Signer::Oneshot(_), OneshotSigning::Supported, Some(_)) => {
             return Err(report(out, ERROR_SETTING_CONTEXT));
         }
-        (Signer::Oneshot, OneshotSigning::Supported, None)
+        (Signer::Oneshot(_), OneshotSigning::Supported, None)
         | (Signer::None | Signer::Digest, _, _) => {}
     }
     // OpenSSL reads `-signature` whenever there is a key, MAC keys too.
@@ -819,7 +822,7 @@ impl Options {
         match (self.digest, operation.signer()) {
             // An agreement key is refused before anything is printed
             // ([`Signer::Agreement`]).
-            (_, Signer::Oneshot | Signer::Agreement) => None,
+            (_, Signer::Oneshot(_) | Signer::Agreement) => None,
             (Some(d), Signer::None | Signer::Digest) => Some(d.fetched_name()),
             (None, Signer::Digest) => Some(Algorithm::Sha256.fetched_name()),
             (None, Signer::None) => Some(DEFAULT_DIGEST_NAME),
@@ -904,7 +907,7 @@ fn mapping_failure_opt(
     path: &OsString,
 ) -> Option<Outcome> {
     match (operation.signer(), Line::ONESHOT_INPUT) {
-        (Signer::Oneshot, OneshotInput::MappedFiles) => {
+        (Signer::Oneshot(_), OneshotInput::MappedFiles) => {
             match opened_kind(Path::new(path)) {
                 Ok(FileKind::Regular) => None,
                 Ok(FileKind::Other) => {
@@ -919,7 +922,7 @@ fn mapping_failure_opt(
         }
         // An agreement key is refused before any input is read
         // ([`Signer::Agreement`]).
-        (Signer::Oneshot, OneshotInput::Buffered)
+        (Signer::Oneshot(_), OneshotInput::Buffered)
         | (
             Signer::None | Signer::Digest | Signer::Agreement,
             OneshotInput::Buffered | OneshotInput::MappedFiles,
@@ -947,19 +950,22 @@ fn process(
     let signer = operation.signer();
     let over_limit = data.len() > ONESHOT_MAX;
     match (signer, Line::ONESHOT_INPUT, file) {
-        (Signer::Oneshot, OneshotInput::Buffered, _) if over_limit => {
+        (Signer::Oneshot(_), OneshotInput::Buffered, _) if over_limit => {
             out.diagnostic(format!("{READ_ERROR_IN} {label}"));
             return Ok(Outcome::Failed);
         }
         // From 4.1, standard input is still read into memory, and
         // bio_to_mem's failure is not reported.
-        (Signer::Oneshot, OneshotInput::MappedFiles, None) if over_limit => {
+        (Signer::Oneshot(_), OneshotInput::MappedFiles, None) if over_limit => {
             return Ok(Outcome::Failed);
         }
         // An agreement key is refused before any input is read
         // ([`Signer::Agreement`]).
         (
-            Signer::Oneshot | Signer::None | Signer::Digest | Signer::Agreement,
+            Signer::Oneshot(_)
+            | Signer::None
+            | Signer::Digest
+            | Signer::Agreement,
             OneshotInput::Buffered | OneshotInput::MappedFiles,
             _,
         ) => {}
@@ -974,7 +980,7 @@ fn process(
     // An agreement key is refused before any input is read
     // ([`Signer::Agreement`]), so its algorithm here is never used.
     let algorithm = match signer {
-        Signer::Oneshot => SignatureAlgorithm::Ed25519,
+        Signer::Oneshot(algorithm) => algorithm,
         Signer::None | Signer::Digest | Signer::Agreement => {
             SignatureAlgorithm::Ecdsa(digest)
         }
@@ -994,7 +1000,7 @@ fn process(
             digest.hmac(key.expose(), data).as_bytes().to_vec()
         }
         (Operation::Sign(key), _, _) => key.sign(algorithm, data)?,
-        (Operation::VerifyWhileSigning(_), Signer::Oneshot, _) => {
+        (Operation::VerifyWhileSigning(_), Signer::Oneshot(_), _) => {
             out.diagnostic(ERROR_VERIFYING);
             return Ok(Outcome::Failed);
         }

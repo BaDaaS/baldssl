@@ -22,6 +22,8 @@ pub(crate) enum KeyAlgorithm {
     Ec,
     /// `ED25519`.
     Ed25519,
+    /// `ED448`.
+    Ed448,
     /// `X25519`.
     X25519,
     /// `X448`.
@@ -30,9 +32,10 @@ pub(crate) enum KeyAlgorithm {
 
 impl KeyAlgorithm {
     /// Every algorithm, with the name OpenSSL gives it.
-    const ALL: [(&'static str, KeyAlgorithm); 4] = [
+    const ALL: [(&'static str, KeyAlgorithm); 5] = [
         ("EC", KeyAlgorithm::Ec),
         ("ED25519", KeyAlgorithm::Ed25519),
+        ("ED448", KeyAlgorithm::Ed448),
         ("X25519", KeyAlgorithm::X25519),
         ("X448", KeyAlgorithm::X448),
     ];
@@ -184,6 +187,7 @@ impl KeyParameters {
                     ) => Ok(curve),
                     Ok(
                         Algorithm::Ed25519
+                        | Algorithm::Ed448
                         | Algorithm::X25519
                         | Algorithm::X448,
                     )
@@ -195,6 +199,9 @@ impl KeyParameters {
             Some(Ok(KeyAlgorithm::Ed25519)) => {
                 self.parameterless(Algorithm::Ed25519)
             }
+            Some(Ok(KeyAlgorithm::Ed448)) => {
+                self.parameterless(Algorithm::Ed448)
+            }
             Some(Ok(KeyAlgorithm::X25519)) => {
                 self.parameterless(Algorithm::X25519)
             }
@@ -203,7 +210,8 @@ impl KeyParameters {
                 Err(Error::unsupported(format!("key algorithm {name}")))
             }
             None => Err(Error::Usage(
-                "no algorithm given (EC, ED25519, X25519 or X448)".into(),
+                "no algorithm given (EC, ED25519, ED448, X25519 or X448)"
+                    .into(),
             )),
         }
     }

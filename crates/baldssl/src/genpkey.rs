@@ -2,8 +2,8 @@
 //! `openssl genpkey`.
 //!
 //! Supported: `-algorithm EC` with `-pkeyopt ec_paramgen_curve:<curve>` for
-//! P-256 (`prime256v1`), P-384 (`secp384r1`) and P-521 (`secp521r1`), and
-//! `-algorithm ED25519`; `-out`, `-outform PEM|DER` (in DER, the form
+//! P-256 (`prime256v1`), P-384 (`secp384r1`), P-521 (`secp521r1`) and
+//! secp256k1, and `-algorithm ED25519`, `ED448`, `X25519` and `X448`; `-out`, `-outform PEM|DER` (in DER, the form
 //! [`Apps::GENERATED_KEY_DER`](crate::line::Apps::GENERATED_KEY_DER)
 //! names for the release line), and `-text`, which follows the key with its
 //! text as `pkey -text` prints it, to the same output, as `apps/genpkey.c`
@@ -58,7 +58,7 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
     Spec {
         name: "algorithm",
         kind: Kind::Value(Opt::Algorithm),
-        help: "The key algorithm: EC, ED25519, X25519 or X448",
+        help: "The key algorithm: EC, ED25519, ED448, X25519 or X448",
     },
     Spec {
         name: "pkeyopt",

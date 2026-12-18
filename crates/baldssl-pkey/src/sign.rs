@@ -28,7 +28,7 @@ use baldssl_crypto::{
     signature::{
         SignEncoded, SignatureAlgorithm, VerifyEncoded,
         ecdsa::{SigValue, sign_with_hash, verify_with_hash},
-        eddsa::{Ed25519, EdDSA, PublicKey as EddsaPublicKey},
+        eddsa::{Ed448, Ed25519, EdDSA, PublicKey as EddsaPublicKey},
     },
 };
 
@@ -110,7 +110,7 @@ where
     fn choice_opt(algorithm: SignatureAlgorithm) -> Option<Hash> {
         match algorithm {
             SignatureAlgorithm::Ecdsa(hash) => Some(hash),
-            SignatureAlgorithm::Ed25519 => None,
+            SignatureAlgorithm::Ed25519 | SignatureAlgorithm::Ed448 => None,
         }
     }
 
@@ -306,6 +306,7 @@ impl AnyPrivateKey {
             AnyPrivateKey::P521(k) => Ok(computation.run(k)),
             AnyPrivateKey::Secp256k1(k) => Ok(computation.run(k)),
             AnyPrivateKey::Ed25519(k) => Ok(computation.run(k)),
+            AnyPrivateKey::Ed448(k) => Ok(computation.run(k)),
             AnyPrivateKey::X25519(_) => Err(does_not_sign(Algorithm::X25519)),
             AnyPrivateKey::X448(_) => Err(does_not_sign(Algorithm::X448)),
         }
@@ -330,6 +331,7 @@ impl PublicKey {
             PublicKey::P521(q) => Ok(computation.run::<P521>(q)),
             PublicKey::Secp256k1(q) => Ok(computation.run::<Secp256k1>(q)),
             PublicKey::Ed25519(key) => Ok(computation.run::<Ed25519>(key)),
+            PublicKey::Ed448(key) => Ok(computation.run::<Ed448>(key)),
             PublicKey::X25519(_) => Err(does_not_sign(Algorithm::X25519)),
             PublicKey::X448(_) => Err(does_not_sign(Algorithm::X448)),
         }

@@ -187,8 +187,8 @@ use baldssl_crypto::{
         SignatureAlgorithm,
         ecdsa::PublicKey as EcdsaPublicKey,
         eddsa::{
-            Ed25519, Ed25519Parameters, EdDSA, EddsaParameters,
-            PublicKey as EddsaPublicKey,
+            Ed448, Ed448Parameters, Ed25519, Ed25519Parameters, EdDSA,
+            EddsaParameters, PublicKey as EddsaPublicKey,
         },
     },
 };
@@ -196,9 +196,9 @@ use baldssl_crypto::{
 use crate::{
     asn1::{
         AlgorithmIdentifierValue, CURVE_PRIVATE_KEY, EC_PRIVATE_KEY,
-        EC_PRIVATE_KEY_VERSION, ID_EC_PUBLIC_KEY, ID_ED25519, ID_X448,
-        ID_X25519, PRIME256V1, PRIVATE_KEY_INFO, PRIVATE_KEY_INFO_VERSION,
-        SECP256K1, SECP384R1, SECP521R1,
+        EC_PRIVATE_KEY_VERSION, ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519,
+        ID_X448, ID_X25519, PRIME256V1, PRIVATE_KEY_INFO,
+        PRIVATE_KEY_INFO_VERSION, SECP256K1, SECP384R1, SECP521R1,
     },
     parse::PrivateKeyLabel,
 };
@@ -223,6 +223,7 @@ impl sealed::Sealed for P521 {}
 impl sealed::Sealed for Secp256k1 {}
 impl<P> sealed::Sealed for EdDSA<P> where P: EdwardsKeys {}
 impl sealed::Sealed for Ed25519Parameters {}
+impl sealed::Sealed for Ed448Parameters {}
 impl sealed::Sealed for X25519 {}
 impl sealed::Sealed for X448 {}
 
@@ -236,7 +237,7 @@ pub const ED25519_KEY_LEN: usize = 32;
 /// 5.2.5][rfc8032-5.2.5]).
 ///
 /// [rfc8032-5.2.5]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2.5
-pub(crate) const ED448_KEY_LEN: usize = 57;
+pub const ED448_KEY_LEN: usize = 57;
 
 /// The length of an X25519 public key (a u-coordinate), in bytes: 32
 /// ([RFC 7748, section 5][rfc7748-5]).
@@ -265,6 +266,10 @@ pub enum Algorithm {
     Secp256k1,
     /// Ed25519.
     Ed25519,
+    /// Ed448 ([RFC 8032] section 5.2).
+    ///
+    /// [RFC 8032]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2
+    Ed448,
     /// X25519 ([RFC 7748] section 5), for key agreement only.
     ///
     /// [RFC 7748]: https://www.rfc-editor.org/rfc/rfc7748#section-5
@@ -277,12 +282,13 @@ pub enum Algorithm {
 
 impl Algorithm {
     /// Every key algorithm, the one list the others derive from.
-    pub const ALL: [Algorithm; 7] = [
+    pub const ALL: [Algorithm; 8] = [
         Algorithm::P256,
         Algorithm::P384,
         Algorithm::P521,
         Algorithm::Secp256k1,
         Algorithm::Ed25519,
+        Algorithm::Ed448,
         Algorithm::X25519,
         Algorithm::X448,
     ];
@@ -300,6 +306,7 @@ impl Algorithm {
             Algorithm::P521 => computation.run::<P521>(),
             Algorithm::Secp256k1 => computation.run::<Secp256k1>(),
             Algorithm::Ed25519 => computation.run::<Ed25519>(),
+            Algorithm::Ed448 => computation.run::<Ed448>(),
             Algorithm::X25519 => computation.run::<X25519>(),
             Algorithm::X448 => computation.run::<X448>(),
         }
@@ -879,6 +886,27 @@ impl EdwardsKeys for Ed25519Parameters {
     }
 }
 
+impl EdwardsKeys for Ed448Parameters {
+    const ALGORITHM: Algorithm = Algorithm::Ed448;
+    const NAMES: &'static [&'static str] = &["ed448"];
+    const TYPE_NAME: &'static str = "ED448";
+    const OID: ObjectId = ID_ED448;
+    const KEY_LEN: usize = ED448_KEY_LEN;
+    const SIGNATURE: SignatureAlgorithm = SignatureAlgorithm::Ed448;
+
+    fn seed_opt(secret: &[u8]) -> Option<[u8; ED448_KEY_LEN]> {
+        secret.try_into().ok()
+    }
+
+    fn private_into_any(key: PrivateKey<Ed448>) -> AnyPrivateKey {
+        AnyPrivateKey::Ed448(key)
+    }
+
+    fn public_into_any(key: EdwardsPublicKey<Ed448Parameters>) -> PublicKey {
+        PublicKey::Ed448(key)
+    }
+}
+
 /// EdDSA keys (RFC 8410 inside PKCS#8).
 impl<P> KeyAlgorithm for EdDSA<P>
 where
@@ -1310,6 +1338,8 @@ pub enum AnyPrivateKey {
     Secp256k1(PrivateKey<Secp256k1>),
     /// An Ed25519 key.
     Ed25519(PrivateKey<Ed25519>),
+    /// An Ed448 key.
+    Ed448(PrivateKey<Ed448>),
     /// An X25519 key.
     X25519(PrivateKey<X25519>),
     /// An X448 key.
@@ -1454,6 +1484,7 @@ impl AnyPrivateKey {
             AnyPrivateKey::P521(k) => computation.run(k),
             AnyPrivateKey::Secp256k1(k) => computation.run(k),
             AnyPrivateKey::Ed25519(k) => computation.run(k),
+            AnyPrivateKey::Ed448(k) => computation.run(k),
             AnyPrivateKey::X25519(k) => computation.run(k),
             AnyPrivateKey::X448(k) => computation.run(k),
         }

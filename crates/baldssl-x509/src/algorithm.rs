@@ -22,7 +22,7 @@ use baldssl_core::{
 };
 use baldssl_crypto::{hash::Algorithm as Hash, signature::SignatureAlgorithm};
 
-use crate::oid::{ECDSA_WITH_SHA256, ID_ED25519};
+use crate::oid::{ECDSA_WITH_SHA256, ID_ED448, ID_ED25519};
 
 /// `ecdsa-with-SHA1`, 1.2.840.10045.4.1.
 const ECDSA_WITH_SHA1: ObjectId =
@@ -98,13 +98,13 @@ pub(crate) fn algorithm_identifier() -> AlgorithmIdentifierSyntax {
     )
 }
 
-/// Every signature algorithm: ECDSA with each hash, and Ed25519. Not every
+/// Every signature algorithm: ECDSA with each hash, Ed25519 and Ed448. Not every
 /// one has an identifier ([`oid_opt`]).
 fn all() -> impl Iterator<Item = SignatureAlgorithm> {
     Hash::ALL
         .into_iter()
         .map(SignatureAlgorithm::Ecdsa)
-        .chain([SignatureAlgorithm::Ed25519])
+        .chain([SignatureAlgorithm::Ed25519, SignatureAlgorithm::Ed448])
 }
 
 /// The object identifier of an algorithm, when it has one. ECDSA with MD5,
@@ -135,6 +135,7 @@ pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
             | Hash::Blake2s256,
         ) => None,
         SignatureAlgorithm::Ed25519 => Some(ID_ED25519),
+        SignatureAlgorithm::Ed448 => Some(ID_ED448),
     }
 }
 
@@ -292,6 +293,7 @@ mod tests {
             "1.2.840.10045.4.3.2"
         );
         assert_eq!(dotted(SignatureAlgorithm::Ed25519), "1.3.101.112");
+        assert_eq!(dotted(SignatureAlgorithm::Ed448), "1.3.101.113");
         for (hash, last) in [
             (Hash::Sha3_224, 9),
             (Hash::Sha3_256, 10),
