@@ -30,6 +30,7 @@ use crate::{
     version::Version,
 };
 
+mod pss;
 /// The indentation of the public key inside a certificate's or a
 /// request's `Subject Public Key Info:` block (`X509_print_ex` calls
 /// `EVP_PKEY_print_public` with 16).
@@ -306,19 +307,54 @@ fn serial_text(serial: &Integer) -> Vec<u8> {
     out
 }
 
-/// The name of a signature algorithm, refusing those whose OpenSSL
-/// `sig_print` adds parameter lines baldssl does not print (RSASSA-PSS,
-/// SM2 with SM3).
+/// The name of a signature algorithm, refusing SM2 with SM3, whose
+/// OpenSSL `sig_print` adds lines baldssl does not print.
 fn signature_name(alg: &AlgorithmIdentifier) -> Result<String> {
-    if alg.oid == ID_RSASSA_PSS {
-        return Err(Error::unsupported(
-            "RSASSA-PSS parameters in -text output",
-        ));
-    }
     if alg.oid == SM2_WITH_SM3 {
         return Err(Error::unsupported("SM2 signatures"));
     }
     objects::long_name(&alg.oid.as_oid())
+}
+
+/// What `X509_signature_print` writes after an algorithm's name (and after
+/// `Signature Value:` before a signature): the `sig_print` of the
+/// algorithm's key type.
+enum SignatureParameters {
+    /// RSASSA-PSS, whose `sig_print` writes its parameters.
+    Pss(pss::PssParameters),
+    /// Every other algorithm, whose `sig_print` writes a newline.
+    Other,
+}
+
+impl TryFrom<&AlgorithmIdentifier> for SignatureParameters {
+    type Error = Error;
+
+    fn try_from(alg: &AlgorithmIdentifier) -> Result<Self> {
+        if alg.oid == ID_RSASSA_PSS {
+            let parameters = alg.parameters.as_ref();
+            Ok(SignatureParameters::Pss(pss::PssParameters::try_from(
+                parameters,
+            )?))
+        } else {
+            Ok(SignatureParameters::Other)
+        }
+    }
+}
+
+/// The text of the `sig_print`: for RSASSA-PSS, its parameters at
+/// [`SIGNATURE_INDENT`]; a newline otherwise.
+impl Text for SignatureParameters {
+    type Layout = ();
+    type Error = Error;
+
+    fn to_text(&self, (): ()) -> Result<Vec<u8>> {
+        match self {
+            SignatureParameters::Pss(parameters) => {
+                parameters.to_text(SIGNATURE_INDENT)
+            }
+            SignatureParameters::Other => Ok(b"\n".to_vec()),
+        }
+    }
 }
 
 /// The version line, as OpenSSL prints it: `n+1 (0xn)` for v1 to v3,
@@ -355,7 +391,10 @@ impl Text for Certificate<'_> {
         out.extend(serial_text(&self.serial));
         out.extend_from_slice(b"        Signature Algorithm: ");
         out.extend_from_slice(signature_name(&self.tbs_signature)?.as_bytes());
-        out.extend_from_slice(b"\n        Issuer: ");
+        out.extend(
+            SignatureParameters::try_from(&self.tbs_signature)?.to_text(())?,
+        );
+        out.extend_from_slice(b"        Issuer: ");
         out.extend(self.issuer.to_text(layout.name_style)?);
         out.extend_from_slice(b"\n        Validity\n            Not Before: ");
         out.extend_from_slice(
@@ -437,7 +476,8 @@ fn signed_text(
 ) -> Result<Vec<u8>> {
     let mut out = b"    Signature Algorithm: ".to_vec();
     out.extend_from_slice(signature_name(algorithm)?.as_bytes());
-    out.extend_from_slice(b"\n    Signature Value:\n");
+    out.extend_from_slice(b"\n    Signature Value:");
+    out.extend(SignatureParameters::try_from(algorithm)?.to_text(())?);
     if signature.unused() != 0 {
         return Err(Error::unsupported(
             "signature BIT STRING with unused bits",
