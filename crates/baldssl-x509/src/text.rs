@@ -42,7 +42,7 @@ const SIGNATURE_INDENT: usize = 8;
 const BN_BYTES: usize = 8;
 /// The bytes `i2a_ASN1_INTEGER` writes before a backslash-newline
 /// (`crypto/asn1/f_int.c`).
-const SERIAL_BYTES_PER_LINE: usize = 35;
+const I2A_BYTES_PER_LINE: usize = 35;
 
 /// Which OpenSSL release line's output to reproduce, as a value: each
 /// [`Profile`](crate::Profile) names its line ([`Profile::COMPAT`]), and
@@ -496,25 +496,39 @@ impl Text for CertificationRequest {
     }
 }
 
-/// `-serial`: `i2a_ASN1_INTEGER` (upper-case hex, `00` for zero, a
-/// backslash-newline every 35 bytes).
+/// `-serial`: `serial=` and the serial as `i2a_ASN1_INTEGER` writes it
+/// (upper-case hex, `00` for zero, a backslash-newline every 35 bytes).
 #[must_use]
 pub fn serial_line(serial: &Integer) -> String {
-    let mut s = String::from("serial=");
-    if serial.is_negative() {
-        s.push('-');
-    }
-    if serial.magnitude().is_empty() {
-        s.push_str("00");
-    }
-    for (i, b) in serial.magnitude().iter().enumerate() {
-        if i > 0 && i % SERIAL_BYTES_PER_LINE == 0 {
-            s.push_str("\\\n");
+    let hex = serial.i2a_text();
+    format!("serial={hex}\n")
+}
+
+/// An INTEGER's text as OpenSSL's `i2a_ASN1_INTEGER` writes it.
+pub(crate) trait I2aText {
+    /// `i2a_ASN1_INTEGER` (`crypto/asn1/f_int.c`): a `-` for a negative
+    /// value, the magnitude in upper-case hex (`00` for zero), and a
+    /// backslash-newline before every 35th byte after the first.
+    fn i2a_text(&self) -> String;
+}
+
+impl I2aText for Integer {
+    fn i2a_text(&self) -> String {
+        let mut s = String::new();
+        if self.is_negative() {
+            s.push('-');
         }
-        s.push_str(&hex::plain(&[*b], Case::Upper));
+        if self.magnitude().is_empty() {
+            s.push_str("00");
+        }
+        for (i, b) in self.magnitude().iter().enumerate() {
+            if i > 0 && i % I2A_BYTES_PER_LINE == 0 {
+                s.push_str("\\\n");
+            }
+            s.push_str(&hex::plain(&[*b], Case::Upper));
+        }
+        s
     }
-    s.push('\n');
-    s
 }
 
 #[cfg(test)]
