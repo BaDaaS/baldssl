@@ -299,7 +299,7 @@ fn poison_as_openssl() {
     };
     assert!(matches!(
         poison(&[tag::NULL, 0]),
-        Ok(Printed::Line(text)) if text == "NULL"
+        Ok(Printed::Line(text)) if text == b"NULL"
     ));
     for value in [&[tag::NULL, 1, 0][..], &[tag::INTEGER, 1, 1]] {
         assert!(matches!(poison(value), Err(Error::Unsupported(_))));

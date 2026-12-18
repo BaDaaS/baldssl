@@ -301,7 +301,7 @@ pub(super) fn precertificate_poison(ext: &Extension<'_>) -> Result<Printed> {
     if !null.value().is_empty() {
         return Err(Error::unsupported("malformed precertificate poison"));
     }
-    Ok(Printed::Line(POISON_TEXT.to_string()))
+    Ok(Printed::Line(POISON_TEXT.as_bytes().to_vec()))
 }
 
 #[cfg(test)]

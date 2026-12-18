@@ -331,8 +331,8 @@ fn single_sequence(value: &[u8]) -> Result<Reader<'_>> {
 /// What to print for one extension: either an `i2s` string or an `i2v`
 /// value list.
 enum Printed {
-    /// An `i2s` string.
-    Line(String),
+    /// An `i2s` string, its bytes as `%s` prints them.
+    Line(Vec<u8>),
     /// An `i2v` value list, laid out.
     Values {
         /// The values.
@@ -366,7 +366,7 @@ fn values_or_raw(values: Vec<Value>) -> Printed {
 fn subject_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
     match ExtensionValue::try_from(ext)? {
         ExtensionValue::SubjectKeyIdentifier(id) => {
-            Ok(Printed::Line(hex::colon(&id, Case::Upper)))
+            Ok(Printed::Line(hex::colon(&id, Case::Upper).into_bytes()))
         }
         // The decoding of a subjectKeyIdentifier value gives no other kind.
         ExtensionValue::AuthorityKeyIdentifier(_)
@@ -913,7 +913,7 @@ fn print_extension(
     match printed(ext, value_indent, layout)? {
         Printed::Line(s) => {
             out.extend_from_slice(value_pad.as_bytes());
-            out.extend_from_slice(s.as_bytes());
+            out.extend_from_slice(&s);
         }
         Printed::Values { values, layout } => {
             val_prn(out, &values, value_indent, layout);
