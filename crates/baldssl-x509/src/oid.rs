@@ -82,6 +82,36 @@ pub(crate) const ID_PE_SUBJECT_INFO_ACCESS: ObjectId =
 /// [RFC 7633 section 6]: https://www.rfc-editor.org/rfc/rfc7633#section-6
 pub(crate) const ID_PE_TLS_FEATURE: ObjectId =
     ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x18]);
+/// `id-on-xmppAddr`, 1.3.6.1.5.5.7.8.5 ([RFC 6120 section 13.7.1.4]): an
+/// `otherName` holding a Jabber identifier.
+///
+/// [RFC 6120 section 13.7.1.4]: https://www.rfc-editor.org/rfc/rfc6120#section-13.7.1.4
+pub(crate) const ID_ON_XMPP_ADDR: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x05]);
+/// `id-on-dnsSRV`, 1.3.6.1.5.5.7.8.7 ([RFC 4985 section 2]): an
+/// `otherName` holding an SRV service name.
+///
+/// [RFC 4985 section 2]: https://www.rfc-editor.org/rfc/rfc4985#section-2
+pub(crate) const ID_ON_DNS_SRV: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x07]);
+/// `id-on-naiRealm`, 1.3.6.1.5.5.7.8.8 ([RFC 7585 section 2.2]): an
+/// `otherName` holding a Network Access Identifier realm.
+///
+/// [RFC 7585 section 2.2]: https://www.rfc-editor.org/rfc/rfc7585#section-2.2
+pub(crate) const ID_ON_NAI_REALM: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x08]);
+/// `id-on-SmtpUTF8Mailbox`, 1.3.6.1.5.5.7.8.9 ([RFC 9598 section 3]): an
+/// `otherName` holding an internationalized email address.
+///
+/// [RFC 9598 section 3]: https://www.rfc-editor.org/rfc/rfc9598#section-3
+pub(crate) const ID_ON_SMTP_UTF8_MAILBOX: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x09]);
+/// Microsoft's User Principal Name, 1.3.6.1.4.1.311.20.2.3 (`msUPN` in
+/// OpenSSL's `crypto/objects/objects.txt`): an `otherName` holding a
+/// Windows logon name.
+pub(crate) const MS_UPN: ObjectId = ObjectId::from_static(&[
+    0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03,
+]);
 /// `id-qt-cps`, 1.3.6.1.5.5.7.2.1: a policy qualifier giving the URI of a
 /// certification practice statement ([RFC 5280 section 4.2.1.4]).
 ///
@@ -189,6 +219,11 @@ mod tests {
             (&ID_CE_SUBJECT_KEY_IDENTIFIER, "2.5.29.14"),
             (&ID_CT_PRECERT_SCTS, "1.3.6.1.4.1.11129.2.4.2"),
             (&ID_PE_TLS_FEATURE, "1.3.6.1.5.5.7.1.24"),
+            (&ID_ON_XMPP_ADDR, "1.3.6.1.5.5.7.8.5"),
+            (&ID_ON_DNS_SRV, "1.3.6.1.5.5.7.8.7"),
+            (&ID_ON_NAI_REALM, "1.3.6.1.5.5.7.8.8"),
+            (&ID_ON_SMTP_UTF8_MAILBOX, "1.3.6.1.5.5.7.8.9"),
+            (&MS_UPN, "1.3.6.1.4.1.311.20.2.3"),
             (&ID_CT_PRECERT_POISON, "1.3.6.1.4.1.11129.2.4.3"),
             (&ID_CT_CERT_SCTS, "1.3.6.1.4.1.11129.2.4.5"),
             (&ECDSA_WITH_SHA256, "1.2.840.10045.4.3.2"),

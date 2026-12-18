@@ -138,6 +138,21 @@ pub enum FullNameEnd {
     Unterminated,
 }
 
+/// How `i2v_GENERAL_NAME` (`crypto/x509/v3_san.c`) names an `otherName`
+/// ([`Profile::OTHER_NAME_LABEL`]), before `X509V3_EXT_val_prn` adds the
+/// `:` that separates a name from its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherNameLabel {
+    /// `othername: XmppAddr`, so that the line reads
+    /// `othername: XmppAddr:j@x` (OpenSSL 3.4 and later).
+    Bare,
+    /// `othername: XmppAddr:`, so that the line reads
+    /// `othername: XmppAddr::j@x`: OpenSSL 3.0 to 3.3 end the name with a
+    /// colon of their own, a duplicate OpenSSL 3.4 removed (commit
+    /// de8861a7e3, "Remove duplicate colon in otherName display").
+    TrailingColon,
+}
+
 /// What a configuration's field given twice does
 /// ([`Profile::REPEATED_FIELDS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,6 +245,11 @@ pub trait Profile: sealed::Sealed + 'static {
     /// a newline from OpenSSL 3.2, nothing in 3.0 (`print_distpoint` in
     /// `crypto/x509/v3_crld.c`).
     const FULL_NAME_END: FullNameEnd = FullNameEnd::Newline;
+
+    /// How an alternative name labels an `otherName`: `othername: X` from
+    /// OpenSSL 3.4, `othername: X:` before, which prints a double colon
+    /// (`i2v_GENERAL_NAME` in `crypto/x509/v3_san.c`).
+    const OTHER_NAME_LABEL: OtherNameLabel = OtherNameLabel::Bare;
 }
 
 /// OpenSSL 3.0.
@@ -249,6 +269,7 @@ impl Profile for OpenSsl30 {
         DefaultKeyIdentifiers::AtSigningWithExtensions;
     const NAME_STYLE: NameStyle = NameStyle::Oneline;
     const FULL_NAME_END: FullNameEnd = FullNameEnd::Unterminated;
+    const OTHER_NAME_LABEL: OtherNameLabel = OtherNameLabel::TrailingColon;
 }
 
 /// OpenSSL 3.2 to 3.5, measured on 3.5.

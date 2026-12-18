@@ -27,7 +27,8 @@
 //! `i2v_GENERAL_NAME`, which differ in their
 //! directory names (`XN_FLAG_ONELINE` against `X509_NAME_oneline`, whose
 //! escaping and 255-character cut the `name` module documents) and in a
-//! name with a NUL byte (a `.` against a refusal).
+//! name with a NUL byte (a `.` against a refusal), and in an `otherName`
+//! (in [`other_name`]).
 //!
 //! [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
 //! [section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
@@ -50,6 +51,7 @@
 
 mod ct;
 mod name_constraints;
+mod other_name;
 mod policies;
 mod policy_processing;
 mod tls_feature;
@@ -63,7 +65,7 @@ use baldssl_core::{
 };
 
 use crate::{
-    FullNameEnd, TextLayout,
+    FullNameEnd, OtherNameLabel, TextLayout,
     cert::{Extension, ExtensionViews},
     extension::{
         ExtensionKind, ExtensionValue, KEY_USAGE_BITS,
@@ -272,11 +274,9 @@ fn ip_to_string(bytes: &[u8]) -> String {
 
 /// `i2v_GENERAL_NAME` for one `GeneralName`: its kind and its text, a
 /// `CONF_VALUE` with both.
-fn general_name(gn: &Tlv<'_>) -> Result<Value> {
+fn general_name(gn: &Tlv<'_>, label: OtherNameLabel) -> Result<Value> {
     let value = match gn.octet_opt() {
-        Some(GN_OTHER_NAME) => {
-            return Err(Error::unsupported("GeneralName otherName"));
-        }
+        Some(GN_OTHER_NAME) => other_name::value(gn.value(), label)?,
         Some(GN_RFC822_NAME) => named("email", ia5_value(gn.value())?),
         Some(GN_DNS_NAME) => named("DNS", ia5_value(gn.value())?),
         Some(GN_X400_ADDRESS) => named("X400Name", UNSUPPORTED_NAME),
@@ -308,10 +308,14 @@ fn general_name(gn: &Tlv<'_>) -> Result<Value> {
     Ok(value)
 }
 
-fn general_names(contents: &[u8], out: &mut Vec<Value>) -> Result<()> {
+fn general_names(
+    contents: &[u8],
+    out: &mut Vec<Value>,
+    label: OtherNameLabel,
+) -> Result<()> {
     let mut r = Reader::new(contents);
     while !r.is_empty() {
-        out.push(general_name(&r.read()?)?);
+        out.push(general_name(&r.read()?, label)?);
     }
     Ok(())
 }
@@ -377,7 +381,10 @@ fn subject_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
 }
 
 /// Authority Key Identifier (multi-line).
-fn authority_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
+fn authority_key_identifier(
+    ext: &Extension<'_>,
+    label: OtherNameLabel,
+) -> Result<Printed> {
     let mut seq = single_sequence(ext.value)?;
     let keyid = seq.optional(AKI_KEY_IDENTIFIER)?;
     let issuer = seq.optional(AKI_CERT_ISSUER)?;
@@ -394,7 +401,7 @@ fn authority_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
         });
     }
     if let Some(i) = issuer {
-        general_names(i.value(), &mut values)?;
+        general_names(i.value(), &mut values, label)?;
     }
     if let Some(s) = serial {
         let int = Integer::parse(s.value())?;
@@ -418,8 +425,7 @@ fn basic_constraints(ext: &Extension<'_>) -> Result<Printed> {
     };
     let pathlen = seq.optional(tag::INTEGER)?;
     seq.finish()?;
-    let mut values =
-        vec![named("CA", if ca { "TRUE" } else { "FALSE" })];
+    let mut values = vec![named("CA", if ca { "TRUE" } else { "FALSE" })];
     if let Some(p) = pathlen {
         values.push(named(
             "pathlen",
@@ -477,12 +483,15 @@ fn extended_key_usage(ext: &Extension<'_>) -> Result<Printed> {
 }
 
 /// Subject / Issuer Alternative Name.
-fn alternative_name(ext: &Extension<'_>) -> Result<Printed> {
+fn alternative_name(
+    ext: &Extension<'_>,
+    label: OtherNameLabel,
+) -> Result<Printed> {
     let seq = single_sequence(ext.value)?;
     let mut r = seq;
     let mut values = Vec::new();
     while !r.is_empty() {
-        values.push(general_name(&r.read()?)?);
+        values.push(general_name(&r.read()?, label)?);
     }
     Ok(Printed::Values {
         values,
@@ -503,13 +512,16 @@ const ACCESS_METHOD_BUFFER: usize = 80;
 /// dotted form) and `" - "`.
 ///
 /// [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
-fn information_access(ext: &Extension<'_>) -> Result<Printed> {
+fn information_access(
+    ext: &Extension<'_>,
+    label: OtherNameLabel,
+) -> Result<Printed> {
     let mut r = single_sequence(ext.value)?;
     let mut values = Vec::new();
     while !r.is_empty() {
         let mut description = r.sequence()?;
         let method = Oid::parse(description.expect(tag::OID)?.value())?;
-        let location = general_name(&description.read()?)?;
+        let location = general_name(&description.read()?, label)?;
         description.finish()?;
         let mut method = objects::long_name(&method)?;
         method.truncate(ACCESS_METHOD_BUFFER.saturating_sub(1));
@@ -565,9 +577,7 @@ const REASON_FLAGS: [&str; 9] = [
 /// is a `.`), and a directory name in `XN_FLAG_ONELINE`.
 fn print_general_name(out: &mut Vec<u8>, gn: &Tlv<'_>) -> Result<()> {
     let (kind, text) = match gn.octet_opt() {
-        Some(GN_OTHER_NAME) => {
-            return Err(Error::unsupported("GeneralName otherName"));
-        }
+        Some(GN_OTHER_NAME) => ("", Some(other_name::print(gn.value())?)),
         Some(GN_RFC822_NAME) => ("email:", None),
         Some(GN_DNS_NAME) => ("DNS:", None),
         Some(GN_URI) => ("URI:", None),
@@ -805,15 +815,19 @@ fn printed(
     };
     match kind {
         ExtensionKind::SubjectKeyIdentifier => subject_key_identifier(ext),
-        ExtensionKind::AuthorityKeyIdentifier => authority_key_identifier(ext),
+        ExtensionKind::AuthorityKeyIdentifier => {
+            authority_key_identifier(ext, layout.other_name_label)
+        }
         ExtensionKind::BasicConstraints => basic_constraints(ext),
         ExtensionKind::KeyUsage => key_usage(ext),
         ExtensionKind::ExtendedKeyUsage => extended_key_usage(ext),
         ExtensionKind::SubjectAltName | ExtensionKind::IssuerAltName => {
-            alternative_name(ext)
+            alternative_name(ext, layout.other_name_label)
         }
         ExtensionKind::AuthorityInfoAccess
-        | ExtensionKind::SubjectInfoAccess => information_access(ext),
+        | ExtensionKind::SubjectInfoAccess => {
+            information_access(ext, layout.other_name_label)
+        }
         ExtensionKind::CrlDistributionPoints => {
             crl_distribution_points(ext, indent, layout.full_name_end)
         }

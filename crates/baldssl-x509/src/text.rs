@@ -20,7 +20,7 @@ use baldssl_core::{
 use baldssl_pkey::{KeyLayout, PKEY_INDENT, SubjectPublicKeyView, hex_dump};
 
 use crate::{
-    BnSignByte, CertificationRequest, EcKeySize, FullNameEnd,
+    BnSignByte, CertificationRequest, EcKeySize, FullNameEnd, OtherNameLabel,
     algorithm::AlgorithmIdentifier,
     cert::{Certificate, SubjectPublicKeyInfo},
     ext::ExtensionIndent,
@@ -172,6 +172,8 @@ pub struct TextLayout {
     name_style: NameStyle,
     /// [`Profile::FULL_NAME_END`](crate::Profile::FULL_NAME_END).
     pub(crate) full_name_end: FullNameEnd,
+    /// [`Profile::OTHER_NAME_LABEL`](crate::Profile::OTHER_NAME_LABEL).
+    pub(crate) other_name_label: OtherNameLabel,
 }
 
 impl TextLayout {
@@ -188,6 +190,7 @@ impl TextLayout {
             ec_key_size: P::EC_KEY_SIZE,
             name_style: P::NAME_STYLE,
             full_name_end: P::FULL_NAME_END,
+            other_name_label: P::OTHER_NAME_LABEL,
         }
     }
 }
