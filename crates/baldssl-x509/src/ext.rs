@@ -27,7 +27,8 @@
 //! `i2v_GENERAL_NAME`, which differ in their
 //! directory names (`XN_FLAG_ONELINE` against `X509_NAME_oneline`, whose
 //! escaping and 255-character cut the `name` module documents) and in a
-//! name with a NUL byte (a `.` against a refusal).
+//! name with a NUL byte (a `.` against a refusal), and in an `otherName`
+//! (in [`other_name`]).
 //!
 //! [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
 //! [section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
@@ -50,6 +51,7 @@
 
 mod ct;
 mod name_constraints;
+mod other_name;
 mod policies;
 mod policy_processing;
 mod tls_feature;
@@ -63,7 +65,7 @@ use baldssl_core::{
 };
 
 use crate::{
-    FullNameEnd, TextLayout,
+    FullNameEnd, OtherNameLabel, TextLayout,
     cert::{Extension, ExtensionViews},
     extension::{
         ExtensionKind, ExtensionValue, KEY_USAGE_BITS,
@@ -151,23 +153,26 @@ enum ValueLayout {
     MultiLine,
 }
 
-/// `CONF_VALUE`: what an `i2v` method returns.
+/// `CONF_VALUE`: what an `i2v` method returns. The value is bytes, not
+/// text: OpenSSL copies a string's contents into it unchecked (a DNS name
+/// may hold the byte `0xFF`), and `X509V3_EXT_val_prn` prints them as
+/// they are.
 struct Value {
     name: Option<String>,
-    value: Option<String>,
+    value: Option<Vec<u8>>,
 }
 
-fn named(name: &str, value: String) -> Value {
+fn named(name: &str, value: impl Into<Vec<u8>>) -> Value {
     Value {
         name: Some(name.to_string()),
-        value: Some(value),
+        value: Some(value.into()),
     }
 }
 
-fn bare(value: String) -> Value {
+fn bare(value: impl Into<Vec<u8>>) -> Value {
     Value {
         name: None,
-        value: Some(value),
+        value: Some(value.into()),
     }
 }
 
@@ -201,12 +206,12 @@ fn val_prn(
             ValueLayout::OneLine => {}
         }
         match (&v.name, &v.value) {
-            (None, Some(val)) => out.extend_from_slice(val.as_bytes()),
+            (None, Some(val)) => out.extend_from_slice(val),
             (Some(n), None) => out.extend_from_slice(n.as_bytes()),
             (Some(n), Some(val)) => {
                 out.extend_from_slice(n.as_bytes());
                 out.push(b':');
-                out.extend_from_slice(val.as_bytes());
+                out.extend_from_slice(val);
             }
             (None, None) => {}
         }
@@ -245,11 +250,11 @@ const DECIMAL_BITS: usize = 128;
 
 /// Text OpenSSL accepts in a `CONF_VALUE`: no embedded NUL
 /// (`x509v3_add_len_value`).
-fn ia5_value(bytes: &[u8]) -> Result<String> {
+fn ia5_value(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.contains(&0) {
         return Err(Error::unsupported("GeneralName containing a NUL byte"));
     }
-    Ok(String::from_utf8_lossy(bytes).into_owned())
+    Ok(bytes.to_vec())
 }
 
 /// `ossl_ipaddr_to_asc`.
@@ -269,14 +274,12 @@ fn ip_to_string(bytes: &[u8]) -> String {
 
 /// `i2v_GENERAL_NAME` for one `GeneralName`: its kind and its text, a
 /// `CONF_VALUE` with both.
-fn general_name(gn: &Tlv<'_>) -> Result<Value> {
+fn general_name(gn: &Tlv<'_>, label: OtherNameLabel) -> Result<Value> {
     let value = match gn.octet_opt() {
-        Some(GN_OTHER_NAME) => {
-            return Err(Error::unsupported("GeneralName otherName"));
-        }
+        Some(GN_OTHER_NAME) => other_name::value(gn.value(), label)?,
         Some(GN_RFC822_NAME) => named("email", ia5_value(gn.value())?),
         Some(GN_DNS_NAME) => named("DNS", ia5_value(gn.value())?),
-        Some(GN_X400_ADDRESS) => named("X400Name", UNSUPPORTED_NAME.into()),
+        Some(GN_X400_ADDRESS) => named("X400Name", UNSUPPORTED_NAME),
         Some(GN_DIRECTORY_NAME) => {
             let mut r = Reader::new(gn.value());
             let name = Name::read(&mut r)?;
@@ -285,7 +288,7 @@ fn general_name(gn: &Tlv<'_>) -> Result<Value> {
         }
         Some(GN_EDI_PARTY_NAME) => {
             edi_party_name(gn.value())?;
-            named("EdiPartyName", UNSUPPORTED_NAME.into())
+            named("EdiPartyName", UNSUPPORTED_NAME)
         }
         Some(GN_URI) => named("URI", ia5_value(gn.value())?),
         Some(GN_IP_ADDRESS) => named("IP Address", ip_to_string(gn.value())),
@@ -305,10 +308,14 @@ fn general_name(gn: &Tlv<'_>) -> Result<Value> {
     Ok(value)
 }
 
-fn general_names(contents: &[u8], out: &mut Vec<Value>) -> Result<()> {
+fn general_names(
+    contents: &[u8],
+    out: &mut Vec<Value>,
+    label: OtherNameLabel,
+) -> Result<()> {
     let mut r = Reader::new(contents);
     while !r.is_empty() {
-        out.push(general_name(&r.read()?)?);
+        out.push(general_name(&r.read()?, label)?);
     }
     Ok(())
 }
@@ -374,7 +381,10 @@ fn subject_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
 }
 
 /// Authority Key Identifier (multi-line).
-fn authority_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
+fn authority_key_identifier(
+    ext: &Extension<'_>,
+    label: OtherNameLabel,
+) -> Result<Printed> {
     let mut seq = single_sequence(ext.value)?;
     let keyid = seq.optional(AKI_KEY_IDENTIFIER)?;
     let issuer = seq.optional(AKI_CERT_ISSUER)?;
@@ -391,7 +401,7 @@ fn authority_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
         });
     }
     if let Some(i) = issuer {
-        general_names(i.value(), &mut values)?;
+        general_names(i.value(), &mut values, label)?;
     }
     if let Some(s) = serial {
         let int = Integer::parse(s.value())?;
@@ -415,8 +425,7 @@ fn basic_constraints(ext: &Extension<'_>) -> Result<Printed> {
     };
     let pathlen = seq.optional(tag::INTEGER)?;
     seq.finish()?;
-    let mut values =
-        vec![named("CA", if ca { "TRUE" } else { "FALSE" }.into())];
+    let mut values = vec![named("CA", if ca { "TRUE" } else { "FALSE" })];
     if let Some(p) = pathlen {
         values.push(named(
             "pathlen",
@@ -474,12 +483,15 @@ fn extended_key_usage(ext: &Extension<'_>) -> Result<Printed> {
 }
 
 /// Subject / Issuer Alternative Name.
-fn alternative_name(ext: &Extension<'_>) -> Result<Printed> {
+fn alternative_name(
+    ext: &Extension<'_>,
+    label: OtherNameLabel,
+) -> Result<Printed> {
     let seq = single_sequence(ext.value)?;
     let mut r = seq;
     let mut values = Vec::new();
     while !r.is_empty() {
-        values.push(general_name(&r.read()?)?);
+        values.push(general_name(&r.read()?, label)?);
     }
     Ok(Printed::Values {
         values,
@@ -500,13 +512,16 @@ const ACCESS_METHOD_BUFFER: usize = 80;
 /// dotted form) and `" - "`.
 ///
 /// [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
-fn information_access(ext: &Extension<'_>) -> Result<Printed> {
+fn information_access(
+    ext: &Extension<'_>,
+    label: OtherNameLabel,
+) -> Result<Printed> {
     let mut r = single_sequence(ext.value)?;
     let mut values = Vec::new();
     while !r.is_empty() {
         let mut description = r.sequence()?;
         let method = Oid::parse(description.expect(tag::OID)?.value())?;
-        let location = general_name(&description.read()?)?;
+        let location = general_name(&description.read()?, label)?;
         description.finish()?;
         let mut method = objects::long_name(&method)?;
         method.truncate(ACCESS_METHOD_BUFFER.saturating_sub(1));
@@ -562,9 +577,7 @@ const REASON_FLAGS: [&str; 9] = [
 /// is a `.`), and a directory name in `XN_FLAG_ONELINE`.
 fn print_general_name(out: &mut Vec<u8>, gn: &Tlv<'_>) -> Result<()> {
     let (kind, text) = match gn.octet_opt() {
-        Some(GN_OTHER_NAME) => {
-            return Err(Error::unsupported("GeneralName otherName"));
-        }
+        Some(GN_OTHER_NAME) => ("", Some(other_name::print(gn.value())?)),
         Some(GN_RFC822_NAME) => ("email:", None),
         Some(GN_DNS_NAME) => ("DNS:", None),
         Some(GN_URI) => ("URI:", None),
@@ -802,15 +815,19 @@ fn printed(
     };
     match kind {
         ExtensionKind::SubjectKeyIdentifier => subject_key_identifier(ext),
-        ExtensionKind::AuthorityKeyIdentifier => authority_key_identifier(ext),
+        ExtensionKind::AuthorityKeyIdentifier => {
+            authority_key_identifier(ext, layout.other_name_label)
+        }
         ExtensionKind::BasicConstraints => basic_constraints(ext),
         ExtensionKind::KeyUsage => key_usage(ext),
         ExtensionKind::ExtendedKeyUsage => extended_key_usage(ext),
         ExtensionKind::SubjectAltName | ExtensionKind::IssuerAltName => {
-            alternative_name(ext)
+            alternative_name(ext, layout.other_name_label)
         }
         ExtensionKind::AuthorityInfoAccess
-        | ExtensionKind::SubjectInfoAccess => information_access(ext),
+        | ExtensionKind::SubjectInfoAccess => {
+            information_access(ext, layout.other_name_label)
+        }
         ExtensionKind::CrlDistributionPoints => {
             crl_distribution_points(ext, indent, layout.full_name_end)
         }
@@ -942,7 +959,7 @@ mod tests {
 
     #[test]
     fn val_prn_shapes() {
-        let vals = [named("CA", "TRUE".into()), named("pathlen", "3".into())];
+        let vals = [named("CA", "TRUE"), named("pathlen", "3")];
         let mut out = Vec::new();
         val_prn(&mut out, &vals, 4, ValueLayout::OneLine);
         assert_eq!(out, b"    CA:TRUE, pathlen:3");
@@ -993,6 +1010,16 @@ mod tests {
         oid: &ObjectId,
         value: &[u8],
     ) -> Result<String> {
+        let out = printed_bytes_in(layout, oid, value)?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    /// The bytes of one extension under a certificate, in `layout`.
+    fn printed_bytes_in(
+        layout: TextLayout,
+        oid: &ObjectId,
+        value: &[u8],
+    ) -> Result<Vec<u8>> {
         let ext = Extension {
             oid: oid.as_oid(),
             critical: false,
@@ -1000,7 +1027,7 @@ mod tests {
         };
         let mut out = Vec::new();
         print_extension(&mut out, &ext, ExtensionIndent::Certificate, layout)?;
-        Ok(String::from_utf8_lossy(&out).into_owned())
+        Ok(out)
     }
 
     fn unhex(text: &str) -> Vec<u8> {
@@ -1218,5 +1245,19 @@ mod tests {
                 "{bad:02x?}"
             );
         }
+    }
+
+    /// A string of a `GeneralName` prints as its bytes, as OpenSSL 3.5.10
+    /// and 4.1.1 print `30 05 82 03 61 ff 62`, a DNS name holding `0xFF`:
+    /// `DNS:a`, the byte, `b`.
+    #[test]
+    fn general_name_strings_print_as_bytes() {
+        let out = printed_bytes_in(
+            TextLayout::of::<AnyProfile>(),
+            &ID_CE_SUBJECT_ALT_NAME,
+            &[0x30, 0x05, 0x82, 0x03, b'a', 0xff, b'b'],
+        )
+        .unwrap();
+        assert!(out.ends_with(b" DNS:a\xffb\n"), "{out:02x?}");
     }
 }

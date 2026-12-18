@@ -57,7 +57,7 @@ pub(super) fn tls_feature(ext: &Extension<'_>) -> Result<Printed> {
             );
         values.push(Value {
             name: None,
-            value: Some(text),
+            value: Some(text.into_bytes()),
         });
     }
     Ok(values_or_raw(values))
