@@ -20,6 +20,22 @@ practices" says what the project does; this file says how to work in it.
   `main`: drop the commits already merged (they come back with other hashes),
   retarget its base, remove its "Stacked on" line, and run `make interop`
   against the release lines its changes touch.
+- Decide the crate of a new item before writing it, and say which: the lowest
+  crate whose dependencies already give every type the item needs
+  (`baldssl-core`, then `baldssl-crypto`, `baldssl-pkey`, `baldssl-x509` and the
+  CLI; `baldssl-fs` beside them on `baldssl-core`). An item placed higher than
+  it must be is out of reach of the crates below, which then copy it. A value is
+  interpreted only in the crate that defines its type; a crate that carries a
+  key or a DER element calls that crate's decoder and checks. A new dependency
+  between baldssl's crates, or an item no crate's scope covers, is the
+  maintainers' decision.
+- Search before defining a constant, a type, a function or an algorithm: by the
+  name you would give it, by the literal value, by the standard and section, and
+  by the name OpenSSL's source uses. A near copy is a copy (the same fields, an
+  error variant for a failure another variant reports, a function one argument
+  away). When an existing item cannot be used, change it at its definition
+  (widen its visibility, generalise it, move it to a lower crate), never copy
+  it; on finding two copies, add no third and tell the maintainers.
 
 ## Code
 
@@ -27,7 +43,20 @@ practices" says what the project does; this file says how to work in it.
   `make check-no-deps` enforces it for build and run time.
 - `unsafe` only in `baldssl-crypto`'s `os_rng` (`make check-unsafe`).
 - Trait bounds go in `where` clauses (`make check-where-clauses`), and `use`
-  declarations at the top of their module, never inside a function.
+  declarations at the top of their module, never inside a function. A type is
+  imported and named by its short name, never a full path such as
+  `baldssl_core::der::syntax::RawTlv` in a signature or an expression; where two
+  names collide, import the parent module or rename one with `as`.
+- At a call site, a conversion names its target type (`BigUint::from(word)`, not
+  `word.into()`): what `into()` produces changes, without a compile error, when
+  the type of the parameter receiving it does. A parameter may still take
+  `impl Into<T>`.
+- Pass values, not computations: an argument of a function, or a field of a
+  struct expression, is a variable, a constant, a closure, a field access, a
+  reference to one of these, or a constructor applied to them. Bind anything
+  else with `let` first, under a name that says what it means. Never move an
+  expression out of `&&`, `||`, a branch or a closure, which would change
+  whether it runs.
 - Model structures as traits that compose: a trait has the traits it needs as
   supertraits (a projective model is a constant-time group). A plain `impl`
   holds only what is specific to one type.
@@ -116,6 +145,11 @@ practices" says what the project does; this file says how to work in it.
 - A fallback value (`unwrap_or(0)`, `map_or(0, ..)`, `unwrap_or_default()`) says
   in a comment why it cannot give a wrong result, or the code returns an error
   instead.
+- Reject what the code does not support: an input an operation cannot handle
+  gives an error that names it, never `Ok(())`, `None`, an empty collection or a
+  `filter_map` that drops it, which the caller cannot tell from "nothing to do".
+  Where OpenSSL ignores the input, baldssl ignores it too, and the code cites
+  the OpenSSL source that does.
 - No `bool` parameter or field selects behaviour: an enum names each case. Where
   OpenSSL's flags are sticky (no later option clears them), the enum's order
   models that and the value is the maximum given, with a test of the option
@@ -127,7 +161,11 @@ practices" says what the project does; this file says how to work in it.
 - Parse, don't validate: a value of a type is proof that it is valid. A
   validated type keeps its fields private and has one fallible constructor at
   the boundary (`TryFrom`, `FromStr`, or a `const fn` that asserts at compile
-  time, as `ObjectId::from_static` does); what takes the type is then total.
+  time, as `ObjectId::from_static` does); what takes the type is then total. A
+  function that receives a value in one type and uses it in another converts it
+  once, where it enters, and uses the converted value from there on; when
+  several callers convert the same argument, the parameter takes the converted
+  type instead.
 - A `match` on an enum of baldssl's lists its variants, so that adding one is a
   compile error wherever it needs a decision (`clippy::wildcard_enum_match_arm`
   denies `_ =>`); a variant is never singled out with `==` or `!=` where a
@@ -237,6 +275,9 @@ the repository's checks, CI's helpers, and the generators of test data.
 
 - Documentation states what the code does now. No plans, no "for now", no
   "will".
+- A doc comment makes sense to a reader who knows nothing of the change that
+  produced it: what the item means (its contract, invariants, units, the domain
+  of a partial operation), not its history or the work that motivated it.
 - Never mention an issue or a pull request in code or comments; describe the
   design on its own terms.
 - Every standard, paper or formula cited links its source, down to the section
@@ -254,6 +295,26 @@ the repository's checks, CI's helpers, and the generators of test data.
   (`algebra::laws`), for every implementation.
 - Known answers come from the standards or from OpenSSL, never from baldssl's
   own output.
+- A test is written in order: setup, the computation bound to a variable, and
+  the check of that variable against the expected values, each named with an
+  `exp_` prefix (`exp_der`, `exp_code`). Teardown appears only for state `Drop`
+  does not clean up.
+- Generate every value the assertion does not depend on with a proptest
+  strategy, and put any constraint on it in the strategy. A fixed value appears
+  only when the test is about it (a boundary, a known answer from a standard or
+  OpenSSL, the input of a past failure), under a name that says why.
+- A strategy or test value several modules or crates need is written once: plain
+  data in `baldssl_test_utils::strategies`, a baldssl type's in the crate that
+  defines it, exported to other crates' tests behind a feature as
+  `baldssl-core`'s `laws` exports its laws. It is never copied into each test
+  module.
+- `ProptestConfig::with_cases` lowers the number of cases only where each case
+  is expensive (generating a key, signing, verifying a chain): it overrides
+  `PROPTEST_CASES`, so the test cannot be run longer without an edit.
+- A counterexample proptest finds becomes a named unit test with the failing
+  input.
+- These test rules apply to the tests you add or change; unrelated tests are not
+  rewritten to match.
 - Decoders are canonical: test that whatever decodes re-encodes to the same
   bytes, and test each rejection rule.
 - An operation that combines values (a merge, an override, a maximum) names its
@@ -293,6 +354,11 @@ the repository's checks, CI's helpers, and the generators of test data.
   commit that introduced the code (`git commit --fixup` and
   `git rebase --autosquash`), and a commit message that names something renamed
   or removed is reworded.
+- A mechanical change (a rename, a move, a type conversion across call sites) is
+  a commit of its own that changes no behaviour, and each behaviour change is a
+  separate commit whose message states the old and the new behaviour.
+- Say which tests and checks were run. "Tests pass" or "CI passes" rests on the
+  run that phrase names, never on a narrower one.
 - When a review flags a pattern, fix the class, not the instance: search the
   pull request, and the stack above it, for every other occurrence before
   pushing.
