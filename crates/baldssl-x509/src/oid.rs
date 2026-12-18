@@ -220,13 +220,6 @@ pub(crate) const ID_PE_AUTONOMOUS_SYS_IDS: ObjectId =
 pub(crate) const ID_PE_PROXY_CERT_INFO: ObjectId =
     ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x0e]);
 
-/// `id-mgf1`, 1.2.840.113549.1.1.8 ([RFC 8017 appendix B.2.1]): the mask
-/// generation function of RSASSA-PSS, whose parameters name its hash.
-///
-/// [RFC 8017 appendix B.2.1]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.2.1
-pub(crate) const ID_MGF1: ObjectId = ObjectId::from_static(&[
-    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08,
-]);
 /// `id-RSASSA-PSS`, 1.2.840.113549.1.1.10 ([RFC 8017 appendix C]).
 ///
 /// [RFC 8017 appendix C]: https://www.rfc-editor.org/rfc/rfc8017#appendix-C
@@ -298,7 +291,6 @@ mod tests {
             (&ID_PE_IP_ADDR_BLOCKS, "1.3.6.1.5.5.7.1.7"),
             (&ID_PE_AUTONOMOUS_SYS_IDS, "1.3.6.1.5.5.7.1.8"),
             (&ID_PE_PROXY_CERT_INFO, "1.3.6.1.5.5.7.1.14"),
-            (&ID_MGF1, "1.2.840.113549.1.1.8"),
             (&ID_RSASSA_PSS, "1.2.840.113549.1.1.10"),
             (&SM2_WITH_SM3, "1.2.156.10197.1.501"),
             (&ID_ED25519, "1.3.101.112"),

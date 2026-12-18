@@ -4,7 +4,10 @@
 //! The text is what follows `Signature Algorithm: rsassaPss`, at the
 //! indentation of 8 both copies use.
 
-use baldssl_core::{Error, der::syntax::ObjectId};
+use baldssl_core::{
+    Error,
+    der::{syntax::ObjectId, tag},
+};
 
 use super::*;
 

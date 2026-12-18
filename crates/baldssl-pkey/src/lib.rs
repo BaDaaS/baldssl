@@ -148,10 +148,13 @@
 
 mod asn1;
 mod parse;
+mod pss;
 mod sign;
 mod text;
 
+pub use asn1::ID_MGF1;
 pub use parse::{Ed25519PublicKey, PublicKey};
+pub use pss::{PssDecoding, PssParameters};
 pub use sign::{SignatureCheck, Signing};
 pub use text::{
     BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT, SubjectPublicKeyView,
