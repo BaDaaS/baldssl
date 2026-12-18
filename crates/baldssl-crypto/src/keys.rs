@@ -154,9 +154,8 @@ where
     pub fn generate<F, E>(mut fill: F) -> Result<Self, E>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
-        P::Seed: Default,
     {
-        let mut seed = P::Seed::default();
+        let mut seed = P::ZERO_SEED;
         fill(seed.as_mut())?;
         Ok(Self::from_seed(seed))
     }
