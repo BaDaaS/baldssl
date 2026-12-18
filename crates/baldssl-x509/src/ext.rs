@@ -19,8 +19,8 @@
 //! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]), and Policy
 //! Mappings, Policy Constraints and Inhibit anyPolicy (in
 //! [`policy_processing`]), and Certificate Transparency's timestamps and
-//! precertificate poison (in [`ct`]), and TLS Feature (in
-//! [`tls_feature`]). OpenSSL prints
+//! precertificate poison (in [`ct`]), TLS Feature (in [`tls_feature`]),
+//! and Netscape's extensions (in [`netscape`]). OpenSSL prints
 //! the names of CRL Distribution Points and Name Constraints with
 //! `GENERAL_NAME_print` (except an IP address constraint, which Name
 //! Constraints prints with its mask), those of the other extensions with
@@ -51,6 +51,7 @@
 
 mod ct;
 mod name_constraints;
+mod netscape;
 mod other_name;
 mod policies;
 mod policy_processing;
@@ -888,6 +889,14 @@ fn printed(
         }
         ExtensionKind::PrecertificatePoison => ct::precertificate_poison(ext),
         ExtensionKind::TlsFeature => tls_feature::tls_feature(ext),
+        ExtensionKind::NetscapeCertType => netscape::cert_type(ext),
+        ExtensionKind::NetscapeBaseUrl
+        | ExtensionKind::NetscapeRevocationUrl
+        | ExtensionKind::NetscapeCaRevocationUrl
+        | ExtensionKind::NetscapeRenewalUrl
+        | ExtensionKind::NetscapeCaPolicyUrl
+        | ExtensionKind::NetscapeSslServerName
+        | ExtensionKind::NetscapeComment => netscape::ia5_string(ext),
     }
 }
 
