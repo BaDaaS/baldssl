@@ -218,6 +218,24 @@ impl sealed::Sealed for Ed25519 {}
 /// [rfc8032-5.1.5]: https://www.rfc-editor.org/rfc/rfc8032#section-5.1.5
 pub const ED25519_KEY_LEN: usize = 32;
 
+/// The length of an Ed448 public key, in bytes: 57 ([RFC 8032, section
+/// 5.2.5][rfc8032-5.2.5]).
+///
+/// [rfc8032-5.2.5]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2.5
+pub(crate) const ED448_KEY_LEN: usize = 57;
+
+/// The length of an X25519 public key (a u-coordinate), in bytes: 32
+/// ([RFC 7748, section 5][rfc7748-5]).
+///
+/// [rfc7748-5]: https://www.rfc-editor.org/rfc/rfc7748#section-5
+pub(crate) const X25519_KEY_LEN: usize = 32;
+
+/// The length of an X448 public key (a u-coordinate), in bytes: 56
+/// ([RFC 7748, section 5][rfc7748-5]).
+///
+/// [rfc7748-5]: https://www.rfc-editor.org/rfc/rfc7748#section-5
+pub(crate) const X448_KEY_LEN: usize = 56;
+
 /// A key type, named at run time (the command line's `-algorithm`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Algorithm {

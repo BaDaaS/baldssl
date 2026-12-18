@@ -28,10 +28,12 @@ use baldssl_crypto::{
 };
 
 use crate::{
-    AnyPrivateKey, ED25519_KEY_LEN, PssDecoding, PublicKey,
+    AnyPrivateKey, ED448_KEY_LEN, ED25519_KEY_LEN, PssDecoding, PublicKey,
+    X448_KEY_LEN, X25519_KEY_LEN,
     asn1::{
-        ID_EC_PUBLIC_KEY, ID_ED25519, ID_RSASSA_PSS, OTHER_ALGORITHMS,
-        PRIME256V1, RSA_ENCRYPTION, SECP384R1, SECP521R1, SubjectPublicKeyInfo,
+        ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519, ID_RSASSA_PSS, ID_X448,
+        ID_X25519, OTHER_ALGORITHMS, PRIME256V1, RSA_ENCRYPTION, SECP384R1,
+        SECP521R1, SubjectPublicKeyInfo,
     },
 };
 
@@ -461,6 +463,43 @@ fn pss_restrictions(parameters: Option<&RawTlv>, pad: &str) -> Result<String> {
     ))
 }
 
+/// A key of RFC 8410's curves: its identifier, the name `ecx_to_text`
+/// (`providers/implementations/encode_decode/encode_key2text.c`) prints
+/// before ` Public-Key:`, and its length.
+struct EcxKey {
+    /// The algorithm identifier.
+    oid: ObjectId,
+    /// The name OpenSSL prints.
+    name: &'static str,
+    /// The public key's length, in bytes.
+    len: usize,
+}
+
+/// The keys `ecx_to_text` prints, each as a header and a hex dump of the
+/// public key.
+const ECX_KEYS: [EcxKey; 4] = [
+    EcxKey {
+        oid: ID_ED25519,
+        name: "ED25519",
+        len: ED25519_KEY_LEN,
+    },
+    EcxKey {
+        oid: ID_ED448,
+        name: "ED448",
+        len: ED448_KEY_LEN,
+    },
+    EcxKey {
+        oid: ID_X25519,
+        name: "X25519",
+        len: X25519_KEY_LEN,
+    },
+    EcxKey {
+        oid: ID_X448,
+        name: "X448",
+        len: X448_KEY_LEN,
+    },
+];
+
 /// A key as OpenSSL's text printers write it: a header, the secret when
 /// there is one (`priv:`, at its full length), then the public key
 /// (`pub:`) and, for EC, the curve.
@@ -510,14 +549,15 @@ fn print_key(
         out.extend_from_slice(restrictions.as_bytes());
     } else if *alg == ID_EC_PUBLIC_KEY {
         print_ec_key(out, spki, &block)?;
-    } else if *alg == ID_ED25519 {
-        // No parameters, and the 32-byte key, RFC 8410 section 3:
+    } else if let Some(ecx) = ECX_KEYS.iter().find(|k| *alg == k.oid) {
+        // No parameters, and a key of the type's length, RFC 8410 section 3:
         // https://www.rfc-editor.org/rfc/rfc8410#section-3
-        if spki.parameters.is_some() || key.len() != ED25519_KEY_LEN {
-            return Err(Error::invalid("Ed25519 public key"));
+        if spki.parameters.is_some() || key.len() != ecx.len {
+            return Err(Error::invalid(format!("{} public key", ecx.name)));
         }
         let kind = kind.as_str();
-        out.extend_from_slice(format!("{pad}ED25519 {kind}-Key:\n").as_bytes());
+        let name = ecx.name;
+        out.extend_from_slice(format!("{pad}{name} {kind}-Key:\n").as_bytes());
         if let Some(secret) = secret {
             out.extend_from_slice(format!("{pad}priv:\n").as_bytes());
             hex_dump(out, secret, data, per_line);
@@ -996,6 +1036,85 @@ mod tests {
                 matches!(result, Err(Error::Unsupported(_))),
                 "{refused:?}"
             );
+        }
+    }
+
+    /// An X25519 key under a certificate (at an indentation of 16), as
+    /// OpenSSL 4.1.1 prints it with 16 bytes a line and 3.5.10 with 15.
+    #[test]
+    fn x25519_key_as_openssl() {
+        let key = baldssl_test_utils::hex(concat!(
+            "6823e17969859c791fc8338542265b02",
+            "4f35d0a43f9f9fb65501a7733830836c",
+        ));
+        let view = SubjectPublicKeyView {
+            algorithm: &ID_X25519,
+            parameters: None,
+            key: &key,
+        };
+        let pad = " ".repeat(16);
+        for (bytes_per_line, exp_dump) in [
+            (
+                16,
+                concat!(
+                    "68:23:e1:79:69:85:9c:79:1f:c8:33:85:42:26:5b:02:\n",
+                    "4f:35:d0:a4:3f:9f:9f:b6:55:01:a7:73:38:30:83:6c\n",
+                ),
+            ),
+            (
+                15,
+                concat!(
+                    "68:23:e1:79:69:85:9c:79:1f:c8:33:85:42:26:5b:\n",
+                    "02:4f:35:d0:a4:3f:9f:9f:b6:55:01:a7:73:38:30:\n",
+                    "83:6c\n",
+                ),
+            ),
+        ] {
+            let layout = KeyLayout {
+                bytes_per_line,
+                indent: 16,
+                ..layout(BnSignByte::Omitted)
+            };
+            let text =
+                String::from_utf8(view.to_text(layout).unwrap()).unwrap();
+            let exp_lines = exp_dump
+                .lines()
+                .map(|line| format!("{pad}    {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n";
+            let exp_text =
+                format!("{pad}X25519 Public-Key:\n{pad}pub:\n{exp_lines}");
+            assert_eq!(text, exp_text);
+        }
+    }
+
+    proptest! {
+        /// Every key of RFC 8410's curves prints as its name's header and
+        /// a dump that reads back to the key; a key of another length, or
+        /// with parameters, is refused.
+        #[test]
+        fn ecx_blocks(key in proptest::collection::vec(any::<u8>(), ED448_KEY_LEN + 1)) {
+            for ecx in &ECX_KEYS {
+                let exact = &key[..ecx.len];
+                let view = SubjectPublicKeyView {
+                    algorithm: &ecx.oid,
+                    parameters: None,
+                    key: exact,
+                };
+                let text = String::from_utf8(view.to_text(layout(BnSignByte::Omitted)).unwrap()).unwrap();
+                let exp_header = format!("{} Public-Key:\npub:\n", ecx.name);
+                prop_assert!(text.starts_with(&exp_header), "{text}");
+                let dump = &text[exp_header.len()..];
+                prop_assert_eq!(read_dump(dump), exact.to_vec());
+
+                let longer = &key[..=ecx.len];
+                let too_long = SubjectPublicKeyView { key: longer, ..view };
+                prop_assert!(too_long.to_text(layout(BnSignByte::Omitted)).is_err());
+                let null = RawTlv::encode(&Null, &());
+                let with_parameters = SubjectPublicKeyView { parameters: Some(&null), ..view };
+                prop_assert!(with_parameters.to_text(layout(BnSignByte::Omitted)).is_err());
+            }
         }
     }
 }
