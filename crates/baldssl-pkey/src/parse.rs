@@ -40,6 +40,7 @@ use baldssl_core::{
     pem::{self, Pem, PemBlock, PemError},
 };
 use baldssl_crypto::{
+    agreement::{MontgomeryPublicKey, X448, X25519},
     instances::{P256, P384, P521, Secp256k1},
     secret::SecretBytes,
     signature::{
@@ -49,11 +50,11 @@ use baldssl_crypto::{
 };
 
 use crate::{
-    Algorithm, AnyPrivateKey, ED25519_KEY_LEN, PublicKeyField, PublicOf,
-    ReadPublic, Signing,
+    Algorithm, AnyPrivateKey, ED25519_KEY_LEN, KeyAlgorithm, PublicKeyField,
+    PublicOf, ReadPublic,
     asn1::{
         ALGORITHM_IDENTIFIER, AlgorithmIdentifierValue, EC_PRIVATE_KEY_VERSION,
-        ID_EC_PUBLIC_KEY, ID_ED25519, OTHER_ALGORITHMS, SubjectPublicKeyInfo,
+        ID_EC_PUBLIC_KEY, OTHER_ALGORITHMS, SubjectPublicKeyInfo,
     },
 };
 
@@ -199,7 +200,7 @@ impl Encodable for Ed25519PublicKey {
 /// A public key, read from a SubjectPublicKeyInfo: the point for the EC
 /// curves, whatever SEC 1 form it was read in, and the 32 bytes of an
 /// [`Ed25519PublicKey`] for Ed25519. Each variant holds the
-/// [`KeyAlgorithm::SubjectPublicKey`](crate::KeyAlgorithm::SubjectPublicKey)
+/// [`KeyAlgorithm::SubjectPublicKey`]
 /// of its algorithm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PublicKey {
@@ -213,6 +214,10 @@ pub enum PublicKey {
     Secp256k1(EcdsaPublicKey<Secp256k1>),
     /// An Ed25519 public key.
     Ed25519(Ed25519PublicKey),
+    /// An X25519 public key.
+    X25519(MontgomeryPublicKey<X25519>),
+    /// An X448 public key.
+    X448(MontgomeryPublicKey<X448>),
 }
 
 /// A computation generic over the key algorithm, which [`PublicKey::with`]
@@ -224,7 +229,7 @@ pub(crate) trait WithPublicKey {
     /// The computation on a typed public key.
     fn run<A>(self, key: &A::SubjectPublicKey) -> Self::Output
     where
-        A: Signing;
+        A: KeyAlgorithm;
 }
 
 /// The algorithm of a typed public key.
@@ -235,7 +240,7 @@ impl WithPublicKey for AlgorithmOf {
 
     fn run<A>(self, _key: &A::SubjectPublicKey) -> Algorithm
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::ALGORITHM
     }
@@ -249,7 +254,7 @@ impl WithPublicKey for KeyBytes {
 
     fn run<A>(self, key: &A::SubjectPublicKey) -> Vec<u8>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.encode()
     }
@@ -258,7 +263,7 @@ impl WithPublicKey for KeyBytes {
 impl PublicKey {
     /// Runs `computation` on the typed public key this value holds: the only
     /// place a run-time public key becomes a typed one, the inverse of
-    /// [`KeyAlgorithm::public_into_any`](crate::KeyAlgorithm::public_into_any).
+    /// [`KeyAlgorithm::public_into_any`].
     pub(crate) fn with<W>(&self, computation: W) -> W::Output
     where
         W: WithPublicKey,
@@ -269,6 +274,8 @@ impl PublicKey {
             PublicKey::P521(q) => computation.run::<P521>(q),
             PublicKey::Secp256k1(q) => computation.run::<Secp256k1>(q),
             PublicKey::Ed25519(key) => computation.run::<Ed25519>(key),
+            PublicKey::X25519(key) => computation.run::<X25519>(key),
+            PublicKey::X448(key) => computation.run::<X448>(key),
         }
     }
 
@@ -552,12 +559,18 @@ impl TryFrom<&AlgorithmIdentifierValue> for Algorithm {
                 None => Err(Error::invalid("EC parameters: not a named curve")),
             };
         }
-        if *oid == ID_ED25519 {
+        // RFC 8410's keys, whose identifier is the algorithm and which
+        // take no parameters (section 3).
+        let parameterless = Algorithm::ALL.into_iter().find(|alg| {
+            alg.curve_oid_opt().is_none()
+                && alg.algorithm_identifier().0 == *oid
+        });
+        if let Some(alg) = parameterless {
             return match params {
-                None => Ok(Algorithm::Ed25519),
-                Some(_) => {
-                    Err(Error::invalid("Ed25519: parameters must be absent"))
-                }
+                None => Ok(alg),
+                Some(_) => Err(Error::invalid(format!(
+                    "{alg:?}: parameters must be absent"
+                ))),
             };
         }
         let name = match OTHER_ALGORITHMS.iter().find(|(o, _)| o == oid) {
@@ -612,17 +625,18 @@ fn pkcs8(version: u64, mut seq: Reader<'_>) -> Result<AnyPrivateKey> {
         (OneAsymmetricKeyVersion::V2, Some(public)) => Some(public),
     };
     let key = match algorithm {
-        Algorithm::Ed25519 => {
+        Algorithm::Ed25519 | Algorithm::X25519 | Algorithm::X448 => {
             // CurvePrivateKey ::= OCTET STRING (RFC 8410 section 7).
             let mut inner = Reader::new(private);
-            let seed = inner.expect(tag::OCTET_STRING)?.value();
+            let secret = inner.expect(tag::OCTET_STRING)?.value();
             inner.finish()?;
-            if seed.len() != ED25519_KEY_LEN {
-                return Err(Error::invalid(
-                    "Ed25519 private key: not 32 bytes",
-                ));
+            let exp_len = algorithm.secret_len();
+            if secret.len() != exp_len {
+                return Err(Error::invalid(format!(
+                    "{algorithm:?} private key: not {exp_len} bytes"
+                )));
             }
-            AnyPrivateKey::from_secret(Algorithm::Ed25519, seed)?
+            AnyPrivateKey::from_secret(algorithm, secret)?
         }
         Algorithm::P256
         | Algorithm::P384

@@ -389,16 +389,22 @@ pub(crate) fn signing_digest_opt(digest: Digest) -> Option<Digest> {
 /// The signature algorithm: the key's default, with the digest of a
 /// `-<digest>` option as ECDSA's hash. Ed25519 fixes its hash, so a digest
 /// does not change it, as in OpenSSL.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for a key that does not sign (X25519, X448), which
+/// OpenSSL refuses when it sets up the signing context.
 pub(crate) fn signature_algorithm(
     key: &AnyPrivateKey,
     digest: Option<Digest>,
-) -> SignatureAlgorithm {
-    match (key.default_signature_algorithm(), digest) {
+) -> Result<SignatureAlgorithm> {
+    let default = key.default_signature_algorithm()?;
+    Ok(match (default, digest) {
         (SignatureAlgorithm::Ecdsa(_), Some(hash)) => {
             SignatureAlgorithm::Ecdsa(hash)
         }
         (default, _) => default,
-    }
+    })
 }
 
 #[cfg(test)]

@@ -106,11 +106,9 @@ pub(crate) const ID_ED448: ObjectId =
 
 /// The key algorithms baldssl does not implement, with the name the
 /// unsupported error gives them.
-pub(crate) const OTHER_ALGORITHMS: [(ObjectId, &str); 5] = [
+pub(crate) const OTHER_ALGORITHMS: [(ObjectId, &str); 3] = [
     (RSA_ENCRYPTION, "RSA"),
     (ID_RSASSA_PSS, "RSA-PSS"),
-    (ID_X25519, "X25519"),
-    (ID_X448, "X448"),
     (ID_ED448, "Ed448"),
 ];
 

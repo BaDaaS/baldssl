@@ -4,9 +4,12 @@
 //! [RFC 7748]: https://www.rfc-editor.org/rfc/rfc7748
 
 use baldssl_test_utils::hex;
-use proptest::prelude::*;
+use proptest::{collection::vec, prelude::*};
 
-use super::{Montgomery, MontgomeryKeyPair, UCoordinate, X448, X25519, x_opt};
+use super::{
+    Montgomery, MontgomeryKeyPair, MontgomeryPublicKey, UCoordinate, X448,
+    X25519, x_opt,
+};
 use crate::algebra::{
     encoding::{Decodable, Encodable},
     field::PrimeField,
@@ -82,11 +85,11 @@ fn rfc7748_diffie_hellman() {
     ))
     .unwrap();
     assert_eq!(
-        alice.public(),
+        alice.public().as_bytes(),
         hex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
     );
     assert_eq!(
-        bob.public(),
+        bob.public().as_bytes(),
         hex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
     );
     let shared =
@@ -109,11 +112,11 @@ fn openssl_agreement() {
     ))
     .unwrap();
     assert_eq!(
-        a.public(),
+        a.public().as_bytes(),
         hex("c3ea1554a33bd8361d27f28effe55a4d66514ec4bf39e4d3f1e2ffb468b4e25d")
     );
     assert_eq!(
-        b.public(),
+        b.public().as_bytes(),
         hex("a5f9b767308f287f5eb693e4580a012743c1ec126c76f14749ea05b8609cc466")
     );
     let shared =
@@ -164,8 +167,24 @@ fn lengths() {
     assert!(x_opt::<X25519>(&[0; 31], &[9; 32]).is_none());
     assert!(x_opt::<X25519>(&[0; 32], &[9; 33]).is_none());
     assert!(MontgomeryKeyPair::<X25519>::from_secret_opt(&[1; 31]).is_none());
-    let pair = MontgomeryKeyPair::<X25519>::from_secret_opt(&[1; 32]).unwrap();
-    assert!(pair.agree_opt(&[9; 31]).is_none());
+    let short_peer = MontgomeryPublicKey::<X25519>::decode(&[9; 31]);
+    assert!(short_peer.is_err());
+}
+
+proptest! {
+    /// A public key is any string of its length, and re-encodes to itself:
+    /// the decoder is the inverse of the encoder, and refuses every other
+    /// length.
+    #[test]
+    fn public_keys_are_their_bytes(bytes in vec(any::<u8>(), 0..64)) {
+        let decoded = MontgomeryPublicKey::<X25519>::decode(&bytes);
+        if let Ok(key) = decoded {
+            prop_assert_eq!(bytes.len(), X25519::BYTES);
+            prop_assert_eq!(key.encode(), bytes);
+        } else {
+            prop_assert_ne!(bytes.len(), X25519::BYTES);
+        }
+    }
 }
 
 /// A peer key of small order gives the all-zero secret, which `agree_opt`
@@ -182,6 +201,7 @@ fn small_order_peers() {
             x_opt::<X25519>(&[0x42; 32], &peer).unwrap().expose(),
             [0; 32]
         );
+        let peer = MontgomeryPublicKey::<X25519>::decode(&peer).unwrap();
         assert!(pair.agree_opt(&peer).is_none(), "u = {u}");
     }
 }
@@ -279,14 +299,14 @@ fn rfc7748_x448_diffie_hellman() {
     )))
     .unwrap();
     assert_eq!(
-        alice.public(),
+        alice.public().as_bytes(),
         hex(concat!(
             "9b08f7cc31b7e3e67d22d5aea121074a273bd2b83de09c63faa73d2c",
             "22c5d9bbc836647241d953d40c5b12da88120d53177f80e532c41fa0",
         ))
     );
     assert_eq!(
-        bob.public(),
+        bob.public().as_bytes(),
         hex(concat!(
             "3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b430",
             "27d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609",
@@ -315,14 +335,14 @@ fn openssl_x448_agreement() {
     )))
     .unwrap();
     assert_eq!(
-        a.public(),
+        a.public().as_bytes(),
         hex(concat!(
             "bb7612999120121820d530c7b4ba8b1972421999ee86607823d2c157",
             "f6ba1fc821ae16b576b6772b8eca376ed7d331df70b2c1477098b7f8",
         ))
     );
     assert_eq!(
-        b.public(),
+        b.public().as_bytes(),
         hex(concat!(
             "b10732a3bccbc66a173c54a1b665b1ac855ae056998454949550432e",
             "f9ee5e092ebd3189a777ff5b8555b4271d6cd96d14e8ed6376ddd23a",
@@ -345,6 +365,7 @@ fn x448_small_order_peers() {
         let mut peer = [0u8; 56];
         peer[0] = u;
         assert_eq!(xb448(&[0x42; 56], &peer), [0; 56]);
+        let peer = MontgomeryPublicKey::<X448>::decode(&peer).unwrap();
         assert!(pair.agree_opt(&peer).is_none(), "u = {u}");
     }
 }
