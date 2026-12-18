@@ -245,6 +245,9 @@ gen p256-netscape-empty "${P256[@]}" -- -subj "/CN=netscape-empty" \
 gen ed448 -newkey ed448 -- -subj "/CN=ed448"
 gen-forced x25519 x25519 -- -subj "/CN=x25519"
 gen-forced x448 x448 -- -subj "/CN=x448"
+# A key on secp256k1, a curve NIST does not name.
+gen secp256k1 -newkey ec -pkeyopt ec_paramgen_curve:secp256k1 -- \
+    -subj "/CN=secp256k1"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \
