@@ -44,7 +44,7 @@ use baldssl_crypto::signature::{
     eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
 };
 use baldssl_math::{
-    instances::{P256, P384, P521},
+    instances::{P256, P384, P521, Secp256k1},
     secret::SecretBytes,
 };
 
@@ -234,6 +234,8 @@ pub enum PublicKey {
     P384(EcdsaPublicKey<P384>),
     /// A point of P-521 other than the identity.
     P521(EcdsaPublicKey<P521>),
+    /// A secp256k1 public key.
+    Secp256k1(EcdsaPublicKey<Secp256k1>),
     /// An Ed25519 public key.
     Ed25519(Ed25519PublicKey),
 }
@@ -290,6 +292,7 @@ impl PublicKey {
             PublicKey::P256(q) => computation.run::<P256>(q),
             PublicKey::P384(q) => computation.run::<P384>(q),
             PublicKey::P521(q) => computation.run::<P521>(q),
+            PublicKey::Secp256k1(q) => computation.run::<Secp256k1>(q),
             PublicKey::Ed25519(key) => computation.run::<Ed25519>(key),
         }
     }
@@ -639,7 +642,10 @@ fn pkcs8(version: u64, mut seq: Reader<'_>) -> Result<AnyPrivateKey> {
             }
             AnyPrivateKey::from_secret(Algorithm::Ed25519, seed)?
         }
-        Algorithm::P256 | Algorithm::P384 | Algorithm::P521 => {
+        Algorithm::P256
+        | Algorithm::P384
+        | Algorithm::P521
+        | Algorithm::Secp256k1 => {
             let mut inner = Reader::new(private);
             let mut ec = inner.sequence()?;
             inner.finish()?;
