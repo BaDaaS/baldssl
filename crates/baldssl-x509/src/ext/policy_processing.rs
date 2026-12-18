@@ -111,7 +111,7 @@ pub(super) fn inhibit_any_policy(ext: &Extension<'_>) -> Result<Printed> {
     let mut r = Reader::new(ext.value);
     let skip = r.expect(tag::INTEGER).map_err(|_| malformed())?;
     r.finish()?;
-    Ok(Printed::Line(integer_text(skip.value())?))
+    Ok(Printed::Line(integer_text(skip.value())?.into_bytes()))
 }
 
 #[cfg(test)]

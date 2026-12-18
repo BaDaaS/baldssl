@@ -82,6 +82,42 @@ pub(crate) const ID_PE_SUBJECT_INFO_ACCESS: ObjectId =
 /// [RFC 7633 section 6]: https://www.rfc-editor.org/rfc/rfc7633#section-6
 pub(crate) const ID_PE_TLS_FEATURE: ObjectId =
     ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x18]);
+/// `nsBaseUrl`, 2.16.840.1.113730.1.2: Netscape Base Url, an IA5String (Netscape's certificate
+/// extensions, named in OpenSSL's `crypto/objects/objects.txt`).
+pub(crate) const NETSCAPE_BASE_URL: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x86, 0xf8, 0x42, 0x01, 0x02,
+]);
+/// `nsRevocationUrl`, 2.16.840.1.113730.1.3: Netscape Revocation Url, an IA5String (Netscape's certificate
+/// extensions, named in OpenSSL's `crypto/objects/objects.txt`).
+pub(crate) const NETSCAPE_REVOCATION_URL: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x86, 0xf8, 0x42, 0x01, 0x03,
+]);
+/// `nsCaRevocationUrl`, 2.16.840.1.113730.1.4: Netscape CA Revocation Url, an IA5String (Netscape's certificate
+/// extensions, named in OpenSSL's `crypto/objects/objects.txt`).
+pub(crate) const NETSCAPE_CA_REVOCATION_URL: ObjectId =
+    ObjectId::from_static(&[
+        0x60, 0x86, 0x48, 0x01, 0x86, 0xf8, 0x42, 0x01, 0x04,
+    ]);
+/// `nsRenewalUrl`, 2.16.840.1.113730.1.7: Netscape Renewal Url, an IA5String (Netscape's certificate
+/// extensions, named in OpenSSL's `crypto/objects/objects.txt`).
+pub(crate) const NETSCAPE_RENEWAL_URL: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x86, 0xf8, 0x42, 0x01, 0x07,
+]);
+/// `nsCaPolicyUrl`, 2.16.840.1.113730.1.8: Netscape CA Policy Url, an IA5String (Netscape's certificate
+/// extensions, named in OpenSSL's `crypto/objects/objects.txt`).
+pub(crate) const NETSCAPE_CA_POLICY_URL: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x86, 0xf8, 0x42, 0x01, 0x08,
+]);
+/// `nsSslServerName`, 2.16.840.1.113730.1.12: Netscape SSL Server Name, an IA5String (Netscape's certificate
+/// extensions, named in OpenSSL's `crypto/objects/objects.txt`).
+pub(crate) const NETSCAPE_SSL_SERVER_NAME: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x86, 0xf8, 0x42, 0x01, 0x0c,
+]);
+/// `nsComment`, 2.16.840.1.113730.1.13: Netscape Comment, an IA5String (Netscape's certificate
+/// extensions, named in OpenSSL's `crypto/objects/objects.txt`).
+pub(crate) const NETSCAPE_COMMENT: ObjectId = ObjectId::from_static(&[
+    0x60, 0x86, 0x48, 0x01, 0x86, 0xf8, 0x42, 0x01, 0x0d,
+]);
 /// `id-on-xmppAddr`, 1.3.6.1.5.5.7.8.5 ([RFC 6120 section 13.7.1.4]): an
 /// `otherName` holding a Jabber identifier.
 ///
@@ -219,6 +255,13 @@ mod tests {
             (&ID_CE_SUBJECT_KEY_IDENTIFIER, "2.5.29.14"),
             (&ID_CT_PRECERT_SCTS, "1.3.6.1.4.1.11129.2.4.2"),
             (&ID_PE_TLS_FEATURE, "1.3.6.1.5.5.7.1.24"),
+            (&NETSCAPE_BASE_URL, "2.16.840.1.113730.1.2"),
+            (&NETSCAPE_REVOCATION_URL, "2.16.840.1.113730.1.3"),
+            (&NETSCAPE_CA_REVOCATION_URL, "2.16.840.1.113730.1.4"),
+            (&NETSCAPE_RENEWAL_URL, "2.16.840.1.113730.1.7"),
+            (&NETSCAPE_CA_POLICY_URL, "2.16.840.1.113730.1.8"),
+            (&NETSCAPE_SSL_SERVER_NAME, "2.16.840.1.113730.1.12"),
+            (&NETSCAPE_COMMENT, "2.16.840.1.113730.1.13"),
             (&ID_ON_XMPP_ADDR, "1.3.6.1.5.5.7.8.5"),
             (&ID_ON_DNS_SRV, "1.3.6.1.5.5.7.8.7"),
             (&ID_ON_NAI_REALM, "1.3.6.1.5.5.7.8.8"),
