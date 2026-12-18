@@ -11,7 +11,8 @@
 # Usage:
 #   scripts/gen/golden.sh <openssl-3.0> <openssl-3.5> <openssl-4.1>
 #   scripts/gen/golden.sh --certs <openssl>   # (re)create the certificates,
-#                                             # with scripts/gen/version_certs.py
+#                                             # with scripts/gen/version_certs.py,
+#                                             # keeping the captured web-*.crt
 #
 
 set -euo pipefail
@@ -20,7 +21,12 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 FIX="$ROOT/tests/fixtures"
 
 if [[ "${1:-}" == "--certs" && "$#" -eq 2 ]]; then
-    rm -f "$FIX"/certs/*.crt
+    # The web-*.crt certificates are real ones, captured from public web
+    # servers (see the fixtures' README): they are kept, as nothing here
+    # could make them again.
+    for cert in "$FIX"/certs/*.crt; do
+        [[ "$(basename "$cert")" == web-* ]] || rm -f "$cert"
+    done
     "$ROOT/scripts/gen/certs.sh" "$2" "$FIX/certs"
     # Version fields DER does not produce, derived from p256-full.
     exec python3 "$ROOT/scripts/gen/version_certs.py" \
