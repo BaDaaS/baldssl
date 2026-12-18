@@ -4,9 +4,9 @@ from interop import genpkey
 from interop.lines import Line
 from interop.tools import Platform
 
-# For each of five key types, the key in PEM, in DER, and with -text: the
+# For each of seven key types, the key in PEM, in DER, and with -text: the
 # cases the Bash ran before they moved here.
-BASH_CASES = 5 * 4
+BASH_CASES = 7 * 4
 
 
 def test_every_case_of_the_bash_is_here_with_its_name() -> None:
