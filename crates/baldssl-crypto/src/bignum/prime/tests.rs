@@ -1,12 +1,15 @@
 //! The probable-prime test against `openssl prime`, its table and its
 //! parameters against OpenSSL's source, and its laws against trial division
-//! on small numbers.
+//! on small numbers; prime generation against the primes
+//! `openssl prime -generate` reaches, and its sizes, primality and safety
+//! as properties.
 
 use proptest::prelude::*;
 
 use super::{
-    MIN_ROUNDS, MIN_ROUNDS_LARGE, MORE_ROUNDS_ABOVE_BITS, NUMPRIMES, Primality,
-    PrimalityVartime, SMALL_PRIMES, miller_rabin_rounds, trial_divisions,
+    GenerateError, MIN_ROUNDS, MIN_ROUNDS_LARGE, MORE_ROUNDS_ABOVE_BITS,
+    NUMPRIMES, Primality, PrimalityVartime, PrimeGenerationVartime, PrimeKind,
+    SMALL_PRIMES, Sieve, miller_rabin_rounds, trial_divisions,
 };
 use crate::{
     bignum::{BigUint, BigUintVartime},
@@ -295,6 +298,162 @@ proptest! {
             let verdict = n.check_prime_vartime(bases(seed)).unwrap();
             let exp_verdict = Primality::ProbablyPrime;
             prop_assert_eq!(verdict, exp_verdict, "{:?}", n);
+        }
+    }
+}
+
+/// A seed for [`bases`] made from a counter, big-endian in the first eight
+/// bytes, for the tests that draw many generations in a row.
+fn counter_seed(i: u64) -> [u8; 32] {
+    let mut seed = [0u8; 32];
+    seed.iter_mut()
+        .zip(i.to_be_bytes())
+        .for_each(|(s, b)| *s = b);
+    seed
+}
+
+/// A prime generated with the bases of `seed`.
+fn generate(bits: usize, kind: PrimeKind, seed: [u8; 32]) -> BigUint {
+    BigUint::generate_prime_vartime(bits, kind, bases(seed)).unwrap()
+}
+
+/// The sizes OpenSSL refuses, with its error (`openssl prime -generate`
+/// prints "Failed to generate prime." for each), and a failing randomness.
+#[test]
+fn generation_errors() {
+    let refused = [
+        (0, PrimeKind::Any),
+        (1, PrimeKind::Any),
+        (0, PrimeKind::Safe),
+        (1, PrimeKind::Safe),
+        (2, PrimeKind::Safe),
+        (4, PrimeKind::Safe),
+        (5, PrimeKind::Safe),
+    ];
+    for (bits, kind) in refused {
+        let result = {
+            let seed = counter_seed(1);
+            BigUint::generate_prime_vartime(bits, kind, bases(seed))
+        };
+        let exp_result = Err(GenerateError::BitsTooSmall);
+        assert_eq!(result, exp_result, "{bits} {kind:?}");
+    }
+    let message = GenerateError::<DrbgError>::BitsTooSmall.to_string();
+    assert_eq!(message, "bits too small");
+    let result = {
+        let bits = 64;
+        let failing = |_: &mut [u8]| Err::<(), _>("no entropy");
+        BigUint::generate_prime_vartime(bits, PrimeKind::Any, failing)
+    };
+    let exp_result = Err(GenerateError::Random("no entropy"));
+    assert_eq!(result, exp_result);
+}
+
+/// The draws per size of [`reachable_primes_are_openssls`], as many as the
+/// runs of `openssl prime -generate` that gave its lists.
+const REACHABILITY_DRAWS: u64 = 300;
+
+/// The primes OpenSSL 3.5.9 can give at the smallest sizes, as 300 runs of
+/// `openssl prime -generate -bits N` (with `-safe` for the second list)
+/// gave them: baldssl reaches exactly these. With the top two bits set, a
+/// prime of 2 or 3 bits is 3 or 7, always, and 4 bits give only 13. A layout
+/// that set only the top bit, or a sieve that skipped a step, would reach
+/// others.
+#[test]
+fn reachable_primes_are_openssls() {
+    let cases: [(usize, PrimeKind, &[u64]); 12] = [
+        (2, PrimeKind::Any, &[3]),
+        (3, PrimeKind::Any, &[7]),
+        (4, PrimeKind::Any, &[13]),
+        (5, PrimeKind::Any, &[29, 31]),
+        (6, PrimeKind::Any, &[53, 59, 61]),
+        (7, PrimeKind::Any, &[97, 101, 103, 107, 109, 113, 127]),
+        (
+            8,
+            PrimeKind::Any,
+            &[193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251],
+        ),
+        (3, PrimeKind::Safe, &[7]),
+        (6, PrimeKind::Safe, &[59]),
+        (7, PrimeKind::Safe, &[107]),
+        (8, PrimeKind::Safe, &[227]),
+        (9, PrimeKind::Safe, &[467, 479, 503]),
+    ];
+    for (bits, kind, exp_seen) in cases {
+        let seen: Vec<u64> = {
+            let mut seen: Vec<u64> = (0..REACHABILITY_DRAWS)
+                .map(|i| generate(bits, kind, counter_seed(i)))
+                .map(|p| u64::try_from(&p).unwrap())
+                .collect();
+            seen.sort_unstable();
+            seen.dedup();
+            seen
+        };
+        assert_eq!(seen, exp_seen, "{bits} {kind:?}");
+    }
+}
+
+/// A 1024-bit prime and a 128-bit safe prime pass an independent test,
+/// with other bases.
+#[test]
+fn larger_primes() {
+    let p = generate(1024, PrimeKind::Any, counter_seed(7));
+    assert_eq!(p.bits(), 1024);
+    let verdict = p.check_prime_vartime(bases(counter_seed(8))).unwrap();
+    assert_eq!(verdict, Primality::ProbablyPrime);
+    let p = generate(128, PrimeKind::Safe, counter_seed(7));
+    assert_eq!(p.bits(), 128);
+    let q = p.shr_vartime(1);
+    let verdict = q.check_prime_vartime(bases(counter_seed(8))).unwrap();
+    assert_eq!(verdict, Primality::ProbablyPrime);
+}
+
+/// The inverse of a seed, for an independent draw of bases.
+fn other_seed(seed: [u8; 32]) -> [u8; 32] {
+    seed.map(|b| !b)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// `bnrand`'s layout: exactly `bits` bits, the top two set, and the
+    /// kind's low bits set (bit 0, and bit 1 for a safe prime; bit 1 is
+    /// random otherwise).
+    #[test]
+    fn candidate_layout(
+        bits in 2usize..200,
+        safe in any::<bool>(),
+        seed in any::<[u8; 32]>(),
+    ) {
+        let kind = if safe { PrimeKind::Safe } else { PrimeKind::Any };
+        let n = BigUint::random_candidate_vartime(bits, kind, &mut bases(seed))
+            .unwrap();
+        prop_assert_eq!(n.bits(), bits);
+        prop_assert!(n.bit_vartime(bits - 1) && n.bit_vartime(bits - 2));
+        prop_assert!(n.bit_vartime(0));
+        prop_assert!(!safe || n.bit_vartime(1));
+    }
+
+    /// A generated prime has the size asked for and passes an independent
+    /// test, with other bases.
+    #[test]
+    fn generated_primes_are_prime(bits in 2usize..=160, seed in any::<[u8; 32]>()) {
+        let p = generate(bits, PrimeKind::Any, seed);
+        prop_assert_eq!(p.bits(), bits);
+        let verdict = p.check_prime_vartime(bases(other_seed(seed))).unwrap();
+        prop_assert_eq!(verdict, Primality::ProbablyPrime);
+    }
+
+    /// A safe prime `p` is 3 mod 4 and has `(p - 1) / 2` prime.
+    #[test]
+    fn safe_primes_are_safe(bits in 6usize..=48, seed in any::<[u8; 32]>()) {
+        let p = generate(bits, PrimeKind::Safe, seed);
+        prop_assert_eq!(p.bits(), bits);
+        prop_assert!(p.bit_vartime(0) && p.bit_vartime(1));
+        let q = p.shr_vartime(1);
+        for n in [&p, &q] {
+            let verdict = n.check_prime_vartime(bases(other_seed(seed))).unwrap();
+            prop_assert_eq!(verdict, Primality::ProbablyPrime);
         }
     }
 }
