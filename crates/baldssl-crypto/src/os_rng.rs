@@ -18,16 +18,19 @@
 //!
 //! Sources of the minimums: the [glibc 2.25 NEWS] ("The getentropy and
 //! getrandom functions ... have been added"), the [musl 1.1.20 release
-//! notes], the [`sys/random.h`] of bionic, Android's libc
-//! (`__INTRODUCED_IN(28)`), and the [`sys/random.h`][xnu] of xnu, the macOS
-//! kernel (`__OSX_AVAILABLE(10.12)`).
+//! notes] ("getrandom syscall wrapper, getentropy function"; musl's
+//! `WHATSNEW` at the `v1.1.20` tag, from a mirror of musl's git repository
+//! on GitHub, as `git.musl-libc.org` often refuses connections), the
+//! [`sys/random.h`] of bionic, Android's libc (`__INTRODUCED_IN(28)`), and
+//! the [`sys/random.h`][xnu] of xnu, the macOS kernel
+//! (`__OSX_AVAILABLE(10.12)`).
 //!
 //! CI checks them: the `os-rng-*` jobs run these tests on every platform and
 //! version listed in `website/src/platforms.json` (the website's Platforms
 //! table), and a version below a minimum must fail to link.
 //!
 //! [glibc 2.25 NEWS]: https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=NEWS;hb=HEAD
-//! [musl 1.1.20 release notes]: https://git.musl-libc.org/cgit/musl/plain/WHATSNEW
+//! [musl 1.1.20 release notes]: https://github.com/ifduyue/musl/blob/v1.1.20/WHATSNEW#L1912-L1918
 //! [`sys/random.h`]: https://android.googlesource.com/platform/bionic/+/refs/heads/main/libc/include/sys/random.h
 //! [xnu]: https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/random.h
 //!
