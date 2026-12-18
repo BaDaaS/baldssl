@@ -46,6 +46,8 @@ pub use sha256::{Sha224, Sha256};
 pub use sha512::{Sha384, Sha512, Sha512_224, Sha512_256};
 pub use sm3::Sm3;
 
+use baldssl_core::der::{Oid, syntax::ObjectId};
+
 use crate::drbg::DrbgHash;
 
 /// A hash function with incremental input. A state is a value: a clone
@@ -231,6 +233,18 @@ impl Algorithm {
     pub fn fetched_name(self) -> &'static str {
         // Every list above has a first name.
         self.names().first().copied().unwrap_or_default()
+    }
+
+    /// The digest whose object identifier is `oid`, the last of its
+    /// [`Algorithm::names`]; `None` for any other identifier.
+    #[must_use]
+    pub fn from_oid_opt(oid: &Oid<'_>) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| {
+            a.names()
+                .last()
+                .and_then(|dotted| ObjectId::from_dotted_opt(dotted))
+                .is_some_and(|id| *oid == id)
+        })
     }
 
     /// Looks an algorithm up by any of its OpenSSL names
@@ -601,6 +615,16 @@ mod tests {
                 let bytewise = stream_alg(alg, &msg, 1);
                 assert_eq!(alg.digest(&msg), bytewise, "{alg:?} {len}");
             }
+        }
+    }
+
+    #[test]
+    fn every_digest_has_an_identifier() {
+        for alg in Algorithm::ALL {
+            let dotted = alg.names().last().unwrap();
+            let oid = ObjectId::from_dotted_opt(dotted).unwrap();
+            let found = Algorithm::from_oid_opt(&oid.as_oid());
+            assert_eq!(found, Some(alg), "{dotted}");
         }
     }
 
