@@ -284,7 +284,7 @@
       "section": "tasks",
       "title": "Encode a file in base64",
       "explanation": "Turns binary data into text that can be pasted into an email or a configuration file.",
-      "status": "not-yet",
+      "status": "supported",
       "deterministic": true,
       "lines": ["openssl base64 -in cert.der \\", "  -out cert.der.b64"]
     },

@@ -26,6 +26,7 @@
 mod args;
 mod dgst;
 mod digest;
+mod enc;
 mod genpkey;
 mod input;
 mod issuing;
@@ -50,6 +51,8 @@ use crate::{digest::DigestChoice, outputs::Outputs};
 enum Command {
     /// `dgst`.
     Dgst,
+    /// `enc` or `base64`, which `apps/enc.c` runs both.
+    Enc(enc::Name),
     /// `genpkey`.
     Genpkey,
     /// `help`.
@@ -74,8 +77,10 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 
 impl Command {
     /// Every command but the digest shortcuts.
-    const NAMED: [Command; 8] = [
+    const NAMED: [Command; 10] = [
+        Command::Enc(enc::Name::Base64),
         Command::Dgst,
+        Command::Enc(enc::Name::Enc),
         Command::Genpkey,
         Command::Help,
         Command::Pkey,
@@ -100,6 +105,7 @@ impl Command {
     fn name(self) -> &'static str {
         match self {
             Command::Dgst => "dgst",
+            Command::Enc(name) => name.as_str(),
             Command::Genpkey => "genpkey",
             Command::Help => "help",
             Command::Pkey => "pkey",
@@ -115,6 +121,12 @@ impl Command {
     fn about(self) -> String {
         match self {
             Command::Dgst => "Hash, MAC, sign and verify files".into(),
+            Command::Enc(enc::Name::Base64) => {
+                "Base64 encode and decode files".into()
+            }
+            Command::Enc(enc::Name::Enc) => {
+                "Base64 encode and decode files (-a), or copy them".into()
+            }
             Command::Genpkey => "Generate a private key".into(),
             Command::Help => "List the commands".into(),
             Command::Pkey => "Read, convert, print and check keys".into(),
@@ -136,6 +148,7 @@ impl Command {
     fn run(self, args: &[OsString], out: &mut Outputs) -> Result<()> {
         match self {
             Command::Dgst => dgst::run(self.name(), None, args, out),
+            Command::Enc(name) => enc::run(name, args, out),
             Command::Digest(algorithm) => {
                 dgst::run(self.name(), Some(algorithm), args, out)
             }
