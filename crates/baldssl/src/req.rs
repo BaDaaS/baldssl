@@ -69,7 +69,7 @@ use crate::{
         Lifetime, SerialSource, set_serial, signature_algorithm,
         signing_digest_opt, validity_time,
     },
-    keygen::{KeyParameters, utf8},
+    keygen::{KeyParameters, KeygenError, utf8},
     line::{Apps as _, Line, Stream},
     outputs::Outputs,
 };
@@ -573,7 +573,9 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
             Opt::New => o.mode = Mode::Create,
             Opt::Key(v) => key_file = Some(v),
             Opt::Newkey(v) => parameters.set_newkey(&v)?,
-            Opt::Pkeyopt(v) => parameters.pkeyopt(COMMAND, &v)?,
+            Opt::Pkeyopt(v) => parameters
+                .pkeyopt(COMMAND, &v)
+                .map_err(KeygenError::unreported)?,
             Opt::Keyout(v) => keyout = Some(v),
             Opt::Noenc | Opt::Nodes => encryption = KeyEncryption::Plain,
             Opt::Keyform(v) => {

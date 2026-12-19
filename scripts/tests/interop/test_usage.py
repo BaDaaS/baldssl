@@ -8,8 +8,8 @@ from interop.lines import Line
 from interop.suites import SUITES
 
 # Every command with every option error, the operands, genpkey's cipher,
-# and the digests: the cases the Bash ran before they moved here.
-BASH_CASES = 7 * 6 + 4 * 2 + 3 + 3
+# the digests, and RSA's key generation options.
+BASH_CASES = 7 * 6 + 4 * 2 + 3 + 3 + 10
 
 
 def test_every_case_of_the_bash_is_here() -> None:
@@ -18,6 +18,8 @@ def test_every_case_of_the_bash_is_here() -> None:
     names = {c.name for c in cases}
     assert {"x509 -nosuch", "verify -nosuch -in", "genpkey"} <= names
     assert {"x509 two digests", "dgst digest then unknown"} <= names
+    assert "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:511" in names
+    assert "genpkey -algorithm RSA -pkeyopt foo:1" in names
 
 
 def test_only_x509_digest_options_are_skipped_and_only_on_3_0() -> None:

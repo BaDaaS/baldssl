@@ -4,9 +4,9 @@ from interop import genpkey
 from interop.lines import Line
 from interop.tools import Platform
 
-# For each of four key types, the key in PEM, in DER, and with -text: the
-# cases the Bash ran before they moved here.
-BASH_CASES = 4 * 4
+# For each of six key types (three curves, Ed25519, RSA at 2048 and 3072
+# bits): the key in PEM, its file's mode, in DER, and with -text.
+BASH_CASES = 6 * 4
 
 
 def test_every_case_of_the_bash_is_here_with_its_name() -> None:
@@ -38,3 +38,23 @@ def test_the_pem_key_is_checked_for_acceptance_structure_and_mode() -> None:
     assert "same mode of key.pem" in {c.name for c in mode.checks}
     assert mode.skip_reason(Line.V3_5, Platform.WASI) is not None
     assert mode.skip_reason(Line.V3_5) is None
+
+
+def test_rsa_keys_are_compared_by_their_structure_only() -> None:
+    names = [c.name for c in genpkey.cases()]
+    for name in ("RSA", "RSA -outform DER", "RSA -text"):
+        assert name in names
+    assert "rsa_keygen_bits:3072 -outform DER" in names
+    listing = (
+        b"    0:d=0  hl=4 l=1213 cons: SEQUENCE\n"
+        b"    4:d=1  hl=2 l=   1 prim:  INTEGER           :00\n"
+        b"  265:d=2  hl=3 l= 129 prim:   INTEGER           :C0FFEE\n"
+    )
+    masked = genpkey.RSA_STRUCTURE(listing)
+    assert masked == (
+        b"d=0 cons: SEQUENCE\n"
+        b"d=1 prim:  INTEGER           \n"
+        b"d=2 prim:   INTEGER           \n"
+    )
+    # A normalization: masking again changes nothing.
+    assert genpkey.RSA_STRUCTURE(masked) == masked
