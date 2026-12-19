@@ -79,6 +79,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
         *RUST,
         "fuzz/*",
         "scripts/*",
+        "pyproject.toml",
+        "uv.lock",
         "README.md",
         "website/src/practices.json",
     ),
