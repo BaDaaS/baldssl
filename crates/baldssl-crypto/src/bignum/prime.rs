@@ -506,7 +506,7 @@ const BYTE_TOP_BIT: u8 = 0x80;
 /// Two adjacent bits, the low one at bit 0: the top two bits
 /// `BN_RAND_TOP_TWO` sets, shifted into place ([`bnrand`][bnrand]).
 ///
-/// [bnrand]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rand.c#L74-L89
+/// [bnrand]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rand.c#L74-L86
 const TWO_BITS: u8 = 0b11;
 
 /// Which primes [`PrimeGenerationVartime::generate_prime_vartime`] gives.
@@ -533,18 +533,6 @@ impl PrimeKind {
                 bits < MIN_BITS
                     || (bits < SAFE_MIN_BITS && bits != SAFE_SMALLEST_BITS)
             }
-        }
-    }
-
-    /// The low bits a candidate has set: bit 0 (`BN_RAND_BOTTOM_ODD`), and
-    /// bit 1 too for a safe prime (`BN_set_bit(rnd, 1)`,
-    /// [`probable_prime`][probable_prime]), so that `(p - 1) / 2` is odd.
-    ///
-    /// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L496-L500
-    const fn low_bits(self) -> u8 {
-        match self {
-            PrimeKind::Any => 0b01,
-            PrimeKind::Safe => 0b11,
         }
     }
 
@@ -654,22 +642,132 @@ impl PrimeGenerationVartime for BigUint {
     }
 }
 
-/// The steps of prime generation. Private: they hold only for the sizes
-/// [`PrimeGenerationVartime::generate_prime_vartime`] accepts.
-trait Sieve: Candidate + Sized {
-    /// A random number of `bits` bits, from [`MIN_BITS`], as
-    /// `BN_priv_rand_ex(rnd, bits, BN_RAND_TOP_TWO, BN_RAND_BOTTOM_ODD)`
-    /// makes it ([`bnrand`][bnrand]), then bit 1 set for a safe prime:
-    /// `bits.div_ceil(8)` random bytes, big-endian, the bits above `bits`
-    /// cleared, the top two bits and the kind's
-    /// [low bits](PrimeKind::low_bits) set. The bytes are drawn in a
-    /// [`SecretBytes`], wiped on every return.
+/// The top bits [`RandomBits::random_bits`] sets: `bnrand`'s `top`
+/// (`BN_RAND_TOP_*`, [`crypto/bn/bn_rand.c`][bnrand]).
+///
+/// [bnrand]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rand.c#L74-L86
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Top {
+    /// None (`BN_RAND_TOP_ANY`): a number below `2^bits`.
+    Any,
+    /// The top one (`BN_RAND_TOP_ONE`): exactly `bits` bits.
+    One,
+    /// The top two (`BN_RAND_TOP_TWO`): a product of two such numbers has
+    /// exactly twice the bits.
+    Two,
+}
+
+/// The bottom bit [`RandomBits::random_bits`] sets: `bnrand`'s `bottom`
+/// (`BN_RAND_BOTTOM_*`, [`crypto/bn/bn_rand.c`][bnrand]).
+///
+/// [bnrand]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rand.c#L87-L88
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bottom {
+    /// None (`BN_RAND_BOTTOM_ANY`).
+    Any,
+    /// Bit 0 (`BN_RAND_BOTTOM_ODD`): an odd number.
+    Odd,
+}
+
+impl Bottom {
+    /// The bits of the last (big-endian) byte this sets.
+    const fn mask(self) -> u8 {
+        match self {
+            Bottom::Any => 0,
+            Bottom::Odd => 1,
+        }
+    }
+}
+
+/// Random numbers of a given size, drawn as OpenSSL draws them. Private:
+/// the sizes are those the generations pass.
+trait RandomBits: Sized {
+    /// A random number of `bits` bits as `bnrand` makes it
+    /// ([`crypto/bn/bn_rand.c`][bnrand]): `bits.div_ceil(8)` random bytes,
+    /// big-endian, the `top` bits set and the bits above `bits` cleared,
+    /// then the `bottom` bit set. Zero bits give zero. [`Top::Two`] needs at
+    /// least 2 bits and [`Top::One`] at least 1, as `bnrand` requires. The
+    /// bytes are drawn in a [`SecretBytes`], wiped on every return.
     ///
     /// # Errors
     ///
     /// The error of `fill`.
     ///
-    /// [bnrand]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rand.c#L25-L96
+    /// [bnrand]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rand.c#L25-L100
+    fn random_bits<F, E>(
+        bits: usize,
+        top: Top,
+        bottom: Bottom,
+        fill: &mut F,
+    ) -> Result<Self, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>;
+}
+
+impl RandomBits for BigUint {
+    fn random_bits<F, E>(
+        bits: usize,
+        top: Top,
+        bottom: Bottom,
+        fill: &mut F,
+    ) -> Result<Self, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        // The position of the top bit in the first (big-endian) byte.
+        let Some(top_bit) = bits.checked_sub(1).map(|b| b % BITS_PER_BYTE)
+        else {
+            return Ok(BigUint::zero());
+        };
+        let mut buf = {
+            let bytes = bits.div_ceil(BITS_PER_BYTE);
+            SecretBytes::filled(0, bytes)
+        };
+        fill(buf.expose_mut())?;
+        if let Some((first, rest)) = buf.expose_mut().split_first_mut() {
+            match top {
+                Top::Any => {}
+                Top::One => *first |= 1 << top_bit,
+                Top::Two => {
+                    if let Some(below_top) = top_bit.checked_sub(1) {
+                        *first |= TWO_BITS << below_top;
+                    } else {
+                        // The top two bits straddle the first two bytes;
+                        // there are at least 2 bits, so a second byte exists
+                        // when the top bit is the first byte's lowest.
+                        *first |= 1;
+                        if let Some(second) = rest.first_mut() {
+                            *second |= BYTE_TOP_BIT;
+                        }
+                    }
+                }
+            }
+            // Clears the bits above `bits`.
+            let highest_bit = BITS_PER_BYTE - 1;
+            *first &= u8::MAX >> (highest_bit - top_bit);
+        }
+        if let Some(last) = buf.expose_mut().last_mut() {
+            *last |= bottom.mask();
+        }
+        Ok(BigUint::from_be_bytes(buf.expose()))
+    }
+}
+
+/// The steps of prime generation. Private: they hold only for the sizes
+/// [`PrimeGenerationVartime::generate_prime_vartime`] accepts.
+trait Sieve: Candidate + RandomBits {
+    /// A random candidate of `bits` bits, from [`MIN_BITS`], as
+    /// [`probable_prime`][probable_prime] draws it: [`RandomBits::random_bits`]
+    /// with the top two bits and the bottom bit set
+    /// (`BN_priv_rand_ex(rnd, bits, BN_RAND_TOP_TWO, BN_RAND_BOTTOM_ODD)`),
+    /// then bit 1 set for a safe prime (`BN_set_bit(rnd, 1)`), so that
+    /// `(p - 1) / 2` is odd.
+    ///
+    /// # Errors
+    ///
+    /// The error of `fill`.
+    ///
+    /// [probable_prime]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L496-L500
     fn random_candidate_vartime<F, E>(
         bits: usize,
         kind: PrimeKind,
@@ -742,34 +840,17 @@ impl Sieve for BigUint {
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
-        let mut buf = {
-            let bytes = bits.div_ceil(BITS_PER_BYTE);
-            SecretBytes::filled(0, bytes)
-        };
-        fill(buf.expose_mut())?;
-        // The position of the top bit in the first (big-endian) byte. bits
-        // is at least 2, so the subtraction does not saturate.
-        let top = bits.saturating_sub(1) % BITS_PER_BYTE;
-        if let Some((first, rest)) = buf.expose_mut().split_first_mut() {
-            // Clears the bits above `bits`.
-            let highest_bit = BITS_PER_BYTE - 1;
-            *first &= u8::MAX >> (highest_bit - top);
-            if let Some(below_top) = top.checked_sub(1) {
-                *first |= TWO_BITS << below_top;
-            } else {
-                // The top two bits straddle the first two bytes; bits is at
-                // least 2, so a second byte exists when the top bit is the
-                // first byte's lowest.
-                *first |= 1;
-                if let Some(second) = rest.first_mut() {
-                    *second |= BYTE_TOP_BIT;
-                }
+        let n = BigUint::random_bits(bits, Top::Two, Bottom::Odd, fill)?;
+        // `BN_set_bit(rnd, 1)` for a safe prime: setting a clear bit 1 of
+        // an odd number adds 2, without a carry.
+        let bit_one = 1;
+        Ok(match kind {
+            PrimeKind::Safe if !n.bit_vartime(bit_one) => {
+                let two = BigUint::from(2u64);
+                n.add_vartime(&two)
             }
-        }
-        if let Some(last) = buf.expose_mut().last_mut() {
-            *last |= kind.low_bits();
-        }
-        Ok(BigUint::from_be_bytes(buf.expose()))
+            PrimeKind::Any | PrimeKind::Safe => n,
+        })
     }
 
     fn probable_prime_vartime<F, E>(
@@ -906,6 +987,8 @@ impl Sieve for BigUint {
         }
     }
 }
+
+pub mod fips186;
 
 #[cfg(test)]
 mod tests;

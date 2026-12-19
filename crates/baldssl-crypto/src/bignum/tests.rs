@@ -508,3 +508,59 @@ proptest! {
         );
     }
 }
+
+/// Euclid's edges: `gcd(a, 0) = a`, coprime and non-coprime inverses, and
+/// the inverse modulo 1 and 0.
+#[test]
+fn gcd_and_inverse_edges() {
+    let n = |v: u64| BigUint::from(v);
+    let gcds = [((0, 0), 0), ((12, 0), 12), ((0, 12), 12), ((12, 18), 6)];
+    for ((a, b), exp_gcd) in gcds {
+        assert_eq!(n(a).gcd_vartime(&n(b)), n(exp_gcd), "gcd({a}, {b})");
+    }
+    let inverses = [
+        ((3, 7), Some(5)),
+        ((6, 9), None),
+        ((5, 1), Some(0)),
+        ((5, 0), None),
+        ((0, 7), None),
+    ];
+    for ((a, m), exp_inverse) in inverses {
+        let inverse = n(a).inverse_mod_vartime_opt(&n(m));
+        assert_eq!(inverse, exp_inverse.map(n), "{a}^-1 mod {m}");
+    }
+}
+
+proptest! {
+    /// The gcd is commutative, divides both, and is the largest such: `a / g`
+    /// and `b / g` are coprime.
+    #[test]
+    fn gcd_laws(a in natural(6), b in natural(6)) {
+        let g = a.gcd_vartime(&b);
+        prop_assert_eq!(&g, &b.gcd_vartime(&a));
+        if !g.is_zero().to_bool_vartime() {
+            let (qa, ra) = a.div_rem_vartime(&g).unwrap();
+            let (qb, rb) = b.div_rem_vartime(&g).unwrap();
+            prop_assert!((ra.is_zero() & rb.is_zero()).to_bool_vartime());
+            prop_assert_eq!(qa.gcd_vartime(&qb), BigUint::one());
+        }
+    }
+
+    /// An inverse exists exactly when the gcd is 1 (or the modulus is 1), is
+    /// below the modulus, and is one: `a x = 1 mod m`.
+    #[test]
+    fn inverse_laws(a in natural(6), m in natural(6)) {
+        let one = BigUint::one();
+        let g = a.gcd_vartime(&m);
+        let unit = g == one || m == one;
+        match a.inverse_mod_vartime_opt(&m) {
+            Some(x) => {
+                prop_assert!(unit);
+                prop_assert!(x < m);
+                let product = a.mul_vartime(&x).rem_vartime(&m);
+                prop_assert_eq!(product, one.rem_vartime(&m));
+            }
+            None => prop_assert!(m.is_zero().to_bool_vartime() || !unit),
+        }
+    }
+}
