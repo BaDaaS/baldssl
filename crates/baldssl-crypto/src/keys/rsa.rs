@@ -14,11 +14,16 @@
 //! are `dP = d mod (p - 1)`, `dQ = d mod (q - 1)` and `qInv = q^-1 mod p`,
 //! with `p > q`, the order OpenSSL puts them in.
 //!
-//! An [`RsaKeyPair`] is built only by
-//! [`RsaKeyGenerationVartime::generate_vartime`],
-//! which derives every part from `p`, `q` and `e`, so the parts agree by
-//! construction; and it passes the pairwise test of SP 800-56B section
-//! 6.4.1.1, `(2^e)^d = 2 mod n`, as OpenSSL's does.
+//! An [`RsaKeyPair`] is built by its [`KeyPair::generate_vartime`], which
+//! derives every part from `p`, `q` and `e`, so the parts agree by
+//! construction, and passes the pairwise test of SP 800-56B section
+//! 6.4.1.1, `(2^e)^d = 2 mod n`, as OpenSSL's does; or by
+//! [`RsaKeyPair::from_parts`], for a key read from its encoding, which
+//! checks the parts agree as OpenSSL's `RSA_check_key` does
+//! (`crypto/rsa/rsa_chk.c`), except for primality: reading a key in
+//! OpenSSL does not test its primes, and neither does this. A key read
+//! keeps its parts as written: `d` modulo `phi(n)` or with `p < q`, as other
+//! tools may write them, is accepted and written back unchanged.
 //!
 //! # Secrets and time
 //!
@@ -34,13 +39,15 @@
 use crate::{
     algebra::{
         natural::{NaturalVartime, SemiringVartime},
-        neutral::One,
+        neutral::{One, Zero},
     },
     bignum::{
         BigUint,
         modular::{Modulus, ModulusVartime, ResidueCt, ResidueVartime},
         prime::fips186::{PrimePair, RsaPrimesError, RsaPrimesVartime},
     },
+    ct::ChoiceVartime,
+    keys::KeyPair,
     secret::Wipe,
 };
 
@@ -91,11 +98,13 @@ pub struct RsaKeyPair {
     n: BigUint,
     /// The public exponent.
     e: BigUint,
-    /// The private exponent, `e^-1 mod lambda(n)`.
+    /// The private exponent, with `e d = 1 mod lambda(n)`: the inverse
+    /// modulo `lambda(n)` in a key generated here.
     d: BigUint,
-    /// The larger prime.
+    /// The first prime, RFC 8017's `prime1`: the larger one in a key
+    /// generated here.
     p: BigUint,
-    /// The smaller prime.
+    /// The second prime, `prime2`.
     q: BigUint,
     /// `d mod (p - 1)`.
     dp: BigUint,
@@ -128,45 +137,45 @@ pub(crate) enum Derivation {
     SmallExponent,
 }
 
-/// The generation of an RSA key pair, as OpenSSL's. Variable time.
-pub trait RsaKeyGenerationVartime: Sized {
-    /// A key of `nbits` bits with public exponent `e`, as
-    /// `ossl_rsa_sp800_56b_generate_key` generates it: the FIPS 186-5
-    /// primes ([`RsaPrimesVartime`]), ordered `p > q`, the parts derived
-    /// from them (again with new primes while `d` is too small), and the
-    /// pairwise test.
-    ///
-    /// # Errors
-    ///
-    /// [`RsaKeyError::Primes`] with the primes' errors (the key size, the
-    /// exponent, the randomness), [`RsaKeyError::NoInverse`] and
-    /// [`RsaKeyError::PairwiseTestFailure`] as OpenSSL.
-    fn generate_vartime<F, E>(
-        nbits: usize,
-        e: &BigUint,
-        fill: F,
-    ) -> Result<Self, RsaKeyError<E>>
-    where
-        F: FnMut(&mut [u8]) -> Result<(), E>;
+/// What an RSA key's generation takes: its size and its public exponent,
+/// OpenSSL's `rsa_keygen_bits` and `rsa_keygen_pubexp`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RsaKeyParameters {
+    /// The size of `n`, in bits.
+    pub bits: usize,
+    /// The public exponent `e`.
+    pub e: BigUint,
 }
 
-impl RsaKeyGenerationVartime for RsaKeyPair {
+impl crate::sealed::Sealed for RsaKeyPair {}
+
+/// A key of `parameters.bits` bits with public exponent `parameters.e`, as
+/// `ossl_rsa_sp800_56b_generate_key` generates it: the FIPS 186-5 primes
+/// ([`RsaPrimesVartime`]), ordered `p > q`, the parts derived from them
+/// (again with new primes while `d` is too small), and the pairwise test.
+/// Its errors are [`RsaKeyError::Primes`] with the primes' errors (the key
+/// size, the exponent, the randomness), [`RsaKeyError::NoInverse`] and
+/// [`RsaKeyError::PairwiseTestFailure`], as OpenSSL's.
+impl KeyPair for RsaKeyPair {
+    type Parameters = RsaKeyParameters;
+    type Error<E> = RsaKeyError<E>;
+
     fn generate_vartime<F, E>(
-        nbits: usize,
-        e: &BigUint,
+        parameters: &RsaKeyParameters,
         mut fill: F,
     ) -> Result<Self, RsaKeyError<E>>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
+        let RsaKeyParameters { bits, e } = parameters;
         let key = loop {
-            let pair = PrimePair::generate_vartime(nbits, e, &mut fill)?;
+            let pair = PrimePair::generate_vartime(*bits, e, &mut fill)?;
             let (p, q) = if pair.p < pair.q {
                 (pair.q, pair.p)
             } else {
                 (pair.p, pair.q)
             };
-            match Self::from_primes(p, q, e, nbits)? {
+            match Self::from_primes(p, q, e, *bits)? {
                 Derivation::Key(key) => break key,
                 Derivation::SmallExponent => {}
             }
@@ -174,6 +183,98 @@ impl RsaKeyGenerationVartime for RsaKeyPair {
         key.pairwise_test()?;
         Ok(key)
     }
+}
+
+/// The parts of an RSA private key of two primes, RFC 8017's
+/// `RSAPrivateKey` fields ([appendix A.1.2][rfc8017-a.1.2]) in their order,
+/// to build a key with [`RsaKeyPair::from_parts`]. Each part is wiped when
+/// dropped, as a [`BigUint`] is.
+///
+/// [rfc8017-a.1.2]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
+pub struct RsaParts {
+    /// `modulus`.
+    pub n: BigUint,
+    /// `publicExponent`.
+    pub e: BigUint,
+    /// `privateExponent`.
+    pub d: BigUint,
+    /// `prime1`.
+    pub p: BigUint,
+    /// `prime2`.
+    pub q: BigUint,
+    /// `exponent1`.
+    pub dp: BigUint,
+    /// `exponent2`.
+    pub dq: BigUint,
+    /// `coefficient`.
+    pub qinv: BigUint,
+}
+
+/// Overwrites the secret parts: `d`, the primes and the CRT parts.
+impl Wipe for RsaParts {
+    fn wipe(&mut self) {
+        let RsaParts {
+            n: _,
+            e: _,
+            d,
+            p,
+            q,
+            dp,
+            dq,
+            qinv,
+        } = self;
+        for part in [d, p, q, dp, dq, qinv] {
+            part.wipe();
+        }
+    }
+}
+
+/// Which check of the parts failed ([`RsaKeyPair::from_parts`]): the
+/// checks of OpenSSL's `rsa_validate_keypair_multiprime`
+/// (`crypto/rsa/rsa_chk.c`) other than primality, by its reason codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RsaKeyCheck {
+    /// `e` is 1 or even (`RSA_R_BAD_E_VALUE`).
+    BadE,
+    /// `p` is below 2, so not prime (`RSA_R_P_NOT_PRIME`).
+    PNotPrime,
+    /// `q` is below 2 (`RSA_R_Q_NOT_PRIME`).
+    QNotPrime,
+    /// `n != p q` (`RSA_R_N_DOES_NOT_EQUAL_P_Q`).
+    NDoesNotEqualPq,
+    /// `e d != 1 mod lambda(n)` (`RSA_R_D_E_NOT_CONGRUENT_TO_1`).
+    DeNotCongruentTo1,
+    /// `dP != d mod (p - 1)` (`RSA_R_DMP1_NOT_CONGRUENT_TO_D`).
+    Dmp1NotCongruentToD,
+    /// `dQ != d mod (q - 1)` (`RSA_R_DMQ1_NOT_CONGRUENT_TO_D`).
+    Dmq1NotCongruentToD,
+    /// `qInv != q^-1 mod p` (`RSA_R_IQMP_NOT_INVERSE_OF_Q`).
+    IqmpNotInverseOfQ,
+}
+
+impl core::fmt::Display for RsaKeyCheck {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // OpenSSL's reason strings (`crypto/rsa/rsa_err.c`).
+        f.write_str(match self {
+            RsaKeyCheck::BadE => "bad e value",
+            RsaKeyCheck::PNotPrime => "p not prime",
+            RsaKeyCheck::QNotPrime => "q not prime",
+            RsaKeyCheck::NDoesNotEqualPq => "n does not equal p q",
+            RsaKeyCheck::DeNotCongruentTo1 => "d e not congruent to 1",
+            RsaKeyCheck::Dmp1NotCongruentToD => "dmp1 not congruent to d",
+            RsaKeyCheck::Dmq1NotCongruentToD => "dmq1 not congruent to d",
+            RsaKeyCheck::IqmpNotInverseOfQ => "iqmp not inverse of q",
+        })
+    }
+}
+
+/// `lcm(p - 1, q - 1) = (p - 1)(q - 1) / gcd(p - 1, q - 1)`, Carmichael's
+/// `lambda(pq)`, from `p - 1` and `q - 1`; `None` when both are zero.
+fn carmichael_opt(p1: &BigUint, q1: &BigUint) -> Option<BigUint> {
+    p1.mul_vartime(q1)
+        .div_rem_vartime(&p1.gcd_vartime(q1))
+        .ok()
+        .map(|(l, _)| l)
 }
 
 impl RsaKeyPair {
@@ -192,12 +293,7 @@ impl RsaKeyPair {
         let one = BigUint::one();
         let p1 = p.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
         let q1 = q.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
-        // lcm(p - 1, q - 1) = (p - 1)(q - 1) / gcd(p - 1, q - 1).
-        let lambda = p1
-            .mul_vartime(&q1)
-            .div_rem_vartime(&p1.gcd_vartime(&q1))
-            .map_err(|_| RsaKeyError::NoInverse)?
-            .0;
+        let lambda = carmichael_opt(&p1, &q1).ok_or(RsaKeyError::NoInverse)?;
         let d = e
             .inverse_mod_vartime_opt(&lambda)
             .ok_or(RsaKeyError::NoInverse)?;
@@ -220,6 +316,71 @@ impl RsaKeyPair {
             dq,
             qinv,
         }))
+    }
+
+    /// The key with these parts, once they are checked to agree as
+    /// OpenSSL's `RSA_check_key` checks them, its primes' primality aside:
+    /// `e` odd and above 1, `p, q >= 2`, `n = p q`, `e d = 1 mod
+    /// lambda(n)`, `dP = d mod (p - 1)`, `dQ = d mod (q - 1)` and
+    /// `q qInv = 1 mod p` with `qInv < p`. The parts are kept as given.
+    /// Variable time.
+    ///
+    /// # Errors
+    ///
+    /// The first [`RsaKeyCheck`] that fails, in that order.
+    pub fn from_parts(parts: RsaParts) -> Result<Self, RsaKeyCheck> {
+        let RsaParts {
+            n,
+            e,
+            d,
+            p,
+            q,
+            dp,
+            dq,
+            qinv,
+        } = parts;
+        let one = BigUint::one();
+        if !e.bit_vartime(0) || e == one {
+            return Err(RsaKeyCheck::BadE);
+        }
+        let positive = |x: &BigUint| !x.is_zero().to_bool_vartime();
+        let p1 = p
+            .sub_vartime_opt(&one)
+            .filter(positive)
+            .ok_or(RsaKeyCheck::PNotPrime)?;
+        let q1 = q
+            .sub_vartime_opt(&one)
+            .filter(positive)
+            .ok_or(RsaKeyCheck::QNotPrime)?;
+        if p.mul_vartime(&q) != n {
+            return Err(RsaKeyCheck::NDoesNotEqualPq);
+        }
+        let lambda =
+            carmichael_opt(&p1, &q1).ok_or(RsaKeyCheck::DeNotCongruentTo1)?;
+        let ed = e.mul_vartime(&d).rem_vartime(&lambda);
+        if ed != one.rem_vartime(&lambda) {
+            return Err(RsaKeyCheck::DeNotCongruentTo1);
+        }
+        if d.rem_vartime(&p1).as_ref() != Ok(&dp) {
+            return Err(RsaKeyCheck::Dmp1NotCongruentToD);
+        }
+        if d.rem_vartime(&q1).as_ref() != Ok(&dq) {
+            return Err(RsaKeyCheck::Dmq1NotCongruentToD);
+        }
+        let inverse = q.mul_vartime(&qinv).rem_vartime(&p);
+        if qinv >= p || inverse != Ok(one) {
+            return Err(RsaKeyCheck::IqmpNotInverseOfQ);
+        }
+        Ok(RsaKeyPair {
+            n,
+            e,
+            d,
+            p,
+            q,
+            dp,
+            dq,
+            qinv,
+        })
     }
 
     /// The pairwise test of SP 800-56B section 6.4.1.1, as
@@ -249,19 +410,19 @@ impl RsaKeyPair {
         &self.e
     }
 
-    /// The private exponent `d = e^-1 mod lambda(n)`.
+    /// The private exponent `d`, with `e d = 1 mod lambda(n)`.
     #[must_use]
     pub fn d(&self) -> &BigUint {
         &self.d
     }
 
-    /// The larger prime, RFC 8017's `prime1`.
+    /// The first prime, RFC 8017's `prime1`.
     #[must_use]
     pub fn p(&self) -> &BigUint {
         &self.p
     }
 
-    /// The smaller prime, `prime2`.
+    /// The second prime, `prime2`.
     #[must_use]
     pub fn q(&self) -> &BigUint {
         &self.q
