@@ -42,11 +42,14 @@
 use baldssl_core::num::{BITS_PER_BYTE, low_u32, u32_to_usize};
 
 use super::{
-    BigUint, BigUintVartime,
+    BigUint,
     modular::{Modulus, ModulusVartime, ResidueCt},
 };
 use crate::{
-    algebra::neutral::{One, Zero},
+    algebra::{
+        natural::{NaturalVartime, SemiringVartime},
+        neutral::{One, Zero},
+    },
     ct::{ChoiceVartime, CtEq},
     numeral::BigEndianBytes,
     secret::{SecretBytes, wipe},
@@ -200,7 +203,7 @@ pub enum Primality {
 /// The primality tests of a natural number, as OpenSSL runs them. Variable
 /// time: they branch on the number's residues and on the bases. Their laws
 /// are in the [module documentation](self).
-pub trait PrimalityVartime: BigUintVartime + Sized {
+pub trait PrimalityVartime: NaturalVartime + Sized {
     /// Whether this is a probable prime, as `BN_check_prime` decides it:
     /// below 2 and even numbers other than 2 are composite; 3 is prime;
     /// trial division by the small primes; then [`miller_rabin_rounds`]
@@ -325,7 +328,7 @@ enum TrialDivision {
 
 /// The steps of the tests that are not Miller-Rabin rounds. Private: they
 /// hold only for the candidates the tests pass them.
-trait Candidate: BigUintVartime {
+trait Candidate: NaturalVartime {
     /// The verdict on a candidate below 5 or even, as `bn_is_prime_int`
     /// gives it before any division: below 2 and even numbers other than 2
     /// are composite, 2 and 3 prime; `None` on an odd number from 5, for

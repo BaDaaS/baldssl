@@ -10,12 +10,12 @@ use baldssl_core::der::{
     syntax::{Natural, Unsigned, decode, encode},
 };
 
-use super::{
-    BigUint, BigUintVartime, DivisionByZero, NegativeInteger, WordOverflow,
-};
+use super::{BigUint, NegativeInteger, WordOverflow};
 use crate::{
     algebra::{
         encoding::{Decodable, Encodable, InvalidEncoding},
+        laws,
+        natural::{DivisionByZero, NaturalVartime, SemiringVartime},
         neutral::{One, Zero},
     },
     numeral::{
@@ -104,59 +104,6 @@ proptest! {
         }
     }
 
-    /// The commutative semiring laws, on numbers of several limbs.
-    #[test]
-    fn semiring(a in natural(5), b in natural(5), c in natural(5)) {
-        let zero = BigUint::zero();
-        let one = BigUint::from(1u64);
-        prop_assert_eq!(a.add_vartime(&b), b.add_vartime(&a));
-        prop_assert_eq!(a.mul_vartime(&b), b.mul_vartime(&a));
-        prop_assert_eq!(
-            a.add_vartime(&b).add_vartime(&c),
-            a.add_vartime(&b.add_vartime(&c))
-        );
-        prop_assert_eq!(
-            a.mul_vartime(&b).mul_vartime(&c),
-            a.mul_vartime(&b.mul_vartime(&c))
-        );
-        prop_assert_eq!(
-            a.mul_vartime(&b.add_vartime(&c)),
-            a.mul_vartime(&b).add_vartime(&a.mul_vartime(&c))
-        );
-        prop_assert_eq!(&a.add_vartime(&zero), &a);
-        prop_assert_eq!(&a.mul_vartime(&one), &a);
-        prop_assert_eq!(a.mul_vartime(&zero), zero);
-    }
-
-    /// Subtraction inverts addition, and is refused below zero; the order
-    /// agrees with it.
-    #[test]
-    fn subtraction(a in natural(5), b in natural(5)) {
-        let sum = a.add_vartime(&b);
-        prop_assert_eq!(sum.sub_vartime_opt(&b), Some(a.clone()));
-        prop_assert_eq!(sum.sub_vartime_opt(&a), Some(b.clone()));
-        match a.sub_vartime_opt(&b) {
-            Some(d) => {
-                prop_assert!(a >= b);
-                prop_assert_eq!(d.add_vartime(&b), a);
-            }
-            None => prop_assert!(a < b),
-        }
-    }
-
-    /// Shifts are multiplication and floor division by powers of two.
-    #[test]
-    fn shifts(a in natural(4), s in 0usize..200) {
-        let power = BigUint::from(1u64).shl_vartime(s);
-        prop_assert_eq!(power.bits(), s + 1);
-        prop_assert_eq!(a.shl_vartime(s), a.mul_vartime(&power));
-        prop_assert_eq!(a.shl_vartime(s).shr_vartime(s), a.clone());
-        // a >> s is the floor: (a >> s) 2^s <= a < ((a >> s) + 1) 2^s.
-        let q = a.shr_vartime(s);
-        prop_assert!(q.mul_vartime(&power) <= a);
-        prop_assert!(q.add_vartime(&BigUint::from(1u64)).mul_vartime(&power) > a);
-    }
-
     /// The encoding is canonical and round-trips: the minimal bytes give
     /// the number back, have no leading zero, and are `byte_len` long;
     /// padding to a length and decoding agree.
@@ -184,16 +131,6 @@ proptest! {
         } else {
             prop_assert_eq!(got, Err(DivisionByZero));
         }
-    }
-
-    /// The division law on numbers of several limbs: `a = q b + r` and
-    /// `r < b`, which determine `q` and `r`.
-    #[test]
-    fn division_law(a in natural(8), b in natural(5)) {
-        prop_assume!(!b.is_zero().to_bool_vartime());
-        let (q, r) = a.div_rem_vartime(&b).unwrap();
-        prop_assert!(r < b);
-        prop_assert_eq!(q.mul_vartime(&b).add_vartime(&r), a);
     }
 }
 
@@ -279,14 +216,6 @@ proptest! {
         prop_assert_eq!(BigUint::from_hex(&format!("{a:040X}")).ok(), Some(n(a)));
     }
 
-    /// The remainder is the one of the division.
-    #[test]
-    fn remainder(a in natural(6), b in natural(4)) {
-        match a.div_rem_vartime(&b) {
-            Ok((_, r)) => prop_assert_eq!(a.rem_vartime(&b), Ok(r)),
-            Err(e) => prop_assert_eq!(a.rem_vartime(&b), Err(e)),
-        }
-    }
 }
 
 #[test]
@@ -532,35 +461,20 @@ fn gcd_and_inverse_edges() {
 }
 
 proptest! {
-    /// The gcd is commutative, divides both, and is the largest such: `a / g`
-    /// and `b / g` are coprime.
-    #[test]
-    fn gcd_laws(a in natural(6), b in natural(6)) {
-        let g = a.gcd_vartime(&b);
-        prop_assert_eq!(&g, &b.gcd_vartime(&a));
-        if !g.is_zero().to_bool_vartime() {
-            let (qa, ra) = a.div_rem_vartime(&g).unwrap();
-            let (qb, rb) = b.div_rem_vartime(&g).unwrap();
-            prop_assert!((ra.is_zero() & rb.is_zero()).to_bool_vartime());
-            prop_assert_eq!(qa.gcd_vartime(&qb), BigUint::one());
-        }
-    }
+    #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// An inverse exists exactly when the gcd is 1 (or the modulus is 1), is
-    /// below the modulus, and is one: `a x = 1 mod m`.
+    /// `BigUint` satisfies the signatures of `algebra::natural`: the
+    /// commutative semiring, the naturals, and Euclid, on numbers of several
+    /// limbs and shifts across limb boundaries.
     #[test]
-    fn inverse_laws(a in natural(6), m in natural(6)) {
-        let one = BigUint::one();
-        let g = a.gcd_vartime(&m);
-        let unit = g == one || m == one;
-        match a.inverse_mod_vartime_opt(&m) {
-            Some(x) => {
-                prop_assert!(unit);
-                prop_assert!(x < m);
-                let product = a.mul_vartime(&x).rem_vartime(&m);
-                prop_assert_eq!(product, one.rem_vartime(&m));
-            }
-            None => prop_assert!(m.is_zero().to_bool_vartime() || !unit),
-        }
+    fn natural_laws(
+        a in natural(6),
+        b in natural(5),
+        c in natural(5),
+        s in 0usize..200,
+    ) {
+        laws::semiring_vartime(&a, &b, &c);
+        laws::natural_vartime(&a, &b, s);
+        laws::euclidean_vartime(&a, &b);
     }
 }

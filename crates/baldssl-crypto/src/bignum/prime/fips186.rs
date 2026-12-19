@@ -35,8 +35,11 @@ use baldssl_core::num::BITS_PER_BYTE;
 
 use super::{Bottom, Candidate, Primality, RandomBits, Top, TrialDivision};
 use crate::{
-    algebra::neutral::{One, Zero},
-    bignum::{BigUint, BigUintVartime},
+    algebra::{
+        natural::{NaturalVartime, SemiringVartime},
+        neutral::{One, Zero},
+    },
+    bignum::BigUint,
     numeral::BigEndianBytes,
 };
 

@@ -9,8 +9,11 @@ use super::{
     ResidueVartime,
 };
 use crate::{
-    algebra::neutral::Zero,
-    bignum::{BigUint, BigUintVartime},
+    algebra::{
+        natural::{NaturalVartime, SemiringVartime},
+        neutral::Zero,
+    },
+    bignum::BigUint,
     ct::{Choice, CtEq, CtSwap},
     numeral::{BigEndianBytes, FromHex},
 };

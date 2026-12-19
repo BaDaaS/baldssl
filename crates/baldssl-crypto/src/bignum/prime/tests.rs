@@ -13,8 +13,11 @@ use super::{
     miller_rabin_rounds, trial_divisions,
 };
 use crate::{
-    algebra::neutral::Zero,
-    bignum::{BigUint, BigUintVartime},
+    algebra::{
+        natural::{NaturalVartime, SemiringVartime},
+        neutral::Zero,
+    },
+    bignum::BigUint,
     ct::ChoiceVartime,
     drbg::{
         AdditionalInput, Drbg, DrbgError, Entropy, HmacDrbg, Nonce,

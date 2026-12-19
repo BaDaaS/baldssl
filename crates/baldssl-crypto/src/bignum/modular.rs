@@ -47,8 +47,9 @@
 
 use baldssl_core::num::{low_u64, u64_to_u128};
 
-use super::{BigUint, BigUintVartime, LIMB_BITS};
+use super::{BigUint, LIMB_BITS};
 use crate::{
+    algebra::natural::NaturalVartime,
     ct::{Choice, ConstantTime, CtEq, CtSwap, Vartime, is_zero, select},
     secret::{Wipe, wipe},
 };
