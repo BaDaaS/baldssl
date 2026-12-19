@@ -53,10 +53,13 @@ struct Files {
     dir: &'static str,
     /// The stem of their names.
     stem: &'static str,
+    /// The hash, by its run-time name.
     algorithm: Algorithm,
     /// Its block length in bytes: FIPS 180-4 section 1, figure 1, and
     /// FIPS 202 section 6.1, the rate.
     block: usize,
+    /// Which validation system wrote the files, and so how `L` and the
+    /// Monte Carlo test read.
     family: Family,
 }
 

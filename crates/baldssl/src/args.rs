@@ -847,9 +847,13 @@ mod tests {
     /// The line before the hint at `-help`, as OpenSSL prints it: from
     /// 3.2, and in 3.0 where it differs.
     struct Case {
+        /// The command line.
         args: &'static [&'static str],
+        /// What the command makes of an undeclared option.
         unknown: Unknown<Opt>,
+        /// The line OpenSSL 3.2 and later print.
         from_32: &'static str,
+        /// The line OpenSSL 3.0 prints, when it differs.
         v30: Option<&'static str>,
     }
 

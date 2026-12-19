@@ -376,21 +376,45 @@ enum KeySource {
 
 /// The options, once read.
 struct Options {
+    /// Whether a request is read or, with `-new` (or `-newkey`), created.
     mode: Mode,
+    /// Whether a request or, with `-x509`, a self-signed certificate is
+    /// produced.
     product: Product,
+    /// `-days`, `-not_before` and `-not_after`: the validity of the `-x509`
+    /// certificate.
     lifetime: Lifetime,
+    /// `-set_serial`: the serial number of the `-x509` certificate, random
+    /// by default.
     serial: SerialSource,
+    /// The key of `-key`, or the one `-newkey` generates; `None` when
+    /// neither is given.
     key: Option<KeySource>,
+    /// `-keyform`: the encoding of the `-key` file; detected from the file
+    /// (PEM when it holds a `BEGIN` boundary, DER otherwise) when `None`.
     keyform: Option<Format>,
+    /// `-subj`: the subject of the new request, as typed.
     subj: Option<OsString>,
+    /// How the bytes of `-subj` are read: Latin-1, or UTF-8 with `-utf8`.
     encoding: InputEncoding,
+    /// The file `-in` names: the request read; standard input when `None`.
     input: Option<OsString>,
+    /// `-inform`: the encoding of the request read; detected from the input
+    /// (PEM when it holds a `BEGIN` boundary, DER otherwise) when `None`.
     inform: Option<Format>,
+    /// The file `-out` names; standard output when `None`.
     output_path: Option<OsString>,
+    /// `-outform` and `-noout`: how the request or certificate is written,
+    /// PEM by default.
     output: OutputForm,
+    /// Whether `-verify` checks the request's self-signature.
     verify: Verify,
+    /// Whether `-text` prints the text form.
     text: Text,
+    /// The extensions `-addext` adds, in the order given.
     extensions: Extensions,
+    /// The `-<digest>` option, when one is given: the hash of an ECDSA
+    /// signature; other keys sign with their default algorithm.
     digest: Option<Digest>,
 }
 

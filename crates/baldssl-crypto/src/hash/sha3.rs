@@ -90,7 +90,9 @@ impl Sha3Params for Bits512 {
 /// [`Sha3_384`] or [`Sha3_512`].
 #[derive(Clone)]
 pub struct Sha3<P> {
+    /// The `Keccak-f[1600]` sponge, with rate `P::RATE` bytes.
     sponge: Sponge<KeccakF1600>,
+    /// Marks the parameters `P`; holds no data.
     params: PhantomData<P>,
 }
 
@@ -182,7 +184,9 @@ impl ShakeParams for Capacity512 {
 /// SHAKE with the parameters `P`: [`Shake128`] or [`Shake256`].
 #[derive(Clone)]
 pub struct Shake<P> {
+    /// The `Keccak-f[1600]` sponge, with rate `P::RATE` bytes.
     sponge: Sponge<KeccakF1600>,
+    /// Marks the parameters `P`; holds no data.
     params: PhantomData<P>,
 }
 

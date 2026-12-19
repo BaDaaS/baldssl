@@ -157,8 +157,13 @@ fn compress(h: &mut [u32; 5], block: &[u8; BLOCK]) {
 /// RIPEMD-160.
 #[derive(Clone)]
 pub struct Ripemd160 {
+    /// The chaining value `h0` to `h4` of the pseudo-code: five 32-bit
+    /// words.
     state: [u32; 5],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful.
     buf: [u8; BLOCK],
+    /// How many bytes of `buf` are buffered, below 64 between calls.
     buf_len: usize,
     /// Message length in bytes; the 64-bit length field needs `len * 8`,
     /// modulo 2^64, as MD4's.

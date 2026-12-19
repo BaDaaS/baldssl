@@ -197,7 +197,9 @@ impl Algorithm {
 
 /// HMAC of a message, with any hash.
 struct HmacWith<'a> {
+    /// The HMAC key, of any length.
     key: &'a [u8],
+    /// The message to authenticate.
     message: &'a [u8],
 }
 

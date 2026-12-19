@@ -450,6 +450,8 @@ jobs:
       - run: make check-where-clauses
       - run: make check-use-at-top
       - run: make check-opt-suffix
+      - run: make check-drop-wipes
+      - run: make check-field-docs
       - run: make check-practices
       - run: make doc
       - run: make doc-private

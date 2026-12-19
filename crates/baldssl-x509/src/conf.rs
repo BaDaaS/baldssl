@@ -45,7 +45,11 @@ pub struct ConfValue {
 /// A section: its name and its values, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Section {
+    /// The name between the brackets of its header, trimmed; `default`
+    /// for the lines before the first header.
     name: String,
+    /// Its `name = value` lines, in order, a name given twice kept once,
+    /// at the place of its last line.
     values: Vec<ConfValue>,
 }
 
@@ -62,6 +66,8 @@ impl Section {
 /// A configuration file, read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
+    /// Its sections, each name once: a section opened twice gathers both
+    /// parts.
     sections: Vec<Section>,
 }
 

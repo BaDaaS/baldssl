@@ -243,7 +243,10 @@ where
 
 /// An element of $\mathbb{F}_p$ for the modulus `M`, in Montgomery form.
 pub struct Fp<M, const N: usize> {
+    /// The element $a$ in Montgomery form, $a R \bmod p$ with
+    /// $R = 2^{64 N}$: `N` little-endian 64-bit limbs, below $p$.
     mont: [u64; N],
+    /// Marks the modulus `M`; holds no data.
     _modulus: PhantomData<M>,
 }
 

@@ -29,9 +29,14 @@ pub struct Affine<C>
 where
     C: ShortWeierstrass,
 {
+    /// The coordinate $x$; zero for the identity.
     pub(crate) x: C::Base,
+    /// The coordinate $y$; zero for the identity.
     pub(crate) y: C::Base,
+    /// Whether the point is the identity $O$, in which case the coordinates
+    /// are $(0, 0)$.
     pub(crate) infinity: Choice,
+    /// Marks the curve `C`; holds no data.
     pub(crate) _curve: PhantomData<C>,
 }
 

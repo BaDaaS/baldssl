@@ -226,8 +226,13 @@ fn compress(h: &mut [u64; 8], block: &[u8; 128]) {
 
 #[derive(Clone)]
 struct Engine {
+    /// The intermediate hash value $H^{(i)}$, eight 64-bit words (section
+    /// 6.4.2).
     h: [u64; 8],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful.
     buf: [u8; 128],
+    /// How many bytes of `buf` are buffered, below 128 between calls.
     buf_len: usize,
     /// Message length in bytes; the 128-bit length field needs `len * 8`.
     len: u128,

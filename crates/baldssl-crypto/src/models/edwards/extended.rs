@@ -35,10 +35,15 @@ pub struct Extended<C>
 where
     C: TwistedEdwards,
 {
+    /// $X$, with $x = X / Z$.
     pub(crate) x: C::Base,
+    /// $Y$, with $y = Y / Z$.
     pub(crate) y: C::Base,
+    /// $Z$, never zero.
     pub(crate) z: C::Base,
+    /// $T = X Y / Z$.
     pub(crate) t: C::Base,
+    /// Marks the curve `C`; holds no data.
     pub(crate) _curve: PhantomData<C>,
 }
 

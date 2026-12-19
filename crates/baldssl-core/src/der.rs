@@ -476,6 +476,7 @@ pub(crate) fn strip_leading_zeros(mut bytes: &[u8]) -> &[u8] {
 /// A cursor over a concatenation of TLVs.
 #[derive(Debug, Clone)]
 pub struct Reader<'a> {
+    /// The bytes not read yet, starting at the next TLV.
     data: &'a [u8],
 }
 
