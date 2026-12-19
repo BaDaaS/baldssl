@@ -4,9 +4,10 @@ from interop import genpkey
 from interop.lines import Line
 from interop.tools import Platform
 
-# For each of six key types (three curves, Ed25519, RSA at 2048 and 3072
-# bits): the key in PEM, its file's mode, in DER, and with -text.
-BASH_CASES = 6 * 4
+# For each of eight key types (three curves, Ed25519, RSA at 2048, 3072 and
+# 1024 bits and with e = 3): the key in PEM, its file's mode, in DER, and
+# with -text.
+BASH_CASES = 8 * 4
 
 
 def test_every_case_of_the_bash_is_here_with_its_name() -> None:
