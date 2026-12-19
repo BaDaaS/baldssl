@@ -215,7 +215,7 @@ practices" says what the project does; this file says how to work in it.
 - A structure's operations are split by timing into two traits named for it:
   constant time in `<Structure>Ct` (or in the `core::ops` operators, as `Group`
   has them), variable time in `<Structure>Vartime` (`GroupVartime`,
-  `FieldVartime`, `ResidueVartime`, `BigUintVartime`, `ModulusVartime`, and
+  `FieldVartime`, `ResidueVartime`, `NaturalVartime`, `ModulusVartime`, and
   declassification, `ChoiceVartime` and `CtOptionVartime`). A `_vartime` method
   is never inherent: through the trait, variable time is an import a reviewer
   sees, and a bound says which timing a function needs. Every constant-time

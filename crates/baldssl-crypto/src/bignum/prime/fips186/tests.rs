@@ -9,9 +9,12 @@ use super::{
     RsaPrimesVartime, Seeds,
 };
 use crate::{
-    algebra::neutral::{One, Zero},
+    algebra::{
+        natural::{NaturalVartime, SemiringVartime},
+        neutral::{One, Zero},
+    },
     bignum::{
-        BigUint, BigUintVartime,
+        BigUint,
         prime::{
             Primality, PrimalityVartime,
             tests::{bases, counter_seed},

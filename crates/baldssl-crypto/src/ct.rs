@@ -146,7 +146,8 @@ pub trait ConstantTime: crate::sealed::Sealed {}
 /// ([`crate::algebra::group::GroupVartime`],
 /// [`crate::algebra::field::FieldVartime`], [`ChoiceVartime`],
 /// [`CtOptionVartime`],
-/// [`crate::bignum::BigUintVartime`],
+/// [`crate::algebra::natural::SemiringVartime`],
+/// [`crate::algebra::natural::NaturalVartime`],
 /// [`crate::bignum::modular::ModulusVartime`],
 /// [`crate::bignum::modular::ResidueVartime`]) has it as a supertrait, so
 /// that its implementors are the crate's whole variable-time surface. A type
