@@ -994,4 +994,4 @@ impl Sieve for BigUint {
 pub mod fips186;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
