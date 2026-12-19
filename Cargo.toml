@@ -69,3 +69,11 @@ wildcard_enum_match_arm = "deny"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# RSA key generation's bignum arithmetic is about ten times slower
+# unoptimized: a 3072-bit key took 7 to 20 s in a debug build here, against
+# 0.5 to 6 s optimized, and a slower CI runner, running the interop cases in
+# parallel, went past the harness's 120 s timeout. opt-level leaves debug
+# assertions and overflow checks on.
+[profile.dev.package.baldssl-crypto]
+opt-level = 3
