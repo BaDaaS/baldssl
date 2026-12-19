@@ -28,8 +28,11 @@
 //! - a self-signed certificate instead of a request: `-x509`, which
 //!   implies `-new` as in OpenSSL 3, with `-days` (30 by default,
 //!   `DEFAULT_DAYS` in `apps/req.c`),
-//!   `-set_serial` (decimal, or hexadecimal after `0x`; 159 random bits by
-//!   default, as OpenSSL draws them), `-not_before` and `-not_after`
+//!   `-set_serial` (any INTEGER `s2i_ASN1_INTEGER` reads: decimal, or
+//!   hexadecimal after `0x`, signed, and written even where RFC 5280
+//!   forbids it, zero, negative or longer than 20 octets, as OpenSSL writes
+//!   it; refused when given twice; 159 random bits by default, as OpenSSL
+//!   draws them), `-not_before` and `-not_after`
 //!   (`YYMMDDHHMMSSZ`, `YYYYMMDDHHMMSSZ` or `today`; `-not_after` wins over
 //!   `-days`). The certificate carries the extensions of the `v3_ca`
 //!   section of OpenSSL's default configuration file, which differs
@@ -558,7 +561,10 @@ fn key_source(
 }
 
 /// Reads the options; `None` for `-help`.
-fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
+fn parse_options(
+    raw: &[OsString],
+    out: &mut Outputs,
+) -> Result<Option<Options>> {
     let opts =
         args::parse(COMMAND, raw, SPECS, Unknown::Digests(digest_option_opt))?;
     let mut o = Options::default();
@@ -598,7 +604,13 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
                 o.lifetime.set_days(COMMAND, &v, IntKind::Positive)?;
             }
             Opt::SetSerial(v) => {
-                o.serial = SerialSource::Given(set_serial(&v)?);
+                let previous = match &o.serial {
+                    SerialSource::Given(serial) => Some(serial),
+                    SerialSource::Random | SerialSource::File { .. } => None,
+                };
+                o.serial = SerialSource::Given(set_serial(
+                    COMMAND, &v, previous, out,
+                )?);
             }
             Opt::NotBefore(v) => {
                 o.lifetime.not_before = Some(validity_time("not_before", &v)?);
@@ -669,7 +681,7 @@ fn verify(request: &CertificationRequest, out: &mut Outputs) -> Result<()> {
 /// Usage errors, unreadable keys or requests, unsupported options, and a
 /// failed `-verify`.
 pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
-    let Some(o) = parse_options(raw)? else {
+    let Some(o) = parse_options(raw, out)? else {
         out.stdout(args::usage(COMMAND, SPECS));
         return Ok(());
     };

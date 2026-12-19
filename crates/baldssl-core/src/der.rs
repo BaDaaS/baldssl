@@ -1021,6 +1021,15 @@ fn rfc5280_kind(year: u16) -> TimeKind {
 }
 
 impl Time {
+    /// [`Time::from_unix_seconds`] for a time at most the end of 9999
+    /// (253402300799 seconds), the last instant a four-digit year can
+    /// write; `None` after it, where OpenSSL's `ASN1_TIME_adj` fails.
+    #[must_use]
+    pub fn from_unix_seconds_opt(seconds: u64) -> Option<Self> {
+        let in_range = i64::try_from(seconds).is_ok_and(|s| s <= END_OF_9999);
+        in_range.then(|| Time::from_unix_seconds(seconds))
+    }
+
     /// The time `seconds` after the Unix epoch, in the encoding RFC 5280
     /// requires of a certificate ([section 4.1.2.5]): UTCTime through 2049,
     /// GeneralizedTime from 2050, never with a fraction. The date is
@@ -1030,7 +1039,8 @@ impl Time {
     /// [`civil_from_days`]: https://howardhinnant.github.io/date_algorithms.html#civil_from_days
     ///
     /// Times after the end of 9999 are clamped to it (253402300799 seconds),
-    /// the last instant a four-digit year can write.
+    /// the last instant a four-digit year can write;
+    /// [`Time::from_unix_seconds_opt`] refuses them instead.
     #[must_use]
     #[allow(
         clippy::arithmetic_side_effects,
@@ -1544,7 +1554,27 @@ mod tests {
         }
     }
 
+    /// `from_unix_seconds_opt` stops at the end of 9999, where
+    /// `from_unix_seconds` clamps.
+    #[test]
+    fn times_end_at_9999() {
+        let end = Time::from_unix_seconds_opt(253_402_300_799).unwrap();
+        assert_eq!(end.to_der().as_bytes(), b"\x18\x0f99991231235959Z");
+        assert_eq!(Time::from_unix_seconds_opt(253_402_300_800), None);
+        assert_eq!(Time::from_unix_seconds_opt(u64::MAX), None);
+    }
+
     proptest! {
+        /// Up to the end of 9999, `from_unix_seconds_opt` is
+        /// `from_unix_seconds`.
+        #[test]
+        fn unix_seconds_opt_agrees(seconds in 0u64..=253_402_300_799) {
+            prop_assert_eq!(
+                Time::from_unix_seconds_opt(seconds),
+                Some(Time::from_unix_seconds(seconds))
+            );
+        }
+
         /// `to_unix_seconds` inverts `from_unix_seconds`.
         #[test]
         fn unix_seconds_round_trip(seconds in 0u64..=253_402_300_799) {

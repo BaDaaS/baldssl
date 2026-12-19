@@ -29,6 +29,14 @@ use crate::{
 /// `apps/req.c` and `apps/x509.c`.
 pub(crate) const DEFAULT_DAYS: i64 = 30;
 
+/// What `set_cert_times` (`apps/lib/apps.c`) prints when the end of the
+/// validity cannot be set, past 9999.
+const NOT_AFTER_ERROR: &str = "Error setting notAfter certificate field";
+
+/// What `req` and `x509` print for a second `-set_serial` (`apps/req.c`,
+/// `apps/x509.c`).
+const SERIAL_TWICE: &str = "Serial number supplied twice";
+
 /// The value of `-days` below which OpenSSL refuses it: `UNSET_DAYS` in
 /// `apps/req.c` and `apps/x509.c`, which also means that no `-days` was
 /// given (-1 is accepted, "for testing expiration checks").
@@ -81,20 +89,33 @@ fn prefixed(prefix: &str, error: Error) -> Error {
     }
 }
 
-/// The serial number of `-set_serial` (see the `FromStr` of
-/// [`SerialNumber`]).
+/// The serial number of `-set_serial` of `command` (see the `FromStr` of
+/// [`SerialNumber`]), read as the option is, as `apps/req.c` and
+/// `apps/x509.c` do: `previous` is the one an earlier `-set_serial` gave.
 ///
 /// # Errors
 ///
-/// A usage error on what is not a number; unsupported for zero, negative
-/// numbers and serials longer than 20 octets.
-pub(crate) fn set_serial(value: &OsStr) -> Result<SerialNumber> {
+/// [`Error::Reported`], after OpenSSL's lines on `out`, for a second
+/// `-set_serial` ([`SERIAL_TWICE`]); OpenSSL's usage error, the hint
+/// alone, on what `s2i_ASN1_INTEGER` does not read.
+pub(crate) fn set_serial(
+    command: &str,
+    value: &OsStr,
+    previous: Option<&SerialNumber>,
+    out: &mut Outputs,
+) -> Result<SerialNumber> {
+    if previous.is_some() {
+        out.diagnostic(SERIAL_TWICE);
+        out.diagnostic(format!("{command}: Use -help for summary."));
+        return Err(Error::Reported {
+            code: 1,
+            output: Vec::new(),
+        });
+    }
     value
         .to_str()
-        .ok_or_else(|| {
-            Error::Usage(format!("invalid serial number {}", value.display()))
-        })?
-        .parse()
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| args::opthelp(command, None))
 }
 
 /// Seconds since the Unix epoch, now.
@@ -231,34 +252,22 @@ impl Lifetime {
     ///
     /// # Errors
     ///
-    /// When `-days` takes the end past what a time can hold, or the clock
-    /// is before 1970; [`Error::Reported`], after OpenSSL's line on `out`,
-    /// when the end is before the start (`-days -1`, or `-not_after` before
+    /// When the clock is before 1970; [`Error::Reported`], after OpenSSL's
+    /// line on `out`, when `-days` takes the end past 9999
+    /// ([`NOT_AFTER_ERROR`], as `X509_time_adj_ex` fails there), and when
+    /// the end is before the start (`-days -1`, or `-not_after` before
     /// `-not_before`), which `req` and `x509` refuse from 3.2
     /// ([`Apps::END_BEFORE_START`](crate::line::Apps::END_BEFORE_START)).
     pub(crate) fn validity(&self, out: &mut Outputs) -> Result<Validity> {
         let now = unix_now()?;
-        let too_large =
-            || Error::Usage(format!("-days {} too large", self.days));
         let not_before = self
             .not_before
             .as_ref()
             .map_or_else(|| Time::from_unix_seconds(now), |t| t.at(now));
-        let not_after = match &self.not_after {
-            Some(t) => t.at(now),
-            // -1 day ends before now; the clock is past 1970 by more than
-            // a day, so the end is not before 1970.
-            None => Time::from_unix_seconds(
-                i64::try_from(now)
-                    .ok()
-                    .and_then(|now| {
-                        self.days
-                            .checked_mul(SECONDS_PER_DAY)
-                            .and_then(|d| d.checked_add(now))
-                    })
-                    .and_then(|end| u64::try_from(end).ok())
-                    .ok_or_else(too_large)?,
-            ),
+        let not_after = if let Some(t) = &self.not_after {
+            t.at(now)
+        } else {
+            self.days_after(now, out)?
         };
         let backwards =
             not_after.to_unix_seconds() < not_before.to_unix_seconds();
@@ -275,6 +284,38 @@ impl Lifetime {
         Ok(Validity {
             not_before,
             not_after,
+        })
+    }
+}
+
+impl Lifetime {
+    /// The end `-days` sets, that many days after `now` (-1 day ends
+    /// before now; the clock is past 1970 by more than a day, so the end is
+    /// not before 1970).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Reported`], after OpenSSL's line on `out`, past the end of
+    /// 9999 ([`NOT_AFTER_ERROR`]); a usage error should the sum leave 64
+    /// bits, which `-days`, an `int`, cannot make it.
+    fn days_after(&self, now: u64, out: &mut Outputs) -> Result<Time> {
+        let end = i64::try_from(now)
+            .ok()
+            .and_then(|now| {
+                self.days
+                    .checked_mul(SECONDS_PER_DAY)
+                    .and_then(|d| d.checked_add(now))
+            })
+            .and_then(|end| u64::try_from(end).ok())
+            .ok_or_else(|| {
+                Error::Usage(format!("-days {} too large", self.days))
+            })?;
+        Time::from_unix_seconds_opt(end).ok_or_else(|| {
+            out.diagnostic(NOT_AFTER_ERROR);
+            Error::Reported {
+                code: 1,
+                output: Vec::new(),
+            }
         })
     }
 }
