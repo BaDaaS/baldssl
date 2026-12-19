@@ -124,6 +124,20 @@ pub enum DuplicateExtensions {
     Refused,
 }
 
+/// What follows the names of a CRL distribution point's full name in
+/// `-text` ([`Profile::FULL_NAME_END`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FullNameEnd {
+    /// A newline: `print_distpoint` (`crypto/x509/v3_crld.c`) puts one
+    /// after `OSSL_GENERAL_NAMES_print` (OpenSSL 3.2 and later).
+    Newline,
+    /// Nothing: `print_distpoint` in OpenSSL 3.0 writes the names with its
+    /// own `print_gens`, which separates them by newlines and ends without
+    /// one, so what follows (the reasons, the CRL issuer) continues on the
+    /// line of the last name.
+    Unterminated,
+}
+
 /// What a configuration's field given twice does
 /// ([`Profile::REPEATED_FIELDS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +225,11 @@ pub trait Profile: sealed::Sealed + 'static {
     /// to OpenSSL 4.0; 4.1 refuses it (`v2i_BASIC_CONSTRAINTS` in
     /// `crypto/x509/v3_bcons.c`, which raises `X509V3_R_DUPLICATE_FIELD`).
     const REPEATED_FIELDS: RepeatedFields = RepeatedFields::LastWins;
+
+    /// What follows the full name of a CRL distribution point in `-text`:
+    /// a newline from OpenSSL 3.2, nothing in 3.0 (`print_distpoint` in
+    /// `crypto/x509/v3_crld.c`).
+    const FULL_NAME_END: FullNameEnd = FullNameEnd::Newline;
 }
 
 /// OpenSSL 3.0.
@@ -229,6 +248,7 @@ impl Profile for OpenSsl30 {
     const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
         DefaultKeyIdentifiers::AtSigningWithExtensions;
     const NAME_STYLE: NameStyle = NameStyle::Oneline;
+    const FULL_NAME_END: FullNameEnd = FullNameEnd::Unterminated;
 }
 
 /// OpenSSL 3.2 to 3.5, measured on 3.5.
