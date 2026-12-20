@@ -109,7 +109,9 @@ where
     fn choice_opt(algorithm: SignatureAlgorithm) -> Option<Hash> {
         match algorithm {
             SignatureAlgorithm::Ecdsa(hash) => Some(hash),
-            SignatureAlgorithm::Ed25519 => None,
+            SignatureAlgorithm::Ed25519
+            | SignatureAlgorithm::RsaPkcs1v15(_)
+            | SignatureAlgorithm::RsaPss(_) => None,
         }
     }
 
@@ -152,7 +154,9 @@ impl Signing for Ed25519 {
     fn choice_opt(algorithm: SignatureAlgorithm) -> Option<()> {
         match algorithm {
             SignatureAlgorithm::Ed25519 => Some(()),
-            SignatureAlgorithm::Ecdsa(_) => None,
+            SignatureAlgorithm::Ecdsa(_)
+            | SignatureAlgorithm::RsaPkcs1v15(_)
+            | SignatureAlgorithm::RsaPss(_) => None,
         }
     }
 
@@ -271,6 +275,20 @@ impl WithPublicKey for Verify<'_> {
         A::choice_opt(self.algorithm).is_some_and(|choice| {
             A::verify(key, choice, self.message, self.signature)
         })
+    }
+}
+
+/// Whether a run-time algorithm is one of a typed key's.
+struct SignsWith(SignatureAlgorithm);
+
+impl WithPublicKey for SignsWith {
+    type Output = bool;
+
+    fn run<A>(self, _key: &A::SubjectPublicKey) -> bool
+    where
+        A: Signing,
+    {
+        A::choice_opt(self.0).is_some()
     }
 }
 
@@ -408,6 +426,12 @@ impl PublicKey {
             message,
             signature,
         })
+    }
+
+    /// Whether `algorithm` is one of this key's ([`Signing::choice_opt`]).
+    #[must_use]
+    pub fn signs_with(&self, algorithm: SignatureAlgorithm) -> bool {
+        self.with(SignsWith(algorithm))
     }
 
     /// Whether the encoded `signature` of `message` verifies under this key

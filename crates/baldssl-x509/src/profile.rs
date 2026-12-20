@@ -124,6 +124,19 @@ pub enum DuplicateExtensions {
     Refused,
 }
 
+/// Whether the release line pairs a signature algorithm's identifier with a
+/// hash and a key type (`crypto/objects/obj_xref.txt`, which
+/// `OBJ_find_sigid_algs` searches). Path validation takes no certificate as
+/// the issuer of one whose signature algorithm has no pair
+/// (`check_sig_alg_match`, `crypto/x509/v3_purp.c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlgorithmPair {
+    /// It has a row.
+    Listed,
+    /// It has none.
+    Missing,
+}
+
 /// What a configuration's field given twice does
 /// ([`Profile::REPEATED_FIELDS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +224,15 @@ pub trait Profile: sealed::Sealed + 'static {
     /// to OpenSSL 4.0; 4.1 refuses it (`v2i_BASIC_CONSTRAINTS` in
     /// `crypto/x509/v3_bcons.c`, which raises `X509V3_R_DUPLICATE_FIELD`).
     const REPEATED_FIELDS: RepeatedFields = RepeatedFields::LastWins;
+
+    /// The pairs of ECDSA with the SHA-3 hashes, which OpenSSL 3.0 has not
+    /// (`sigoid_srt`, `crypto/objects/obj_xref.h`).
+    const ECDSA_WITH_SHA3: AlgorithmPair = AlgorithmPair::Listed;
+
+    /// The pairs of RSASSA-PKCS1-v1_5 with SHA-512/224 and SHA-512/256,
+    /// which OpenSSL has from 4.1 (`sigoid_srt`,
+    /// `crypto/objects/obj_xref.h`).
+    const RSA_WITH_TRUNCATED_SHA512: AlgorithmPair = AlgorithmPair::Missing;
 }
 
 /// OpenSSL 3.0.
@@ -229,6 +251,7 @@ impl Profile for OpenSsl30 {
     const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
         DefaultKeyIdentifiers::AtSigningWithExtensions;
     const NAME_STYLE: NameStyle = NameStyle::Oneline;
+    const ECDSA_WITH_SHA3: AlgorithmPair = AlgorithmPair::Missing;
 }
 
 /// OpenSSL 3.2 to 3.5, measured on 3.5.
@@ -313,6 +336,7 @@ impl Profile for OpenSsl41 {
     const DUPLICATE_EXTENSIONS: DuplicateExtensions =
         DuplicateExtensions::Refused;
     const REPEATED_FIELDS: RepeatedFields = RepeatedFields::Refused;
+    const RSA_WITH_TRUNCATED_SHA512: AlgorithmPair = AlgorithmPair::Listed;
 }
 
 /// A release line compiled in, for tests whose subject does not depend on

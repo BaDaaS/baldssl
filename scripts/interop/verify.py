@@ -10,6 +10,10 @@ chains the OpenSSL under test issues (the suite's setup).
 - `-attime` around the bounds of every certificate of the chain, at the
   ends of the years 0 to 9999 and past them, in each spelling OpenSSL reads
   numbers in, and the values it refuses.
+- RSA chains, for each hash and for RSASSA-PSS's parameters, the weak hashes
+  included, which OpenSSL accepts as its security level is not set by
+  default; RSA and EC mixed; and roots of one name on keys of three types,
+  of which a certificate's issuer is the one its signature algorithm fits.
 - Files that do not load.
 
 The report compared is standard error up to the line that says
@@ -26,6 +30,7 @@ import calendar
 import random
 import re
 import time
+from dataclasses import dataclass
 
 from .arguments import Arg, Value
 from .cases import (
@@ -70,6 +75,8 @@ CONFIGS = {
     "noks.cnf": b"basicConstraints=critical,CA:TRUE\n"
     b"keyUsage=digitalSignature\n",
     "crit.cnf": b"basicConstraints=CA:FALSE\n1.2.3.4=critical,DER:0500\n",
+    "noid.cnf": b"basicConstraints=CA:FALSE\n"
+    b"subjectKeyIdentifier=none\nauthorityKeyIdentifier=none\n",
     "dup.cnf": b"1.2.3.4=DER:0500\n1.2.3.5=DER:0500\n",
 }
 # The keys roots are made on: each root's intermediate is on the next key.
@@ -124,6 +131,54 @@ FOREVER_ATTIMES = (
     "253402300800",
     "9223372036854775807",
 )
+
+
+@dataclass(frozen=True)
+class RsaSignature:
+    """How an RSA chain is signed: the hash, and RSASSA-PSS's `-sigopt`s,
+    none for PKCS#1 v1.5."""
+
+    md: str
+    sigopts: tuple[str, ...] = ()
+
+    def arguments(self) -> tuple[str, ...]:
+        """The options x509 signs with."""
+        return (
+            f"-{self.md}",
+            *(w for o in self.sigopts for w in ("-sigopt", o)),
+        )
+
+    def label(self) -> str:
+        """The chain's name."""
+        return " ".join(("RSA", self.md, *self.arguments()[1:]))
+
+
+PSS = "rsa_padding_mode:pss"
+# The chains. With SHA-512/256, which OpenSSL pairs with RSA from 4.1 only
+# (crypto/objects/obj_xref.txt), the lines before find no issuer.
+RSA_SIGNATURES = (
+    RsaSignature("sha256"),
+    RsaSignature("sha384"),
+    RsaSignature("sha512"),
+    RsaSignature("sha224"),
+    RsaSignature("sha1"),
+    RsaSignature("md5"),
+    RsaSignature("ripemd160"),
+    RsaSignature("sha3-256"),
+    RsaSignature("sha512-224"),
+    RsaSignature("sha512-256"),
+    RsaSignature("sha1", (PSS,)),
+    RsaSignature("sha256", (PSS, "rsa_pss_saltlen:32")),
+    RsaSignature("sha384", (PSS, "rsa_pss_saltlen:digest")),
+    RsaSignature("sha256", (PSS, "rsa_pss_saltlen:max")),
+    RsaSignature("sha256", (PSS, "rsa_mgf1_md:sha1")),
+)
+# The RSA chain the mixed chains and the corrupted signature use: the last.
+LAST_RSA = len(RSA_SIGNATURES) - 1
+# Roots of one name, by key type: the directory's key file of each. What
+# each issued has no key identifiers, so that only its signature algorithm
+# tells its issuer from the others.
+NAMESAKES = ("rsa", "ec", "ed25519")
 
 
 def keys() -> list[bytes]:
@@ -492,6 +547,51 @@ def cases() -> list[Case]:
             files=files,
         ),
     ]
+    out += rsa_cases()
+    return out
+
+
+def rsa_cases() -> list[Case]:
+    """The RSA chains, the mixed ones, and the corrupted signature."""
+    out = []
+    for i, signature in enumerate(RSA_SIGNATURES):
+        mid, leaf = f"rmid-{i}.pem", f"rleaf-{i}.pem"
+        out.append(
+            _case(
+                signature.label(),
+                *("-CAfile", "rroot.pem", "-untrusted", mid, leaf),
+                files=_shared("rroot.pem", mid, leaf),
+            )
+        )
+    mid = f"rmid-{LAST_RSA}.pem"
+    out += [
+        _case(
+            "RSA mid, EC leaf",
+            *("-CAfile", "rroot.pem", "-untrusted", mid, "ecleaf.pem"),
+            files=_shared("rroot.pem", mid, "ecleaf.pem"),
+        ),
+        _case(
+            "EC root, RSA leaf",
+            *("-CAfile", "ecroot.pem", "rsa-under-ec.pem"),
+            files=_shared("ecroot.pem", "rsa-under-ec.pem"),
+        ),
+        _case(
+            "RSA bad signature",
+            *("-CAfile", "rroot.pem", "-untrusted", mid, "rbad.der"),
+            files=_shared("rroot.pem", mid, "rbad.der"),
+        ),
+    ]
+    for issuer in NAMESAKES:
+        leaf = f"same-{issuer}-leaf.pem"
+        for trusted in (*NAMESAKES, "all"):
+            root = f"same-{trusted}.pem"
+            out.append(
+                _case(
+                    f"issued by the {issuer} namesake, {trusted} trusted",
+                    *("-CAfile", root, leaf),
+                    files=_shared(root, leaf),
+                )
+            )
     return out
 
 
@@ -762,9 +862,101 @@ def setup(s: SuiteSetup) -> None:
         + body
         + b"\n-----END CERTIFICATE-----\n"
     )
+    rsa_chains(o, days)
+    namesakes(o, days)
     for cert in CHAIN:
         for bound in ("startdate", "enddate"):
             s.record(f"{cert} {bound}", o.epoch(cert, bound))
+
+
+def rsa_chains(o: _Issuer, days: tuple[str, str]) -> None:
+    """RSA keys and their chains, one per signature of `RSA_SIGNATURES`; an
+    EC leaf under an RSA mid, an RSA leaf under an EC root, and the last RSA
+    leaf in DER with its signature's last byte changed."""
+    d = o.s.directory
+    for name in ("rroot", "rmid", "rleaf"):
+        o.openssl(
+            "genpkey",
+            "-quiet",
+            "-algorithm",
+            "RSA",
+            "-outform",
+            "DER",
+            "-out",
+            f"{name}.der",
+        )
+    o.root("rroot.der", "/CN=RSA Root", "rroot.pem", *days)
+    for i, signature in enumerate(RSA_SIGNATURES):
+        signing = signature.arguments()
+        o.issue(
+            "rmid.der",
+            "/CN=RSA Mid",
+            "rroot.pem",
+            "rroot.der",
+            f"rmid-{i}.pem",
+            *days,
+            "-extfile",
+            "ca.cnf",
+            *signing,
+        )
+        o.issue(
+            "rleaf.der",
+            "/CN=RSA Leaf",
+            f"rmid-{i}.pem",
+            "rmid.der",
+            f"rleaf-{i}.pem",
+            *days,
+            "-extfile",
+            "leaf.cnf",
+            *signing,
+        )
+    last = f"rmid-{LAST_RSA}.pem"
+    o.issue(
+        "k1.der",
+        "/CN=EC Leaf",
+        last,
+        "rmid.der",
+        "ecleaf.pem",
+        *days,
+        "-extfile",
+        "leaf.cnf",
+    )
+    o.root("k1.der", "/CN=EC Root", "ecroot.pem", *days)
+    o.issue(
+        "rleaf.der",
+        "/CN=RSA Leaf",
+        "ecroot.pem",
+        "k1.der",
+        "rsa-under-ec.pem",
+        *days,
+        "-extfile",
+        "leaf.cnf",
+    )
+    der = o.openssl("x509", "-in", f"rleaf-{LAST_RSA}.pem", "-outform", "DER")
+    (d / "rbad.der").write_bytes(der[:-1] + bytes([der[-1] ^ 1]))
+
+
+def namesakes(o: _Issuer, days: tuple[str, str]) -> None:
+    """The roots of `NAMESAKES`, alone and in one file, and what each
+    issued."""
+    d = o.s.directory
+    files = ("rroot.der", "k1.der", f"k{ed25519()}.der")
+    roots = b""
+    for kind, key in zip(NAMESAKES, files, strict=True):
+        root = f"same-{kind}.pem"
+        o.root(key, "/CN=Same", root, *days)
+        o.issue(
+            "rleaf.der",
+            f"/CN=Issued by {kind}",
+            root,
+            key,
+            f"same-{kind}-leaf.pem",
+            *days,
+            "-extfile",
+            "noid.cnf",
+        )
+        roots += (d / root).read_bytes()
+    (d / "same-all.pem").write_bytes(roots)
 
 
 SUITE = Suite("verify", cases, setup)

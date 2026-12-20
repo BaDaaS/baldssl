@@ -16,15 +16,16 @@ use crate::{
         modular::{Modulus, ModulusVartime, ResidueVartime},
     },
     hash::{
-        HashOid, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512,
-        Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, Sm3,
+        Algorithm, HashOid, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384,
+        Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, Sm3,
+        WithHashOid,
     },
     keys::{
         KeyPair,
         rsa::{RsaKeyPair, RsaKeyParameters, RsaParts},
     },
     numeral::BigEndianBytes,
-    signature::{Signer, Verifier, VerifyEncoded},
+    signature::{SignatureAlgorithm, Signer, Verifier, VerifyEncoded},
 };
 
 /// The message OpenSSL signed.
@@ -534,6 +535,68 @@ fn digest_too_big() {
         SigningError::DigestTooBigForRsaKey.to_string(),
         "digest too big for rsa key"
     );
+}
+
+/// The run-time eliminator is the typed scheme: OpenSSL's signatures under
+/// every hash verify through `PublicKey::verify`, exactly where the typed
+/// scheme accepts them, and the other algorithms are refused.
+#[test]
+fn run_time_dispatch() {
+    let k = key();
+    let sigs = [
+        (Algorithm::Md5, SIG_MD5),
+        (Algorithm::Sha1, SIG_SHA1),
+        (Algorithm::Sha224, SIG_SHA224),
+        (Algorithm::Sha256, SIG_SHA256),
+        (Algorithm::Sha384, SIG_SHA384),
+        (Algorithm::Sha512, SIG_SHA512),
+        (Algorithm::Sha512_224, SIG_SHA512_224),
+        (Algorithm::Sha512_256, SIG_SHA512_256),
+    ];
+    for (hash, sig) in sigs {
+        for (other, _) in sigs {
+            let verified = k.verify(
+                SignatureAlgorithm::RsaPkcs1v15(other),
+                MESSAGE,
+                &hex(sig),
+            );
+            assert_eq!(verified, other == hash, "{hash:?} under {other:?}");
+        }
+        assert!(!k.verify(SignatureAlgorithm::Ecdsa(hash), MESSAGE, &hex(sig)));
+    }
+    assert!(!k.verify(SignatureAlgorithm::Ed25519, MESSAGE, &hex(SIG_SHA256)));
+}
+
+/// The run-time eliminator runs the scheme of the hash it names, for every
+/// hash: a signature made with the typed scheme verifies under its own name
+/// and no other. The BLAKE2 digests have no `DigestInfo`, so nothing
+/// verifies under them.
+#[test]
+fn run_time_hashes() {
+    struct Sign(RsaKeyPair);
+    impl WithHashOid for Sign {
+        type Output = Vec<u8>;
+        fn run<H>(self) -> Vec<u8>
+        where
+            H: HashOid,
+        {
+            let signature = RsaPkcs1v15::<H>::sign(&self.0, MESSAGE);
+            signature.unwrap().as_bytes().to_vec()
+        }
+    }
+    let k = key();
+    for hash in Algorithm::ALL {
+        let Some(signature) = hash.with_oid_opt(Sign(key_pair())) else {
+            let algorithm = SignatureAlgorithm::RsaPkcs1v15(hash);
+            assert!(!k.verify(algorithm, MESSAGE, &hex(SIG_SHA256)));
+            continue;
+        };
+        for other in Algorithm::ALL {
+            let algorithm = SignatureAlgorithm::RsaPkcs1v15(other);
+            let verified = k.verify(algorithm, MESSAGE, &signature);
+            assert_eq!(verified, other == hash, "{hash:?} under {other:?}");
+        }
+    }
 }
 
 proptest! {

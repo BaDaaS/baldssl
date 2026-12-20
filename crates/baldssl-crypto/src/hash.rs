@@ -282,6 +282,62 @@ impl Algorithm {
     pub fn digest(self, data: &[u8]) -> Vec<u8> {
         self.with(Hashing(data))
     }
+
+    /// Runs `computation` on the hash this name names, when it has an
+    /// object identifier ([`HashOid`]); `None` for the BLAKE2 digests. The
+    /// restriction of [`Algorithm::with`] to the hashes that implement
+    /// [`HashOid`], which a bound on its computations cannot express.
+    pub fn with_oid_opt<W>(self, computation: W) -> Option<W::Output>
+    where
+        W: WithHashOid,
+    {
+        match self {
+            Algorithm::Md5 => Some(computation.run::<Md5>()),
+            Algorithm::Sha1 => Some(computation.run::<Sha1>()),
+            Algorithm::Sha224 => Some(computation.run::<Sha224>()),
+            Algorithm::Sha256 => Some(computation.run::<Sha256>()),
+            Algorithm::Sha384 => Some(computation.run::<Sha384>()),
+            Algorithm::Sha512 => Some(computation.run::<Sha512>()),
+            Algorithm::Sha512_224 => Some(computation.run::<Sha512_224>()),
+            Algorithm::Sha512_256 => Some(computation.run::<Sha512_256>()),
+            Algorithm::Sha3_224 => Some(computation.run::<Sha3_224>()),
+            Algorithm::Sha3_256 => Some(computation.run::<Sha3_256>()),
+            Algorithm::Sha3_384 => Some(computation.run::<Sha3_384>()),
+            Algorithm::Sha3_512 => Some(computation.run::<Sha3_512>()),
+            Algorithm::Ripemd160 => Some(computation.run::<Ripemd160>()),
+            Algorithm::Sm3 => Some(computation.run::<Sm3>()),
+            Algorithm::Blake2b512 | Algorithm::Blake2s256 => None,
+        }
+    }
+
+    /// The hash's object identifier ([`HashOid::OID`]), when it has one.
+    #[must_use]
+    pub fn oid_opt(self) -> Option<ObjectId> {
+        self.with_oid_opt(OidOf)
+    }
+
+    /// The hash an object identifier names, if baldssl has it: the inverse
+    /// of [`Algorithm::oid_opt`] on the hashes that have one.
+    #[must_use]
+    pub fn from_oid_opt(oid: &ObjectId) -> Option<Self> {
+        Algorithm::ALL
+            .into_iter()
+            .find(|a| a.oid_opt().as_ref() == Some(oid))
+    }
+}
+
+/// [`HashOid::OID`] of any hash.
+struct OidOf;
+
+impl WithHashOid for OidOf {
+    type Output = ObjectId;
+
+    fn run<H>(self) -> ObjectId
+    where
+        H: HashOid,
+    {
+        H::OID
+    }
 }
 
 /// The extendable-output functions the CLI can select by name: they take
@@ -417,6 +473,18 @@ pub trait WithHash {
     fn run<H>(self) -> Self::Output
     where
         H: DrbgHash;
+}
+
+/// A computation generic over the hash, for those that have an object
+/// identifier, which [`Algorithm::with_oid_opt`] runs.
+pub trait WithHashOid {
+    /// What the computation gives.
+    type Output;
+
+    /// The computation with the hash `H`.
+    fn run<H>(self) -> Self::Output
+    where
+        H: HashOid;
 }
 
 /// A hash's object identifier, which an `AlgorithmIdentifier` names it by:
@@ -597,6 +665,72 @@ mod tests {
             (Sha256::DIGEST_INFO_OID, "2.16.840.1.101.3.4.2.1"),
         ] {
             assert_eq!(oid.to_dotted().unwrap(), dotted);
+        }
+    }
+
+    /// The identifier of a run-time name is the last of the names OpenSSL's
+    /// provider gives the digest, names it back, and is absent exactly for
+    /// the BLAKE2 digests.
+    #[test]
+    fn run_time_oids() {
+        for a in Algorithm::ALL {
+            let oid = a.oid_opt();
+            match a {
+                Algorithm::Blake2b512 | Algorithm::Blake2s256 => {
+                    assert_eq!(oid, None, "{a:?}");
+                }
+                Algorithm::Md5
+                | Algorithm::Sha1
+                | Algorithm::Sha224
+                | Algorithm::Sha256
+                | Algorithm::Sha384
+                | Algorithm::Sha512
+                | Algorithm::Sha512_224
+                | Algorithm::Sha512_256
+                | Algorithm::Sha3_224
+                | Algorithm::Sha3_256
+                | Algorithm::Sha3_384
+                | Algorithm::Sha3_512
+                | Algorithm::Ripemd160
+                | Algorithm::Sm3 => {
+                    let exp_dotted = a.names().last().copied().unwrap();
+                    let oid = oid.unwrap();
+                    assert_eq!(oid.to_dotted().unwrap(), exp_dotted);
+                    assert_eq!(Algorithm::from_oid_opt(&oid), Some(a));
+                }
+            }
+        }
+        // 1.2.3.4 names no hash.
+        let unknown = ObjectId::from_static(&[0x2a, 0x03, 0x04]);
+        assert_eq!(Algorithm::from_oid_opt(&unknown), None);
+    }
+
+    /// The restricted eliminator runs on the same type as the total one.
+    #[test]
+    fn with_oid_is_with() {
+        struct Name;
+        impl WithHash for Name {
+            type Output = &'static str;
+            fn run<H>(self) -> &'static str
+            where
+                H: DrbgHash,
+            {
+                core::any::type_name::<H>()
+            }
+        }
+        impl WithHashOid for Name {
+            type Output = &'static str;
+            fn run<H>(self) -> &'static str
+            where
+                H: HashOid,
+            {
+                core::any::type_name::<H>()
+            }
+        }
+        for a in Algorithm::ALL {
+            let exp_type = a.oid_opt().map(|_| a.with(Name));
+            let restricted = a.with_oid_opt(Name);
+            assert_eq!(restricted, exp_type, "{a:?}");
         }
     }
 
