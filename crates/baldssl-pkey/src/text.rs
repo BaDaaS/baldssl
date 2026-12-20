@@ -17,7 +17,6 @@ use baldssl_core::{
         syntax::{Null, ObjectId, ObjectIdentifier, RawTlv, decode},
         tag,
     },
-    encoding::{Decodable, Encodable},
     hex::{self, Case},
     num::BITS_PER_BYTE,
     text::Text,
@@ -28,7 +27,7 @@ use baldssl_crypto::{
 };
 
 use crate::{
-    AnyPrivateKey, ED25519_KEY_LEN, PublicKey, RsaPrivateKey,
+    AnyPrivateKey, ED25519_KEY_LEN, PublicKey, RsaPrivateKey, RsaPublicKey,
     asn1::{
         ID_EC_PUBLIC_KEY, ID_ED25519, OTHER_ALGORITHMS, PRIME256V1,
         RSA_ENCRYPTION, SECP384R1, SECP521R1, SubjectPublicKeyInfo,
@@ -236,6 +235,18 @@ pub struct SubjectPublicKeyView<'a> {
     pub key: &'a [u8],
 }
 
+/// The view of a record.
+impl<'a> From<&'a SubjectPublicKeyInfo> for SubjectPublicKeyView<'a> {
+    fn from(spki: &'a SubjectPublicKeyInfo) -> Self {
+        let (algorithm, (parameters, ())) = &spki.algorithm;
+        SubjectPublicKeyView {
+            algorithm,
+            parameters: parameters.as_ref(),
+            key: &spki.key,
+        }
+    }
+}
+
 /// What every key block shares: the key, the secret, the indentation, and
 /// the release line.
 struct KeyBlock<'a> {
@@ -439,14 +450,23 @@ impl Text for PublicKey {
     type Layout = KeyLayout;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
-        let spki = SubjectPublicKeyInfo::decode(&self.encode())?;
-        let (algorithm, (parameters, ())) = &spki.algorithm;
-        SubjectPublicKeyView {
-            algorithm,
-            parameters: parameters.as_ref(),
-            key: &spki.key,
-        }
-        .to_text(layout)
+        let spki = SubjectPublicKeyInfo::from(self);
+        SubjectPublicKeyView::from(&spki).to_text(layout)
+    }
+}
+
+/// `openssl pkey -text_pub` of an RSA public key: the printer of every
+/// public key, on the view of its `SubjectPublicKeyInfo`.
+///
+/// # Errors
+///
+/// As for a [`SubjectPublicKeyView`].
+impl Text for RsaPublicKey {
+    type Layout = KeyLayout;
+
+    fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
+        let spki = SubjectPublicKeyInfo::from(self);
+        SubjectPublicKeyView::from(&spki).to_text(layout)
     }
 }
 
@@ -505,17 +525,11 @@ impl Text for AnyPrivateKey {
     type Layout = KeyLayout;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
-        // The printer reads the view of the public key's encoding, so that
-        // one printer serves certificates and keys, at the cost of this
-        // second decoding.
-        let spki =
-            SubjectPublicKeyInfo::decode(&PublicKey::from(self).encode())?;
-        let (algorithm, (parameters, ())) = &spki.algorithm;
-        let view = SubjectPublicKeyView {
-            algorithm,
-            parameters: parameters.as_ref(),
-            key: &spki.key,
-        };
+        // The printer reads the view of the public key's record, so that
+        // one printer serves certificates and keys.
+        let public = PublicKey::from(self);
+        let spki = SubjectPublicKeyInfo::from(&public);
+        let view = SubjectPublicKeyView::from(&spki);
         let secret = self.secret();
         let mut out = Vec::new();
         print_key(&mut out, &view, Some(secret.expose()), layout)?;

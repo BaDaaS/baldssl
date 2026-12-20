@@ -111,7 +111,13 @@
 //!
 //! Not supported, as [`Error::Unsupported`]: explicit curve parameters,
 //! encrypted keys (`ENCRYPTED PRIVATE KEY`, and the legacy `Proc-Type` PEM
-//! headers), and the other algorithms (RSA, X25519, X448, Ed448).
+//! headers), and the other algorithms (X25519, X448, Ed448).
+//!
+//! ## RSA keys
+//!
+//! [`Pkey`] and [`PkeyPublic`] read a key of any type: those above, and RSA
+//! keys of two primes ([`RsaPrivateKey`], [`RsaPublicKey`]), which the
+//! typed readers refuse.
 //!
 //! # Structure
 //!
@@ -146,15 +152,19 @@
 //! [pkey35]: https://docs.openssl.org/3.5/man1/openssl-pkey/
 //! [pkey41]: https://docs.openssl.org/4.1/man1/openssl-pkey/
 
+mod any;
 mod asn1;
 mod parse;
 mod rsa;
 mod sign;
 mod text;
 
+pub use any::{Pkey, PkeyPublic};
 pub use asn1::PrivateKeyRecord;
 pub use parse::{Ed25519PublicKey, PublicKey};
-pub use rsa::{RsaGenerationVartime, RsaPrivateKey, RsaPrivateKeyRecord};
+pub use rsa::{
+    RsaGenerationVartime, RsaPrivateKey, RsaPrivateKeyRecord, RsaPublicKey,
+};
 pub use sign::{SignatureCheck, Signing};
 pub use text::{
     BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT, SubjectPublicKeyView,

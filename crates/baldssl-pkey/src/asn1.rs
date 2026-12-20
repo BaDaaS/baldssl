@@ -359,6 +359,15 @@ impl Decodable for PrivateKeyRecord {
     }
 }
 
+/// `RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }`
+/// ([RFC 8017] appendix A.1.1), both non-negative.
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.1
+pub(crate) type RsaPublicKeySyntax = Sequence<(Unsigned, (Unsigned, ()))>;
+
+pub(crate) const RSA_PUBLIC_KEY: RsaPublicKeySyntax =
+    Sequence((Unsigned, (Unsigned, ())));
+
 #[cfg(test)]
 mod tests {
     use super::*;

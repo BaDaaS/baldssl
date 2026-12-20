@@ -104,6 +104,24 @@ impl PrivateKeyLabel {
     pub(crate) fn from_label_opt(label: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|l| l.label() == label)
     }
+
+    /// The first PEM block of `input` with one of the labels.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Pem`] when there is no such block, and
+    /// [`Error::Unsupported`] for one with encryption headers.
+    pub(crate) fn first_block(input: &[u8]) -> Result<PemBlock> {
+        let labels = Self::ALL.map(Self::label);
+        pem::decode_first(input, &labels).map_err(|e| match e {
+            PemError::HeadersUnsupported => Error::unsupported(
+                "encrypted PEM keys (Proc-Type and DEK-Info headers)",
+            ),
+            other @ (PemError::NoBlock
+            | PemError::Unterminated
+            | PemError::Base64(_)) => Error::Pem(other),
+        })
+    }
 }
 
 /// The versions of `OneAsymmetricKey` ([RFC 5958, section 2][rfc5958]):
@@ -396,15 +414,7 @@ impl AnyPrivateKey {
     /// [`Error::Unsupported`] for an encrypted key, and the errors of
     /// [`AnyPrivateKey::try_from`] a [`PemBlock`].
     pub fn from_pem(input: &[u8]) -> Result<Self> {
-        let labels = PrivateKeyLabel::ALL.map(PrivateKeyLabel::label);
-        let block = pem::decode_first(input, &labels).map_err(|e| match e {
-            PemError::HeadersUnsupported => Error::unsupported(
-                "encrypted PEM keys (Proc-Type and DEK-Info headers)",
-            ),
-            other @ (PemError::NoBlock
-            | PemError::Unterminated
-            | PemError::Base64(_)) => Error::Pem(other),
-        })?;
+        let block = PrivateKeyLabel::first_block(input)?;
         Self::try_from(&block)
     }
 }
