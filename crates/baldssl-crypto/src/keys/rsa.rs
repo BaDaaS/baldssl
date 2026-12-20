@@ -21,7 +21,8 @@
 //! [`RsaKeyPair::from_parts`], for a key read from its encoding, which
 //! checks the parts agree as OpenSSL's `RSA_check_key` does
 //! (`crypto/rsa/rsa_chk.c`), except for primality: reading a key in
-//! OpenSSL does not test its primes, and neither does this. A key read
+//! OpenSSL does not test its primes, and neither does this;
+//! [`FactorPrimalityVartime`] does, on its own. A key read
 //! keeps its parts as written: `d` modulo `phi(n)` or with `p < q`, as other
 //! tools may write them, is accepted and written back unchanged.
 //!
@@ -32,7 +33,8 @@
 //! wiped on drop. The search for the primes is variable time, as
 //! OpenSSL's; the derivation of the other parts from them (the `gcd`, the
 //! inverses and the reductions) and the pairwise test's exponentiation by
-//! `d` are constant time. Reading a key checks its parts in variable time.
+//! `d` are constant time. Reading a key checks its parts in variable time,
+//! and so does the test of its primes.
 //!
 //! [sp800-56b]: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Br2.pdf
 //! [rfc8017-3.2]: https://www.rfc-editor.org/rfc/rfc8017#section-3.2
@@ -46,9 +48,12 @@ use crate::{
         BigUint, LIMB_BITS,
         fixed::Fixed,
         modular::{Modulus, ModulusVartime, ResidueCt, ResidueVartime},
-        prime::fips186::{PrimePair, RsaPrimesError, RsaPrimesVartime},
+        prime::{
+            Primality, PrimalityVartime,
+            fips186::{PrimePair, RsaPrimesError, RsaPrimesVartime},
+        },
     },
-    ct::ChoiceVartime,
+    ct::{ChoiceVartime, Vartime},
     keys::KeyPair,
     secret::Wipe,
 };
@@ -565,6 +570,37 @@ impl RsaKeyPair {
     #[must_use]
     pub fn qinv(&self) -> &BigUint {
         &self.qinv
+    }
+}
+
+/// The primality of the factors of an RSA modulus, the one part of
+/// OpenSSL's `RSA_check_key` (`rsa_validate_keypair_multiprime`,
+/// `crypto/rsa/rsa_chk.c`) that [`RsaKeyPair::from_parts`] leaves out.
+/// Variable time in the factors, as OpenSSL's.
+pub trait FactorPrimalityVartime: crate::sealed::Sealed + Vartime {
+    /// [`Primality::ProbablyPrime`] when `p` and `q` both are, by
+    /// [`PrimalityVartime::check_prime_vartime`]; `q` is not tested when
+    /// `p` is composite.
+    ///
+    /// # Errors
+    ///
+    /// The error of `fill`.
+    fn check_factors_vartime<F, E>(&self, fill: F) -> Result<Primality, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>;
+}
+
+impl Vartime for RsaKeyPair {}
+
+impl FactorPrimalityVartime for RsaKeyPair {
+    fn check_factors_vartime<F, E>(&self, mut fill: F) -> Result<Primality, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+    {
+        match self.p.check_prime_vartime(&mut fill)? {
+            Primality::Composite => Ok(Primality::Composite),
+            Primality::ProbablyPrime => self.q.check_prime_vartime(fill),
+        }
     }
 }
 

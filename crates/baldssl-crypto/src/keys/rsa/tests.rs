@@ -6,8 +6,8 @@ use core::convert::Infallible;
 use proptest::prelude::*;
 
 use super::{
-    Derivation, ExponentModulus, Generation, RsaKeyCheck, RsaKeyError,
-    RsaKeyPair, RsaKeyParameters, RsaParts,
+    Derivation, ExponentModulus, FactorPrimalityVartime, Generation,
+    RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
 };
 use crate::{
     algebra::{
@@ -467,6 +467,44 @@ fn other_writers() {
     };
     let read = RsaKeyPair::from_parts(swapped).unwrap();
     assert!(read.p() < read.q());
+}
+
+/// The factors' primality, which reading does not test: OpenSSL's keys have
+/// prime factors, and a key whose parts agree can have a composite one, as
+/// either factor.
+#[test]
+fn factor_primality() {
+    let small = |p: u64, q: u64, dp: u64, dq: u64, qinv: u64| RsaParts {
+        n: BigUint::from(p * q),
+        e: BigUint::from(3u64),
+        // 3 * 57 = 1 mod lcm(34, 10).
+        d: BigUint::from(57u64),
+        p: BigUint::from(p),
+        q: BigUint::from(q),
+        dp: BigUint::from(dp),
+        dq: BigUint::from(dq),
+        qinv: BigUint::from(qinv),
+    };
+    let cases = [
+        (parts(&OPENSSL_3_5_9), Primality::ProbablyPrime),
+        (parts(&OPENSSL_4_1_0), Primality::ProbablyPrime),
+        // 35 = 5 * 7.
+        (small(35, 11, 23, 7, 16), Primality::Composite),
+        (small(11, 35, 7, 23, 6), Primality::Composite),
+    ];
+    for (parts, exp_primality) in cases {
+        let key = RsaKeyPair::from_parts(parts).unwrap();
+
+        let primality = {
+            let seed = counter_seed(1);
+            key.check_factors_vartime(bases(seed)).unwrap()
+        };
+
+        assert_eq!(primality, exp_primality);
+    }
+    let key = RsaKeyPair::from_parts(parts(&OPENSSL_3_5_9)).unwrap();
+    let failing = |_: &mut [u8]| Err::<(), _>("no entropy");
+    assert_eq!(key.check_factors_vartime(failing), Err("no entropy"));
 }
 
 /// Each check, by one part broken, with OpenSSL's reason string.
