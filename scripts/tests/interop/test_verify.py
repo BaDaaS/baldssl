@@ -43,8 +43,22 @@ def test_case_names_are_unique_and_count_as_the_bashs(keypairs: Path) -> None:
     names = [c.name for c in cases]
     assert len(names) == len(set(names))
     chains = len(verify.ROOTS) * (KEYS + 1)
-    assert len(names) == chains + 16 + 9 + 18 + 8 + 3 + 9 + 1 + 4 + 11
+    # The RSA chains, the two mixed ones, the corrupted signature, and what
+    # each namesake issued against each alone and all together.
+    namesakes = len(verify.NAMESAKES)
+    rsa = len(verify.RSA_SIGNATURES) + 3 + namesakes * (namesakes + 1)
+    assert len(names) == chains + 16 + 9 + 18 + 8 + 3 + 9 + 1 + 4 + 11 + rsa
     assert "-attime leaf.pem enddate +1" in names
+    assert "RSA sha256" in names
+    assert (
+        "RSA sha384 -sigopt rsa_padding_mode:pss -sigopt "
+        "rsa_pss_saltlen:digest" in names
+    )
+    assert {
+        "RSA mid, EC leaf",
+        "EC root, RSA leaf",
+        "RSA bad signature",
+    } <= set(names)
 
 
 def test_only_what_3_0_cannot_issue_is_skipped(keypairs: Path) -> None:

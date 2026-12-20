@@ -44,7 +44,8 @@
 //!
 //! Not checked, and refused as unsupported rather than passed: name
 //! constraints, revocation, policies, purposes, and signatures baldssl
-//! does not verify (RSA).
+//! does not verify. The strength of hashes and keys is not checked, as
+//! `openssl verify` does not by default (`-auth_level`).
 //!
 //! [RFC 5280 section 6]: https://www.rfc-editor.org/rfc/rfc5280#section-6
 
@@ -54,7 +55,7 @@ use baldssl_core::{
     encoding::Decodable,
 };
 use baldssl_crypto::signature::SignatureAlgorithm;
-use baldssl_pkey::{PkeyPublic, PublicKey};
+use baldssl_pkey::PkeyPublic;
 
 use crate::{
     AlgorithmPair, Certificate, CertificateTimes, DuplicateExtensions, Profile,
@@ -432,7 +433,7 @@ impl Certificate<'_> {
 
     /// Whether `issuer`'s key verifies this certificate's signature.
     fn signed_by(&self, issuer: &Certificate<'_>) -> Result<bool> {
-        let key = PublicKey::decode(issuer.spki_der)?;
+        let key = PkeyPublic::decode(issuer.spki_der)?;
         let algorithm =
             SignatureAlgorithm::try_from(&self.signature_algorithm)?;
         if self.signature.unused() != 0 {

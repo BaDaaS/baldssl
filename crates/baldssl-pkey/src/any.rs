@@ -190,6 +190,21 @@ impl PkeyPublic {
             ) => false,
         }
     }
+
+    /// Whether the encoded `signature` of `message` verifies under this key
+    /// with `algorithm`: false when the algorithm is not one of the key's.
+    #[must_use]
+    pub fn verify(
+        &self,
+        algorithm: SignatureAlgorithm,
+        message: &[u8],
+        signature: &[u8],
+    ) -> bool {
+        match self {
+            PkeyPublic::Typed(k) => k.verify(algorithm, message, signature),
+            PkeyPublic::Rsa(k) => k.key().verify(algorithm, message, signature),
+        }
+    }
 }
 
 /// `PUBLIC KEY`, whatever the algorithm.
