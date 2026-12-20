@@ -168,11 +168,20 @@ where
     }
 }
 
-/// A signature scheme named at run time: ECDSA with a hash, or Ed25519.
-/// The hash is a parameter of ECDSA only, so this is a sum, not a product
-/// of a family and a hash: there is no Ed25519 with a hash to reject.
+/// A signature scheme named at run time: ECDSA with a hash, Ed25519,
+/// RSASSA-PKCS1-v1_5 with a hash, or RSASSA-PSS with its parameters. Each
+/// carries exactly its parameters, so this is a sum, not a product of a
+/// family and a hash: there is no Ed25519 with a hash to reject.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignatureAlgorithm {
+    /// RSASSA-PKCS1-v1_5 ([RFC 8017] section 8.2) with the hash.
+    ///
+    /// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#section-8.2
+    RsaPkcs1v15(Algorithm),
+    /// RSASSA-PSS ([RFC 8017] section 8.1) with its parameters.
+    ///
+    /// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#section-8.1
+    RsaPss(rsa::pss::PssParameters),
     /// ECDSA ([FIPS 186-5] section 6) with the hash.
     ///
     /// [FIPS 186-5]: https://csrc.nist.gov/pubs/fips/186-5/final

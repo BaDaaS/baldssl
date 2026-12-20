@@ -109,7 +109,9 @@ where
     fn choice_opt(algorithm: SignatureAlgorithm) -> Option<Hash> {
         match algorithm {
             SignatureAlgorithm::Ecdsa(hash) => Some(hash),
-            SignatureAlgorithm::Ed25519 => None,
+            SignatureAlgorithm::Ed25519
+            | SignatureAlgorithm::RsaPkcs1v15(_)
+            | SignatureAlgorithm::RsaPss(_) => None,
         }
     }
 
@@ -152,7 +154,9 @@ impl Signing for Ed25519 {
     fn choice_opt(algorithm: SignatureAlgorithm) -> Option<()> {
         match algorithm {
             SignatureAlgorithm::Ed25519 => Some(()),
-            SignatureAlgorithm::Ecdsa(_) => None,
+            SignatureAlgorithm::Ecdsa(_)
+            | SignatureAlgorithm::RsaPkcs1v15(_)
+            | SignatureAlgorithm::RsaPss(_) => None,
         }
     }
 

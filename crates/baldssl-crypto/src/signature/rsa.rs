@@ -79,7 +79,7 @@ use baldssl_core::der::syntax::{
     Null, ObjectIdentifier, OctetString, Sequence, encode,
 };
 
-use super::{SignatureScheme, Signer, Verifier};
+use super::{SignatureAlgorithm, SignatureScheme, Signer, Verifier};
 use crate::{
     algebra::{
         encoding::Encodable,
@@ -94,8 +94,11 @@ use crate::{
         },
     },
     ct::{ChoiceVartime, CtEq},
-    drbg::{AdditionalInput, Drbg, Entropy, HmacDrbg, Nonce, Personalization},
-    hash::{HashOid, Sha256},
+    drbg::{
+        AdditionalInput, Drbg, DrbgHash, Entropy, HmacDrbg, Nonce,
+        Personalization,
+    },
+    hash::{Algorithm, Digest, HashOid, Sha256, WithHash, WithHashOid},
     keys::rsa::RsaKeyPair,
     numeral::BigEndianBytes,
     secret::SecretBytes,
@@ -176,6 +179,127 @@ impl PublicKey {
         let modulus = Modulus::new(&self.n).ok()?;
         let m = modulus.residue_vartime(&s).pow_vartime(&self.e);
         m.to_biguint_vartime().to_be_bytes_padded_opt(k)
+    }
+}
+
+impl PublicKey {
+    /// Whether `signature` of `message` verifies under the key with a
+    /// run-time RSA `algorithm`: false for the other algorithms. The one
+    /// place a run-time RSA algorithm becomes its scheme's type.
+    #[must_use]
+    pub fn verify(
+        &self,
+        algorithm: SignatureAlgorithm,
+        message: &[u8],
+        signature: &[u8],
+    ) -> bool {
+        let signature = Signature::new(signature.to_vec());
+        match algorithm {
+            // A hash without an object identifier has no DigestInfo, so
+            // nothing is a signature with it, as in OpenSSL.
+            SignatureAlgorithm::RsaPkcs1v15(hash) => {
+                let verification = Pkcs1Verify {
+                    key: self,
+                    message,
+                    signature: &signature,
+                };
+                hash.with_oid_opt(verification).unwrap_or(false)
+            }
+            SignatureAlgorithm::RsaPss(parameters) => {
+                let key = {
+                    let public = self.clone();
+                    let salt_length = parameters.salt_length;
+                    pss::PssKey {
+                        public,
+                        salt_length,
+                    }
+                };
+                parameters.hash.with(PssVerify {
+                    key,
+                    mgf1: parameters.mgf1,
+                    message,
+                    signature: &signature,
+                })
+            }
+            SignatureAlgorithm::Ecdsa(_) | SignatureAlgorithm::Ed25519 => false,
+        }
+    }
+}
+
+/// RSASSA-PKCS1-v1_5 verification with a run-time hash.
+struct Pkcs1Verify<'a> {
+    /// The public key.
+    key: &'a PublicKey,
+    /// The message.
+    message: &'a [u8],
+    /// Its signature.
+    signature: &'a Signature,
+}
+
+impl WithHashOid for Pkcs1Verify<'_> {
+    type Output = bool;
+
+    fn run<H>(self) -> bool
+    where
+        H: HashOid,
+    {
+        RsaPkcs1v15::<H>::verify(self.key, self.message, self.signature)
+    }
+}
+
+/// RSASSA-PSS verification with a run-time message hash: the outer of two
+/// eliminators, which runs [`PssVerifyWith`] on the MGF1 hash.
+struct PssVerify<'a> {
+    /// The public key and the salt length.
+    key: pss::PssKey,
+    /// MGF1's hash.
+    mgf1: Algorithm,
+    /// The message.
+    message: &'a [u8],
+    /// Its signature.
+    signature: &'a Signature,
+}
+
+impl WithHash for PssVerify<'_> {
+    type Output = bool;
+
+    fn run<H>(self) -> bool
+    where
+        H: DrbgHash,
+    {
+        self.mgf1.with(PssVerifyWith::<H> {
+            key: self.key,
+            message: self.message,
+            signature: self.signature,
+            hash: PhantomData,
+        })
+    }
+}
+
+/// The inner eliminator: RSASSA-PSS with the message hash `H` and the MGF1
+/// hash it runs on.
+struct PssVerifyWith<'a, H> {
+    /// The public key and the salt length.
+    key: pss::PssKey,
+    /// The message.
+    message: &'a [u8],
+    /// Its signature.
+    signature: &'a Signature,
+    /// The message hash.
+    hash: PhantomData<H>,
+}
+
+impl<H> WithHash for PssVerifyWith<'_, H>
+where
+    H: Digest,
+{
+    type Output = bool;
+
+    fn run<M>(self) -> bool
+    where
+        M: DrbgHash,
+    {
+        pss::RsaPss::<H, M>::verify(&self.key, self.message, self.signature)
     }
 }
 
