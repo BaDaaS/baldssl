@@ -29,9 +29,10 @@
 //!
 //! `Debug` shows only the sizes of `n` and `e`, the pair does not compare
 //! (equality on its secret parts would not be constant time), and it is
-//! wiped on drop. Generation is variable time, as OpenSSL's, and so are
-//! the `gcd` and the inverses of the derivation; the pairwise test's
-//! exponentiation by `d` is constant time.
+//! wiped on drop. The search for the primes is variable time, as
+//! OpenSSL's; the derivation of the other parts from them (the `gcd`, the
+//! inverses and the reductions) and the pairwise test's exponentiation by
+//! `d` are constant time. Reading a key checks its parts in variable time.
 //!
 //! [sp800-56b]: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Br2.pdf
 //! [rfc8017-3.2]: https://www.rfc-editor.org/rfc/rfc8017#section-3.2
@@ -42,7 +43,8 @@ use crate::{
         neutral::{One, Zero},
     },
     bignum::{
-        BigUint,
+        BigUint, LIMB_BITS,
+        fixed::Fixed,
         modular::{Modulus, ModulusVartime, ResidueCt, ResidueVartime},
         prime::fips186::{PrimePair, RsaPrimesError, RsaPrimesVartime},
     },
@@ -347,7 +349,11 @@ pub(crate) enum Derivation {
 impl RsaKeyPair {
     /// The key of primes `p` and `q` (in that order, `p > q` as OpenSSL puts
     /// them) and `e`: `n = p q`, `d = e^-1` modulo `modulus`, `dP = d mod (p -
-    /// 1)`, `dQ = d mod (q - 1)` and `qInv = q^-1 mod p`. Variable time.
+    /// 1)`, `dQ = d mod (q - 1)` and `qInv = q^-1 mod p`. The arithmetic on
+    /// the secrets is constant time ([`Fixed`]): `lambda(n)` as `phi(n) /
+    /// gcd(p - 1, q - 1)`, the inverses by the binary extended Euclidean
+    /// algorithm in fixed steps, the reductions bit by bit; whether the
+    /// inverses exist is decided at the end.
     ///
     /// # Errors
     ///
@@ -366,30 +372,42 @@ impl RsaKeyPair {
         let one = BigUint::one();
         let p1 = p.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
         let q1 = q.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
+        let n = p.mul_vartime(&q);
+        // A width every value fits, with the spare limb the constant-time
+        // operations need: the modulus's limbs and one.
+        let width = n.bits().div_ceil(LIMB_BITS).saturating_add(1);
+        let fixed = |x: &BigUint| {
+            Fixed::from_biguint_opt(x, width).ok_or(RsaKeyError::NoInverse)
+        };
+        let (fp, fq, fp1, fq1) =
+            (fixed(&p)?, fixed(&q)?, fixed(&p1)?, fixed(&q1)?);
+        if p1.is_zero().to_bool_vartime() || q1.is_zero().to_bool_vartime() {
+            return Err(RsaKeyError::NoInverse);
+        }
+        let phi = fixed(&p1.mul_vartime(&q1))?;
         let m = match modulus {
             ExponentModulus::Carmichael => {
-                carmichael_opt(&p1, &q1).ok_or(RsaKeyError::NoInverse)?
+                phi.div_exact_ct(&Fixed::gcd_ct(&fp1, &fq1))
             }
-            ExponentModulus::Euler => p1.mul_vartime(&q1),
+            ExponentModulus::Euler => phi,
         };
-        let d = e
-            .inverse_mod_vartime_opt(&m)
-            .ok_or(RsaKeyError::NoInverse)?;
-        // Moduli that are zero (p or q of 1) have no remainder: no key.
-        let dp = d.rem_vartime(&p1).map_err(|_| RsaKeyError::NoInverse)?;
-        let dq = d.rem_vartime(&q1).map_err(|_| RsaKeyError::NoInverse)?;
-        let qinv = q
-            .inverse_mod_vartime_opt(&p)
-            .ok_or(RsaKeyError::NoInverse)?;
+        let (d, d_exists) = Fixed::inverse_ct(&fixed(e)?.rem_ct(&m), &m);
+        let (qinv, qinv_exists) = Fixed::inverse_ct(&fq.rem_ct(&fp), &fp);
+        // Whether the key exists is the one decision made in the open.
+        if !(d_exists & qinv_exists).to_bool_vartime() {
+            return Err(RsaKeyError::NoInverse);
+        }
+        let dp = d.rem_ct(&fp1).to_biguint();
+        let dq = d.rem_ct(&fq1).to_biguint();
         Ok(RsaKeyPair {
-            n: p.mul_vartime(&q),
+            n,
             e: e.clone(),
-            d,
+            d: d.to_biguint(),
             p,
             q,
             dp,
             dq,
-            qinv,
+            qinv: qinv.to_biguint(),
         })
     }
 
