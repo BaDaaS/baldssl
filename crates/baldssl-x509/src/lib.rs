@@ -99,7 +99,7 @@ pub use profile::OpenSsl36;
 pub use profile::OpenSsl41;
 pub use profile::{
     AlgorithmPair, BnSignByte, CertificateTimes, DefaultKeyIdentifiers,
-    DuplicateExtensions, EcKeySize, Profile, RepeatedFields,
+    DigestWithRsa, DuplicateExtensions, EcKeySize, Profile, RepeatedFields,
     SelfSignedAuthorityKeyId, WithProfile,
 };
 pub use text::{Compat, TextLayout, serial_line, time_rfc822};

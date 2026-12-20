@@ -22,7 +22,7 @@
 
 use core::marker::PhantomData;
 
-use baldssl_core::num::BITS_PER_BYTE;
+use baldssl_core::num::{BITS_PER_BYTE, atoi, strtol};
 
 use super::{PublicKey, Signature};
 use crate::{
@@ -86,6 +86,92 @@ pub enum SaltLength {
     AutoDigestMax,
     /// Exactly this many bytes.
     Exact(usize),
+}
+
+/// `RSA_PSS_SALTLEN_DIGEST` (`include/openssl/rsa.h`).
+const SALTLEN_DIGEST: i32 = -1;
+/// `RSA_PSS_SALTLEN_AUTO`.
+const SALTLEN_AUTO: i32 = -2;
+/// `RSA_PSS_SALTLEN_MAX`.
+const SALTLEN_MAX: i32 = -3;
+/// `RSA_PSS_SALTLEN_AUTO_DIGEST_MAX`.
+const SALTLEN_AUTO_DIGEST_MAX: i32 = -4;
+/// The names `rsa_pss_saltlen` takes (`OSSL_PKEY_RSA_PSS_SALT_LEN_*`,
+/// `include/openssl/core_names.h`), compared exactly.
+const SALTLEN_NAMES: [(&[u8], SaltLength); 4] = [
+    (b"digest", SaltLength::Digest),
+    (b"max", SaltLength::Max),
+    (b"auto", SaltLength::Auto),
+    (b"auto-digestmax", SaltLength::AutoDigestMax),
+];
+
+/// How OpenSSL's RSA signature provider reads a salt length that is not
+/// one of the names (`rsa_set_ctx_params`,
+/// `providers/implementations/signature/rsa_sig.c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaltLengthSyntax {
+    /// As [`SaltLengthSyntax::Atoi`], but without `auto-digestmax` (OpenSSL
+    /// 3.0): its names are `digest`, `max` and `auto`, so `auto-digestmax`
+    /// is read by `atoi` as 0, and -4 is refused with the others below -3.
+    AtoiWithoutDigestMax,
+    /// [`atoi`] (OpenSSL 3.1 to 4.0).
+    Atoi,
+    /// `ossl_strtoint` (OpenSSL 4.1): what [`strtol`] reads, when it is
+    /// the whole text, at least one digit, and an `int`; or no salt length.
+    Strict,
+}
+
+impl SaltLengthSyntax {
+    /// Whether `auto-digestmax` and -4 are a salt length.
+    const fn has_digest_max(self) -> bool {
+        match self {
+            SaltLengthSyntax::AtoiWithoutDigestMax => false,
+            SaltLengthSyntax::Atoi | SaltLengthSyntax::Strict => true,
+        }
+    }
+}
+
+impl SaltLength {
+    /// The salt length OpenSSL reads from `text`, the value of
+    /// `rsa_pss_saltlen`: a name, or a number read with `syntax`, where
+    /// -1 to -4 are the names' and the others below are refused (and -4
+    /// too where `syntax` has no `auto-digestmax`). `None` where OpenSSL
+    /// refuses it.
+    #[must_use]
+    pub fn from_text_opt(
+        text: &[u8],
+        syntax: SaltLengthSyntax,
+    ) -> Option<Self> {
+        if let Some((_, named)) = SALTLEN_NAMES.iter().find(|(n, named)| {
+            *n == text
+                && (syntax.has_digest_max()
+                    || *named != SaltLength::AutoDigestMax)
+        }) {
+            return Some(*named);
+        }
+        let n = match syntax {
+            SaltLengthSyntax::AtoiWithoutDigestMax | SaltLengthSyntax::Atoi => {
+                atoi(text)
+            }
+            SaltLengthSyntax::Strict => {
+                // A saturated value is a bound of `long`, past any `int`.
+                let read = strtol(text);
+                if read.digits == 0 || !read.rest.is_empty() {
+                    return None;
+                }
+                i32::try_from(read.value).ok()?
+            }
+        };
+        match n {
+            SALTLEN_DIGEST => Some(SaltLength::Digest),
+            SALTLEN_AUTO => Some(SaltLength::Auto),
+            SALTLEN_MAX => Some(SaltLength::Max),
+            SALTLEN_AUTO_DIGEST_MAX if syntax.has_digest_max() => {
+                Some(SaltLength::AutoDigestMax)
+            }
+            n => usize::try_from(n).ok().map(SaltLength::Exact),
+        }
+    }
 }
 
 /// The parameters of RSASSA-PSS that a run-time name carries: the message

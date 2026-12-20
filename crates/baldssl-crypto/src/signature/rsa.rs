@@ -226,6 +226,51 @@ impl PublicKey {
     }
 }
 
+impl RsaKeyPair {
+    /// The signature of `message` under the key with a run-time
+    /// `algorithm`. The one place a run-time RSA algorithm to sign with
+    /// becomes its scheme's type.
+    ///
+    /// # Errors
+    ///
+    /// [`SigningError::Algorithm`] for an algorithm the key does not sign
+    /// with, and the scheme's [`SigningError`]s.
+    pub fn sign(
+        &self,
+        algorithm: SignatureAlgorithm,
+        message: &[u8],
+    ) -> Result<Signature, SigningError> {
+        match algorithm {
+            SignatureAlgorithm::RsaPkcs1v15(hash) => {
+                let signing = Pkcs1Sign { key: self, message };
+                hash.with_oid_opt(signing).ok_or(SigningError::Algorithm)?
+            }
+            SignatureAlgorithm::RsaPss(_)
+            | SignatureAlgorithm::Ecdsa(_)
+            | SignatureAlgorithm::Ed25519 => Err(SigningError::Algorithm),
+        }
+    }
+}
+
+/// RSASSA-PKCS1-v1_5 signing with a run-time hash.
+struct Pkcs1Sign<'a> {
+    /// The key.
+    key: &'a RsaKeyPair,
+    /// The message.
+    message: &'a [u8],
+}
+
+impl WithHashOid for Pkcs1Sign<'_> {
+    type Output = Result<Signature, SigningError>;
+
+    fn run<H>(self) -> Result<Signature, SigningError>
+    where
+        H: HashOid,
+    {
+        RsaPkcs1v15::<H>::sign(self.key, self.message)
+    }
+}
+
 /// RSASSA-PKCS1-v1_5 verification with a run-time hash.
 struct Pkcs1Verify<'a> {
     /// The public key.
@@ -418,6 +463,10 @@ pub enum SigningError {
     /// prime the Montgomery arithmetic cannot take. A key generated or read
     /// here has none.
     InvalidKey,
+    /// An algorithm the key does not sign with: another type of key's,
+    /// RSASSA-PKCS1-v1_5 with a hash that has no `DigestInfo`, or
+    /// RSASSA-PSS, which the key verifies only.
+    Algorithm,
 }
 
 /// A residue of one of the key's moduli combined with one of another: the
@@ -434,6 +483,7 @@ impl core::fmt::Display for SigningError {
         f.write_str(match self {
             SigningError::DigestTooBigForRsaKey => "digest too big for rsa key",
             SigningError::InvalidKey => "invalid RSA key",
+            SigningError::Algorithm => "not an algorithm the key signs with",
         })
     }
 }
