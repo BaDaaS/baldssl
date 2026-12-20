@@ -16,11 +16,13 @@ use baldssl_core::{
     pem::{self, Pem, PemBlock},
     text::Text,
 };
-use baldssl_crypto::{secret::SecretBytes, signature::SignatureAlgorithm};
+use baldssl_crypto::{
+    numeral::BigEndianBytes, secret::SecretBytes, signature::SignatureAlgorithm,
+};
 
 use crate::{
-    AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey, RsaPrivateKey,
-    RsaPublicKey,
+    Algorithm, AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey,
+    RsaPrivateKey, RsaPublicKey, SignatureCheck,
     asn1::{PrivateKeyRecord, RSA_ENCRYPTION, SubjectPublicKeyInfo},
     parse::PrivateKeyLabel,
     rsa::RsaPrivateKeyRecord,
@@ -42,6 +44,40 @@ pub enum PkeyPublic {
     Typed(PublicKey),
     /// An RSA key.
     Rsa(RsaPublicKey),
+}
+
+/// A key's type, as OpenSSL names it (`EVP_PKEY_get0_type_name`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PkeyType {
+    /// An EC key, on any curve.
+    Ec,
+    /// An Ed25519 key.
+    Ed25519,
+    /// An RSA key.
+    Rsa,
+}
+
+impl PkeyType {
+    /// OpenSSL's name: `EC`, `ED25519` or `RSA` (the key managers' first
+    /// names, `providers/implementations/include/prov/names.h`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            PkeyType::Ec => "EC",
+            PkeyType::Ed25519 => "ED25519",
+            PkeyType::Rsa => "RSA",
+        }
+    }
+}
+
+/// The type of a typed key's algorithm: every curve is OpenSSL's `EC`.
+impl From<Algorithm> for PkeyType {
+    fn from(algorithm: Algorithm) -> Self {
+        match algorithm {
+            Algorithm::P256 | Algorithm::P384 | Algorithm::P521 => PkeyType::Ec,
+            Algorithm::Ed25519 => PkeyType::Ed25519,
+        }
+    }
 }
 
 /// The record of `der`, when it is a `PrivateKeyInfo` of `rsaEncryption`.
@@ -70,6 +106,38 @@ impl Pkey {
         match self {
             Pkey::Typed(k) => PkeyPublic::Typed(PublicKey::from(k)),
             Pkey::Rsa(k) => PkeyPublic::Rsa(RsaPublicKey::from(k)),
+        }
+    }
+
+    /// Its type.
+    #[must_use]
+    pub fn key_type(&self) -> PkeyType {
+        match self {
+            Pkey::Typed(k) => PkeyType::from(k.algorithm()),
+            Pkey::Rsa(_) => PkeyType::Rsa,
+        }
+    }
+
+    /// The encoded signature of `message` with `algorithm`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `algorithm` is not one the key signs with,
+    /// or the key cannot sign (an RSA key too short for the hash: "digest
+    /// too big for rsa key"); see [`AnyPrivateKey::sign`].
+    pub fn sign(
+        &self,
+        algorithm: SignatureAlgorithm,
+        message: &[u8],
+    ) -> Result<Vec<u8>> {
+        match self {
+            Pkey::Typed(k) => k.sign(algorithm, message),
+            Pkey::Rsa(k) => {
+                let signed = k.key_pair().sign(algorithm, message);
+                let signature =
+                    signed.map_err(|e| Error::invalid(e.to_string()))?;
+                Ok(signature.encode())
+            }
         }
     }
 
@@ -188,6 +256,59 @@ impl PkeyPublic {
                 PkeyPublic::Rsa(_),
                 SignatureAlgorithm::Ecdsa(_) | SignatureAlgorithm::Ed25519,
             ) => false,
+        }
+    }
+
+    /// Its type.
+    #[must_use]
+    pub fn key_type(&self) -> PkeyType {
+        match self {
+            PkeyPublic::Typed(k) => PkeyType::from(k.algorithm()),
+            PkeyPublic::Rsa(_) => PkeyType::Rsa,
+        }
+    }
+
+    /// The length of the longest signature under this key: the typed key's
+    /// ([`PublicKey::max_signature_len`]), or the modulus's bytes.
+    #[must_use]
+    pub fn max_signature_len(&self) -> usize {
+        match self {
+            PkeyPublic::Typed(k) => k.max_signature_len(),
+            PkeyPublic::Rsa(k) => k.key().n().byte_len(),
+        }
+    }
+
+    /// What the encoded `signature` of `message` is under this key with
+    /// `algorithm` ([`PublicKey::check_signature`]). Any bytes are an RSA
+    /// signature, which verifies or not: OpenSSL reports a signature of
+    /// the wrong length as one that fails.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the algorithm is not one of the key's.
+    pub fn check_signature(
+        &self,
+        algorithm: SignatureAlgorithm,
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<SignatureCheck> {
+        match self {
+            PkeyPublic::Typed(k) => {
+                k.check_signature(algorithm, message, signature)
+            }
+            PkeyPublic::Rsa(k) => {
+                if !self.signs_with(algorithm) {
+                    return Err(Error::invalid(
+                        "the signature algorithm does not match the key",
+                    ));
+                }
+                let verified = k.key().verify(algorithm, message, signature);
+                Ok(if verified {
+                    SignatureCheck::Verified
+                } else {
+                    SignatureCheck::Failed
+                })
+            }
         }
     }
 

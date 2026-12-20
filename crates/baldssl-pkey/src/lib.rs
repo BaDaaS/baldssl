@@ -159,7 +159,7 @@ mod rsa;
 mod sign;
 mod text;
 
-pub use any::{Pkey, PkeyPublic};
+pub use any::{Pkey, PkeyPublic, PkeyType};
 pub use asn1::PrivateKeyRecord;
 pub use parse::{Ed25519PublicKey, PublicKey};
 pub use rsa::{
