@@ -143,13 +143,13 @@ const TEXT_4_1: &str = concat!(
 
 /// The layouts of `pkey -text` in 3.5 and 4.x (`baldssl-x509`'s
 /// `TextLayout` gives them by release line).
-const LAYOUT_3_5: KeyLayout = KeyLayout {
+pub(crate) const LAYOUT_3_5: KeyLayout = KeyLayout {
     bytes_per_line: 15,
     bn_sign_byte: BnSignByte::Printed,
     ec_key_size: EcKeySize::Bits,
     indent: PKEY_INDENT,
 };
-const LAYOUT_4_1: KeyLayout = KeyLayout {
+pub(crate) const LAYOUT_4_1: KeyLayout = KeyLayout {
     bytes_per_line: 16,
     bn_sign_byte: BnSignByte::Omitted,
     ec_key_size: EcKeySize::BitsAndSecurity,
@@ -158,11 +158,12 @@ const LAYOUT_4_1: KeyLayout = KeyLayout {
 
 /// Two keys are the same key: their traditional encodings, which hold every
 /// part, are equal (a key does not compare, as its parts are secret).
-fn assert_same(a: &RsaPrivateKey, b: &RsaPrivateKey) {
+pub(crate) fn assert_same(a: &RsaPrivateKey, b: &RsaPrivateKey) {
     assert_eq!(a.traditional().expose(), b.traditional().expose());
 }
 
-fn key() -> RsaPrivateKey {
+/// The key of [`PEM`].
+pub(crate) fn key() -> RsaPrivateKey {
     let block = pem::decode_first(PEM.as_bytes(), &["PRIVATE KEY"]).unwrap();
     RsaPrivateKey::try_from(&block).unwrap()
 }

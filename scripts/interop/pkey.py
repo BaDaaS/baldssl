@@ -4,7 +4,13 @@ and its public key (`-pubin`), and writing, printing (`-text`, `-text_pub`)
 and checking them, under the release line of the OpenSSL tested. A private
 key written with `-out` is readable by its owner only, as OpenSSL creates
 it. Then a secret whose first byte is zero, which no fixture key has, with
-and without its public key.
+and without its public key. Then RSA keys of two primes, which the OpenSSL
+tested generates in the setup by both of its generations (FIPS 186-5 at
+2048 bits, rsa_multiprime_keygen below 2048 bits or with e = 3), each read
+as PKCS#8 and in its traditional form (RSA PRIVATE KEY), PEM and DER, and
+its public key; and an RSA key whose parts agree and whose first factor is
+composite, which reads and which `-check` refuses. The check of an RSA
+public key is not supported.
 
 The PEM and public forms of each key are what the OpenSSL under test makes
 of its DER (the suite's setup), as is the zero-led key's public point.
@@ -12,13 +18,19 @@ of its DER (the suite's setup), as is the zero-led key's public point.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from .cases import Case, Input, Shared, Suite, SuiteSetup
 from .checks import (
     BothSucceed,
+    Fails,
+    FirstLines,
     SameExit,
     SameFile,
     SameMode,
+    SameStderr,
     SameStdout,
+    Side,
 )
 from .tools import ROOT
 from .wasi import NO_FILE_MODES
@@ -38,6 +50,65 @@ PRIVATE_ARGS = (
 )
 PUBLIC_ARGS = ("", "-outform DER", "-text -noout", "-noout -pubcheck")
 SAME = (BothSucceed(), SameStdout())
+
+
+@dataclass(frozen=True)
+class RsaKey:
+    """An RSA key the setup generates: its directory, its size in bits, and
+    genpkey's further options."""
+
+    directory: str
+    bits: int
+    options: tuple[str, ...] = ()
+
+    def label(self) -> str:
+        """The key in the names of its cases."""
+        return " ".join(("RSA", str(self.bits), *self.options))
+
+
+@dataclass(frozen=True)
+class Form:
+    """A form a key is read in: its name, the file the setup writes, and how
+    pkey is told its encoding."""
+
+    name: str
+    file: str
+    inform: tuple[str, ...] = ()
+
+
+RSA_KEYS = (
+    RsaKey("rsa2048", 2048),
+    RsaKey("rsa1024", 1024),
+    RsaKey("rsa1025", 1025),
+    RsaKey("rsa2048e3", 2048, ("-pkeyopt", "rsa_keygen_pubexp:3")),
+)
+# The arguments an RSA private key is read with, and its public key.
+RSA_PRIVATE_ARGS = (
+    "",
+    "-outform DER",
+    "-pubout",
+    "-pubout -outform DER",
+    "-text -noout",
+    "-text_pub -noout",
+    "-check -noout",
+    "-check -pubcheck -noout",
+    "-pubcheck -check -noout",
+    "-text",
+)
+RSA_PUBLIC_ARGS = ("", "-outform DER", "-text -noout")
+DER = ("-inform", "DER")
+RSA_FORMS = (
+    Form("PKCS#8 PEM", "r.pem"),
+    Form("DER", "r.der", DER),
+    Form("traditional PEM", "rt.pem"),
+    Form("traditional DER", "rt.der", DER),
+)
+RSA_PUBLIC_FORMS = (Form("PEM", "rp.pem"), Form("DER", "rp.der", DER))
+# RFC 8017's RSAPrivateKey of n = 35 * 11 and e = 3, DER: the INTEGERs 0,
+# 385, 3, 57, 35, 11, 23, 7, 16. The parts agree, and 35 is not prime.
+COMPOSITE_FACTOR = bytes.fromhex(
+    "301c0201000202018102010302013902012302010b020117020107020110"
+)
 
 # A P-256 secret whose first byte is zero: 00 then 81 to 9f.
 ZERO_SECRET = bytes([0, *range(0x81, 0xA0)])
@@ -110,6 +181,29 @@ def setup(s: SuiteSetup) -> None:
     )
     s.openssl("pkey", "-in", "zero.der", "-inform", "DER", "-out", "zero.pem")
     s.openssl("pkey", "-in", "zero0.der", "-inform", "DER", "-out", "nopub.pem")
+    for key in RSA_KEYS:
+        _setup_rsa(s, key)
+
+
+def _setup_rsa(s: SuiteSetup, key: RsaKey) -> None:
+    """The key, generated, in each form it is read in, and its public key."""
+    d = key.directory
+    (s.directory / d).mkdir()
+    s.openssl(
+        "genpkey",
+        "-quiet",
+        *("-algorithm", "RSA"),
+        *("-pkeyopt", f"rsa_keygen_bits:{key.bits}"),
+        *key.options,
+        *("-out", f"{d}/r.pem"),
+    )
+    read = ("pkey", "-in", f"{d}/r.pem")
+    der = ("-outform", "DER")
+    s.openssl(*read, *der, "-out", f"{d}/r.der")
+    s.openssl(*read, "-traditional", "-out", f"{d}/rt.pem")
+    s.openssl(*read, "-traditional", *der, "-out", f"{d}/rt.der")
+    s.openssl(*read, "-pubout", "-out", f"{d}/rp.pem")
+    s.openssl(*read, "-pubout", *der, "-out", f"{d}/rp.der")
 
 
 def _case(name: str, files: dict[str, Input], *args: str) -> Case:
@@ -216,6 +310,51 @@ def cases() -> list[Case]:
             *("-in", "zero0.der", "-inform", "DER"),
         )
     )
+    for key in RSA_KEYS:
+        out += _rsa_cases(key)
+    composite: dict[str, Input] = {"composite.der": COMPOSITE_FACTOR}
+    out.append(
+        Case(
+            "RSA composite factor -check",
+            ("pkey", "-in", "composite.der", *DER, "-check"),
+            (
+                Fails(Side.OPENSSL),
+                SameExit(),
+                SameStdout(),
+                # OpenSSL's error stack follows its message.
+                SameStderr(openssl=FirstLines(1)),
+            ),
+            files=composite,
+        )
+    )
+    return out
+
+
+def _rsa_cases(key: RsaKey) -> list[Case]:
+    """The key's cases, in each form, and its public key's."""
+    out = []
+    for form in RSA_FORMS:
+        files: dict[str, Input] = {
+            form.file: Shared(f"{key.directory}/{form.file}")
+        }
+        for args in RSA_PRIVATE_ARGS:
+            out.append(
+                _case(
+                    f"{key.label()} {form.name} {args or '(none)'}",
+                    files,
+                    *("-in", form.file, *form.inform, *args.split()),
+                )
+            )
+    for form in RSA_PUBLIC_FORMS:
+        files = {form.file: Shared(f"{key.directory}/{form.file}")}
+        for args in RSA_PUBLIC_ARGS:
+            out.append(
+                _case(
+                    f"{key.label()} -pubin {form.name} {args or '(none)'}",
+                    files,
+                    *("-pubin", "-in", form.file, *form.inform, *args.split()),
+                )
+            )
     return out
 
 
