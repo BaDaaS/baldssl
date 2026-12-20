@@ -47,6 +47,8 @@ PRIVATE_ARGS = (
     "-check -noout",
     "-pubcheck -noout",
     "-text",
+    "-pubout -text",
+    "-pubout -noout -text",
 )
 PUBLIC_ARGS = ("", "-outform DER", "-text -noout", "-noout -pubcheck")
 SAME = (BothSucceed(), SameStdout())
@@ -94,6 +96,8 @@ RSA_PRIVATE_ARGS = (
     "-check -pubcheck -noout",
     "-pubcheck -check -noout",
     "-text",
+    "-pubout -text",
+    "-pubout -noout -text",
 )
 RSA_PUBLIC_ARGS = ("", "-outform DER", "-text -noout")
 DER = ("-inform", "DER")

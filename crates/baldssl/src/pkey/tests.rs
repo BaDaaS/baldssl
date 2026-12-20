@@ -52,6 +52,24 @@ fn implications() {
     assert_eq!(options(&["-check"]).check, Check::Key);
 }
 
+/// `-pubout` with `-text` prints the public key only, also under `-noout`,
+/// which hides what `-pubout` writes, wherever each is given.
+#[test]
+fn public_output_has_public_text() {
+    for given in [
+        ["-pubout", "-noout", "-text"],
+        ["-noout", "-pubout", "-text"],
+        ["-text", "-noout", "-pubout"],
+        ["-noout", "-text", "-pubout"],
+    ] {
+        let o = options(&given);
+        let exp_outputs = (Written::Nothing, Text::Public);
+        assert_eq!((o.written, o.text), exp_outputs, "{given:?}");
+    }
+    let o = options(&["-noout", "-text"]);
+    assert_eq!((o.written, o.text), (Written::Nothing, Text::AsRead));
+}
+
 /// `-check` wins over `-pubcheck` in either order; with `-pubin` the public
 /// key is checked, whichever is given and wherever `-pubin` is.
 #[test]
@@ -120,7 +138,7 @@ fn option_orders() {
         (
             [["-text", "-pubout"], ["-pubout", "-text"]],
             Written::Public,
-            Text::AsRead,
+            Text::Public,
         ),
     ] {
         for order in orders {
