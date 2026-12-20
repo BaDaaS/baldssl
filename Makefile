@@ -282,11 +282,11 @@ test-os-rng-system-rust: ## os_rng with the OS's packaged Rust (BSD VMs)
 	rustc --version
 	cargo test --ignore-rust-version -p baldssl-crypto --lib os_rng
 
-# The timeout is how long a test binary may go without a response. The
-# instrumented debug build of the curve arithmetic is slow: its
-# scalar-multiplication and key-generation tests can stay silent for more
-# than tarpaulin's default of 60 seconds.
-COVERAGE_TIMEOUT = 600
+# The seconds a test binary may run, tarpaulin's default being 60. The
+# instrumented debug build of the curve arithmetic is slow: baldssl-crypto's
+# tests take 280 to 330 seconds on GitHub's faster runners, and the slower
+# ones take up to three times as long.
+COVERAGE_TIMEOUT = 1800
 
 .PHONY: coverage
 coverage: fixtures ## Coverage report (Cobertura XML + HTML) in target/coverage
