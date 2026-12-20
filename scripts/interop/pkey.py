@@ -51,6 +51,17 @@ PRIVATE_ARGS = (
     "-pubout -noout -text",
 )
 PUBLIC_ARGS = ("", "-outform DER", "-text -noout", "-noout -pubcheck")
+# The arguments a file is written with, whose mode is its owner's only
+# exactly when it has the private key.
+MODE_ARGS = (
+    "",
+    "-text_pub",
+    "-noout",
+    "-noout -text",
+    "-noout -text_pub",
+    "-pubout",
+    "-pubout -text",
+)
 SAME = (BothSucceed(), SameStdout())
 
 
@@ -267,13 +278,16 @@ def cases() -> list[Case]:
                 (SameExit(), SameFile("written.pem")),
                 files=files,
             ),
+        ]
+        out += [
             Case(
-                f"{curve} {n}: -out key file mode",
-                ("pkey", "-in", "k.pem", "-out", "written.pem"),
-                (SameExit(), SameMode("written.pem")),
+                f"{curve} {n}: -out file mode {args or '(none)'}",
+                ("pkey", "-in", "k.pem", *args.split(), "-out", "written.pem"),
+                (SameExit(), SameFile("written.pem"), SameMode("written.pem")),
                 files=files,
                 skips=(NO_FILE_MODES,),
-            ),
+            )
+            for args in MODE_ARGS
         ]
     zero: dict[str, Input] = {
         "zero.pem": Shared("zero.pem"),

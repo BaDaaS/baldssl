@@ -15,8 +15,13 @@ BASH_NO_PUBLIC = "30310201010420" + BASH_SECRET + "a00a06082a8648ce3d030107"
 BASH_WITH_PUBLIC = (
     "30770201010420" + BASH_SECRET + "a00a06082a8648ce3d030107a144034200"
 )
-# Every argument set in each form, and -out with its key file mode.
-PER_KEY = 2 * len(pkey.PRIVATE_ARGS) + 2 * len(pkey.PUBLIC_ARGS) + 2
+# Every argument set in each form, -out, and the mode of what it writes.
+PER_KEY = (
+    2 * len(pkey.PRIVATE_ARGS)
+    + 2 * len(pkey.PUBLIC_ARGS)
+    + 1
+    + len(pkey.MODE_ARGS)
+)
 
 
 @pytest.fixture
@@ -56,7 +61,7 @@ def test_every_key_has_its_cases(keypairs: Path) -> None:
         "RSA 2048 -pkeyopt rsa_keygen_pubexp:3 -pubin PEM -text -noout" in names
     )
     assert "ED25519 2 -pubin DER -noout -pubcheck" in names
-    assert "P-256 1: -out key file mode" in names
+    assert "P-256 1: -out file mode -noout -text" in names
     first = cases[0]
     assert first.files["k.der"] == b"\x30\x01"
     assert first.files["k.pem"] == Shared("1/k.pem")

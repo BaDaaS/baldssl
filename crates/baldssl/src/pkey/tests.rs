@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 
 use baldssl_core::{Error, encoding::Decodable};
+use baldssl_fs::Access;
 use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey};
 
 use super::{Check, Checked, Key, Text, Written, parse_options};
@@ -68,6 +69,28 @@ fn public_output_has_public_text() {
     }
     let o = options(&["-noout", "-text"]);
     assert_eq!((o.written, o.text), (Written::Nothing, Text::AsRead));
+}
+
+/// The output is its owner's only exactly when it has the private key, as
+/// the key or as text.
+#[test]
+fn private_output_is_the_owners() {
+    for (given, exp_access) in [
+        (&[][..], Access::OwnerOnly),
+        (&["-text"], Access::OwnerOnly),
+        (&["-text_pub"], Access::OwnerOnly),
+        (&["-noout", "-text"], Access::OwnerOnly),
+        (&["-noout"], Access::Default),
+        (&["-noout", "-text_pub"], Access::Default),
+        (&["-noout", "-text", "-text_pub"], Access::Default),
+        (&["-pubout"], Access::Default),
+        (&["-pubout", "-text"], Access::Default),
+        (&["-pubin"], Access::Default),
+        (&["-pubin", "-noout", "-text"], Access::Default),
+    ] {
+        let access = options(given).access();
+        assert_eq!(access, exp_access, "{given:?}");
+    }
 }
 
 /// `-check` wins over `-pubcheck` in either order; with `-pubin` the public

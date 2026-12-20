@@ -310,6 +310,21 @@ struct Options {
     check: Check,
 }
 
+impl Options {
+    /// Who may read the output: its owner only when it has the private key,
+    /// as the key or as text (`private`, `apps/pkey.c`, which
+    /// `bio_open_owner` creates the file by).
+    fn access(&self) -> Access {
+        match (self.written, self.text) {
+            (Written::AsRead, _) | (_, Text::AsRead) => Access::OwnerOnly,
+            (
+                Written::Public | Written::Nothing,
+                Text::Nothing | Text::Public,
+            ) => Access::Default,
+        }
+    }
+}
+
 /// The options, or `None` for `-help`.
 fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
     let opts = args::parse(COMMAND, raw, SPECS, Unknown::Ciphers)?;
@@ -410,27 +425,21 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
     }
     // PEM without -outform, as `apps/pkey.c` starts from FORMAT_PEM.
     let outform = o.outform.unwrap_or(Format::Pem);
-    // A private key goes to a file only its owner can read, as OpenSSL's
-    // bio_open_owner creates it.
-    let access = match (o.written, &key, outform) {
-        (Written::Nothing, _, _) => Access::Default,
+    match (o.written, &key, outform) {
+        (Written::Nothing, _, _) => {}
         (Written::AsRead, Key::Private(k), Format::Pem) => {
             out.extend_from_slice(k.to_pem().as_bytes());
-            Access::OwnerOnly
         }
         (Written::AsRead, Key::Private(k), Format::Der) => {
             out.extend_from_slice(k.der(Line::PRIVATE_KEY_DER).expose());
-            Access::OwnerOnly
         }
         (Written::AsRead | Written::Public, _, Format::Pem) => {
             out.extend_from_slice(key.public().to_pem().as_bytes());
-            Access::Default
         }
         (Written::AsRead | Written::Public, _, Format::Der) => {
             out.extend_from_slice(&key.public().encode());
-            Access::Default
         }
-    };
+    }
     match (o.text, &key) {
         (Text::Nothing, _) => {}
         (Text::AsRead, Key::Private(k)) => {
@@ -445,6 +454,7 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
             );
         }
     }
+    let access = o.access();
     outputs.output(o.output_path.as_deref(), access, out);
     Ok(())
 }
