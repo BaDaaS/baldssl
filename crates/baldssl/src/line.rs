@@ -459,7 +459,7 @@ pub(crate) enum OneshotInput {
 )]
 pub(crate) enum NumberReading {
     /// With `atoi`, the decimal digits at its start
-    /// ([`atoi`](crate::args::atoi)).
+    /// ([`atoi`](baldssl_core::num::atoi)).
     Atoi,
     /// As checked, in base 0 (`opt_int_arg`).
     Checked,

@@ -151,9 +151,140 @@ pub const fn low_i32_of_u64(x: u64) -> i32 {
     x as u32 as i32
 }
 
+/// The white-space characters of the POSIX ("C") locale, which C's number
+/// readers skip before a number: space, tab, newline, vertical tab, form
+/// feed and carriage return ([POSIX.1-2024, XBD section 7.3.1][lc-ctype],
+/// the `space` class).
+///
+/// [lc-ctype]: https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap07.html#tag_07_03_01
+pub const C_SPACE: &[u8] = b" \t\n\x0b\x0c\r";
+
+/// Whether the number [`strtol`] read fits a `long`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LongRange {
+    /// It does, and the value is the number.
+    Within,
+    /// It does not, and the value is the bound it passes (`ERANGE`).
+    Saturated,
+}
+
+/// What [`strtol`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Strtol<'a> {
+    /// The number, 0 without digits.
+    pub value: i64,
+    /// Whether it fits.
+    pub range: LongRange,
+    /// How many digits it has.
+    pub digits: usize,
+    /// What follows the digits (`endptr`, when there are digits).
+    pub rest: &'a [u8],
+}
+
+/// C's `strtol(text, &end, 10)` with a 64-bit `long`: white space
+/// ([`C_SPACE`]) and a sign, then the decimal digits that follow, as many as
+/// there are. The value saturates at the bounds of a `long`.
+#[must_use]
+pub fn strtol(text: &[u8]) -> Strtol<'_> {
+    let start = text
+        .iter()
+        .position(|b| !C_SPACE.contains(b))
+        .unwrap_or(text.len());
+    // `start` is at most the length, and so is the number of digits below.
+    let unspaced = text.get(start..).unwrap_or_default();
+    let (negative, unsigned) = match unspaced.split_first() {
+        Some((b'-', tail)) => (true, tail),
+        Some((b'+', tail)) => (false, tail),
+        Some(_) | None => (false, unspaced),
+    };
+    let digits = unsigned.iter().take_while(|b| b.is_ascii_digit()).count();
+    let (number, rest) = unsigned.split_at(digits);
+    // Saturating, far past what any `long` holds.
+    let magnitude = number.iter().fold(0i128, |sum, b| {
+        let digit = i128::from(b.saturating_sub(b'0'));
+        sum.saturating_mul(10).saturating_add(digit)
+    });
+    let signed = if negative {
+        magnitude.saturating_neg()
+    } else {
+        magnitude
+    };
+    let (value, range) = match i64::try_from(signed) {
+        Ok(value) => (value, LongRange::Within),
+        Err(_) if negative => (i64::MIN, LongRange::Saturated),
+        Err(_) => (i64::MAX, LongRange::Saturated),
+    };
+    Strtol {
+        value,
+        range,
+        digits,
+        rest,
+    }
+}
+
+/// C's `atoi`, as glibc and macOS compute it, `(int)strtol(text, NULL, 10)`
+/// (`0x10` is 0, `010` is 10, `12x` is 12, nothing is 0): the low 32 bits of
+/// what [`strtol`] reads.
+#[must_use]
+pub fn atoi(text: &[u8]) -> i32 {
+    low_i32(strtol(text).value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `atoi` against what glibc and macOS give: the decimal digits at the
+    /// start, after C white space and a sign; the low 32 bits of what
+    /// `strtol` saturates to.
+    #[test]
+    fn atoi_known_answers() {
+        for (text, exp_value) in [
+            ("10", 10),
+            ("010", 10),
+            ("0x10", 0),
+            ("-0x10", 0),
+            (" +12x", 12),
+            ("\t-7", -7),
+            ("", 0),
+            ("x", 0),
+            ("-", 0),
+            ("2147483647", i32::MAX),
+            ("-2147483648", i32::MIN),
+            ("2147483648", i32::MIN),
+            ("10000000000", 1_410_065_408),
+            ("99999999999999999999", -1),
+            ("-99999999999999999999", 0),
+        ] {
+            let value = atoi(text.as_bytes());
+            assert_eq!(value, exp_value, "{text:?}");
+        }
+    }
+
+    /// What `strtol` reports beside the value: where it stops, how many
+    /// digits it read, and whether the number passes a bound of `long`.
+    #[test]
+    fn strtol_known_answers() {
+        let read = |value, range, digits, rest| Strtol {
+            value,
+            range,
+            digits,
+            rest,
+        };
+        let (within, saturated) = (LongRange::Within, LongRange::Saturated);
+        for (text, exp_read) in [
+            (&b" -12 x"[..], read(-12, within, 2, &b" x"[..])),
+            (b"", read(0, within, 0, b"")),
+            (b"+x", read(0, within, 0, b"x")),
+            (b"9223372036854775807", read(i64::MAX, within, 19, b"")),
+            (b"9223372036854775808", read(i64::MAX, saturated, 19, b"")),
+            (b"-9223372036854775808", read(i64::MIN, within, 19, b"")),
+            (b"-9223372036854775809", read(i64::MIN, saturated, 19, b"")),
+        ] {
+            let shown = String::from_utf8_lossy(text);
+            assert_eq!(strtol(text), exp_read, "{shown:?}");
+        }
+    }
 
     /// The widenings are the `From` conversions, and the truncations keep
     /// the low bits.

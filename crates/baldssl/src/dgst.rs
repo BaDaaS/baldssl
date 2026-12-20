@@ -47,7 +47,7 @@
 
 use std::{ffi::OsString, fmt::Write as _, path::Path};
 
-use baldssl_core::{Error, Result, encoding::Decodable as _};
+use baldssl_core::{Error, Result, encoding::Decodable as _, num::atoi};
 use baldssl_crypto::{
     hash::Algorithm, secret::SecretBytes, signature::SignatureAlgorithm,
 };
@@ -440,7 +440,7 @@ fn parse_options(
                 let checked =
                     args::int(command, XOFLEN_OPTION, &v, IntKind::Positive)?;
                 let len = match Line::XOFLEN_VALUE {
-                    NumberReading::Atoi => args::atoi(&v),
+                    NumberReading::Atoi => atoi(v.as_encoded_bytes()),
                     NumberReading::Checked => checked,
                 };
                 o.xoflen = u32::try_from(len).ok().filter(|&n| n > 0);
