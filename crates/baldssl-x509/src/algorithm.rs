@@ -41,7 +41,10 @@ use baldssl_crypto::{
     },
 };
 
-use crate::oid::{ID_ED25519, ID_RSASSA_PSS};
+use crate::{
+    oid::{ID_ED25519, ID_RSASSA_PSS},
+    profile::{AlgorithmPair, Profile},
+};
 
 /// `ecdsa-with-SHA1`, 1.2.840.10045.4.1.
 const ECDSA_WITH_SHA1: ObjectId =
@@ -373,6 +376,56 @@ pub(crate) fn oid_opt(algorithm: SignatureAlgorithm) -> Option<ObjectId> {
     }
 }
 
+/// Whether the release line `P` pairs the algorithm with a hash and a key
+/// type (see [`AlgorithmPair`]).
+pub(crate) fn pair<P>(algorithm: SignatureAlgorithm) -> AlgorithmPair
+where
+    P: Profile,
+{
+    match algorithm {
+        SignatureAlgorithm::Ecdsa(
+            Hash::Sha3_224 | Hash::Sha3_256 | Hash::Sha3_384 | Hash::Sha3_512,
+        ) => P::ECDSA_WITH_SHA3,
+        SignatureAlgorithm::RsaPkcs1v15(
+            Hash::Sha512_224 | Hash::Sha512_256,
+        ) => P::RSA_WITH_TRUNCATED_SHA512,
+        SignatureAlgorithm::Ecdsa(
+            Hash::Sha1
+            | Hash::Sha224
+            | Hash::Sha256
+            | Hash::Sha384
+            | Hash::Sha512,
+        )
+        | SignatureAlgorithm::RsaPkcs1v15(
+            Hash::Md5
+            | Hash::Sha1
+            | Hash::Sha224
+            | Hash::Sha256
+            | Hash::Sha384
+            | Hash::Sha512
+            | Hash::Sha3_224
+            | Hash::Sha3_256
+            | Hash::Sha3_384
+            | Hash::Sha3_512
+            | Hash::Ripemd160,
+        )
+        | SignatureAlgorithm::RsaPss(_)
+        | SignatureAlgorithm::Ed25519 => AlgorithmPair::Listed,
+        SignatureAlgorithm::Ecdsa(
+            Hash::Md5
+            | Hash::Sha512_224
+            | Hash::Sha512_256
+            | Hash::Ripemd160
+            | Hash::Sm3
+            | Hash::Blake2b512
+            | Hash::Blake2s256,
+        )
+        | SignatureAlgorithm::RsaPkcs1v15(
+            Hash::Sm3 | Hash::Blake2b512 | Hash::Blake2s256,
+        ) => AlgorithmPair::Missing,
+    }
+}
+
 /// The `AlgorithmIdentifier` of a signature algorithm: its OID, with NULL
 /// parameters for RSASSA-PKCS1-v1_5 and none for ECDSA and Ed25519.
 ///
@@ -458,6 +511,62 @@ mod tests {
     };
 
     use super::*;
+    use crate::{Compat, WithProfile};
+
+    /// The pair of an algorithm, on a line chosen at run time.
+    struct PairOf(SignatureAlgorithm);
+
+    impl WithProfile for PairOf {
+        type Output = AlgorithmPair;
+
+        fn call<P>(self) -> AlgorithmPair
+        where
+            P: Profile,
+        {
+            pair::<P>(self.0)
+        }
+    }
+
+    /// A pair has an identifier on every line, and the lines differ exactly
+    /// as their `obj_xref.h` do: 3.0 has no ECDSA with SHA-3, and only 4.1
+    /// has RSA with SHA-512/224 and SHA-512/256.
+    #[test]
+    fn pairs_by_line() {
+        for compat in Compat::ALL {
+            for a in all() {
+                // A line this build leaves out.
+                let Ok(pair) = compat.run(PairOf(a)) else {
+                    continue;
+                };
+                let ecdsa_sha3 = matches!(
+                    a,
+                    SignatureAlgorithm::Ecdsa(
+                        Hash::Sha3_224
+                            | Hash::Sha3_256
+                            | Hash::Sha3_384
+                            | Hash::Sha3_512
+                    )
+                );
+                let rsa_truncated = matches!(
+                    a,
+                    SignatureAlgorithm::RsaPkcs1v15(
+                        Hash::Sha512_224 | Hash::Sha512_256
+                    )
+                );
+                let missing_here = match compat {
+                    Compat::V30 => ecdsa_sha3 || rsa_truncated,
+                    Compat::V3 | Compat::V36 | Compat::V4 => rsa_truncated,
+                    Compat::V41 => false,
+                };
+                let exp_pair = if missing_here || oid_opt(a).is_none() {
+                    AlgorithmPair::Missing
+                } else {
+                    AlgorithmPair::Listed
+                };
+                assert_eq!(pair, exp_pair, "{a:?} on {compat:?}");
+            }
+        }
+    }
 
     /// Reading an identifier inverts writing it, so the OIDs are distinct;
     /// the algorithms without one are exactly ECDSA with MD5, SHA-512/224

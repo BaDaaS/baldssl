@@ -6,8 +6,11 @@
 //!
 //! Certificates form a directed graph, an edge from each certificate to
 //! the certificates that may have issued it (the issuer's subject is the
-//! certificate's issuer, as names are compared canonically, and the key
-//! identifiers agree). A chain is a path in that graph from the target to
+//! certificate's issuer, as names are compared canonically, the key
+//! identifiers agree, and the issuer's key is of the type the certificate's
+//! signature algorithm signs with, as the release line pairs them:
+//! [`Profile::ECDSA_WITH_SHA3`], [`Profile::RSA_WITH_TRUNCATED_SHA512`]). A
+//! chain is a path in that graph from the target to
 //! a trust anchor; building is a search for one, trusted certificates
 //! first, as OpenSSL 3 searches. Validation is then a set of predicates on
 //! the path, checked in OpenSSL's order ([RFC 5280 section 6], as OpenSSL
@@ -51,10 +54,11 @@ use baldssl_core::{
     encoding::Decodable,
 };
 use baldssl_crypto::signature::SignatureAlgorithm;
-use baldssl_pkey::PublicKey;
+use baldssl_pkey::{PkeyPublic, PublicKey};
 
 use crate::{
-    Certificate, CertificateTimes, DuplicateExtensions, Profile,
+    AlgorithmPair, Certificate, CertificateTimes, DuplicateExtensions, Profile,
+    algorithm,
     cert::Extension as ExtensionView,
     extension::{ExtensionValue, KeyUsage},
     name::CanonicalName,
@@ -465,39 +469,69 @@ impl<'c, 'a> Node<'c, 'a> {
     }
 
     /// Whether `self` likely issued `subject` (`ossl_x509_likely_issued`):
-    /// names chain, and the authority key identifier, when both are there,
-    /// is `self`'s subject key identifier.
-    fn likely_issued(&self, subject: &Node<'_, '_>) -> Result<bool> {
+    /// names chain, the authority key identifier, when both are there, is
+    /// `self`'s subject key identifier, and `self`'s key is of the type that
+    /// signs with `subject`'s signature algorithm.
+    fn likely_issued<P>(&self, subject: &Node<'_, '_>) -> Result<bool>
+    where
+        P: Profile,
+    {
         if self.subject != subject.issuer {
             return Ok(false);
         }
-        Ok(
-            match (
-                subject.cert.authority_key_id_opt()?,
-                self.cert.subject_key_identifier_opt(),
-            ) {
-                (Some(akid), Some(skid)) => akid == skid.as_slice(),
-                _ => true,
+        let identifiers_agree = match (
+            subject.cert.authority_key_id_opt()?,
+            self.cert.subject_key_identifier_opt(),
+        ) {
+            (Some(akid), Some(skid)) => akid == skid.as_slice(),
+            _ => true,
+        };
+        Ok(identifiers_agree && self.key_signs::<P>(subject))
+    }
+
+    /// Whether `self`'s key is of the type that signs with `subject`'s
+    /// signature algorithm (`check_sig_alg_match`, `crypto/x509/v3_purp.c`).
+    /// An algorithm or a key baldssl does not read counts as one: checking
+    /// the signature then refuses it, with the reason.
+    fn key_signs<P>(&self, subject: &Node<'_, '_>) -> bool
+    where
+        P: Profile,
+    {
+        let algorithm =
+            SignatureAlgorithm::try_from(&subject.cert.signature_algorithm);
+        let key = PkeyPublic::decode(self.cert.spki_der);
+        match (algorithm, key) {
+            (Ok(algorithm), Ok(key)) => match algorithm::pair::<P>(algorithm) {
+                AlgorithmPair::Listed => key.signs_with(algorithm),
+                AlgorithmPair::Missing => false,
             },
-        )
+            (Err(_), _) | (_, Err(_)) => true,
+        }
     }
 
     /// Self-signed as OpenSSL means it (`EXFLAG_SS`, no signature check):
     /// self-issued, with consistent key identifiers, and a key usage that
     /// allows signing certificates.
-    fn is_self_signed(&self) -> Result<bool> {
-        Ok(self.likely_issued(self)? && self.cert.may_sign_certificates()?)
+    fn is_self_signed<P>(&self) -> Result<bool>
+    where
+        P: Profile,
+    {
+        Ok(self.likely_issued::<P>(self)?
+            && self.cert.may_sign_certificates()?)
     }
 
     /// `X509_check_ca`.
-    fn ca_kind(&self) -> Result<CaKind> {
+    fn ca_kind<P>(&self) -> Result<CaKind>
+    where
+        P: Profile,
+    {
         if !self.cert.may_sign_certificates()? {
             return Ok(CaKind::NotCa);
         }
         Ok(match self.cert.basic_constraints_opt()? {
             Some(Constraints { ca: true, .. }) => CaKind::Ca,
             None if self.cert.version.known_opt() == Some(0)
-                && self.is_self_signed()? =>
+                && self.is_self_signed::<P>()? =>
             {
                 CaKind::V1SelfSignedRoot
             }
@@ -511,16 +545,19 @@ impl<'c, 'a> Node<'c, 'a> {
 
 /// The node of `pool` that likely issued `subject`, not already in the
 /// chain: one valid at `at` when there is one, as OpenSSL prefers.
-fn find_issuer<'n, 'c, 'a>(
+fn find_issuer<'n, 'c, 'a, P>(
     subject: &Node<'_, '_>,
     pool: &'n [Node<'c, 'a>],
     chain: &[&Node<'c, 'a>],
     at: VerificationTime,
-) -> Result<Option<&'n Node<'c, 'a>>> {
+) -> Result<Option<&'n Node<'c, 'a>>>
+where
+    P: Profile,
+{
     let mut first = None;
     for candidate in pool {
         if chain.iter().any(|c| c.cert.der == candidate.cert.der)
-            || !candidate.likely_issued(subject)?
+            || !candidate.likely_issued::<P>(subject)?
         {
             continue;
         }
@@ -582,7 +619,7 @@ impl<'c, 'a> TrustStore<'c, 'a> {
         let mut report = Report(Vec::new());
         let mut chain = vec![&target];
         let outcome = self
-            .build(&mut chain, at, &mut report)
+            .build::<P>(&mut chain, at, &mut report)
             .and_then(|()| check::<P>(&chain, at, &mut report));
         if let Err(Halt::Error(error)) = outcome {
             return Err(error);
@@ -601,25 +638,30 @@ impl<'c, 'a> TrustStore<'c, 'a> {
 
     /// Extends `chain` from its target, trusted certificates first, then
     /// the untrusted ones, recording the error of an untrusted end.
-    fn build<'n>(
+    fn build<'n, P>(
         &'n self,
         chain: &mut Vec<&'n Node<'c, 'a>>,
         at: VerificationTime,
         report: &mut Report,
-    ) -> core::result::Result<(), Halt> {
+    ) -> core::result::Result<(), Halt>
+    where
+        P: Profile,
+    {
         let mut trusted_count = 0usize;
         let anchored = loop {
             let Some(last) = chain.last().copied() else {
                 return Ok(());
             };
-            if last.is_self_signed()? {
+            if last.is_self_signed::<P>()? {
                 break self.trusted.iter().any(|t| t.cert.der == last.cert.der);
             }
-            if let Some(issuer) = find_issuer(last, &self.trusted, chain, at)? {
+            if let Some(issuer) =
+                find_issuer::<P>(last, &self.trusted, chain, at)?
+            {
                 chain.push(issuer);
                 trusted_count = trusted_count.saturating_add(1);
             } else if let Some(issuer) =
-                find_issuer(last, &self.untrusted, chain, at)?
+                find_issuer::<P>(last, &self.untrusted, chain, at)?
             {
                 chain.push(issuer);
             } else {
@@ -633,7 +675,7 @@ impl<'c, 'a> TrustStore<'c, 'a> {
         let Some(last) = chain.last() else {
             return Ok(());
         };
-        let error = if last.is_self_signed()? {
+        let error = if last.is_self_signed::<P>()? {
             if top == 0 {
                 VerifyError::DepthZeroSelfSignedCert
             } else {
@@ -678,7 +720,7 @@ where
         }
         if i > 0 {
             // Only the top may be a CA other than by basic constraints.
-            let ca = node.ca_kind()?;
+            let ca = node.ca_kind::<P>()?;
             if ca == CaKind::NotCa || (i < top && ca != CaKind::Ca) {
                 report.record(VerifyError::InvalidCa, i)?;
             }

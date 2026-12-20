@@ -16,7 +16,7 @@ use baldssl_core::{
     pem::{self, Pem, PemBlock},
     text::Text,
 };
-use baldssl_crypto::secret::SecretBytes;
+use baldssl_crypto::{secret::SecretBytes, signature::SignatureAlgorithm};
 
 use crate::{
     AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey, RsaPrivateKey,
@@ -171,6 +171,24 @@ impl PkeyPublic {
     pub fn from_pem(input: &[u8]) -> Result<Self> {
         let block = pem::decode_first(input, &[Self::LABEL])?;
         Self::decode(&block.contents)
+    }
+
+    /// Whether `algorithm` is one of this key's: ECDSA for an EC key,
+    /// Ed25519 for an Ed25519 key, and both RSA schemes for an RSA key.
+    #[must_use]
+    pub fn signs_with(&self, algorithm: SignatureAlgorithm) -> bool {
+        match (self, algorithm) {
+            (PkeyPublic::Typed(k), algorithm) => k.signs_with(algorithm),
+            (
+                PkeyPublic::Rsa(_),
+                SignatureAlgorithm::RsaPkcs1v15(_)
+                | SignatureAlgorithm::RsaPss(_),
+            ) => true,
+            (
+                PkeyPublic::Rsa(_),
+                SignatureAlgorithm::Ecdsa(_) | SignatureAlgorithm::Ed25519,
+            ) => false,
+        }
     }
 }
 

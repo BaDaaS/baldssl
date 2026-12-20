@@ -278,6 +278,20 @@ impl WithPublicKey for Verify<'_> {
     }
 }
 
+/// Whether a run-time algorithm is one of a typed key's.
+struct SignsWith(SignatureAlgorithm);
+
+impl WithPublicKey for SignsWith {
+    type Output = bool;
+
+    fn run<A>(self, _key: &A::SubjectPublicKey) -> bool
+    where
+        A: Signing,
+    {
+        A::choice_opt(self.0).is_some()
+    }
+}
+
 /// [`Signing::DEFAULT`], as a signature algorithm.
 struct DefaultAlgorithm;
 
@@ -412,6 +426,12 @@ impl PublicKey {
             message,
             signature,
         })
+    }
+
+    /// Whether `algorithm` is one of this key's ([`Signing::choice_opt`]).
+    #[must_use]
+    pub fn signs_with(&self, algorithm: SignatureAlgorithm) -> bool {
+        self.with(SignsWith(algorithm))
     }
 
     /// Whether the encoded `signature` of `message` verifies under this key

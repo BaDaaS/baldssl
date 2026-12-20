@@ -11,7 +11,7 @@ use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use proptest::prelude::*;
 
 use super::{
-    HANDLED_CRITICAL, Reported, TrustStore, Verification, VerifyError,
+    HANDLED_CRITICAL, Node, Reported, TrustStore, Verification, VerifyError,
 };
 use crate::{
     Certificate, CertificateTemplate, CertificateTimes, CertificationRequest,
@@ -464,4 +464,35 @@ fn duplicate_extensions() {
         message(VerifyError::DuplicateExtension, Compat::default()),
         "Certificate includes more than one instance of a particular extension"
     );
+}
+
+/// An issuer's key must be of the type its signature algorithm signs with:
+/// an EC root does not issue what an Ed25519 key of the same name signed,
+/// nor the other way round, and each issues what its own key signed.
+#[test]
+fn issuer_key_type() {
+    let (ed, span) = (key(1), (DAY, 100 * DAY));
+    let ec = AnyPrivateKey::from_secret(Algorithm::P256, &[1; 32]).unwrap();
+    let edwards_root = root(&ed, span.0, span.1);
+    let p256_root = CertificateTemplate::self_signed::<AnyProfile>(
+        &name("/CN=Root"),
+        &PublicKey::from(&ec),
+        SerialNumber::new_opt(&[1]).unwrap(),
+        Validity::from_unix_seconds(span.0, span.1),
+    )
+    .sign(
+        &ec,
+        SignatureAlgorithm::Ecdsa(baldssl_crypto::Algorithm::Sha256),
+    )
+    .unwrap();
+    let certificates = parse(&[&edwards_root, &p256_root]);
+    let nodes: Vec<Node<'_, '_>> =
+        certificates.iter().map(|c| Node::new(c).unwrap()).collect();
+
+    for (i, issuer) in nodes.iter().enumerate() {
+        for (j, subject) in nodes.iter().enumerate() {
+            let signs = issuer.key_signs::<AnyProfile>(subject);
+            assert_eq!(signs, i == j, "{i} issues {j}");
+        }
+    }
 }
