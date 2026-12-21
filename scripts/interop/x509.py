@@ -75,11 +75,12 @@ KEY_ARGUMENTS = (
     ("-pubkey", "-modulus"),
     ("-modulus", "-subject", "-pubkey", "-modulus"),
 )
-# The options that print a hash of a name, every one at once, and the two
-# spellings of one, which print once.
+# The options that print a hash of a name, every one at once, the two
+# spellings of one, which print once, and the hashes and e-mail addresses.
 HASH_ARGUMENTS = (
     ("-subject_hash", "-issuer_hash", "-subject_hash_old", "-issuer_hash_old"),
     ("-hash", "-issuer_hash_old", "-subject_hash"),
+    ("-ocspid", "-email"),
 )
 # Subjects whose hashes depend on how names are canonicalized: case and
 # spacing, two attributes in one RDN out of DER order, an e-mail address
@@ -92,6 +93,17 @@ HASHED_SUBJECTS = {
     "accent": "/CN=\u00c9lan \u00c9t\u00e9",
     "empty": "/",
 }
+# E-mail addresses in the subject and the subjectAltName, none in the order
+# of its bytes, and some given twice.
+EMAIL_SUBJECT = "/emailAddress=q@x/CN=y/emailAddress=b@x/emailAddress=q@x"
+EMAIL_NAMES = "subjectAltName=email:z@x,DNS:d,email:b@x,email:a@x,email:z@x"
+EMAILS = "names/emails.crt"
+EMAILS_SORTED = skip_on(
+    Line.V3_0,
+    reason="OpenSSL 3.0 sorts the addresses before each search for a "
+    "duplicate (crypto/stack/stack.c); baldssl keeps their order, as 3.5 "
+    "and later",
+)
 # A certificate of a P-256 key whose point is compressed, made by `setup`.
 COMPRESSED = "keys/compressed.crt"
 # The same certificate with an x-coordinate of 2^256 - 1, above p, which
@@ -230,6 +242,11 @@ def _make_names(s: SuiteSetup) -> None:
             *("-subj", subject, "-days", "30"),
             *("-out", str(names / f"{name}.crt")),
         )
+    s.openssl(
+        *("req", "-x509", "-key", key, "-subj", EMAIL_SUBJECT),
+        *("-addext", EMAIL_NAMES, "-days", "30"),
+        *("-out", str(s.directory / EMAILS)),
+    )
 
 
 def _verifies(pem: str) -> Check:
@@ -409,6 +426,15 @@ def cases() -> list[Case]:
     for name in HASHED_SUBJECTS:
         subject = Shared(f"names/{name}.crt")
         out += _printing_cases(f"names/{name}", subject, HASH_ARGUMENTS)
+    out.append(
+        Case(
+            "names/emails -email",
+            ("x509", "-in", CERT, "-noout", "-email"),
+            SAME,
+            files={CERT: Shared(EMAILS)},
+            skips=(EMAILS_SORTED,),
+        )
+    )
     out += end_cases()
     out += [
         Case(

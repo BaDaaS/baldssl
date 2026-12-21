@@ -66,6 +66,7 @@ def test_every_certificate_has_its_cases_named_by_its_source(
         + 2
         + len(x509.end_cases())
         + len(x509.HASHED_SUBJECTS) * len(x509.HASH_ARGUMENTS)
+        + 1
         + 6
     )
     assert len(names) == expected
@@ -93,7 +94,10 @@ def test_the_cases_skipped_and_on_which_lines(
         for line in Line
         if c.skip_reason(line) is not None
     }
-    assert skipped == {("err/unknown-option", Line.V3_0)} | {
+    assert skipped == {
+        ("err/unknown-option", Line.V3_0),
+        ("names/emails -email", Line.V3_0),
+    } | {
         (f"checkend {offset}", line)
         for offset in x509.OFFSETS_BEFORE_START
         for line in (Line.V4_0, Line.V4_1)
