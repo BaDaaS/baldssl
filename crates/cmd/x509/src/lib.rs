@@ -752,35 +752,16 @@ fn check_error_opt(cert: &Certificate<'_>) -> Option<VerifyError> {
     }
 }
 
-/// Reads (or issues) the certificate, and records everything `x509`
-/// writes.
+/// What the printing options print, in their order.
 ///
 /// # Errors
 ///
-/// Usage, decoding, or unsupported-feature errors.
-pub(crate) fn run<W>(
-    raw: &[OsString],
-    world: &mut W,
+/// Those of printing a name, a text form or a fingerprint.
+fn printed(
+    o: &Options,
+    cert: &Certificate<'_>,
     outputs: &mut Outputs,
-) -> Result<()>
-where
-    W: Clock + DrawRandomness + ReadInput,
-{
-    let Some(o) = parse_options(raw, outputs)? else {
-        outputs.stdout(args::usage(COMMAND, SPECS));
-        return Ok(());
-    };
-    let der = match o.source {
-        Source::Request => {
-            let now = world.unix_now()?;
-            issue(&o, world, now, outputs)?
-        }
-        Source::Certificate => {
-            certificate_der(&world.read_input(o.input.as_deref())?, o.inform)?
-        }
-    };
-    let cert = Certificate::from_der(&der)?;
-
+) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     for p in &o.prints {
         match p {
@@ -833,6 +814,39 @@ where
             Print::Text => out.extend(cert.to_text(TextLayout::of::<Line>())?),
         }
     }
+    Ok(out)
+}
+
+/// Reads (or issues) the certificate, and records everything `x509`
+/// writes.
+///
+/// # Errors
+///
+/// Usage, decoding, or unsupported-feature errors.
+pub(crate) fn run<W>(
+    raw: &[OsString],
+    world: &mut W,
+    outputs: &mut Outputs,
+) -> Result<()>
+where
+    W: Clock + DrawRandomness + ReadInput,
+{
+    let Some(o) = parse_options(raw, outputs)? else {
+        outputs.stdout(args::usage(COMMAND, SPECS));
+        return Ok(());
+    };
+    let der = match o.source {
+        Source::Request => {
+            let now = world.unix_now()?;
+            issue(&o, world, now, outputs)?
+        }
+        Source::Certificate => {
+            certificate_der(&world.read_input(o.input.as_deref())?, o.inform)?
+        }
+    };
+    let cert = Certificate::from_der(&der)?;
+
+    let mut out = printed(&o, &cert, outputs)?;
     if let Some(error) = check_error_opt(&cert) {
         out.extend_from_slice(
             format!("{}{}\n", message::MAY_NOT_VERIFY, error.message::<Line>())
