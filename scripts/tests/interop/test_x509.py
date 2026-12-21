@@ -55,7 +55,8 @@ def test_every_certificate_has_its_cases_named_by_its_source(
     names = [c.name for c in x509.cases()]
     assert len(names) == len(set(names))
     generated = x509.generated()
-    per = 2 + len(PER_CERTIFICATE) + len(x509.KEY_ARGUMENTS)
+    per = 2 + len(PER_CERTIFICATE)
+    per += len(x509.KEY_ARGUMENTS) + len(x509.HASH_ARGUMENTS)
     expected = (
         len(generated) * (per + 1)
         + 2 * per
@@ -64,6 +65,7 @@ def test_every_certificate_has_its_cases_named_by_its_source(
         + len(x509.KEY_ARGUMENTS)
         + 2
         + len(x509.end_cases())
+        + len(x509.HASHED_SUBJECTS) * len(x509.HASH_ARGUMENTS)
         + 6
     )
     assert len(names) == expected
