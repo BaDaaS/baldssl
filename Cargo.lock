@@ -140,6 +140,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
+ "baldssl-math",
  "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",

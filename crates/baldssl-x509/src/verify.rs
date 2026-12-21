@@ -52,12 +52,8 @@
 //! [RFC 5280 section 6]: https://www.rfc-editor.org/rfc/rfc5280#section-6
 
 use crate::error::{Error, Result};
-use baldssl_core::{
-    der::{Reader, syntax::ObjectId, tag},
-    encoding::Decodable,
-};
+use baldssl_core::der::{Reader, syntax::ObjectId, tag};
 use baldssl_crypto::signature::SignatureAlgorithm;
-use baldssl_pkey::PkeyPublic;
 
 use crate::{
     AlgorithmPair, Certificate, CertificateTimes, DuplicateExtensions, Profile,
@@ -450,7 +446,7 @@ impl Certificate<'_> {
 
     /// Whether `issuer`'s key verifies this certificate's signature.
     fn signed_by(&self, issuer: &Certificate<'_>) -> Result<bool> {
-        let key = PkeyPublic::decode(issuer.spki_der)?;
+        let key = issuer.public_key()?;
         let algorithm =
             SignatureAlgorithm::try_from(&self.signature_algorithm)?;
         if self.signature.unused() != 0 {
@@ -517,7 +513,7 @@ impl<'c, 'a> Node<'c, 'a> {
     {
         let algorithm =
             SignatureAlgorithm::try_from(&subject.cert.signature_algorithm);
-        let key = PkeyPublic::decode(self.cert.spki_der);
+        let key = self.cert.public_key();
         match (algorithm, key) {
             (Ok(algorithm), Ok(key)) => match algorithm::pair::<P>(algorithm) {
                 AlgorithmPair::Listed => key.signs_with(algorithm),

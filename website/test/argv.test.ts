@@ -138,12 +138,24 @@ test('what a shell would act on is refused', () => {
   }
 });
 
+/**
+ * The supported tasks that take a shell, by id: they redirect output or join
+ * commands, which the page refuses.
+ */
+const SHELL_TASKS: ReadonlySet<string> = new Set(['key-matches-cert']);
+
 test('every Common task without shell syntax pastes in as shown', () => {
   const tasks = examples().filter(
     e => e.section === 'tasks' && e.status === 'supported',
   );
-  assert.ok(tasks.length > 0);
+  const ids = new Set(tasks.map(e => e.id));
+  assert.ok([...SHELL_TASKS].every(id => ids.has(id)));
+  assert.ok(tasks.length > SHELL_TASKS.size);
   for (const e of tasks) {
+    if (SHELL_TASKS.has(e.id)) {
+      assert.throws(() => split(e.lines.join('\n')), ArgvError, e.id);
+      continue;
+    }
     const args = split(e.lines.join('\n'));
     assert.ok(args.length > 0, e.id);
     assert.ok(!args.includes('openssl'), e.id);

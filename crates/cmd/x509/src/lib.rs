@@ -56,9 +56,14 @@
 use std::ffi::{OsStr, OsString};
 
 use baldssl_cli::error::{Error, Result};
-use baldssl_core::{pem, text::Text as _};
+use baldssl_core::{
+    pem::{self, Pem as _},
+    text::Text as _,
+};
 use baldssl_crypto::Algorithm;
+use baldssl_math::numeral::ToHex as _;
 use baldssl_os::Access;
+use baldssl_pkey::PkeyPublic;
 use baldssl_x509::{
     Certificate, CertificateTemplate, Config, CopyExtensions,
     DuplicateExtensions, ExtensionFile, Extensions, Format, IssuedExtensions,
@@ -122,6 +127,12 @@ mod message {
     pub(super) const NOT_BEFORE: &str = "notBefore=";
     /// Before the end of validity (`-enddate`).
     pub(super) const NOT_AFTER: &str = "notAfter=";
+    /// Before the modulus (`-modulus`).
+    pub(super) const MODULUS: &str = "Modulus=";
+    /// In place of the modulus, for a key that is not RSA.
+    pub(super) const NO_MODULUS: &str = "No modulus for this public key type";
+    /// A public key that does not decode (`-pubkey`, `-modulus`).
+    pub(super) const PUBLIC_KEY: &str = "Error getting public key";
     /// What `check_cert_might_be_valid` (`apps/lib/apps.c`, OpenSSL 4.1)
     /// writes on the output before the message of a verification error.
     pub(super) const MAY_NOT_VERIFY: &str =
@@ -256,6 +267,16 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         help: "Print the fingerprint (default SHA-256; -sha1 for OpenSSL's)",
     },
     Spec {
+        name: "pubkey",
+        kind: Kind::Flag(Opt::Print(Print::PublicKey)),
+        help: "Print the public key in PEM",
+    },
+    Spec {
+        name: "modulus",
+        kind: Kind::Flag(Opt::Print(Print::Modulus)),
+        help: "Print the RSA modulus",
+    },
+    Spec {
         name: "req",
         kind: Kind::Flag(Opt::Req),
         help: "Input is a certificate request, to sign with -CA",
@@ -388,6 +409,10 @@ pub(crate) enum Print {
     Fingerprint,
     /// `-text`.
     Text,
+    /// `-pubkey`.
+    PublicKey,
+    /// `-modulus`.
+    Modulus,
 }
 
 /// The digest of `-fingerprint`, and its name as typed, which OpenSSL
@@ -752,11 +777,56 @@ fn check_error_opt(cert: &Certificate<'_>) -> Option<VerifyError> {
     }
 }
 
+/// The certificate's public key, for the options that print it.
+///
+/// # Errors
+///
+/// OpenSSL's message, recorded on standard error, for a key that does not
+/// decode, and [`baldssl_core::Error::Unsupported`] for a type baldssl does
+/// not read. As in OpenSSL, nothing else is printed then: the lines before
+/// are dropped.
+fn public_key(
+    cert: &Certificate<'_>,
+    outputs: &mut Outputs,
+) -> Result<PkeyPublic> {
+    cert.public_key().map_err(|e| match e {
+        baldssl_x509::Error::Core(e @ baldssl_core::Error::Unsupported(_)) => {
+            e.into()
+        }
+        baldssl_x509::Error::Core(
+            baldssl_core::Error::Randomness { .. }
+            | baldssl_core::Error::Base64(_)
+            | baldssl_core::Error::Pem(_)
+            | baldssl_core::Error::Der(_)
+            | baldssl_core::Error::Invalid(_),
+        )
+        | baldssl_x509::Error::Config(_)
+        | baldssl_x509::Error::Extension(_)
+        | baldssl_x509::Error::Parse(_) => {
+            outputs.diagnostic(message::PUBLIC_KEY);
+            Error::Reported {
+                code: X509_FAILED,
+                output: Vec::new(),
+            }
+        }
+    })
+}
+
+/// The line of `-modulus`: the modulus of an RSA key as `BN_print` writes
+/// it (upper-case hexadecimal, no leading zero), or that there is none.
+fn modulus_line(key: &PkeyPublic) -> String {
+    let value = match key {
+        PkeyPublic::Rsa(k) => k.key().n().to_hex().to_ascii_uppercase(),
+        PkeyPublic::Typed(_) => message::NO_MODULUS.into(),
+    };
+    format!("{}{value}\n", message::MODULUS)
+}
+
 /// What the printing options print, in their order.
 ///
 /// # Errors
 ///
-/// Those of printing a name, a text form or a fingerprint.
+/// Those of printing a name, a text form, a fingerprint or a public key.
 fn printed(
     o: &Options,
     cert: &Certificate<'_>,
@@ -812,6 +882,22 @@ fn printed(
                 }
             },
             Print::Text => out.extend(cert.to_text(TextLayout::of::<Line>())?),
+            // The certificate's own bytes, once they decode: OpenSSL keeps
+            // the form of the point.
+            Print::PublicKey => {
+                public_key(cert, outputs)?;
+                out.extend_from_slice(
+                    pem::encode(
+                        PkeyPublic::LABEL,
+                        cert.public_key_info().encoded(),
+                    )
+                    .as_bytes(),
+                );
+            }
+            Print::Modulus => {
+                let key = public_key(cert, outputs)?;
+                out.extend_from_slice(modulus_line(&key).as_bytes());
+            }
         }
     }
     Ok(out)
@@ -956,6 +1042,120 @@ mod tests {
             .unwrap()
             .copy_from_slice(&first);
         der
+    }
+
+    /// A self-signed certificate of a 777-bit RSA key, made by OpenSSL 3.5.10
+    /// (`genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:777`, `req -x509`).
+    const RSA_CERTIFICATE: &str = "\
+-----BEGIN CERTIFICATE-----\n\
+MIIBuDCCAUCgAwIBAgIUUsu39/iatXgdpw2/K3FSwf57X8cwDQYJKoZIhvcNAQEL\n\
+BQAwDzENMAsGA1UEAwwEcjc3NzAeFw0yNjEyMjExNzAxMzRaFw0zNjEyMTgxNzAx\n\
+MzRaMA8xDTALBgNVBAMMBHI3NzcwfTANBgkqhkiG9w0BAQEFAANsADBpAmIBjmLC\n\
+2MmHxvE8gH/dwuGOttV8FDofR8UZIc2X0bJgfi6ZFxuWYNK4GrUgw/3NcnCilwLm\n\
+2r1t6052b43FHvCIdErNQymgWyrDjb48UlU58E4ezOW106OIr+3kPchXRiYjwQID\n\
+AQABo1MwUTAdBgNVHQ4EFgQUiQAVav/bC6vojOPXVaXzATmCs7wwHwYDVR0jBBgw\n\
+FoAUiQAVav/bC6vojOPXVaXzATmCs7wwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG\n\
+9w0BAQsFAANjAADiZLVNX1xavxtVbCwEfYhzmpeQGEX94Yl2yHdAOYrsL//UcdQR\n\
+jMTBDZUt8CjYQMXjrbV42rIfDzw106NUCt2rG8ZLNuMGJ2usxMy6NgnfSifihUCE\n\
+kcimuAkRc2Vu0ev6\n\
+-----END CERTIFICATE-----\n\
+";
+
+    /// What OpenSSL 3.5.10 and 4.1.1 print for `-modulus -pubkey` on
+    /// [`RSA_CERTIFICATE`].
+    const RSA_PUBLIC_KEY: &str = "\
+Modulus=18E62C2D8C987C6F13C807FDDC2E18EB6D57C143A1F47C51921CD97D1B2607E2E99171B9660D2B81AB520C3FDCD7270A29702E6DABD6DEB4E766F8DC51EF088744ACD4329A05B2AC38DBE3C525539F04E1ECCE5B5D3A388AFEDE43DC857462623C1\n\
+-----BEGIN PUBLIC KEY-----\n\
+MH0wDQYJKoZIhvcNAQEBBQADbAAwaQJiAY5iwtjJh8bxPIB/3cLhjrbVfBQ6H0fF\n\
+GSHNl9GyYH4umRcblmDSuBq1IMP9zXJwopcC5tq9betOdm+NxR7wiHRKzUMpoFsq\n\
+w42+PFJVOfBOHszltdOjiK/t5D3IV0YmI8ECAwEAAQ==\n\
+-----END PUBLIC KEY-----\n\
+";
+
+    /// A self-signed certificate of a P-256 key with a compressed point, made
+    /// by OpenSSL 3.5.10 (`ec -conv_form compressed`, `req -x509`).
+    const COMPRESSED_CERTIFICATE: &str = "\
+-----BEGIN CERTIFICATE-----\n\
+MIIBSzCB86ADAgECAhQ6hyawxMKO2JCwO4JW3+Vn8e6ErjAKBggqhkjOPQQDAjAM\n\
+MQowCAYDVQQDDAFjMB4XDTI2MTIyMTE3MDEzNFoXDTM2MTIxODE3MDEzNFowDDEK\n\
+MAgGA1UEAwwBYzA5MBMGByqGSM49AgEGCCqGSM49AwEHAyIAAxX4S0KOgO7a4B71\n\
+WO1FMGjE5uQWoYC+zmvDaAEIbW9Zo1MwUTAdBgNVHQ4EFgQUv+mECEZ/3/8NgqGu\n\
+e8XcG8GvS2owHwYDVR0jBBgwFoAUv+mECEZ/3/8NgqGue8XcG8GvS2owDwYDVR0T\n\
+AQH/BAUwAwEB/zAKBggqhkjOPQQDAgNHADBEAiBGcDaDbok4l8zQtWOcrVK5YCzc\n\
+rnzogA/QQr0AEFIxdgIgVzeCDVAhV85uESMyhvN9kSTr4KxpyrP3i5PaKflJ2Uc=\n\
+-----END CERTIFICATE-----\n\
+";
+
+    /// What OpenSSL 3.5.10 and 4.1.1 print for `-pubkey -modulus` on
+    /// [`COMPRESSED_CERTIFICATE`].
+    const COMPRESSED_PUBLIC_KEY: &str = "\
+-----BEGIN PUBLIC KEY-----\n\
+MDkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDIgADFfhLQo6A7trgHvVY7UUwaMTm5Bah\n\
+gL7Oa8NoAQhtb1k=\n\
+-----END PUBLIC KEY-----\n\
+Modulus=No modulus for this public key type\n\
+";
+
+    /// The octets of a P-256 coordinate, big-endian: the last ones of a
+    /// compressed point (SEC 1 section 2.3.3,
+    /// <https://www.secg.org/sec1-v2.pdf>).
+    const P256_COORDINATE_LEN: usize = 32;
+
+    /// What `args` print for the certificate `der`, and what is recorded.
+    fn print(der: &[u8], args: &[&str]) -> (Result<Vec<u8>>, Outputs) {
+        let cert = Certificate::from_der(der).unwrap();
+        let mut outputs = Outputs::default();
+        let result = printed(&options(args), &cert, &mut outputs);
+        (result, outputs)
+    }
+
+    /// `-pubkey` and `-modulus` print in the order given, as OpenSSL does,
+    /// and a compressed point stays compressed.
+    #[test]
+    fn public_keys() {
+        for (certificate, args, expected) in [
+            (RSA_CERTIFICATE, ["-modulus", "-pubkey"], RSA_PUBLIC_KEY),
+            (
+                COMPRESSED_CERTIFICATE,
+                ["-pubkey", "-modulus"],
+                COMPRESSED_PUBLIC_KEY,
+            ),
+        ] {
+            let der = certificate_der(certificate.as_bytes(), None).unwrap();
+            let (result, _) = print(&der, &args);
+            assert_eq!(String::from_utf8(result.unwrap()).unwrap(), expected);
+        }
+    }
+
+    /// A point off its curve: OpenSSL's message and exit code, and none of
+    /// the lines before.
+    #[test]
+    fn public_key_that_does_not_decode() {
+        let whole =
+            certificate_der(COMPRESSED_CERTIFICATE.as_bytes(), None).unwrap();
+        let cert = Certificate::from_der(&whole).unwrap();
+        let key = cert.public_key_info().encoded();
+        let end = whole.windows(key.len()).position(|w| w == key).unwrap()
+            + key.len();
+        // An x-coordinate of 2^256 - 1, above p, is no point of P-256.
+        let mut der = whole.clone();
+        der.get_mut(end - P256_COORDINATE_LEN..end)
+            .unwrap()
+            .fill(0xff);
+        for option in ["-pubkey", "-modulus"] {
+            let (result, out) = print(&der, &["-subject", option]);
+            assert_eq!(
+                result,
+                Err(Error::Reported {
+                    code: X509_FAILED,
+                    output: Vec::new(),
+                })
+            );
+            assert_eq!(
+                out.stderr_bytes(),
+                format!("{}\n", message::PUBLIC_KEY).as_bytes()
+            );
+        }
     }
 
     /// OpenSSL 4.1's x509 refuses a certificate with two extensions of one

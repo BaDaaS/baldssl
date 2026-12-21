@@ -553,6 +553,7 @@ export const TASKS: readonly Task[] = [
           { value: 'names', label: 'Subject and issuer' },
           { value: 'dates', label: 'Validity dates' },
           { value: 'fingerprint', label: 'SHA-256 fingerprint' },
+          { value: 'pubkey', label: 'Public key' },
         ],
         initial: 'text',
       },
@@ -563,6 +564,7 @@ export const TASKS: readonly Task[] = [
         names: ['-subject', '-issuer'],
         dates: ['-dates'],
         fingerprint: ['-fingerprint', '-sha256'],
+        pubkey: ['-pubkey'],
       };
       return [
         'x509',
