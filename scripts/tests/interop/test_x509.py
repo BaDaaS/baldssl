@@ -63,6 +63,7 @@ def test_every_certificate_has_its_cases_named_by_its_source(
         # The compressed point, the point off the curve, the other errors.
         + len(x509.KEY_ARGUMENTS)
         + 2
+        + len(x509.end_cases())
         + 6
     )
     assert len(names) == expected
@@ -80,7 +81,7 @@ def test_generated_certificates_are_shared_inputs(fixtures: Path) -> None:
     assert case.files["cert.der"] == Shared("der/generated/p384.der")
 
 
-def test_only_the_unknown_option_is_skipped_and_only_on_3_0(
+def test_the_cases_skipped_and_on_which_lines(
     fixtures: Path,
 ) -> None:
     del fixtures
@@ -90,7 +91,12 @@ def test_only_the_unknown_option_is_skipped_and_only_on_3_0(
         for line in Line
         if c.skip_reason(line) is not None
     }
-    assert skipped == {("err/unknown-option", Line.V3_0)}
+    assert skipped == {("err/unknown-option", Line.V3_0)} | {
+        (f"checkend {offset}", line)
+        for offset in x509.OFFSETS_BEFORE_START
+        for line in (Line.V4_0, Line.V4_1)
+    }
+    assert set(x509.END_OFFSETS) >= x509.OFFSETS_BEFORE_START
 
 
 def test_without_the_fixtures_one_case_names_what_is_missing(

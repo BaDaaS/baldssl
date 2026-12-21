@@ -79,6 +79,40 @@ COMPRESSED = "keys/compressed.crt"
 # The same certificate with an x-coordinate of 2^256 - 1, above p, which
 # no point of P-256 has.
 OFF_CURVE = "keys/off-curve.der"
+# The offsets of -checkend, against a certificate valid for ten years from
+# the run (`COMPRESSED`), all years away from its bounds, so that the time
+# between the two runs does not matter: within the validity, after its end,
+# before its start, past the year 9999, and where adding the time wraps.
+END_OFFSETS = (
+    "0",
+    "3600",
+    "0x10",
+    "010",
+    "-0",
+    "400000000",
+    "-100000000",
+    "9000000000000",
+    "-9000000000000",
+    "9223372036854775807",
+    "-9223372036854775808",
+)
+# Those before the certificate starts, INT64_MAX by wrapping.
+OFFSETS_BEFORE_START = frozenset(
+    {
+        "-100000000",
+        "-9000000000000",
+        "9223372036854775807",
+        "-9223372036854775808",
+    }
+)
+ANSWERED_SINCE_404 = skip_on(
+    Line.V4_0,
+    Line.V4_1,
+    reason="OpenSSL 4.0.4 and 4.1.1 answer -checkend for a certificate not "
+    "valid yet, as baldssl does; the 4.x releases before them print nothing",
+)
+# Offsets OpenSSL does not read, each with its report.
+BAD_OFFSETS = ("", "abc", "1x", "09", "0xg", "9223372036854775808")
 # An uncompressed point is 04 || x || y, a compressed one 02 or 03 || x: the
 # length of x on P-256, and what comes before the point in the key: a BIT
 # STRING of 34 bytes, none of its last bits unused.
@@ -263,6 +297,58 @@ def _key_cases(prefix: str, cert: Input) -> list[Case]:
     ]
 
 
+def end_cases() -> list[Case]:
+    """-checkend: every offset, its place among the other outputs, and the
+    values refused."""
+    files: dict[str, Input] = {CERT: Shared(COMPRESSED)}
+    same = (SameExit(), SameStdout())
+    report = SameStderr(openssl=without_error_stack)
+    return [
+        *(
+            Case(
+                f"checkend {offset}",
+                ("x509", "-in", CERT, "-noout", "-checkend", offset),
+                same,
+                files=files,
+                skips=(
+                    (ANSWERED_SINCE_404,)
+                    if offset in OFFSETS_BEFORE_START
+                    else ()
+                ),
+            )
+            for offset in END_OFFSETS
+        ),
+        *(
+            Case(
+                f"checkend {' '.join(args)}",
+                ("x509", "-in", CERT, *args),
+                same,
+                files=files,
+            )
+            for args in (
+                ("-checkend", "0", "-subject"),
+                ("-checkend", "400000000", "-subject"),
+                ("-checkend", "0", "-checkend", "400000000"),
+            )
+        ),
+        Case(
+            "checkend -out",
+            ("x509", "-in", CERT, "-checkend", "400000000", "-out", OUT_PEM),
+            (*same, SameFile(OUT_PEM)),
+            files=files,
+        ),
+        *(
+            Case(
+                f"err/checkend {offset!r}",
+                ("x509", "-in", CERT, "-noout", "-checkend", offset),
+                (*same, report),
+                files=files,
+            )
+            for offset in BAD_OFFSETS
+        ),
+    ]
+
+
 def cases() -> list[Case]:
     """Every certificate's cases, then the fingerprints and the error
     paths."""
@@ -286,6 +372,7 @@ def cases() -> list[Case]:
             )
         )
     out += _key_cases("compressed", Shared(COMPRESSED))
+    out += end_cases()
     out += [
         Case(
             f"err/off-curve {option}",
