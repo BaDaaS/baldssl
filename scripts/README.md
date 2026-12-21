@@ -18,6 +18,10 @@ documentation.
 The checks of the Rust sources (`where_clauses.py`, `use_at_top.py`,
 `opt_suffix.py`, `drop_wipes.py`) read their syntax tree, which tree-sitter
 builds (`checks/rust_source.py`), and run through `uv run`, which installs it.
+They hold what neither the compiler nor clippy can: a rule either has moves
+there (`trait Wipe: Drop`, `clippy::inline_trait_bounds`), and the script keeps
+the rest. Rust that rustc accepts and the grammar does not know is named in
+`GRAMMAR_GAPS`.
 
 A new script goes in the directory of its purpose. A Python file is named in
 snake_case and a shell script in kebab-case; a script that finds the repository

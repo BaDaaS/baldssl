@@ -18,11 +18,16 @@ where
 
 /// A value that holds secret material, or state derived from it (a key, a
 /// hash engine's state, a big number that may be a private exponent), and
-/// is overwritten when it is dropped. Its [`Drop`] is `self.wipe()` and
-/// nothing else, which `make check-drop-wipes` checks: a type whose drop
-/// does something else stands out. The overwrite is best effort, as for
-/// [`SecretBytes`].
-pub(crate) trait Wipe {
+/// is overwritten when it is dropped: a type has a [`Drop`] to have this
+/// trait. That `Drop` is `self.wipe()` and nothing else, which `make
+/// check-drop-wipes` checks: a type whose drop does something else stands
+/// out. The overwrite is best effort, as for [`SecretBytes`].
+#[allow(
+    drop_bounds,
+    reason = "a bound on `Drop` asks for an impl of it, which is the point: \
+              fields that need dropping do not satisfy it"
+)]
+pub(crate) trait Wipe: Drop {
     /// Overwrites the secret parts of the value with zeros.
     fn wipe(&mut self);
 }

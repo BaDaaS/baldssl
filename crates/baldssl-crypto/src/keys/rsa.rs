@@ -237,8 +237,9 @@ where
 
 /// The parts of an RSA private key of two primes, RFC 8017's
 /// `RSAPrivateKey` fields ([appendix A.1.2][rfc8017-a.1.2]) in their order,
-/// to build a key with [`RsaKeyPair::from_parts`]. Each part is wiped when
-/// dropped, as a [`BigUint`] is.
+/// to build a key with [`RsaKeyPair::from_parts`], which takes them apart.
+/// The type has no [`Drop`] of its own, which would forbid that: each part
+/// is a [`BigUint`], wiped when it is dropped.
 ///
 /// [rfc8017-a.1.2]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
 pub struct RsaParts {
@@ -258,25 +259,6 @@ pub struct RsaParts {
     pub dq: BigUint,
     /// `coefficient`.
     pub qinv: BigUint,
-}
-
-/// Overwrites the secret parts: `d`, the primes and the CRT parts.
-impl Wipe for RsaParts {
-    fn wipe(&mut self) {
-        let RsaParts {
-            n: _,
-            e: _,
-            d,
-            p,
-            q,
-            dp,
-            dq,
-            qinv,
-        } = self;
-        for part in [d, p, q, dp, dq, qinv] {
-            part.wipe();
-        }
-    }
 }
 
 /// Which check of the parts failed ([`RsaKeyPair::from_parts`]): the
