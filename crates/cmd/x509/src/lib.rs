@@ -80,7 +80,7 @@ use baldssl_cli::{
         set_serial, signature_algorithm, signing_digest_opt, validity_time,
     },
     line::{
-        Apps as _, CertificateCheck, CsrSignatureWarning,
+        Apps as _, CertificateCheck, CsrSignatureWarning, EndCheck,
         ExtensionsWithoutFile, Line,
     },
     outputs::Outputs,
@@ -127,6 +127,10 @@ mod message {
     pub(super) const NOT_BEFORE: &str = "notBefore=";
     /// Before the end of validity (`-enddate`).
     pub(super) const NOT_AFTER: &str = "notAfter=";
+    /// The answers of `-checkend`.
+    pub(super) const WILL_EXPIRE: &str = "Certificate will expire\n";
+    /// See [`WILL_EXPIRE`].
+    pub(super) const WILL_NOT_EXPIRE: &str = "Certificate will not expire\n";
     /// Before the modulus (`-modulus`).
     pub(super) const MODULUS: &str = "Modulus=";
     /// In place of the modulus, for a key that is not RSA.
@@ -158,6 +162,8 @@ pub(crate) enum Opt {
     Print(Print),
     /// `-dates`: `-startdate -enddate`.
     Dates,
+    /// `-checkend`.
+    CheckEnd(OsString),
     /// `-req`.
     Req,
     /// `-CA`.
@@ -260,6 +266,11 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         name: "dates",
         kind: Kind::Flag(Opt::Dates),
         help: "Print both dates",
+    },
+    Spec {
+        name: "checkend",
+        kind: Kind::Value(Opt::CheckEnd),
+        help: "Exit with 1 if the certificate expires in this many seconds",
     },
     Spec {
         name: "fingerprint",
@@ -452,6 +463,9 @@ struct Options {
     output: OutputForm,
     /// The printing options, in the order they print.
     prints: Vec<Print>,
+    /// `-checkend`: whether the certificate will have expired this many
+    /// seconds from now.
+    check_end: Option<i64>,
     /// The digest of `-fingerprint`, set by the last `-<digest>` option;
     /// SHA-256 by default.
     fingerprint: Fingerprint,
@@ -533,6 +547,9 @@ fn parse_options(
             Opt::Dates => {
                 o.mark(Print::StartDate);
                 o.mark(Print::EndDate);
+            }
+            Opt::CheckEnd(v) => {
+                o.check_end = Some(args::intmax(COMMAND, &v)?);
             }
             Opt::Req => o.source = Source::Request,
             Opt::Ca(v) => o.signing.ca = Some(v),
@@ -905,6 +922,73 @@ fn printed(
     Ok(out)
 }
 
+/// What `-checkend` finds of a certificate.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expiry {
+    /// It will have expired.
+    WillExpire,
+    /// It will not have expired. It may not have started either.
+    WillNotExpire,
+}
+
+/// What `-checkend` finds of `cert` `at` this many seconds after the Unix
+/// epoch, asking as `rule` says ([`Apps::END_CHECK`](baldssl_cli::line::Apps::END_CHECK)), with the line's comparison of times
+/// ([`Certificate::has_expired_at`]).
+fn expiry(rule: EndCheck, cert: &Certificate<'_>, at: i64) -> Expiry {
+    match rule {
+        EndCheck::NotBeforeFirst if cert.starts_after_seconds(at) => {
+            Expiry::WillNotExpire
+        }
+        EndCheck::NotAfter | EndCheck::NotBeforeFirst
+            if cert.has_expired_at::<Line>(at) =>
+        {
+            Expiry::WillExpire
+        }
+        EndCheck::NotAfter | EndCheck::NotBeforeFirst => Expiry::WillNotExpire,
+    }
+}
+
+/// The moment `-checkend` asks about: `offset` seconds after `now`.
+struct EndQuery {
+    /// Now, as a `time_t`.
+    now: i64,
+    /// The offset, in seconds.
+    offset: i64,
+}
+
+/// `-checkend`: the answer, after what the printing options `printed`, in
+/// place of the certificate.
+///
+/// # Errors
+///
+/// Exit code 1, with nothing more to print, when the certificate will have
+/// expired.
+fn check_end(
+    o: &Options,
+    cert: &Certificate<'_>,
+    query: &EndQuery,
+    mut printed: Vec<u8>,
+    outputs: &mut Outputs,
+) -> Result<()> {
+    // OpenSSL adds the two as `time_t`, which wraps in its builds: an
+    // offset near 2^63 is a time long past.
+    let at = query.now.wrapping_add(query.offset);
+    let (answer, result) = match expiry(Line::END_CHECK, cert, at) {
+        Expiry::WillExpire => (
+            message::WILL_EXPIRE,
+            Err(Error::Reported {
+                code: X509_FAILED,
+                output: Vec::new(),
+            }),
+        ),
+        Expiry::WillNotExpire => (message::WILL_NOT_EXPIRE, Ok(())),
+    };
+    printed.extend_from_slice(answer.as_bytes());
+    outputs.output(o.output_path.as_deref(), Access::Default, printed);
+    result
+}
+
 /// Reads (or issues) the certificate, and records everything `x509`
 /// writes.
 ///
@@ -935,6 +1019,13 @@ where
     let cert = Certificate::from_der(&der)?;
 
     let mut out = printed(&o, &cert, outputs)?;
+    if let Some(offset) = o.check_end {
+        let query = EndQuery {
+            now: world.posix_now()?,
+            offset,
+        };
+        return check_end(&o, &cert, &query, out, outputs);
+    }
     if let Some(error) = check_error_opt(&cert) {
         out.extend_from_slice(
             format!("{}{}\n", message::MAY_NOT_VERIFY, error.message::<Line>())
@@ -1158,6 +1249,92 @@ Modulus=No modulus for this public key type\n\
                 format!("{}\n", message::PUBLIC_KEY).as_bytes()
             );
         }
+    }
+
+    /// A self-signed certificate valid from `from` to `to`, seconds after
+    /// the Unix epoch.
+    fn valid_over(from: u64, to: u64) -> Vec<u8> {
+        let key = AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
+            .unwrap();
+        let name = subj::parse(
+            b"/CN=Times",
+            InputEncoding::Latin1,
+            RdnMode::MultiValued,
+            UTF8_ONLY,
+        )
+        .unwrap()
+        .name;
+        CertificateTemplate::self_signed(
+            &name,
+            &(&key).into(),
+            SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
+            Validity::from_unix_seconds(from, to),
+            Line::SELF_SIGNED_AUTHORITY_KEY_ID,
+        )
+        .sign(&key, SignatureAlgorithm::Ed25519)
+        .unwrap()
+    }
+
+    /// The two rules of `-checkend` on a certificate that ends before it
+    /// starts, between the two: OpenSSL 3 finds it will expire, as its
+    /// notAfter has passed; OpenSSL 4 finds it will not, as it is not valid
+    /// yet (`apps/x509.c`). Before it starts and after it ends, they agree.
+    #[test]
+    fn end_check_rules() {
+        let der = valid_over(10, 5);
+        let cert = Certificate::from_der(&der).unwrap();
+        for (at, not_after, not_before_first) in [
+            (7, Expiry::WillExpire, Expiry::WillNotExpire),
+            (4, Expiry::WillNotExpire, Expiry::WillNotExpire),
+            (11, Expiry::WillExpire, Expiry::WillExpire),
+        ] {
+            assert_eq!(expiry(EndCheck::NotAfter, &cert, at), not_after);
+            assert_eq!(
+                expiry(EndCheck::NotBeforeFirst, &cert, at),
+                not_before_first
+            );
+        }
+    }
+
+    /// A time well after the certificates of the tests start and end: 1
+    /// January 2027.
+    const NOW: i64 = 1_798_761_600;
+
+    /// `-checkend` on a certificate of the first second of 1970: the answer
+    /// follows what is printed, and the exit code is 1 when it is expired. An
+    /// offset of `i64::MIN` is before it.
+    #[test]
+    fn check_end_answers() {
+        let der = duplicated();
+        let cert = Certificate::from_der(&der).unwrap();
+        let expired = Err(Error::Reported {
+            code: X509_FAILED,
+            output: Vec::new(),
+        });
+        for (value, answer, result) in [
+            ("0", message::WILL_EXPIRE, expired),
+            ("-9223372036854775808", message::WILL_NOT_EXPIRE, Ok(())),
+        ] {
+            let o = options(&["-checkend", value]);
+            let mut out = Outputs::default();
+            let query = EndQuery {
+                now: NOW,
+                offset: o.check_end.unwrap(),
+            };
+            let found =
+                check_end(&o, &cert, &query, b"printed\n".to_vec(), &mut out);
+            assert_eq!(found, result, "{value}");
+            assert_eq!(
+                out.stdout_bytes(),
+                format!("printed\n{answer}").as_bytes(),
+                "{value}"
+            );
+        }
+        assert_eq!(options(&["-checkend", "0x10"]).check_end, Some(16));
+        assert!(matches!(
+            parse_options_quiet(&os(&["-checkend", "1x"])),
+            Err(Error::Usage(_))
+        ));
     }
 
     /// OpenSSL 4.1's x509 refuses a certificate with two extensions of one

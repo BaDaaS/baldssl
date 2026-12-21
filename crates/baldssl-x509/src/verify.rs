@@ -414,9 +414,33 @@ impl Certificate<'_> {
             .is_none_or(|usage| usage.contains(KeyUsage::KEY_CERT_SIGN)))
     }
 
+    /// Whether the certificate will have expired `at` this many seconds
+    /// after the Unix epoch, as the release line `P` compares the times
+    /// ([`CertificateTimes`]): OpenSSL 3's `X509_cmp_time` on the notAfter,
+    /// whose error for a time outside the years 0 to 9999 is not "before";
+    /// or OpenSSL 4's comparison of `time_t`s, under which a notAfter of
+    /// 99991231235959Z never passes.
+    #[must_use]
+    pub fn has_expired_at<P>(&self, at: i64) -> bool
+    where
+        P: Profile,
+    {
+        self.has_expired(VerificationTime {
+            seconds: at,
+            times: P::CERTIFICATE_TIMES,
+        })
+    }
+
+    /// Whether the certificate starts after `at`, seconds after the Unix
+    /// epoch: whether it is not valid yet then.
+    #[must_use]
+    pub fn starts_after_seconds(&self, at: i64) -> bool {
+        self.validity.not_before.to_unix_seconds() > at
+    }
+
     /// Whether the certificate starts after `at`.
     fn starts_after(&self, at: VerificationTime) -> bool {
-        self.validity.not_before.to_unix_seconds() > at.seconds
+        self.starts_after_seconds(at.seconds)
     }
 
     /// Whether the certificate has expired at `at`, as the release line
