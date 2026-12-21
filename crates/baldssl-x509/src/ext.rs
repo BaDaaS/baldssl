@@ -114,10 +114,13 @@ enum ValueLayout {
 
 /// `CONF_VALUE`: what an `i2v` method returns.
 struct Value {
+    /// The name, printed before a `:` when there is a value.
     name: Option<String>,
+    /// The value, printed alone when there is no name.
     value: Option<String>,
 }
 
+/// A value with a name, printed `name:value`.
 fn named(name: &str, value: String) -> Value {
     Value {
         name: Some(name.to_string()),
@@ -125,6 +128,7 @@ fn named(name: &str, value: String) -> Value {
     }
 }
 
+/// A value printed alone.
 fn bare(value: String) -> Value {
     Value {
         name: None,
@@ -299,6 +303,8 @@ fn general_name(gn: &Tlv<'_>, out: &mut Vec<Value>) -> Result<()> {
     Ok(())
 }
 
+/// Appends each `GeneralName` of `contents`, the contents of a
+/// `GeneralNames`.
 fn general_names(contents: &[u8], out: &mut Vec<Value>) -> Result<()> {
     let mut r = Reader::new(contents);
     while !r.is_empty() {

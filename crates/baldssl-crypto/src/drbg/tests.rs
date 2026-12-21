@@ -31,6 +31,7 @@ enum Mode {
 /// One vector: every field in file order (`AdditionalInput` and
 /// `EntropyInputPR` repeat).
 struct Vector {
+    /// Each field's name and value bytes, in file order.
     fields: Vec<(String, Vec<u8>)>,
 }
 

@@ -1,6 +1,8 @@
 //! Hexadecimal formatting in the shapes OpenSSL prints.
 
+/// The hexadecimal digits by value, lower case.
 const LOWER: &[u8; 16] = b"0123456789abcdef";
+/// The hexadecimal digits by value, upper case.
 const UPPER: &[u8; 16] = b"0123456789ABCDEF";
 
 /// Letter case of the hex digits.
@@ -12,6 +14,7 @@ pub enum Case {
     Upper,
 }
 
+/// Appends the two digits of `b`, the high one first.
 fn push_byte(out: &mut String, b: u8, case: Case) {
     let table = match case {
         Case::Lower => LOWER,

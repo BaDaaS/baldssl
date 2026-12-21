@@ -170,6 +170,7 @@ struct Curve {
     security: usize,
 }
 
+/// The named curves the printer knows.
 static CURVES: [Curve; 3] = [
     Curve {
         oid: PRIME256V1,

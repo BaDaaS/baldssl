@@ -224,10 +224,17 @@ fn compress(h: &mut [u64; 8], block: &[u8; 128]) {
     wipe(&mut w);
 }
 
+/// The state of SHA-512's compression over a message, which SHA-384 and
+/// SHA-512/t share.
 #[derive(Clone)]
 struct Engine {
+    /// The intermediate hash value $H^{(i)}$, eight 64-bit words (section
+    /// 6.4.2).
     h: [u64; 8],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful.
     buf: [u8; 128],
+    /// How many bytes of `buf` are buffered, below 128 between calls.
     buf_len: usize,
     /// Message length in bytes; the 128-bit length field needs `len * 8`.
     len: u128,
@@ -249,6 +256,7 @@ impl Drop for Engine {
 }
 
 impl Engine {
+    /// The engine at the initial hash value `iv`, with nothing hashed.
     fn new(iv: [u64; 8]) -> Self {
         Engine {
             h: iv,
@@ -258,6 +266,8 @@ impl Engine {
         }
     }
 
+    /// Hashes `data`, after what was before it: whole blocks are compressed,
+    /// and the rest is buffered.
     fn update(&mut self, mut data: &[u8]) {
         self.len = self.len.wrapping_add(u128::from(usize_to_u64(data.len())));
         if self.buf_len > 0 {
@@ -280,6 +290,8 @@ impl Engine {
         self.buf_len = rest.len();
     }
 
+    /// The final hash value: the padding and the length of the message in bits
+    /// are hashed, and end a block.
     fn finalize(mut self) -> [u64; 8] {
         let bits = self.len.wrapping_mul(8);
         let mut pad = [0u8; 128];

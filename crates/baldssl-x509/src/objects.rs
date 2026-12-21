@@ -9,6 +9,8 @@ use baldssl_core::{
     der::{Oid, syntax::ObjectId},
 };
 
+/// Compares two dotted object identifiers arc by arc, as numbers (an arc has
+/// no leading zero, so the longer is the larger): the order of [`OBJECTS`].
 fn cmp_dotted(a: &str, b: &str) -> core::cmp::Ordering {
     let mut lhs = a.split('.');
     let mut rhs = b.split('.');
@@ -27,6 +29,7 @@ fn cmp_dotted(a: &str, b: &str) -> core::cmp::Ordering {
     }
 }
 
+/// The short and the long name of an object identifier, when OpenSSL has it.
 fn find_opt(dotted: &str) -> Option<(&'static str, &'static str)> {
     OBJECTS
         .binary_search_by(|(d, _, _)| cmp_dotted(d, dotted))

@@ -54,6 +54,7 @@ use baldssl_crypto::signature::rsa::pss::SaltLengthSyntax;
 
 use crate::{Compat, NameStyle};
 
+/// What keeps [`Profile`] to this module's types.
 mod sealed {
     /// Only the release lines of this module are profiles.
     pub trait Sealed {}

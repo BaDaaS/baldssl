@@ -71,6 +71,8 @@ fn trim_cr(line: &[u8]) -> &[u8] {
     line.strip_suffix(b"\r").unwrap_or(line)
 }
 
+/// The label of a boundary line: what is between `prefix` and the closing
+/// dashes, when the line has both.
 fn boundary_opt<'a>(line: &'a [u8], prefix: &str) -> Option<&'a [u8]> {
     line.strip_prefix(prefix.as_bytes())?
         .strip_suffix(DASHES.as_bytes())

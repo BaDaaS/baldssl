@@ -1102,7 +1102,9 @@ pub struct WithDefault<P>
 where
     P: Tagged,
 {
+    /// The syntax of the value when it is encoded.
     inner: P,
+    /// The value an absent encoding stands for, never itself encoded.
     default: P::Value,
 }
 
@@ -1162,7 +1164,10 @@ where
     A: Tagged,
     B: Tagged,
 {
+    /// The syntax of the first alternative.
     first: A,
+    /// The syntax of the second alternative, whose tag differs from the
+    /// first's.
     second: B,
 }
 
@@ -1218,7 +1223,9 @@ pub struct Constant<P>
 where
     P: Syntax,
 {
+    /// The syntax the constant is encoded in.
     inner: P,
+    /// The only value written and accepted.
     value: P::Value,
 }
 
@@ -1272,8 +1279,11 @@ pub struct Map<P, T>
 where
     P: Syntax,
 {
+    /// The syntax of the encoded values.
     inner: P,
+    /// From an encoded value to the domain type; `None` rejects it.
     forward: fn(P::Value) -> Option<T>,
+    /// From the domain type back to the value encoded.
     backward: fn(&T) -> P::Value,
 }
 

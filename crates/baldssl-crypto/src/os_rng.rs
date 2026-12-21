@@ -119,6 +119,7 @@ pub fn fill(buf: &mut [u8]) -> Result<(), RngError> {
     imp::fill(buf)
 }
 
+/// Linux and Android: `getrandom`.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod imp {
     use core::ffi::{c_uint, c_void};
@@ -132,6 +133,7 @@ mod imp {
         fn getrandom(buf: *mut c_void, buflen: usize, flags: c_uint) -> isize;
     }
 
+    /// Fills the buffer, as [`super::fill`] says.
     pub(super) fn fill(buf: &mut [u8]) -> Result<(), RngError> {
         let mut rest = buf;
         while !rest.is_empty() {
@@ -156,6 +158,7 @@ mod imp {
     }
 }
 
+/// The BSDs and Apple's systems: `getentropy`.
 #[cfg(any(
     target_vendor = "apple",
     target_os = "freebsd",
@@ -176,6 +179,7 @@ mod imp {
         fn getentropy(buffer: *mut c_void, length: usize) -> c_int;
     }
 
+    /// Fills the buffer, as [`super::fill`] says.
     pub(super) fn fill(buf: &mut [u8]) -> Result<(), RngError> {
         for chunk in buf.chunks_mut(MAX) {
             // SAFETY: `chunk` is a live, exclusively borrowed region of
@@ -191,6 +195,7 @@ mod imp {
     }
 }
 
+/// Windows: `BCryptGenRandom`.
 #[cfg(windows)]
 mod imp {
     use core::ffi::c_void;
@@ -214,6 +219,7 @@ mod imp {
         ) -> i32;
     }
 
+    /// Fills the buffer, as [`super::fill`] says.
     pub(super) fn fill(buf: &mut [u8]) -> Result<(), RngError> {
         // The length is a 32-bit ULONG.
         for chunk in buf.chunks_mut(u32_to_usize(u32::MAX)) {
@@ -238,6 +244,7 @@ mod imp {
     }
 }
 
+/// WASI preview 1: `random_get`.
 #[cfg(all(target_os = "wasi", target_env = "p1"))]
 mod imp {
     use super::RngError;
@@ -249,6 +256,7 @@ mod imp {
         fn random_get(buf: *mut u8, buf_len: usize) -> u16;
     }
 
+    /// Fills the buffer, as [`super::fill`] says.
     pub(super) fn fill(buf: &mut [u8]) -> Result<(), RngError> {
         // SAFETY: `buf` is a live, exclusively borrowed region of `buf.len()`
         // writable bytes in the module's memory, which random_get fills.
@@ -261,6 +269,7 @@ mod imp {
     }
 }
 
+/// The other platforms, where there is no source.
 #[cfg(not(any(
     target_os = "linux",
     target_os = "android",
@@ -275,6 +284,7 @@ mod imp {
 mod imp {
     use super::RngError;
 
+    /// Fills the buffer, as [`super::fill`] says.
     pub(super) fn fill(_buf: &mut [u8]) -> Result<(), RngError> {
         Err(RngError::Unsupported)
     }

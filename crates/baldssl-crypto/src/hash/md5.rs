@@ -166,8 +166,13 @@ fn compress(state: &mut [u32; 4], block: &[u8; BLOCK]) {
 /// MD5.
 #[derive(Clone)]
 pub struct Md5 {
+    /// The buffer `A`, `B`, `C`, `D` of RFC 1321 section 3.3: four 32-bit
+    /// words.
     state: [u32; 4],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful.
     buf: [u8; BLOCK],
+    /// How many bytes of `buf` are buffered, below 64 between calls.
     buf_len: usize,
     /// Message length in bytes; the 64-bit length field needs `len * 8`,
     /// modulo 2^64 (section 3.2).

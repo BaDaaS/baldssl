@@ -176,8 +176,13 @@ fn compress(h: &mut [u32; 8], block: &[u8; 64]) {
 /// Shared SHA-256 engine; the variants differ in IV and truncation.
 #[derive(Clone)]
 struct Engine {
+    /// The intermediate hash value $H^{(i)}$, eight 32-bit words (section
+    /// 6.2.2).
     h: [u32; 8],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful.
     buf: [u8; 64],
+    /// How many bytes of `buf` are buffered, below 64 between calls.
     buf_len: usize,
     /// Message length in bytes, modulo 2^64 (the bit length is modulo 2^64
     /// as the standard requires once multiplied by 8).
@@ -200,6 +205,7 @@ impl Drop for Engine {
 }
 
 impl Engine {
+    /// The engine at the initial hash value `iv`, with nothing hashed.
     fn new(iv: [u32; 8]) -> Self {
         Engine {
             h: iv,
@@ -209,6 +215,8 @@ impl Engine {
         }
     }
 
+    /// Hashes `data`, after what was before it: whole blocks are compressed,
+    /// and the rest is buffered.
     fn update(&mut self, mut data: &[u8]) {
         self.len = self.len.wrapping_add(usize_to_u64(data.len()));
         if self.buf_len > 0 {
@@ -231,6 +239,8 @@ impl Engine {
         self.buf_len = rest.len();
     }
 
+    /// The final hash value: the padding and the length of the message in bits
+    /// are hashed, and end a block.
     fn finalize(mut self) -> [u32; 8] {
         let bits = self.len.wrapping_mul(8);
         let mut pad = [0u8; 72];
@@ -245,6 +255,8 @@ impl Engine {
     }
 }
 
+/// The first `words` words of the hash value, each big-endian: SHA-256's
+/// output, or SHA-224's, which is truncated.
 fn output(h: &[u32; 8], words: usize) -> Vec<u8> {
     h[..words].iter().flat_map(|w| w.to_be_bytes()).collect()
 }

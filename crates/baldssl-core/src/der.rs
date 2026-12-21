@@ -379,6 +379,8 @@ impl<'a> Tlv<'a> {
     }
 }
 
+/// The tag at the start of `data`, and how many bytes it takes: one, or one
+/// and the base-128 digits of a number of at least 31 (X.690 section 8.1.2).
 fn read_tag(data: &[u8]) -> Result<(Tag, usize), DerError> {
     let first = *data.first().ok_or(DerError::UnexpectedEnd)?;
     let low = Tag::from_octet(first);
@@ -407,6 +409,9 @@ fn read_tag(data: &[u8]) -> Result<(Tag, usize), DerError> {
     Ok((Tag { number, ..low }, i))
 }
 
+/// The length at the start of `data`, and how many bytes it takes: in the
+/// short form or the shortest long one, big-endian (X.690 sections 8.1.3 and
+/// 10.1).
 fn read_length(data: &[u8]) -> Result<(usize, usize), DerError> {
     let first = *data.first().ok_or(DerError::UnexpectedEnd)?;
     if first & LONG_FORM == 0 {
@@ -476,6 +481,7 @@ pub(crate) fn strip_leading_zeros(mut bytes: &[u8]) -> &[u8] {
 /// A cursor over a concatenation of TLVs.
 #[derive(Debug, Clone)]
 pub struct Reader<'a> {
+    /// The bytes not read yet, starting at the next TLV.
     data: &'a [u8],
 }
 
@@ -909,6 +915,8 @@ pub struct Time {
     fraction: String,
 }
 
+/// The number that the ASCII digits `s` write, when all are digits and it
+/// fits; 0 for none.
 fn digits_opt(s: &[u8]) -> Option<u16> {
     s.iter().try_fold(0u16, |acc, &c| {
         if c.is_ascii_digit() {
@@ -920,6 +928,7 @@ fn digits_opt(s: &[u8]) -> Option<u16> {
     })
 }
 
+/// The number that the two ASCII digits at `at` write.
 fn two(s: &[u8], at: usize) -> Result<u8, DerError> {
     let end = at.checked_add(2).ok_or(DerError::InvalidTime)?;
     let v = digits_opt(s.get(at..end).ok_or(DerError::InvalidTime)?)
@@ -927,6 +936,8 @@ fn two(s: &[u8], at: usize) -> Result<u8, DerError> {
     u8::try_from(v).map_err(|_| DerError::InvalidTime)
 }
 
+/// The days of `month`, 1 for January, in the Gregorian calendar; 0 for a
+/// month that is none.
 fn days_in_month(year: u16, month: u8) -> u8 {
     match month {
         2 => {

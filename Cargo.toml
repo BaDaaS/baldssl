@@ -68,6 +68,9 @@ wildcard_enum_match_arm = "deny"
 # Bounds go in where clauses (AGENTS.md). Functions only, on the platform
 # clippy runs on: `make check-where-clauses` covers the rest.
 inline_trait_bounds = "deny"
+# rustc's missing_docs asks this of public items only: private ones, each
+# field of a struct included, are documented too (AGENTS.md). Not in tests.
+missing_docs_in_private_items = "deny"
 
 [profile.release]
 lto = "thin"

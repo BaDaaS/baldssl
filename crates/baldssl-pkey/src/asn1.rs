@@ -110,6 +110,7 @@ pub(crate) const OTHER_ALGORITHMS: [(ObjectId, &str); 5] = [
 pub(crate) type AlgorithmIdentifier =
     Sequence<(ObjectIdentifier, (OptionalLast<Any>, ()))>;
 
+/// The description of [`AlgorithmIdentifier`].
 pub(crate) const ALGORITHM_IDENTIFIER: AlgorithmIdentifier =
     Sequence((ObjectIdentifier, (OptionalLast(Any), ())));
 
@@ -128,6 +129,7 @@ pub(crate) type AlgorithmIdentifierValue = (ObjectId, (Option<RawTlv>, ()));
 pub(crate) type SubjectPublicKeyInfoSyntax =
     Sequence<(AlgorithmIdentifier, (BitString, ()))>;
 
+/// The description of [`SubjectPublicKeyInfoSyntax`].
 pub(crate) const SUBJECT_PUBLIC_KEY_INFO: SubjectPublicKeyInfoSyntax =
     Sequence((ALGORITHM_IDENTIFIER, (BitString, ())));
 
@@ -182,6 +184,7 @@ impl Encodable for SubjectPublicKeyInfo {
 pub(crate) type PrivateKeyInfo =
     Sequence<(Small, (AlgorithmIdentifier, (OctetString, ())))>;
 
+/// The description of [`PrivateKeyInfo`].
 pub(crate) const PRIVATE_KEY_INFO: PrivateKeyInfo =
     Sequence((Small, (ALGORITHM_IDENTIFIER, (OctetString, ()))));
 
@@ -202,6 +205,7 @@ pub(crate) type EcPrivateKey = Sequence<(
     ),
 )>;
 
+/// The description of [`EcPrivateKey`].
 pub(crate) const EC_PRIVATE_KEY: EcPrivateKey = Sequence((
     Small,
     (
@@ -243,6 +247,7 @@ pub(crate) type RsaPrivateKeySyntax = Sequence<(
     ),
 )>;
 
+/// The description of [`RsaPrivateKeySyntax`].
 pub(crate) const RSA_PRIVATE_KEY: RsaPrivateKeySyntax = Sequence((
     Small,
     (
@@ -365,6 +370,7 @@ impl Decodable for PrivateKeyRecord {
 /// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.1
 pub(crate) type RsaPublicKeySyntax = Sequence<(Unsigned, (Unsigned, ()))>;
 
+/// The description of [`RsaPublicKeySyntax`].
 pub(crate) const RSA_PUBLIC_KEY: RsaPublicKeySyntax =
     Sequence((Unsigned, (Unsigned, ())));
 
