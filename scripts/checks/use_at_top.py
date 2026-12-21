@@ -5,51 +5,52 @@ The project's convention: imports are written at the top of a module (a
 file, or an inline `mod name { ... }`), never inside a function or another
 block, so a module's dependencies are read in one place.
 
-A `use` written after a brace on the same line (`fn f() { use x; }`) is not
-seen; rustfmt never formats code that way.
+Read from the syntax tree (`rust_source.py`): a `use` is at the top level
+when every node around it is a module (the file, a `mod` and its braces),
+however the code is laid out (`fn f() { use x; }` on one line is inside a
+function) and whatever braces comments or literals contain. In the body of
+a macro written in braces (`proptest! { ... }`), the macro must be at the
+top level of its module too.
 
 Usage: use_at_top.py FILE...   exits 1 and lists the offending lines.
 """
 
-import re
+from __future__ import annotations
+
 import sys
-from pathlib import Path
 
-MOD_OPEN = re.compile(r"^\s*(pub(\([^)]*\))?\s+)?mod\s+\w+\s*\{\s*$")
-USE = re.compile(r"^\s*(pub(\([^)]*\))?\s+)?use\s")
+from rust_source import RustFile
 
 
-def strip(line: str) -> str:
-    """The line without string literals and comments, for brace counting."""
-    line = re.sub(r'"(\\.|[^"\\])*"', '""', line)
-    line = re.sub(r"'(\\.|[^'\\])'", "''", line)
-    return line.split("//", 1)[0]
+class UseAtTop:
+    """The `use` declarations of a Rust file, checked."""
 
+    def __init__(self, rust: RustFile) -> None:
+        self.rust = rust
 
-def check(path: str) -> list[str]:
-    errors = []
-    # One entry per open brace: True when it opened a module.
-    stack: list[bool] = []
-    with Path(path).open(encoding="utf-8") as f:
-        for number, line in enumerate(f, 1):
-            code = strip(line)
-            if USE.match(code) and not all(stack):
-                errors.append(f"{path}:{number}: `use` inside a block")
-            is_mod = bool(MOD_OPEN.match(code))
-            for char in code:
-                if char == "{":
-                    stack.append(is_mod)
-                    is_mod = False
-                elif char == "}" and stack:
-                    stack.pop()
-    return errors
+    @classmethod
+    def read(cls, path: str) -> UseAtTop:
+        """The check of the file at `path`."""
+        return cls(RustFile.read(path))
+
+    def errors(self) -> list[str]:
+        """One message per `use` inside a function or block, and per place
+        the file does not parse."""
+        out = self.rust.parse_errors()
+        for region in self.rust.regions():
+            out += [
+                f"{self.rust.path}:{region.line(use)}: `use` inside a block"
+                for use in region.nodes("use_declaration")
+                if not region.at_module_level(use)
+            ]
+        return out
 
 
 def main() -> int:
-    errors = [e for path in sys.argv[1:] for e in check(path)]
-    for error in errors:
+    found = [e for path in sys.argv[1:] for e in UseAtTop.read(path).errors()]
+    for error in found:
         print(error)
-    return 1 if errors else 0
+    return 1 if found else 0
 
 
 if __name__ == "__main__":

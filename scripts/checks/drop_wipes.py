@@ -7,82 +7,108 @@ implements `Wipe`, saying there what it overwrites, and its `Drop` is
 `Wipe` implementations, and a `Drop` that does something else fails here
 instead of hiding among them.
 
-The body is read by counting braces from `fn drop(&mut self) {`, with
-comments and string literals removed; rustfmt formats every `Drop` the same
-way, so that is enough.
+Read from the syntax tree (`rust_source.py`), in macro bodies written in
+braces too: every `impl` of `Drop` (or of a path to it, `core::ops::Drop`),
+however it is laid out, must define `fn drop` and nothing else, and the body
+of `drop` must be the one statement `self.wipe();`, comments aside.
 
 Usage: drop_wipes.py FILE...   exits 1 and lists the offending impls.
 """
 
 from __future__ import annotations
 
-import re
 import sys
-from pathlib import Path
 
-# The start of a `Drop` impl, with or without generics.
-DROP_IMPL = re.compile(r"^\s*impl\b.*\bDrop for\b")
-# The method a `Drop` impl defines.
-DROP_FN = re.compile(r"\bfn drop\(&mut self\)\s*\{")
+from rust_source import RustFile, code_children, last_name
+from tree_sitter import Node
+
 # The only body a `Drop` may have.
 WIPE_CALL = "self.wipe();"
 
 
-class RustSource:
-    """A Rust file, as code without comments or string literals."""
+class DropWipes:
+    """The `Drop` impls of a Rust file, checked."""
 
-    def __init__(self, path: str) -> None:
-        self.path = path
-        self.lines = [
-            self.code(line)
-            for line in Path(path).read_text(encoding="utf-8").splitlines()
-        ]
+    def __init__(self, rust: RustFile) -> None:
+        self.rust = rust
+
+    @classmethod
+    def read(cls, path: str) -> DropWipes:
+        """The check of the file at `path`."""
+        return cls(RustFile.read(path))
 
     @staticmethod
-    def code(line: str) -> str:
-        """`line` without string literals and its `//` comment."""
-        line = re.sub(r'"(\\.|[^"\\])*"', '""', line)
-        return line.split("//", 1)[0]
+    def is_drop_impl(region: RustFile, impl: Node) -> bool:
+        """Whether `impl` implements `Drop`."""
+        trait = impl.child_by_field_name("trait")
+        return trait is not None and region.text(last_name(trait)) == "Drop"
 
-    def body_after(self, start: int) -> tuple[str, int]:
-        """The body of the first `fn drop` at or after line `start` (from
-        0), joined on one line without its braces, and the number of the
-        line it starts on (from 1)."""
-        for number in range(start, len(self.lines)):
-            m = DROP_FN.search(self.lines[number])
-            if m is None:
-                continue
-            depth, parts = 1, list[str]()
-            text = self.lines[number][m.end() :]
-            for line in [text, *self.lines[number + 1 :]]:
-                for char in line:
-                    depth += {"{": 1, "}": -1}.get(char, 0)
-                    if depth == 0:
-                        return "".join(parts).strip(), number + 1
-                    parts.append(char)
-                parts.append(" ")
-        return "", start + 1
+    @staticmethod
+    def is_wipe_call(region: RustFile, statement: Node) -> bool:
+        """Whether `statement` is `self.wipe();`."""
+        if statement.type != "expression_statement":
+            return False
+        call = code_children(statement)
+        if len(call) != 1 or call[0].type != "call_expression":
+            return False
+        function = call[0].child_by_field_name("function")
+        arguments = call[0].child_by_field_name("arguments")
+        if function is None or arguments is None or code_children(arguments):
+            return False
+        receiver = function.child_by_field_name("value")
+        field = function.child_by_field_name("field")
+        return (
+            function.type == "field_expression"
+            and receiver is not None
+            and receiver.type == "self"
+            and field is not None
+            and region.text(field) == "wipe"
+        )
+
+    def offender(self, region: RustFile, impl: Node) -> Node | None:
+        """Where the `Drop` impl `impl` breaks the rule (its `fn drop`, or
+        the impl when it has none), or `None` when it is `fn drop` alone
+        and its body is `self.wipe();`."""
+        body = impl.child_by_field_name("body")
+        items = [] if body is None else code_children(body)
+        items = [i for i in items if i.type != "attribute_item"]
+        drops = [i for i in items if i.type == "function_item"]
+        if not drops:
+            return impl
+        drop = drops[0]
+        block = drop.child_by_field_name("body")
+        statements = [] if block is None else code_children(block)
+        if (
+            len(items) == 1
+            and len(statements) == 1
+            and self.is_wipe_call(region, statements[0])
+        ):
+            return None
+        return drop
 
     def errors(self) -> list[str]:
-        """Each `Drop` whose body is not `self.wipe();`."""
-        out = []
-        for number, line in enumerate(self.lines):
-            if not DROP_IMPL.match(line):
-                continue
-            body, at = self.body_after(number)
-            if " ".join(body.split()) != WIPE_CALL:
-                out.append(
-                    f"{self.path}:{at}: a Drop is `{WIPE_CALL}` and nothing "
-                    "else: put what it overwrites in an `impl Wipe`"
-                )
+        """One message per `Drop` whose body is not `self.wipe();`, and per
+        place the file does not parse."""
+        out = self.rust.parse_errors()
+        for region in self.rust.regions():
+            for impl in region.nodes("impl_item"):
+                if not self.is_drop_impl(region, impl):
+                    continue
+                at = self.offender(region, impl)
+                if at is not None:
+                    out.append(
+                        f"{self.rust.path}:{region.line(at)}: a Drop is "
+                        f"`{WIPE_CALL}` and nothing else: put what it "
+                        "overwrites in an `impl Wipe`"
+                    )
         return out
 
 
 def main() -> int:
-    errors = [e for path in sys.argv[1:] for e in RustSource(path).errors()]
-    for error in errors:
+    found = [e for path in sys.argv[1:] for e in DropWipes.read(path).errors()]
+    for error in found:
         print(error)
-    return 1 if errors else 0
+    return 1 if found else 0
 
 
 if __name__ == "__main__":

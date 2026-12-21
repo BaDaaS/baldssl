@@ -42,9 +42,10 @@ practices" says what the project does; this file says how to work in it.
 - No new dependency, ever, without the maintainers' approval.
   `make check-no-deps` enforces it for build and run time.
 - `unsafe` only in `baldssl-crypto`'s `os_rng` (`make check-unsafe`).
-- Trait bounds go in `where` clauses (`make check-where-clauses`), and `use`
-  declarations at the top of their module, never inside a function. A type is
-  imported and named by its short name, never a full path such as
+- Trait bounds go in `where` clauses (`clippy::inline_trait_bounds` on
+  functions, `make check-where-clauses` on every item), and `use` declarations
+  at the top of their module, never inside a function. A type is imported and
+  named by its short name, never a full path such as
   `baldssl_core::der::syntax::RawTlv` in a signature or an expression; where two
   names collide, import the parent module or rename one with `as`.
 - At a call site, a conversion names its target type (`BigUint::from(word)`, not
@@ -188,9 +189,9 @@ practices" says what the project does; this file says how to work in it.
 - Secret material (private keys, seeds, MAC keys, passphrases) lives in a type
   that is not `Copy`, shows nothing of its contents in `Debug` or `Display`, is
   wiped when dropped, and compares in constant time (`SecretBytes`). A type
-  wiped when dropped implements `Wipe`, which says what it overwrites, and its
-  `Drop` is `self.wipe();` and nothing else (`make check-drop-wipes`), so a
-  different drop stands out.
+  wiped when dropped implements `Wipe`, which requires `Drop` and says what it
+  overwrites, and its `Drop` is `self.wipe();` and nothing else
+  (`make check-drop-wipes`), so a different drop stands out.
 - A secret is a value of a type implementing `Wipe`, and a function that takes
   one says so in its signature, with a `Wipe` type or bound for that argument; a
   public value need not implement it. Scalar multiplication takes the scalar as
@@ -247,9 +248,12 @@ The scripts under `scripts/`, in one directory per purpose
 (`scripts/README.md`): the interop harness against OpenSSL (`scripts/interop`),
 the repository's checks, CI's helpers, and the generators of test data.
 
-- The standard library only. ruff and mypy in strict mode pass, with the tools
-  pinned in `uv.lock`; `make check-py` runs them, the tests and
-  `make check-nested-functions`.
+- The standard library only, with one exception: the checks that read Rust
+  (`scripts/checks/rust_source.py` and the checks importing it) parse it with
+  tree-sitter and its Rust grammar (`tree-sitter`, `tree-sitter-rust`), never
+  with regular expressions, and run through `uv run`. ruff and mypy in strict
+  mode pass, with the tools and those two packages pinned in `uv.lock`;
+  `make check-py` runs them, the tests and `make check-nested-functions`.
 - No function, lambda or class is defined inside a function
   (`make check-nested-functions`). A behaviour configured by values is a class
   whose constructor takes them and whose methods do the work (`SameFile(name)`,

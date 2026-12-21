@@ -65,6 +65,9 @@ as_conversions = "deny"
 # A match on an enum lists its variants, so that a new variant is a
 # compile error wherever it needs a decision (AGENTS.md).
 wildcard_enum_match_arm = "deny"
+# Bounds go in where clauses (AGENTS.md). Functions only, on the platform
+# clippy runs on: `make check-where-clauses` covers the rest.
+inline_trait_bounds = "deny"
 
 [profile.release]
 lto = "thin"

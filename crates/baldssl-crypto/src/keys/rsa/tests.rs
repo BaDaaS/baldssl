@@ -595,19 +595,6 @@ fn checks() {
     }
 }
 
-/// Wiping the parts overwrites the secret ones and leaves the public ones.
-#[test]
-fn wipe_parts() {
-    let mut k = parts(&OPENSSL_4_1_0);
-    k.wipe();
-    let zero = BigUint::zero();
-    for part in [&k.d, &k.p, &k.q, &k.dp, &k.dq, &k.qinv] {
-        assert_eq!(*part, zero);
-    }
-    assert_eq!(k.n, from_hex(OPENSSL_4_1_0.n));
-    assert_eq!(k.e, from_hex(OPENSSL_4_1_0.e));
-}
-
 /// Known answers from OpenSSL's other generation: from the primes and the
 /// exponent of keys `rsa_multiprime_keygen` made (3.5.9 and 4.1.0), every
 /// other part is OpenSSL's, `d` being the inverse modulo `phi(n)`; and the

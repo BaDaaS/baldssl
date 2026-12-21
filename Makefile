@@ -166,22 +166,22 @@ lint-shell: ## Lint shell scripts with shellcheck
 .PHONY: check-where-clauses
 check-where-clauses: ## Fail on trait bounds written inline, not in where
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
-		-print0 | xargs -0 python3 scripts/checks/where_clauses.py
+		-print0 | xargs -0 uv run python scripts/checks/where_clauses.py
 
 .PHONY: check-use-at-top
 check-use-at-top: ## Fail on a `use` inside a function or block
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
-		-print0 | xargs -0 python3 scripts/checks/use_at_top.py
+		-print0 | xargs -0 uv run python scripts/checks/use_at_top.py
 
 .PHONY: check-opt-suffix
 check-opt-suffix: ## Fail on a function returning an Option without _opt
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
-		-print0 | xargs -0 python3 scripts/checks/opt_suffix.py
+		-print0 | xargs -0 uv run python scripts/checks/opt_suffix.py
 
 .PHONY: check-drop-wipes
 check-drop-wipes: ## Fail on a Drop that is not `self.wipe();`
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
-		-print0 | xargs -0 python3 scripts/checks/drop_wipes.py
+		-print0 | xargs -0 uv run python scripts/checks/drop_wipes.py
 
 .PHONY: check-practices
 check-practices: ## Fail if the README and the website list different practices
