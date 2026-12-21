@@ -28,8 +28,10 @@ from .checks import (
     SameExit,
     SameFile,
     SameSeenByOpenSSL,
+    SameStderr,
     SameStdout,
     SameSuccess,
+    without_error_stack,
 )
 from .lines import Line
 from .tools import ROOT, SetupError
@@ -63,6 +65,25 @@ DIGEST_NAMES = (
     "BLAKE2S-256",
 )
 SAME = (SameSuccess(), SameStdout())
+
+# The options that print the public key, alone and in both orders, and one
+# given twice, which prints once, at its last place.
+KEY_ARGUMENTS = (
+    ("-pubkey",),
+    ("-modulus",),
+    ("-pubkey", "-modulus"),
+    ("-modulus", "-subject", "-pubkey", "-modulus"),
+)
+# A certificate of a P-256 key whose point is compressed, made by `setup`.
+COMPRESSED = "keys/compressed.crt"
+# The same certificate with an x-coordinate of 2^256 - 1, above p, which
+# no point of P-256 has.
+OFF_CURVE = "keys/off-curve.der"
+# An uncompressed point is 04 || x || y, a compressed one 02 or 03 || x: the
+# length of x on P-256, and what comes before the point in the key: a BIT
+# STRING of 34 bytes, none of its last bits unused.
+P256_COORDINATE = 32
+COMPRESSED_POINT_HEADER = b"\x03\x22\x00"
 
 
 def generated() -> list[str]:
@@ -107,6 +128,41 @@ def setup(s: SuiteSetup) -> None:
         args = ["x509", "-in", str(path), "-outform", "DER"]
         der = s.directory / "der" / source / f"{name}.der"
         s.openssl(*args, "-out", str(der))
+    _make_keys(s)
+
+
+def off_curve(der: bytes) -> bytes:
+    """The certificate `der`, of a compressed P-256 point, with every byte
+    of its x-coordinate 0xff."""
+    head, header, tail = der.partition(COMPRESSED_POINT_HEADER)
+    if not header:
+        raise SetupError("no compressed P-256 point in the certificate")
+    sign, rest = tail[:1], tail[1 + P256_COORDINATE :]
+    return head + header + sign + b"\xff" * P256_COORDINATE + rest
+
+
+def _make_keys(s: SuiteSetup) -> None:
+    """Makes `COMPRESSED` and `OFF_CURVE`."""
+    compressed = s.directory / COMPRESSED
+    compressed.parent.mkdir(exist_ok=True)
+    whole = str(compressed.with_suffix(".whole.key"))
+    key = str(compressed.with_suffix(".key"))
+    s.openssl(
+        *("ecparam", "-name", "prime256v1", "-genkey", "-noout"),
+        *("-out", whole),
+    )
+    # `ecparam -genkey` writes the point uncompressed, whatever -conv_form.
+    s.openssl("ec", "-in", whole, "-conv_form", "compressed", "-out", key)
+    s.openssl(
+        *("req", "-x509", "-key", key, "-subj", "/CN=Compressed"),
+        *("-days", "3650", "-out", str(compressed)),
+    )
+    der = s.directory / "keys" / "compressed.der"
+    s.openssl(
+        *("x509", "-in", str(compressed), "-outform", "DER"),
+        *("-out", str(der)),
+    )
+    (s.directory / OFF_CURVE).write_bytes(off_curve(der.read_bytes()))
 
 
 def _verifies(pem: str) -> Check:
@@ -128,6 +184,7 @@ def _certificate_cases(source: str, name: str, cert: Input) -> list[Case]:
         )
         for case, args in argument_sets()
     ]
+    out += _key_cases(prefix, cert)
     out += [
         Case(
             f"{prefix}/der-explicit",
@@ -192,6 +249,20 @@ def _certificate_cases(source: str, name: str, cert: Input) -> list[Case]:
     return out
 
 
+def _key_cases(prefix: str, cert: Input) -> list[Case]:
+    """The public key and the modulus of `cert`, by every argument set of
+    `KEY_ARGUMENTS`."""
+    return [
+        Case(
+            f"{prefix}/{' '.join(args)}",
+            ("x509", "-in", CERT, "-noout", *args),
+            SAME,
+            files={CERT: cert},
+        )
+        for args in KEY_ARGUMENTS
+    ]
+
+
 def cases() -> list[Case]:
     """Every certificate's cases, then the fingerprints and the error
     paths."""
@@ -214,6 +285,16 @@ def cases() -> list[Case]:
                 files=first,
             )
         )
+    out += _key_cases("compressed", Shared(COMPRESSED))
+    out += [
+        Case(
+            f"err/off-curve {option}",
+            ("x509", "-in", CERT_DER, "-noout", "-subject", option),
+            (SameExit(), SameStdout(), SameStderr(openssl=without_error_stack)),
+            files={CERT_DER: Shared(OFF_CURVE)},
+        )
+        for option in ("-pubkey", "-modulus")
+    ]
     out += [
         Case(
             "err/missing", ("x509", "-in", "does-not-exist.pem", "-noout"), SAME

@@ -8,6 +8,7 @@ from interop import x509
 from interop.cases import Shared
 from interop.certificates import CERTIFICATES
 from interop.lines import Line
+from interop.tools import SetupError
 
 # What each certificate is read with besides cases.txt: DER explicitly and
 # detected, written as DER, and the two halves of the reverse direction.
@@ -54,8 +55,16 @@ def test_every_certificate_has_its_cases_named_by_its_source(
     names = [c.name for c in x509.cases()]
     assert len(names) == len(set(names))
     generated = x509.generated()
-    per = 2 + len(PER_CERTIFICATE)
-    expected = len(generated) * (per + 1) + 2 * per + len(x509.DIGEST_NAMES) + 6
+    per = 2 + len(PER_CERTIFICATE) + len(x509.KEY_ARGUMENTS)
+    expected = (
+        len(generated) * (per + 1)
+        + 2 * per
+        + len(x509.DIGEST_NAMES)
+        # The compressed point, the point off the curve, the other errors.
+        + len(x509.KEY_ARGUMENTS)
+        + 2
+        + 6
+    )
     assert len(names) == expected
     # One certificate name, two sources: two distinct cases.
     assert "generated/ed25519/text" in names
@@ -90,3 +99,13 @@ def test_without_the_fixtures_one_case_names_what_is_missing(
     monkeypatch.setattr(x509, "ARGUMENT_SETS", tmp_path / "absent.txt")
     [case] = x509.cases()
     assert case.files["cases"] == tmp_path / "absent.txt"
+
+
+def test_the_off_curve_certificate_changes_the_coordinate_alone() -> None:
+    header = x509.COMPRESSED_POINT_HEADER
+    x = bytes(range(x509.P256_COORDINATE))
+    der = b"before" + header + b"\x02" + x + b"after"
+    changed = x509.off_curve(der)
+    assert changed == b"before" + header + b"\x02" + b"\xff" * 32 + b"after"
+    with pytest.raises(SetupError):
+        x509.off_curve(b"no point")
