@@ -13,6 +13,7 @@ use std::{
 use baldssl_core::{
     Error, Result,
     der::{Time, TimeKind},
+    num::atoi,
 };
 use baldssl_crypto::Algorithm as Digest;
 use baldssl_fs::{Access, read_if_present};
@@ -215,7 +216,7 @@ impl Lifetime {
     ) -> Result<()> {
         let checked = args::int(command, DAYS_OPTION, value, kind)?;
         let days = match Line::DAYS_VALUE {
-            NumberReading::Atoi => args::atoi(value),
+            NumberReading::Atoi => atoi(value.as_encoded_bytes()),
             NumberReading::Checked => checked,
         };
         if days <= UNSET_DAYS {

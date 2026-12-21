@@ -50,6 +50,7 @@ compile_error!(
 mod tests;
 
 use baldssl_core::{Error, Result};
+use baldssl_crypto::signature::rsa::pss::SaltLengthSyntax;
 
 use crate::{Compat, NameStyle};
 
@@ -135,6 +136,16 @@ pub enum AlgorithmPair {
     Listed,
     /// It has none.
     Missing,
+}
+
+/// Whether an RSA key signs and verifies with a digest, as the message's
+/// hash and as MGF1's ([`Profile::SM3_WITH_RSA`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DigestWithRsa {
+    /// It does.
+    Allowed,
+    /// The digest cannot be set on the key's signature context.
+    Refused,
 }
 
 /// What a configuration's field given twice does
@@ -233,6 +244,21 @@ pub trait Profile: sealed::Sealed + 'static {
     /// which OpenSSL has from 4.1 (`sigoid_srt`,
     /// `crypto/objects/obj_xref.h`).
     const RSA_WITH_TRUNCATED_SHA512: AlgorithmPair = AlgorithmPair::Missing;
+
+    /// How the RSA signature provider reads a salt length
+    /// (`rsa_pss_saltlen`, in `rsa_set_ctx_params`,
+    /// `providers/implementations/signature/rsa_sig.c`, and `rsa_sig.c.in`
+    /// in 3.6): with `atoi`, and in 3.0 without the name `auto-digestmax`
+    /// (`OSSL_PKEY_RSA_PSS_SALT_LEN_AUTO_DIGEST_MAX`, from 3.1); with
+    /// `ossl_strtoint` from 4.1, which refuses what is not a whole `int`
+    /// (OpenSSL 4.0 still reads `12abc` as 12; 4.1 refuses it).
+    const PSS_SALT_LENGTH: SaltLengthSyntax = SaltLengthSyntax::Atoi;
+
+    /// Whether the RSA signature provider takes SM3, which OpenSSL 3.0
+    /// refuses ("digest not allowed": it is not in the list of
+    /// `ossl_digest_rsa_sign_get_md_nid`,
+    /// `providers/common/securitycheck_default.c`).
+    const SM3_WITH_RSA: DigestWithRsa = DigestWithRsa::Allowed;
 }
 
 /// OpenSSL 3.0.
@@ -252,6 +278,9 @@ impl Profile for OpenSsl30 {
         DefaultKeyIdentifiers::AtSigningWithExtensions;
     const NAME_STYLE: NameStyle = NameStyle::Oneline;
     const ECDSA_WITH_SHA3: AlgorithmPair = AlgorithmPair::Missing;
+    const PSS_SALT_LENGTH: SaltLengthSyntax =
+        SaltLengthSyntax::AtoiWithoutDigestMax;
+    const SM3_WITH_RSA: DigestWithRsa = DigestWithRsa::Refused;
 }
 
 /// OpenSSL 3.2 to 3.5, measured on 3.5.
@@ -337,6 +366,7 @@ impl Profile for OpenSsl41 {
         DuplicateExtensions::Refused;
     const REPEATED_FIELDS: RepeatedFields = RepeatedFields::Refused;
     const RSA_WITH_TRUNCATED_SHA512: AlgorithmPair = AlgorithmPair::Listed;
+    const PSS_SALT_LENGTH: SaltLengthSyntax = SaltLengthSyntax::Strict;
 }
 
 /// A release line compiled in, for tests whose subject does not depend on

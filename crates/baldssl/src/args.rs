@@ -18,7 +18,7 @@ use std::{
     fmt::Write as _,
 };
 
-use baldssl_core::{Error, Result};
+use baldssl_core::{Error, Result, num::C_SPACE};
 
 use crate::line::{Apps, ExtraOperands, Line, UndeclaredOptions};
 
@@ -123,48 +123,6 @@ pub(crate) fn int(
         IntKind::Positive | IntKind::Any => Ok(n),
     }
 }
-
-/// C's `atoi`, as glibc and macOS compute it, `(int)strtol(s, NULL, 10)`:
-/// C white space and a sign, then the decimal digits that follow, as many
-/// as there are (`0x10` is 0, `010` is 10, `12x` is 12, nothing is 0).
-/// `strtol` saturates at the bounds of a 64-bit `long`, and the cast keeps
-/// the low 32 bits.
-pub(crate) fn atoi(value: &OsStr) -> i32 {
-    let bytes = value.as_encoded_bytes();
-    let start = bytes
-        .iter()
-        .position(|b| !C_SPACE.contains(b))
-        .unwrap_or(bytes.len());
-    let rest = bytes.get(start..).unwrap_or_default();
-    let (negative, digits) = match rest.split_first() {
-        Some((b'-', tail)) => (true, tail),
-        Some((b'+', tail)) => (false, tail),
-        Some(_) | None => (false, rest),
-    };
-    let magnitude = digits.iter().take_while(|b| b.is_ascii_digit()).fold(
-        0i128,
-        |acc, b| {
-            // Saturating, far past what any `long` holds.
-            acc.saturating_mul(10)
-                .saturating_add(i128::from(b.saturating_sub(b'0')))
-        },
-    );
-    let signed = if negative { -magnitude } else { magnitude };
-    let long = i64::try_from(signed).unwrap_or(if negative {
-        i64::MIN
-    } else {
-        i64::MAX
-    });
-    baldssl_core::num::low_i32(long)
-}
-
-/// The white-space characters of the POSIX ("C") locale, which
-/// `strtoimax` skips before a number: space, tab, newline, vertical tab,
-/// form feed and carriage return ([POSIX.1-2024, XBD section
-/// 7.3.1][lc-ctype], the `space` class).
-///
-/// [lc-ctype]: https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap07.html#tag_07_03_01
-const C_SPACE: &[u8] = b" \t\n\x0b\x0c\r";
 
 /// A signed number, as OpenSSL's `opt_intmax` (`apps/lib/opt.c`) reads an
 /// option's value: `strtoimax` in base 0, so C white space and a sign,
@@ -729,32 +687,6 @@ mod tests {
                      for summary."
                 )
             );
-        }
-    }
-
-    /// `atoi` against what glibc and macOS give: the decimal digits at the
-    /// start, after C white space and a sign; the low 32 bits of what
-    /// `strtol` saturates to.
-    #[test]
-    fn atoi_known_answers() {
-        for (v, n) in [
-            ("10", 10),
-            ("010", 10),
-            ("0x10", 0),
-            ("-0x10", 0),
-            (" +12x", 12),
-            ("\t-7", -7),
-            ("", 0),
-            ("x", 0),
-            ("-", 0),
-            ("2147483647", i32::MAX),
-            ("-2147483648", i32::MIN),
-            ("2147483648", i32::MIN),
-            ("10000000000", 1_410_065_408),
-            ("99999999999999999999", -1),
-            ("-99999999999999999999", 0),
-        ] {
-            assert_eq!(atoi(OsStr::new(v)), n, "{v:?}");
         }
     }
 

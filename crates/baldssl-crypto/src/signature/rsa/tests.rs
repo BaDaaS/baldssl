@@ -599,6 +599,48 @@ fn run_time_hashes() {
     }
 }
 
+/// Signing with a run-time algorithm is the typed scheme: OpenSSL's
+/// signature under every hash, and [`SigningError::Algorithm`] for the
+/// algorithms the key does not sign with.
+#[test]
+fn run_time_signing() {
+    let k = key_pair();
+    for (hash, sig) in [
+        (Algorithm::Md5, SIG_MD5),
+        (Algorithm::Sha1, SIG_SHA1),
+        (Algorithm::Sha224, SIG_SHA224),
+        (Algorithm::Sha256, SIG_SHA256),
+        (Algorithm::Sha384, SIG_SHA384),
+        (Algorithm::Sha512, SIG_SHA512),
+        (Algorithm::Sha512_224, SIG_SHA512_224),
+        (Algorithm::Sha512_256, SIG_SHA512_256),
+    ] {
+        let s = k.sign(SignatureAlgorithm::RsaPkcs1v15(hash), MESSAGE);
+        assert_eq!(s.unwrap().as_bytes(), &hex(sig)[..], "{hash:?}");
+        assert_eq!(
+            k.sign(SignatureAlgorithm::Ecdsa(hash), MESSAGE),
+            Err(SigningError::Algorithm)
+        );
+    }
+    let pss = super::pss::PssParameters {
+        hash: Algorithm::Sha256,
+        mgf1: Algorithm::Sha256,
+        salt_length: super::pss::SaltLength::Digest,
+    };
+    assert_eq!(
+        k.sign(SignatureAlgorithm::RsaPss(pss), MESSAGE),
+        Err(SigningError::Algorithm)
+    );
+    for refused in [
+        SignatureAlgorithm::Ed25519,
+        SignatureAlgorithm::RsaPkcs1v15(Algorithm::Blake2b512),
+        SignatureAlgorithm::RsaPkcs1v15(Algorithm::Blake2s256),
+    ] {
+        let signed = k.sign(refused, MESSAGE);
+        assert_eq!(signed, Err(SigningError::Algorithm), "{refused:?}");
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
