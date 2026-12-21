@@ -247,7 +247,9 @@ enum Written {
 }
 
 /// What is printed in text form. As for [`Written`], the options only move
-/// it up: `-text_pub` wins over `-text`, in either order.
+/// it up: `-text_pub` wins over `-text`, in either order. `-pubout` and
+/// `-text` together are `-text_pub` (`apps/pkey.c`), so that asking for the
+/// public key never prints the private one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 enum Text {
     /// Nothing.
@@ -255,8 +257,18 @@ enum Text {
     Nothing,
     /// The key as read (`-text`).
     AsRead,
-    /// Its public key (`-text_pub`, or `-text` with `-pubin`).
+    /// Its public key (`-text_pub`, or `-text` with `-pubout` or `-pubin`).
     Public,
+}
+
+/// Whether `-pubout` is given. It is kept apart from [`Written`], where
+/// `-noout` hides it, because it also decides what `-text` prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pubout {
+    /// It is not.
+    Absent,
+    /// It is.
+    Given,
 }
 
 /// What is checked. As for [`Written`], the options only move it up:
@@ -307,10 +319,26 @@ struct Options {
     check: Check,
 }
 
+impl Options {
+    /// Who may read the output: its owner only when it has the private key,
+    /// as the key or as text (`private`, `apps/pkey.c`, which
+    /// `bio_open_owner` creates the file by).
+    fn access(&self) -> Access {
+        match (self.written, self.text) {
+            (Written::AsRead, _) | (_, Text::AsRead) => Access::OwnerOnly,
+            (
+                Written::Public | Written::Nothing,
+                Text::Nothing | Text::Public,
+            ) => Access::Default,
+        }
+    }
+}
+
 /// The options, or `None` for `-help`.
 fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
     let opts = args::parse(COMMAND, raw, SPECS, Unknown::Ciphers)?;
     let mut o = Options::default();
+    let mut pubout = Pubout::Absent;
     for given in opts {
         match given.option {
             Opt::Help => return Ok(None),
@@ -323,7 +351,10 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
             Opt::Outform(v) => {
                 o.outform = Some(format_value(&v, COMMAND, "outform")?);
             }
-            Opt::Pubout => o.written = o.written.max(Written::Public),
+            Opt::Pubout => {
+                pubout = Pubout::Given;
+                o.written = o.written.max(Written::Public);
+            }
             Opt::Noout => o.written = o.written.max(Written::Nothing),
             Opt::Text => o.text = o.text.max(Text::AsRead),
             Opt::TextPub => o.text = o.text.max(Text::Public),
@@ -337,16 +368,17 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
             }
         }
     }
-    // As in OpenSSL's pkey.c: -pubin implies -pubout, public text and the
-    // public key's check.
+    // As in OpenSSL's pkey.c: -pubin implies -pubout and the public key's
+    // check, and -pubout with -text is -text_pub.
+    o.text = match (o.key_input, pubout, o.text) {
+        (KeyInput::Private, Pubout::Absent, text) => text,
+        (_, _, Text::Nothing) => Text::Nothing,
+        (_, _, Text::AsRead | Text::Public) => Text::Public,
+    };
     match o.key_input {
         KeyInput::Private => {}
         KeyInput::Public => {
             o.written = o.written.max(Written::Public);
-            o.text = match o.text {
-                Text::Nothing => Text::Nothing,
-                Text::AsRead | Text::Public => Text::Public,
-            };
             o.check = match o.check {
                 Check::Skipped => Check::Skipped,
                 Check::Public | Check::Key => Check::Public,
@@ -402,27 +434,21 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
     }
     // PEM without -outform, as `apps/pkey.c` starts from FORMAT_PEM.
     let outform = o.outform.unwrap_or(Format::Pem);
-    // A private key goes to a file only its owner can read, as OpenSSL's
-    // bio_open_owner creates it.
-    let access = match (o.written, &key, outform) {
-        (Written::Nothing, _, _) => Access::Default,
+    match (o.written, &key, outform) {
+        (Written::Nothing, _, _) => {}
         (Written::AsRead, Key::Private(k), Format::Pem) => {
             out.extend_from_slice(k.to_pem().as_bytes());
-            Access::OwnerOnly
         }
         (Written::AsRead, Key::Private(k), Format::Der) => {
             out.extend_from_slice(k.der(Line::PRIVATE_KEY_DER).expose());
-            Access::OwnerOnly
         }
         (Written::AsRead | Written::Public, _, Format::Pem) => {
             out.extend_from_slice(key.public().to_pem().as_bytes());
-            Access::Default
         }
         (Written::AsRead | Written::Public, _, Format::Der) => {
             out.extend_from_slice(&key.public().encode());
-            Access::Default
         }
-    };
+    }
     match (o.text, &key) {
         (Text::Nothing, _) => {}
         (Text::AsRead, Key::Private(k)) => {
@@ -437,6 +463,7 @@ pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
             );
         }
     }
+    let access = o.access();
     outputs.output(o.output_path.as_deref(), access, out);
     Ok(())
 }
