@@ -244,6 +244,13 @@ pub(crate) const ID_ED25519: ObjectId =
 pub(crate) const ID_ED448: ObjectId =
     ObjectId::from_static(&[0x2b, 0x65, 0x71]);
 
+/// `pkcs-9-at-emailAddress`, 1.2.840.113549.1.9.1 ([RFC 2985 section
+/// 5.2.1]).
+///
+/// [RFC 2985 section 5.2.1]: https://www.rfc-editor.org/rfc/rfc2985#section-5
+pub(crate) const EMAIL_ADDRESS: ObjectId = ObjectId::from_static(&[
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x01,
+]);
 /// `pkcs-9-at-extensionRequest`, 1.2.840.113549.1.9.14
 /// ([RFC 2985 section 5.4.2]).
 ///
@@ -303,6 +310,7 @@ mod tests {
             (&SM2_WITH_SM3, "1.2.156.10197.1.501"),
             (&ID_ED25519, "1.3.101.112"),
             (&ID_ED448, "1.3.101.113"),
+            (&EMAIL_ADDRESS, "1.2.840.113549.1.9.1"),
             (&EXTENSION_REQUEST, "1.2.840.113549.1.9.14"),
         ] {
             assert_eq!(oid.to_dotted().unwrap(), dotted);

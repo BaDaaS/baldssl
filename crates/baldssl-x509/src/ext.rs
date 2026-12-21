@@ -391,6 +391,37 @@ fn ip_to_string(bytes: &[u8]) -> String {
 /// [RFC 5280 section 4.2.1.6]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6
 struct GeneralName<'a>(Tlv<'a>);
 
+impl<'a> GeneralName<'a> {
+    /// The address of an `rfc822Name`; `None` for a name of another kind.
+    ///
+    /// # Errors
+    ///
+    /// A name of no kind RFC 5280 knows, or a constructed one whose fields
+    /// do not decode, as `d2i_GENERAL_NAMES` refuses them: the whole
+    /// `GeneralNames` then has no names.
+    fn rfc822_address(&self) -> Result<Option<&'a [u8]>> {
+        match self.0.octet_opt() {
+            Some(GN_RFC822_NAME) => Ok(Some(self.0.value())),
+            Some(
+                GN_OTHER_NAME | GN_X400_ADDRESS | GN_DIRECTORY_NAME
+                | GN_EDI_PARTY_NAME,
+            ) => {
+                let mut fields = Reader::new(self.0.value());
+                while !fields.is_empty() {
+                    fields.read()?;
+                }
+                Ok(None)
+            }
+            Some(GN_DNS_NAME | GN_URI | GN_IP_ADDRESS | GN_REGISTERED_ID) => {
+                Ok(None)
+            }
+            Some(_) | None => {
+                Err(Error::invalid("GeneralName of no known kind"))
+            }
+        }
+    }
+}
+
 /// OpenSSL's two printers of a `GeneralName`, which give the same
 /// `kind:value` but differ in some values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -480,6 +511,23 @@ fn general_names(
         out.push(bare(name.to_text(GeneralNameStyle::ConfValue(label))?));
     }
     Ok(())
+}
+
+/// The `rfc822Name`s of a `subjectAltName` value, in order, as they are.
+///
+/// # Errors
+///
+/// A value that is not a `GeneralNames`: OpenSSL then has no names at all,
+/// whatever precedes the fault.
+pub(crate) fn rfc822_names(value: &[u8]) -> Result<Vec<&[u8]>> {
+    let mut names = single_sequence(value)?;
+    let mut out = Vec::new();
+    while !names.is_empty() {
+        if let Some(address) = GeneralName(names.read()?).rfc822_address()? {
+            out.push(address);
+        }
+    }
+    Ok(out)
 }
 
 /// Opens the single SEQUENCE an extension value consists of.
