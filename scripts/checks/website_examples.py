@@ -13,7 +13,8 @@ reader would paste them into bash:
   of the directory as it was before the task, and must exit the same way and
   produce the same stdout and the same files, byte for byte;
 - a supported task with random output (a new key) is checked by running
-  its `verify` commands with OpenSSL on what baldssl produced;
+  its `verify` commands with OpenSSL on what baldssl produced: the files it
+  wrote, and what it printed, which each command has as standard input;
 - a deterministic task with status "not-yet" fails the check if baldssl
   already reproduces it, so the status is updated when a feature lands;
 - `usage` commands run with baldssl as `baldssl`;
@@ -95,8 +96,10 @@ def bin_dir(base: Path, name: str, links: dict[str, Path]) -> Path:
 
 
 def run(
-    command: str, cwd: Path, path_first: Path
+    command: str, cwd: Path, path_first: Path, stdin: bytes | None = None
 ) -> subprocess.CompletedProcess[bytes]:
+    """`command` run by bash in `cwd`, the programs of `path_first` before
+    any other, reading `stdin`, or this process's own without one."""
     env = dict(os.environ)
     env["PATH"] = f"{path_first}{os.pathsep}{env['PATH']}"
     # The commands are the website's examples, from the repository.
@@ -104,6 +107,7 @@ def run(
         ["bash", "-o", "pipefail", "-c", command],  # noqa: S607
         cwd=cwd,
         env=env,
+        input=stdin,
         capture_output=True,
         timeout=600,
         check=False,
@@ -193,7 +197,7 @@ def main() -> int:
                         f"{mine.stderr.decode(errors='replace').strip()[:300]}"
                     )
                 for check in ex.get("verify", []):
-                    verified = run(check, shadow, real)
+                    verified = run(check, shadow, real, mine.stdout)
                     if verified.returncode != 0:
                         problems.append(
                             f"`{check}` rejects it: "

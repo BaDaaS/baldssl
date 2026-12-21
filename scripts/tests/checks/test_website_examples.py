@@ -1,6 +1,8 @@
 """The display rules of the website's examples, and the install commands
 they run."""
 
+from pathlib import Path
+
 from conftest import load
 
 examples = load("checks/website_examples")
@@ -50,3 +52,9 @@ def test_install_commands_build_this_checkout() -> None:
     local = examples.local_install(shown)
     assert local == f"cargo install --git {examples.ROOT.as_uri()} baldssl"
     assert examples.local_install("baldssl version") == "baldssl version"
+
+
+def test_a_command_reads_the_standard_input_it_is_given(tmp_path: Path) -> None:
+    digits = "grep -Eqx '[0-9a-f]{4}'"
+    assert examples.run(digits, tmp_path, tmp_path, b"09af\n").returncode == 0
+    assert examples.run(digits, tmp_path, tmp_path, b"09AF\n").returncode == 1
