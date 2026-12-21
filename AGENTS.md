@@ -42,9 +42,10 @@ practices" says what the project does; this file says how to work in it.
 - No new dependency, ever, without the maintainers' approval.
   `make check-no-deps` enforces it for build and run time.
 - `unsafe` only in `baldssl-crypto`'s `os_rng` (`make check-unsafe`).
-- Trait bounds go in `where` clauses (`make check-where-clauses`), and `use`
-  declarations at the top of their module, never inside a function. A type is
-  imported and named by its short name, never a full path such as
+- Trait bounds go in `where` clauses (`clippy::inline_trait_bounds` on
+  functions, `make check-where-clauses` on every item), and `use` declarations
+  at the top of their module, never inside a function. A type is imported and
+  named by its short name, never a full path such as
   `baldssl_core::der::syntax::RawTlv` in a signature or an expression; where two
   names collide, import the parent module or rename one with `as`.
 - At a call site, a conversion names its target type (`BigUint::from(word)`, not
