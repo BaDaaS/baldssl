@@ -3,17 +3,20 @@
 
 The project's convention: a function or method that can fail returns a
 `Result` with the reason under its plain name (`decode`); one that returns an
-`Option` instead is named with the `_opt` suffix (`decode_opt`). Methods of
-standard-library traits (`partial_cmp`, `next`) keep their names. This fails on
-every `fn`, with a body or declared in a trait, whose return type is an
-`Option` (`Option<T>`, or a path to it such as `core::option::Option<T>`) and
-whose name does not end in `_opt`.
+`Option` instead is named with the `_opt` suffix (`decode_opt`). A method of
+a trait's impl has the name the trait gives it (`partial_cmp`, `next`,
+`Error::source`), so the name is checked where it is chosen: at the method's
+declaration in the trait, for the traits of this repository, and not in the
+impls. This fails on every other `fn`, with a body or declared in a trait,
+whose return type is an `Option` (`Option<T>`, or a path to it such as
+`core::option::Option<T>`) and whose name does not end in `_opt`.
 
 Read from the syntax tree (`rust_source.py`), in macro bodies written in
 braces too: the return type is the function's, so an `Option` in a
 parameter's type (a function pointer) or nested in the return type
 (`Result<Option<T>, E>`) is not it, and a `fn` in a comment or a string
-literal is not a function.
+literal is not a function. Types are not resolved: an alias of `Option` is
+not seen.
 
 Usage: opt_suffix.py FILE...   exits 1 and lists the offending functions.
 """
@@ -24,11 +27,6 @@ import sys
 
 from rust_source import RustFile, last_name
 from tree_sitter import Node
-
-# Methods of standard-library traits, whose names are fixed by the trait.
-STD_TRAIT_METHODS = frozenset(
-    {"partial_cmp", "next", "next_back", "nth", "last"}
-)
 
 # The suffix a function returning an `Option` carries.
 SUFFIX = "_opt"
@@ -44,6 +42,17 @@ class OptSuffix:
     def read(cls, path: str) -> OptSuffix:
         """The check of the file at `path`."""
         return cls(RustFile.read(path))
+
+    @staticmethod
+    def named_by_a_trait(function: Node) -> bool:
+        """Whether `function` is a method of a trait's impl."""
+        body = function.parent
+        item = None if body is None else body.parent
+        return (
+            item is not None
+            and item.type == "impl_item"
+            and item.child_by_field_name("trait") is not None
+        )
 
     @staticmethod
     def returns_option(region: RustFile, function: Node) -> bool:
@@ -66,7 +75,7 @@ class OptSuffix:
                 if name_node is None:
                     continue
                 name = region.text(name_node).removeprefix("r#")
-                if name.endswith(SUFFIX) or name in STD_TRAIT_METHODS:
+                if name.endswith(SUFFIX) or self.named_by_a_trait(function):
                     continue
                 if self.returns_option(region, function):
                     out.append(

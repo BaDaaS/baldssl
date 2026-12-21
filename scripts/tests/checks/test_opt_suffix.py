@@ -31,13 +31,11 @@ impl Foo {
     assert offenders(tmp_path, source) == ["first", "get"]
 
 
-def test_accepts_the_suffix_results_and_trait_methods(tmp_path: Path) -> None:
+def test_accepts_the_suffix_and_results(tmp_path: Path) -> None:
     source = """
 fn decode_opt(b: &[u8]) -> Option<u8> { None }
 fn decode(b: &[u8]) -> Result<u8, E> { todo!() }
 fn nested(b: &[u8]) -> Result<Option<u8>, E> { todo!() }
-fn next(&mut self) -> Option<u8> { None }
-fn partial_cmp(&self, o: &Self) -> Option<Ordering> { None }
 """
     assert offenders(tmp_path, source) == []
 
@@ -86,3 +84,18 @@ proptest! {
 }
 """
     assert offenders(tmp_path, source) == ["find"]
+
+
+def test_a_name_is_checked_where_it_is_chosen(tmp_path: Path) -> None:
+    # A list of the standard library's names reported `source`, which the
+    # impl cannot rename, and let an inherent `next` pass.
+    source = """
+impl Iterator for A { fn next(&mut self) -> Option<u8> { None } }
+impl<T> core::error::Error for B<T> where T: Debug {
+    fn source(&self) -> Option<&(dyn Error + 'static)> { None }
+}
+impl A { fn next(&self) -> Option<u8> { None } }
+trait Get { fn get(&self) -> Option<u8> { None } }
+impl Get for A { fn get(&self) -> Option<u8> { fn inner() -> Option<u8> {} } }
+"""
+    assert offenders(tmp_path, source) == ["next", "get", "inner"]
