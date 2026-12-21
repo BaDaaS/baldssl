@@ -38,18 +38,27 @@ use crate::{
 
 /// One curve's vectors: the key pair, then the signatures.
 struct Vectors {
+    /// The secret scalar $x$, big-endian hexadecimal.
     x: &'static str,
+    /// The public point's $x$ coordinate $U_x$, big-endian hexadecimal.
     ux: &'static str,
+    /// The public point's $y$ coordinate $U_y$, big-endian hexadecimal.
     uy: &'static str,
+    /// The signatures under this key.
     signatures: &'static [Rfc6979Signature],
 }
 
 /// One signature of RFC 6979: hash, message, nonce, and $(r, s)$.
 struct Rfc6979Signature {
+    /// The hash's name as the RFC writes it (`SHA-256`).
     hash: &'static str,
+    /// The message, as ASCII text.
     message: &'static str,
+    /// The nonce $k$ RFC 6979 derives, big-endian hexadecimal.
     k: &'static str,
+    /// $r$, big-endian hexadecimal.
     r: &'static str,
+    /// $s$, big-endian hexadecimal.
     s: &'static str,
 }
 
@@ -806,8 +815,13 @@ proptest! {
 /// The inputs of [`laws`].
 #[derive(Clone, Copy)]
 struct Laws<'a> {
+    /// Big-endian bytes the secret scalar is read from, zero-padded or cut
+    /// to the scalar's length.
     secret: &'a [u8],
+    /// The message signed.
     message: &'a [u8],
+    /// A second message, which the signature must not verify when it
+    /// differs from `message`.
     other: &'a [u8],
 }
 

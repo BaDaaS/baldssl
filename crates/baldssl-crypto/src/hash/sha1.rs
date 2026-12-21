@@ -89,9 +89,16 @@ fn compress(h: &mut [u32; 5], block: &[u8; BLOCK]) {
 /// SHA-1.
 #[derive(Clone)]
 pub struct Sha1 {
+    /// The intermediate hash value $H^{(i)}$, five 32-bit words (section
+    /// 6.1.2).
     h: [u32; 5],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful.
     buf: [u8; BLOCK],
+    /// How many bytes of `buf` are buffered, below 64 between calls.
     buf_len: usize,
+    /// Message length in bytes, modulo 2^64; the 64-bit length field needs
+    /// `len * 8`.
     len: u64,
 }
 

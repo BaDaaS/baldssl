@@ -87,7 +87,10 @@ pub struct EcKeyPair<C>
 where
     C: ShortWeierstrass,
 {
+    /// The secret scalar $d$, in $[1, n - 1]$: never zero, which the
+    /// constructors ensure.
     secret: SecretScalar<C::Scalar>,
+    /// The public key $Q = d G$, derived from `secret`.
     public: EcdsaPublicKey<C>,
 }
 
@@ -156,7 +159,10 @@ where
     P: EddsaParameters,
     P::Seed: AsMut<[u8]>,
 {
+    /// The seed, the RFC 8032 secret key: $b$ bits ($b / 8$ bytes), from
+    /// which the secret scalar and the prefix are hashed.
     seed: P::Seed,
+    /// The public key $A$ derived from `seed`, with its canonical encoding.
     public: EddsaPublicKey<P>,
 }
 

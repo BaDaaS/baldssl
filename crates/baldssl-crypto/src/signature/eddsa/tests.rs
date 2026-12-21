@@ -104,10 +104,15 @@ fn public_key_is_the_exponential_of_the_secret_scalar() {
 ///
 /// [rfc8032-7.1]: https://www.rfc-editor.org/rfc/rfc8032#section-7.1
 struct Rfc8032Case {
+    /// The test's name in the RFC (`1`, `SHA(abc)`).
     name: &'static str,
+    /// The secret key, 32 bytes in hexadecimal.
     secret: &'static str,
+    /// The public key's encoding, 32 bytes in hexadecimal.
     public: &'static str,
+    /// The message in hexadecimal; empty for TEST 1.
     message: &'static str,
+    /// The signature, 64 bytes in hexadecimal.
     signature: &'static str,
 }
 

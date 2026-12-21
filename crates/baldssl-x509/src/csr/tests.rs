@@ -23,8 +23,11 @@ use crate::{
 
 /// One fixture line: the key, the subject argument, OpenSSL's request.
 struct Case {
+    /// The key the request is signed with.
     key: AnyPrivateKey,
+    /// The bytes of the `-subj` argument.
     subject: Vec<u8>,
+    /// The request OpenSSL writes, DER.
     openssl: Vec<u8>,
 }
 

@@ -46,6 +46,8 @@ pub enum Base64Error {
     NonCanonical,
 }
 
+/// The base64 alphabet, the digit of value `i` at index `i` (RFC 4648 section
+/// 4, table 1).
 const ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -66,6 +68,8 @@ fn sextet_opt(c: u8) -> Option<u8> {
     }
 }
 
+/// The 6-bit value of the digit at `i`, which is within `input`; padding
+/// there is misplaced.
 fn sextet_at(input: &[u8], i: usize) -> Result<u8, Base64Error> {
     match sextet_opt(input[i]) {
         Some(v) => Ok(v),

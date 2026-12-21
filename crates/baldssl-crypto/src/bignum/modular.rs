@@ -124,7 +124,9 @@ pub struct Modulus {
 /// $a R \bmod n$ for a [`Modulus`] `n`: exactly its `k` limbs,
 /// little-endian, and the modulus they are a residue of.
 pub struct Residue<'m> {
+    /// The modulus $n$.
     modulus: &'m Modulus,
+    /// $a R \bmod n$, `k` limbs, little-endian, less than $n$.
     limbs: Vec<u64>,
 }
 

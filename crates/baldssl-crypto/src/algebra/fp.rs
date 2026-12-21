@@ -223,27 +223,36 @@ impl<M, const N: usize> Consts<M, N>
 where
     M: Modulus<N>,
 {
+    /// The modulus $p$, little-endian limbs.
     const P: [u64; N] = {
         let p = limbs_from_hex::<N>(M::HEX);
         assert!(p[0] & 1 == 1, "Montgomery form needs an odd modulus");
         assert!(p[N - 1] != 0, "the modulus must use all N limbs");
         p
     };
+    /// $-p^{-1} \bmod 2^{64}$, the factor of Montgomery reduction.
     const INV: u64 = neg_inv(Self::P[0]);
+    /// $R \bmod p$ with $R = 2^{64 N}$: one in Montgomery form.
     const R: [u64; N] = pow2_mod(64 * N, &Self::P);
+    /// $R^2 \bmod p$, which a product by puts in Montgomery form.
     const R2: [u64; N] = pow2_mod(128 * N, &Self::P);
+    /// $p - 2$, the exponent that inverts (Fermat's little theorem).
     const P_MINUS_2: [u64; N] = sub_limbs(&Self::P, &{
         let mut two = [0u64; N];
         two[0] = 2;
         two
     })
     .0;
+    /// The bit length of $p$.
     const BITS: u32 = bit_length(&Self::P);
 }
 
 /// An element of $\mathbb{F}_p$ for the modulus `M`, in Montgomery form.
 pub struct Fp<M, const N: usize> {
+    /// The element $a$ in Montgomery form, $a R \bmod p$ with
+    /// $R = 2^{64 N}$: `N` little-endian 64-bit limbs, below $p$.
     mont: [u64; N],
+    /// Marks the modulus `M`; holds no data.
     _modulus: PhantomData<M>,
 }
 
@@ -259,6 +268,7 @@ impl<M, const N: usize> Fp<M, N>
 where
     M: Modulus<N>,
 {
+    /// The element whose Montgomery form is `mont`, less than $p$.
     const fn from_mont(mont: [u64; N]) -> Self {
         Fp {
             mont,

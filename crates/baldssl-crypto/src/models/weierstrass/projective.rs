@@ -47,9 +47,13 @@ pub struct Projective<C>
 where
     C: ShortWeierstrass,
 {
+    /// $X$, with $x = X / Z$ where $Z \neq 0$.
     pub(crate) x: C::Base,
+    /// $Y$, with $y = Y / Z$ where $Z \neq 0$.
     pub(crate) y: C::Base,
+    /// $Z$, zero exactly for the identity $(0 : 1 : 0)$.
     pub(crate) z: C::Base,
+    /// Marks the curve `C`; holds no data.
     pub(crate) _curve: PhantomData<C>,
 }
 
@@ -79,6 +83,8 @@ impl<C> Projective<C>
 where
     C: ShortWeierstrass,
 {
+    /// The point of these coordinates, which the caller knows to satisfy the
+    /// curve's equation.
     pub(crate) fn new(x: C::Base, y: C::Base, z: C::Base) -> Self {
         Projective {
             x,

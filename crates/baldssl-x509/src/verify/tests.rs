@@ -160,9 +160,13 @@ fn errors_as(
 
 /// The errors of a verification, for the profile it is applied to.
 struct ErrorsAt<'x> {
+    /// The certificate verified, DER.
     target: &'x [u8],
+    /// The trusted certificates, DER.
     trusted: &'x [&'x [u8]],
+    /// The untrusted intermediates, DER.
     untrusted: &'x [&'x [u8]],
+    /// The time of verification, in seconds since the Unix epoch.
     now: i64,
 }
 

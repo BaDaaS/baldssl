@@ -260,8 +260,15 @@ struct Engine<P>
 where
     P: Params,
 {
+    /// The chaining value, `h` in RFC 7693 section 3.2: eight words of
+    /// 64 bits for BLAKE2b, 32 bits for BLAKE2s.
     h: [P::W; 8],
+    /// The bytes buffered toward the next block; the first `buf_len` are
+    /// meaningful, and only the first `P::BLOCK` are used.
     buf: [u8; MAX_BLOCK],
+    /// How many bytes of `buf` are buffered, at most `P::BLOCK`: a full
+    /// block waits for more input, as the last one is compressed with the
+    /// final flag.
     buf_len: usize,
     /// The bytes compressed so far, `t` (section 3.2).
     t: u128,

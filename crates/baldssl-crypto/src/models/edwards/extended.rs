@@ -35,10 +35,15 @@ pub struct Extended<C>
 where
     C: TwistedEdwards,
 {
+    /// $X$, with $x = X / Z$.
     pub(crate) x: C::Base,
+    /// $Y$, with $y = Y / Z$.
     pub(crate) y: C::Base,
+    /// $Z$, never zero.
     pub(crate) z: C::Base,
+    /// $T = X Y / Z$.
     pub(crate) t: C::Base,
+    /// Marks the curve `C`; holds no data.
     pub(crate) _curve: PhantomData<C>,
 }
 
@@ -75,6 +80,8 @@ impl<C> Extended<C>
 where
     C: TwistedEdwards,
 {
+    /// The point of these coordinates, which the caller knows to be on the
+    /// curve, with $T Z = X Y$ and $Z \neq 0$.
     pub(crate) fn new(x: C::Base, y: C::Base, z: C::Base, t: C::Base) -> Self {
         Extended {
             x,

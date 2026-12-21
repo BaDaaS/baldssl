@@ -107,6 +107,12 @@ practices" says what the project does; this file says how to work in it.
   `baldssl-fs`, generic over `io::Write`; who may read a file is decided where
   it is opened (`create_owner_only`). A module holds one concern: no file
   handling in a command's key generation, no printing in a parser.
+- Every item, public or private, has a `///` comment
+  (`clippy::missing_docs_in_private_items`, outside tests). A field of a struct
+  says what it holds: its meaning, its unit or length and byte order, its range
+  or invariant, and the standard's name for it where there is one (`t`, the
+  bytes compressed so far, in RFC 7693 section 3.2); an option a command parses
+  names the option that sets it and what its absence means.
 - Every magic number and magic string has a named `const` (or an enum
   discriminant) whose documentation says what it is and where it comes from: the
   standard and its section, or the OpenSSL source file. Code uses the name,

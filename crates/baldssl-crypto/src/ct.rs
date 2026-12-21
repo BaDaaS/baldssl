@@ -209,7 +209,10 @@ pub fn is_zero(x: u64) -> Choice {
 #[must_use]
 #[derive(Clone, Copy)]
 pub struct CtOption<T> {
+    /// The value when `is_some` is true; otherwise a placeholder, still a
+    /// valid `T`, that must not be used as a result.
     value: T,
+    /// Whether `value` is present, kept secret.
     is_some: Choice,
 }
 

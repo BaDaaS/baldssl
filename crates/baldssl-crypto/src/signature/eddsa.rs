@@ -220,7 +220,10 @@ pub struct PublicKey<P>
 where
     P: EddsaParameters,
 {
+    /// The encoding $\underline{A}$ as given, $b / 8$ bytes, little-endian
+    /// (RFC 8032 section 5.1.2): what the challenge hash covers.
     encoding: Vec<u8>,
+    /// The point $A$ `encoding` decodes to.
     point: Extended<P::Curve>,
 }
 
@@ -320,7 +323,10 @@ pub struct Signature<P>
 where
     P: EddsaParameters,
 {
+    /// $\underline{R}$, the encoding of the point $R$ as given: $b / 8$
+    /// bytes, little-endian, never decoded.
     r: Vec<u8>,
+    /// The scalar $S$, below $\ell$.
     s: Scalar<P>,
 }
 
