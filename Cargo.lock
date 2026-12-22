@@ -13,6 +13,7 @@ name = "baldssl"
 version = "0.1.0"
 dependencies = [
  "baldssl-cli",
+ "baldssl-cmd-genpkey",
  "baldssl-cmd-verify",
  "baldssl-core",
  "baldssl-crypto",
@@ -32,6 +33,18 @@ dependencies = [
  "baldssl-pkey",
  "baldssl-x509",
  "proptest",
+]
+
+[[package]]
+name = "baldssl-cmd-genpkey"
+version = "0.1.0"
+dependencies = [
+ "baldssl-cli",
+ "baldssl-core",
+ "baldssl-crypto",
+ "baldssl-fs",
+ "baldssl-pkey",
+ "baldssl-x509",
 ]
 
 [[package]]
