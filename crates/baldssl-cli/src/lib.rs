@@ -1,7 +1,8 @@
 //! What the commands of `baldssl` share, as OpenSSL's applications share
 //! `apps/lib`: the option parser ([`args`]), what a command writes
 //! ([`outputs`]), reading inputs ([`input`]) and loading credentials
-//! ([`load`]), digest names ([`digest`]), random output ([`random`]), base64
+//! ([`load`]), what `req` and `x509` share to issue certificates
+//! ([`issuing`]), the key options of `genpkey` and `req` ([`keygen`]), digest names ([`digest`]), random output ([`random`]), base64
 //! in lines ([`wrapped_base64`]), the release line the commands imitate
 //! ([`line`](mod@line)), which one Cargo feature chooses, and the effects a
 //! command performs on the world, typed ([`world`]).
@@ -23,6 +24,8 @@
 pub mod args;
 pub mod digest;
 pub mod input;
+pub mod issuing;
+pub mod keygen;
 pub mod line;
 pub mod load;
 pub mod outputs;

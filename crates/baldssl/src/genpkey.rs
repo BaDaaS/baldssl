@@ -33,10 +33,10 @@ use baldssl_pkey::{
 };
 use baldssl_x509::{Format, TextLayout};
 
-use crate::keygen::{KeyParameters, KeySpec};
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::format_value,
+    keygen::{KeyParameters, KeySpec},
     line::{Apps as _, Line},
     outputs::Outputs,
     world::{DrawRandomness, ReadInput},

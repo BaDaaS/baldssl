@@ -2,7 +2,7 @@
 
 use std::{ffi::OsStr, path::PathBuf};
 
-use baldssl_cli::world::Fixture;
+use crate::world::Fixture;
 use baldssl_core::{Error, der::TimeKind};
 use baldssl_crypto::Algorithm as Digest;
 use baldssl_fs::Access;
@@ -14,7 +14,7 @@ use super::{
 };
 use baldssl_x509::Compat;
 
-use baldssl_cli::{
+use crate::{
     args::IntKind,
     line::{Apps as _, Line, NumberReading},
     outputs::{Effect, Outputs},
@@ -66,7 +66,7 @@ fn days() {
         (lifetime.validity(NOW, &mut out), out.stderr_bytes())
     };
     let (backwards, said) = validity("-1");
-    match baldssl_cli::line::compat() {
+    match crate::line::compat() {
         // OpenSSL 3.0 writes it.
         Compat::V30 => {
             let backwards = backwards.unwrap();

@@ -26,8 +26,6 @@
 mod dgst;
 mod enc;
 mod genpkey;
-mod issuing;
-mod keygen;
 mod pkey;
 mod rand;
 mod req;

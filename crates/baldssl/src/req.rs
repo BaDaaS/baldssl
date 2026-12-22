@@ -62,16 +62,14 @@ use baldssl_x509::{
     RdnPosition, SubjWarning, TextLayout, UTF8_ONLY,
 };
 
-use crate::{
+use baldssl_cli::{
+    args::{self, IntKind, Kind, Spec, Unknown, utf8},
+    input::{OutputForm, format_value, read_key, read_request},
     issuing::{
         Lifetime, SerialSource, set_serial, signature_algorithm,
         signing_digest_opt, validity_time,
     },
-    keygen::{KeyParameters, KeygenError, utf8},
-};
-use baldssl_cli::{
-    args::{self, IntKind, Kind, Spec, Unknown},
-    input::{OutputForm, format_value, read_key, read_request},
+    keygen::{KeyParameters, KeygenError},
     line::{Apps as _, Line, Stream},
     outputs::Outputs,
     world::{Clock, DrawRandomness, ReadInput},

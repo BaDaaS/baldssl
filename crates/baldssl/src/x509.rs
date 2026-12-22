@@ -51,17 +51,14 @@ use baldssl_x509::{
     fingerprint_line, serial_line, time_rfc822,
 };
 
-use crate::{
+use baldssl_cli::{
+    args::{self, Kind, Spec, Unknown, utf8},
+    digest::{DigestChoice, DigestName},
+    input::{OutputForm, format_value, read_key, read_request},
     issuing::{
         Lifetime, MissingSerialFile, SerialSource, default_serial_file,
         set_serial, signature_algorithm, signing_digest_opt, validity_time,
     },
-    keygen::utf8,
-};
-use baldssl_cli::{
-    args::{self, Kind, Spec, Unknown},
-    digest::{DigestChoice, DigestName},
-    input::{OutputForm, format_value, read_key, read_request},
     line::{
         Apps as _, CertificateCheck, CsrSignatureWarning,
         ExtensionsWithoutFile, Line,
