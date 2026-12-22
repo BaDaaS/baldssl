@@ -16,6 +16,7 @@ use baldssl_cli::{
     line::{Apps as _, CertificateLoadSummary, Line, compat},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
+    world::{Fixture, Os},
 };
 
 fn os(v: &[&str]) -> Vec<OsString> {
@@ -25,7 +26,7 @@ fn os(v: &[&str]) -> Vec<OsString> {
 #[test]
 fn help_and_refusals() {
     let mut out = Outputs::default();
-    run(&os(&["-help"]), &mut out).unwrap();
+    run(&os(&["-help"]), &mut Fixture::default(), &mut out).unwrap();
     assert!(
         String::from_utf8(out.stdout_bytes())
             .unwrap()
@@ -34,14 +35,22 @@ fn help_and_refusals() {
     for option in ["-CApath", "-CAstore"] {
         assert!(
             matches!(
-                run(&os(&[option, "x"]), &mut Outputs::default()),
+                run(
+                    &os(&[option, "x"]),
+                    &mut Fixture::default(),
+                    &mut Outputs::default()
+                ),
                 Err(Error::Unsupported(_))
             ),
             "{option}"
         );
     }
     assert!(matches!(
-        run(&os(&["-purpose", "sslserver"]), &mut Outputs::default()),
+        run(
+            &os(&["-purpose", "sslserver"]),
+            &mut Fixture::default(),
+            &mut Outputs::default()
+        ),
         Err(Error::Usage(_))
     ));
 }
@@ -59,7 +68,7 @@ fn scratch(test: &str, name: &str, contents: &str) -> PathBuf {
 fn run_args(args: &[&OsStr]) -> (Result<()>, String) {
     let raw: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
     let mut out = Outputs::default();
-    let result = run(&raw, &mut out);
+    let result = run(&raw, &mut Os::default(), &mut out);
     (result, String::from_utf8(out.stderr_bytes()).unwrap())
 }
 

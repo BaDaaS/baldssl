@@ -22,6 +22,9 @@ use baldssl_cli::{
 /// `-days` by release line, as OpenSSL 3.5.9 and 4.1.0 read it: `atoi` to
 /// 4.0, the checked value from 4.1; `x509 -days` takes 0 and -1 to 4.0,
 /// only a positive number from 4.1; -2 and below are refused.
+/// The time the validity tests are dated at: 2026-01-01T00:00:00Z.
+const NOW: u64 = 1_767_225_600;
+
 #[test]
 fn days() {
     let days = |v: &str, kind| {
@@ -52,14 +55,14 @@ fn days() {
         }
     );
     // A validity of -1 day ends before it starts, which is refused; 0 days
-    // ends when it starts.
+    // ends when it starts, at the time it is given.
     let validity = |days: &str| {
         let mut lifetime = Lifetime::default();
         lifetime
             .set_days("x509", OsStr::new(days), IntKind::Any)
             .unwrap();
         let mut out = Outputs::default();
-        (lifetime.validity(&mut out), out.stderr_bytes())
+        (lifetime.validity(NOW, &mut out), out.stderr_bytes())
     };
     let (backwards, said) = validity("-1");
     match baldssl_cli::line::compat() {
@@ -80,6 +83,10 @@ fn days() {
     let (valid, said) = validity("0");
     let valid = valid.unwrap();
     assert_eq!(valid.not_before, valid.not_after);
+    assert_eq!(
+        valid.not_before.to_unix_seconds(),
+        i64::try_from(NOW).unwrap()
+    );
     assert_eq!(said, b"");
 }
 
