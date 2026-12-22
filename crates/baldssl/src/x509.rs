@@ -67,9 +67,8 @@ use baldssl_cli::{
         ExtensionsWithoutFile, Line,
     },
     outputs::Outputs,
-    world::{Clock, DrawRandomness},
+    world::{Clock, DrawRandomness, ReadInput},
 };
-use baldssl_crypto::randomness::Randomness;
 
 /// The name of the command.
 const COMMAND: &str = "x509";
@@ -626,19 +625,19 @@ fn extension_file(s: &Signing, out: &mut Outputs) -> Result<Extensions> {
 
 /// The certificate `-req` signs: the request of the input, checked, then
 /// signed by the CA. Records what OpenSSL prints on standard error.
-fn issue<R>(
+fn issue<W>(
     o: &Options,
-    randomness: &mut R,
+    world: &mut W,
     now: u64,
     out: &mut Outputs,
 ) -> Result<Vec<u8>>
 where
-    R: Randomness,
+    W: DrawRandomness + ReadInput,
 {
     let s = &o.signing;
     // OpenSSL checks the extension file before it reads the request.
     let section = extension_file(s, out)?;
-    let request = read_request(o.input.as_deref(), o.inform)?;
+    let request = read_request(world, o.input.as_deref(), o.inform)?;
     if !request.verify() {
         match Line::CSR_SIGNATURE_WARNING {
             CsrSignatureWarning::Silent => {}
@@ -666,7 +665,7 @@ where
     // Without -CAkey the key is read from the -CA file, as OpenSSL's x509
     // reads it (`CAkeyfile = CAfile`).
     let ca_key =
-        read_key(s.ca_key.as_deref().unwrap_or(ca_path), s.ca_key_form)?;
+        read_key(world, s.ca_key.as_deref().unwrap_or(ca_path), s.ca_key_form)?;
     if !ca.matches_private_key(&ca_key) {
         out.diagnostic(message::CA_KEY_MISMATCH);
         return Err(Error::invalid(
@@ -693,7 +692,7 @@ where
         &request,
         &ca,
         &ca_key,
-        serial_source(s).next(randomness, out)?,
+        serial_source(s).next(world.randomness(), out)?,
         s.lifetime.validity(now, out)?,
         &IssuedExtensions {
             extensions: s
@@ -738,7 +737,7 @@ pub(crate) fn run<W>(
     outputs: &mut Outputs,
 ) -> Result<()>
 where
-    W: Clock + DrawRandomness,
+    W: Clock + DrawRandomness + ReadInput,
 {
     let Some(o) = parse_options(raw)? else {
         outputs.stdout(args::usage(COMMAND, SPECS));
@@ -747,7 +746,7 @@ where
     let der = match o.source {
         Source::Request => {
             let now = world.unix_now()?;
-            issue(&o, world.randomness(), now, outputs)?
+            issue(&o, world, now, outputs)?
         }
         Source::Certificate => {
             certificate_der(&read_input(o.input.as_deref())?, o.inform)?

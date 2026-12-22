@@ -500,7 +500,7 @@ where
         None => Err(Error::unsupported(
             "req -new without -key or -newkey (a key from the configuration)",
         )),
-        Some(KeySource::File(path)) => read_key(path, o.keyform),
+        Some(KeySource::File(path)) => read_key(world, path, o.keyform),
         Some(KeySource::New(new)) => {
             let algorithm = new.parameters.algorithm(world)?;
             let key = AnyPrivateKey::generate(algorithm, world.randomness())?;
@@ -757,7 +757,9 @@ where
         Product::Request => {
             let request = match o.mode {
                 Mode::Create => create(&o, world, out)?,
-                Mode::Read => read_request(o.input.as_deref(), o.inform)?,
+                Mode::Read => {
+                    read_request(world, o.input.as_deref(), o.inform)?
+                }
             };
             match o.verify {
                 Verify::Skipped => {}

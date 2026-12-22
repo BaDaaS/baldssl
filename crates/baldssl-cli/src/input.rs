@@ -12,6 +12,8 @@ use baldssl_fs::read_input as read_fs;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{CertificationRequest, Format};
 
+use crate::world::ReadInput;
+
 /// The bytes of the file `path`, or of standard input without one.
 ///
 /// # Errors
@@ -77,37 +79,68 @@ impl OutputForm {
     }
 }
 
-/// A private key file, PEM or DER (`-key`, `-CAkey`).
+/// The private key `bytes` hold, PEM or DER, `form` or detected.
 ///
 /// # Errors
 ///
-/// An unreadable file or key.
-pub fn read_key(path: &OsStr, form: Option<Format>) -> Result<AnyPrivateKey> {
-    let bytes = read_input(Some(path))?;
-    match Format::given_or_detected(form, &bytes) {
-        Format::Pem => AnyPrivateKey::from_pem(&bytes),
-        Format::Der => AnyPrivateKey::decode(&bytes),
+/// Bytes that are not a key baldssl reads.
+pub fn decode_key(bytes: &[u8], form: Option<Format>) -> Result<AnyPrivateKey> {
+    match Format::given_or_detected(form, bytes) {
+        Format::Pem => AnyPrivateKey::from_pem(bytes),
+        Format::Der => AnyPrivateKey::decode(bytes),
     }
 }
 
-/// A certificate request file, or standard input, PEM or DER.
+/// The certificate request `bytes` hold, PEM or DER, `form` or detected.
 ///
 /// # Errors
 ///
-/// An unreadable file or request.
-pub fn read_request(
-    path: Option<&OsStr>,
+/// Bytes that are not a certificate request.
+pub fn decode_request(
+    bytes: &[u8],
     form: Option<Format>,
 ) -> Result<CertificationRequest> {
-    let bytes = read_input(path)?;
-    match Format::given_or_detected(form, &bytes) {
+    match Format::given_or_detected(form, bytes) {
         Format::Pem => {
             let block =
-                pem::decode_first(&bytes, &[CertificationRequest::LABEL])?;
+                pem::decode_first(bytes, &[CertificationRequest::LABEL])?;
             CertificationRequest::decode(&block.contents)
         }
-        Format::Der => CertificationRequest::decode(&bytes),
+        Format::Der => CertificationRequest::decode(bytes),
     }
+}
+
+/// A private key file read through `input`, PEM or DER (`-key`, `-CAkey`).
+///
+/// # Errors
+///
+/// A file `input` cannot read, or bytes that are not a key.
+pub fn read_key<W>(
+    input: &mut W,
+    path: &OsStr,
+    form: Option<Format>,
+) -> Result<AnyPrivateKey>
+where
+    W: ReadInput,
+{
+    decode_key(&input.read_input(Some(path))?, form)
+}
+
+/// A certificate request file, or standard input, read through `input`,
+/// PEM or DER.
+///
+/// # Errors
+///
+/// A file `input` cannot read, or bytes that are not a request.
+pub fn read_request<W>(
+    input: &mut W,
+    path: Option<&OsStr>,
+    form: Option<Format>,
+) -> Result<CertificationRequest>
+where
+    W: ReadInput,
+{
+    decode_request(&input.read_input(path)?, form)
 }
 
 #[cfg(test)]

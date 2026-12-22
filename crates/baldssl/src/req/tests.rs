@@ -374,3 +374,42 @@ fn self_signed_follows_the_world() {
         i64::try_from(NOW).unwrap()
     );
 }
+
+/// `req` reads its key and its request through its world: a request made
+/// from `-key` in one world is read back from standard input with
+/// `-verify` in another, and a missing key file is reported as missing.
+#[test]
+fn reads_through_its_world() {
+    let mut randomness =
+        baldssl_crypto::randomness::SeededRandomness::new(&[5; 32]).unwrap();
+    let key = AnyPrivateKey::generate(
+        baldssl_pkey::Algorithm::Ed25519,
+        &mut randomness,
+    )
+    .unwrap();
+    let key_pem = baldssl_core::pem::Pem::to_pem(&key);
+    let mut world = Fixture::default().with_file("k.pem", key_pem.as_bytes());
+    let mut out = Outputs::default();
+    run(
+        &os(&["-new", "-key", "k.pem", "-subj", "/CN=x"]),
+        &mut world,
+        &mut out,
+    )
+    .unwrap();
+    let request = out.stdout_bytes();
+    assert!(request.starts_with(b"-----BEGIN CERTIFICATE REQUEST-----\n"));
+
+    let mut world = Fixture::default().with_stdin(request);
+    let mut out = Outputs::default();
+    run(&os(&["-verify", "-noout"]), &mut world, &mut out).unwrap();
+
+    let missing = run(
+        &os(&["-new", "-key", "missing.pem", "-subj", "/CN=x"]),
+        &mut Fixture::default(),
+        &mut Outputs::default(),
+    );
+    assert!(
+        matches!(missing, Err(Error::NotFound { .. })),
+        "{missing:?}"
+    );
+}
