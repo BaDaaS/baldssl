@@ -25,7 +25,6 @@
 
 mod enc;
 mod rand;
-mod x509;
 
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
 
@@ -110,7 +109,7 @@ impl Command {
             Command::Req => baldssl_cmd_req::Req::NAME,
             Command::Verify => baldssl_cmd_verify::Verify::NAME,
             Command::Version => "version",
-            Command::X509 => x509::X509::NAME,
+            Command::X509 => baldssl_cmd_x509::X509::NAME,
             Command::Digest(algorithm) => algorithm.name(),
         }
     }
@@ -128,7 +127,7 @@ impl Command {
             Command::Req => baldssl_cmd_req::Req::ABOUT.into(),
             Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
             Command::Version => "Print the baldssl version".into(),
-            Command::X509 => x509::X509::ABOUT.into(),
+            Command::X509 => baldssl_cmd_x509::X509::ABOUT.into(),
             Command::Digest(algorithm) => format!(
                 "Hash files with {} (dgst -{})",
                 algorithm.fetched_name(),
@@ -185,7 +184,7 @@ impl Command {
                 ));
                 Ok(())
             }
-            Command::X509 => x509::X509::run(args, world, out),
+            Command::X509 => baldssl_cmd_x509::X509::run(args, world, out),
         }
     }
 }

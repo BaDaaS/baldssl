@@ -12,6 +12,7 @@ name = "baldssl"
 path = "src/main.rs"
 
 [dependencies]
+baldssl-cmd-x509.workspace = true
 baldssl-cmd-req.workspace = true
 baldssl-cmd-dgst.workspace = true
 baldssl-cmd-pkey.workspace = true
@@ -34,6 +35,7 @@ openssl-3-0 = [
   "baldssl-cmd-pkey/openssl-3-0",
   "baldssl-cmd-req/openssl-3-0",
   "baldssl-cmd-verify/openssl-3-0",
+  "baldssl-cmd-x509/openssl-3-0",
   "baldssl-x509/openssl-3-0",
 ]
 openssl-3-5 = [
@@ -43,6 +45,7 @@ openssl-3-5 = [
   "baldssl-cmd-pkey/openssl-3-5",
   "baldssl-cmd-req/openssl-3-5",
   "baldssl-cmd-verify/openssl-3-5",
+  "baldssl-cmd-x509/openssl-3-5",
   "baldssl-x509/openssl-3-5",
 ]
 openssl-3-6 = [
@@ -52,6 +55,7 @@ openssl-3-6 = [
   "baldssl-cmd-pkey/openssl-3-6",
   "baldssl-cmd-req/openssl-3-6",
   "baldssl-cmd-verify/openssl-3-6",
+  "baldssl-cmd-x509/openssl-3-6",
   "baldssl-x509/openssl-3-6",
 ]
 openssl-4 = [
@@ -61,6 +65,7 @@ openssl-4 = [
   "baldssl-cmd-pkey/openssl-4",
   "baldssl-cmd-req/openssl-4",
   "baldssl-cmd-verify/openssl-4",
+  "baldssl-cmd-x509/openssl-4",
   "baldssl-x509/openssl-4",
 ]
 openssl-4-1 = [
@@ -70,6 +75,7 @@ openssl-4-1 = [
   "baldssl-cmd-pkey/openssl-4-1",
   "baldssl-cmd-req/openssl-4-1",
   "baldssl-cmd-verify/openssl-4-1",
+  "baldssl-cmd-x509/openssl-4-1",
   "baldssl-x509/openssl-4-1",
 ]
 
