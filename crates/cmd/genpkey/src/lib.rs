@@ -41,6 +41,7 @@ use std::ffi::OsString;
 use baldssl_cli::error::Result;
 use baldssl_core::{pem::Pem, text::Text as _};
 use baldssl_crypto::randomness::Randomness;
+use baldssl_math::bignum::prime::progress::{Progress, Step};
 use baldssl_os::Access;
 use baldssl_pkey::{
     AnyPrivateKey, PrivateKeyDer, RsaGenerationVartime, RsaPrivateKey,
@@ -51,7 +52,7 @@ use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::format_value,
     keygen::{KeyParameters, KeySpec},
-    line::{Apps as _, Line},
+    line::{Announcement, Apps as _, Line, Verbosity},
     outputs::Outputs,
     world::{DrawRandomness, ReadInput},
 };
@@ -74,6 +75,10 @@ pub(crate) enum Opt {
     Outform(OsString),
     /// `-text`.
     Text,
+    /// `-verbose`.
+    Verbose,
+    /// `-quiet`.
+    Quiet,
 }
 
 /// Every option `baldssl genpkey` accepts.
@@ -108,7 +113,47 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         kind: Kind::Flag(Opt::Text),
         help: "Print the key in text form after it",
     },
+    Spec {
+        name: "verbose",
+        kind: Kind::Flag(Opt::Verbose),
+        help: "Output status while generating keys",
+    },
+    Spec {
+        name: "quiet",
+        kind: Kind::Flag(Opt::Quiet),
+        help: "Do not output status while generating keys",
+    },
 ];
+
+/// What OpenSSL writes before generating, then the algorithm as given and
+/// [`ANNOUNCEMENT_END`] (`app_keygen`, `apps/lib/apps.c`).
+const ANNOUNCEMENT: &str = "Generating ";
+/// See [`ANNOUNCEMENT`].
+const ANNOUNCEMENT_END: &str = " key\n";
+
+/// The steps of a generation as `openssl genpkey` writes them on standard
+/// error when verbose (`progress_cb`, `apps/lib/s_cb.c`, and 3.0's
+/// `genpkey_cb`): one character per step.
+struct ProgressCharacters {
+    /// Whether they are written at all.
+    verbosity: Verbosity,
+    /// The characters so far.
+    written: Vec<u8>,
+}
+
+impl Progress for ProgressCharacters {
+    fn step(&mut self, step: Step) {
+        match self.verbosity {
+            Verbosity::Quiet => {}
+            Verbosity::Verbose => self.written.push(match step {
+                Step::Candidate => b'.',
+                Step::Round => b'+',
+                Step::Found => b'*',
+                Step::Prime => b'\n',
+            }),
+        }
+    }
+}
 
 /// Whether the key is followed by its text. `-text` only moves it up: no
 /// option clears it, as in `apps/genpkey.c`.
@@ -134,9 +179,14 @@ impl Generated {
     /// # Errors
     ///
     /// The randomness's errors, and an RSA key's (OpenSSL's reasons).
-    fn new<R>(spec: KeySpec, randomness: &mut R) -> Result<Self>
+    fn new<R, P>(
+        spec: KeySpec,
+        randomness: &mut R,
+        progress: &mut P,
+    ) -> Result<Self>
     where
         R: Randomness,
+        P: Progress,
     {
         Ok(match spec {
             KeySpec::Typed(algorithm) => Generated::Typed(
@@ -146,7 +196,7 @@ impl Generated {
                 Generated::Rsa(RsaPrivateKey::generate_vartime(
                     &parameters,
                     randomness,
-                    &mut (),
+                    progress,
                 )?)
             }
         })
@@ -213,19 +263,26 @@ where
     let mut output = None;
     let mut format = Format::Pem;
     let mut text = Text::Nothing;
+    let mut verbosity = Line::GENPKEY_PROGRESS;
+    let mut algorithm = None;
     for given in opts {
         match given.option {
             Opt::Help => {
                 out.stdout(args::usage(COMMAND, SPECS));
                 return Ok(());
             }
-            Opt::Algorithm(v) => parameters.set_algorithm(&v)?,
+            Opt::Algorithm(v) => {
+                parameters.set_algorithm(&v)?;
+                algorithm = Some(v);
+            }
             Opt::Pkeyopt(v) => parameters
                 .pkeyopt(COMMAND, &v)
                 .map_err(|e| e.report(COMMAND, out))?,
             Opt::Out(v) => output = Some(v),
             Opt::Outform(v) => format = format_value(&v, COMMAND, "outform")?,
             Opt::Text => text = text.max(Text::Printed),
+            Opt::Verbose => verbosity = Verbosity::Verbose,
+            Opt::Quiet => verbosity = Verbosity::Quiet,
         }
     }
     if !parameters.is_named() {
@@ -235,7 +292,27 @@ where
     let spec = parameters
         .key_spec(world)
         .map_err(|e| e.report(COMMAND, out))?;
-    let key = Generated::new(spec, world.randomness())?;
+    match (verbosity, Line::GENPKEY_ANNOUNCEMENT, &algorithm) {
+        (Verbosity::Verbose, Announcement::Named, Some(name)) => {
+            let mut line = ANNOUNCEMENT.as_bytes().to_vec();
+            line.extend_from_slice(name.as_encoded_bytes());
+            line.extend_from_slice(ANNOUNCEMENT_END.as_bytes());
+            out.stderr(line);
+        }
+        (Verbosity::Quiet, _, _)
+        | (_, Announcement::Silent, _)
+        | (Verbosity::Verbose, Announcement::Named, None) => {}
+    }
+    let mut progress = ProgressCharacters {
+        verbosity,
+        written: Vec::new(),
+    };
+    let key = Generated::new(spec, world.randomness(), &mut progress);
+    // What was written before a failure stays written, as OpenSSL's.
+    if !progress.written.is_empty() {
+        out.stderr(progress.written);
+    }
+    let key = key?;
     let mut bytes = match format {
         Format::Der => key.der(),
         Format::Pem => key.pem(),
@@ -324,6 +401,64 @@ mod tests {
                 ..
             }]
         ));
+    }
+
+    /// Each step is one character, `progress_cb`'s, and none when quiet.
+    #[test]
+    fn progress_characters() {
+        let steps = [Step::Candidate, Step::Round, Step::Found, Step::Prime];
+        for (verbosity, expected) in
+            [(Verbosity::Verbose, &b".+*\n"[..]), (Verbosity::Quiet, b"")]
+        {
+            let mut progress = ProgressCharacters {
+                verbosity,
+                written: Vec::new(),
+            };
+            for step in steps {
+                progress.step(step);
+            }
+            assert_eq!(progress.written, expected);
+        }
+    }
+
+    /// `-verbose` and `-quiet`, the last one winning, over the release
+    /// line's default: a verbose RSA generation writes a line of steps per
+    /// prime, after the announcement of the lines that make one; an
+    /// Ed25519 generation makes no steps.
+    #[test]
+    fn verbosity() {
+        let rsa = ["-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:512"];
+        let announcement = |name: &str| match Line::GENPKEY_ANNOUNCEMENT {
+            Announcement::Named => format!("Generating {name} key\n"),
+            Announcement::Silent => String::new(),
+        };
+        for (options, expected) in [
+            (&[][..], Line::GENPKEY_PROGRESS),
+            (&["-verbose"], Verbosity::Verbose),
+            (&["-quiet"], Verbosity::Quiet),
+            (&["-quiet", "-verbose"], Verbosity::Verbose),
+            (&["-verbose", "-quiet"], Verbosity::Quiet),
+        ] {
+            let out = run_to_outputs(&[&rsa[..], options].concat()).unwrap();
+            let stderr = out.stderr_bytes();
+            match expected {
+                Verbosity::Quiet => assert_eq!(stderr, b"", "{options:?}"),
+                Verbosity::Verbose => {
+                    let prefix = announcement("RSA");
+                    let steps = stderr.strip_prefix(prefix.as_bytes()).unwrap();
+                    assert!(
+                        steps.iter().all(|c| b".+*\n".contains(c)),
+                        "{options:?}"
+                    );
+                    let primes = steps.iter().filter(|c| **c == b'\n').count();
+                    assert_eq!(primes, 2, "{options:?}");
+                    assert!(steps.ends_with(b"\n"), "{options:?}");
+                }
+            }
+        }
+        let out =
+            run_to_outputs(&["-algorithm", "ed25519", "-verbose"]).unwrap();
+        assert_eq!(out.stderr_bytes(), announcement("ed25519").as_bytes());
     }
 
     /// `-text` follows the key with the text of the key written, in PEM and
