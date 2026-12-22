@@ -23,8 +23,6 @@
 //! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
 //! [RFC 5280 section 4.1.2.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.4
 
-mod rand;
-
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
 
 use baldssl_core::{Error, Result};
@@ -108,7 +106,7 @@ impl Command {
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::NAME,
             Command::Help => "help",
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::NAME,
-            Command::Rand => rand::Rand::NAME,
+            Command::Rand => baldssl_cmd_rand::Rand::NAME,
             Command::Req => baldssl_cmd_req::Req::NAME,
             Command::Verify => baldssl_cmd_verify::Verify::NAME,
             Command::Version => "version",
@@ -130,7 +128,7 @@ impl Command {
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::ABOUT.into(),
             Command::Help => "List the commands".into(),
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::ABOUT.into(),
-            Command::Rand => rand::Rand::ABOUT.into(),
+            Command::Rand => baldssl_cmd_rand::Rand::ABOUT.into(),
             Command::Req => baldssl_cmd_req::Req::ABOUT.into(),
             Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
             Command::Version => "Print the baldssl version".into(),
@@ -179,7 +177,7 @@ impl Command {
             Command::Pkey => {
                 baldssl_cmd_pkey::PkeyCommand::run(args, world, out)
             }
-            Command::Rand => rand::Rand::run(args, world, out),
+            Command::Rand => baldssl_cmd_rand::Rand::run(args, world, out),
             Command::Req => baldssl_cmd_req::Req::run(args, world, out),
             Command::Verify => {
                 baldssl_cmd_verify::Verify::run(args, world, out)
