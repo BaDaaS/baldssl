@@ -29,7 +29,7 @@ use baldssl_cli::{
     wrapped_base64,
 };
 use baldssl_core::{Error, Result, base64};
-use baldssl_fs::Access;
+use baldssl_os::Access;
 
 pub(crate) use decode::Layout;
 

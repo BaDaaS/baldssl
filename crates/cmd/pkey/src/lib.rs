@@ -48,7 +48,7 @@ use baldssl_crypto::{
     bignum::prime::Primality, keys::rsa::FactorPrimalityVartime,
     randomness::Randomness,
 };
-use baldssl_fs::Access;
+use baldssl_os::Access;
 use baldssl_pkey::{Pkey, PkeyPublic};
 use baldssl_x509::{Format, TextLayout};
 

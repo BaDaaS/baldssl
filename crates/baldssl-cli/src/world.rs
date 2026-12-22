@@ -25,7 +25,7 @@ use std::{
 
 use baldssl_core::{Error, Result};
 use baldssl_crypto::randomness::{OsRandomness, Randomness};
-use baldssl_fs::FileKind;
+use baldssl_os::FileKind;
 
 /// Reading what a command is given: a file, or standard input.
 ///
@@ -75,7 +75,7 @@ pub trait Clock {
     fn unix_now(&self) -> Result<u64>;
 }
 
-/// The operating system: the world a binary runs in, through `baldssl-fs`
+/// The operating system: the world a binary runs in, through `baldssl-os`
 /// and the operating system's generator.
 #[derive(Debug, Default)]
 pub struct Os {
@@ -89,7 +89,7 @@ impl ReadInput for Os {
         reason = "Os is the operating system: it reads the files"
     )]
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>> {
-        baldssl_fs::read_input(path.map(Path::new))
+        baldssl_os::read_input(path.map(Path::new))
     }
 
     #[allow(
@@ -97,7 +97,7 @@ impl ReadInput for Os {
         reason = "Os is the operating system: it opens the files"
     )]
     fn opened_kind(&mut self, path: &OsStr) -> Result<FileKind> {
-        baldssl_fs::opened_kind(Path::new(path))
+        baldssl_os::opened_kind(Path::new(path))
     }
 }
 

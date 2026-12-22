@@ -74,7 +74,7 @@ where
         Ok(code) => code,
         Err(e) => {
             // Nothing more to do if standard error is gone.
-            let _ = baldssl_fs::write_stderr(
+            let _ = baldssl_os::write_stderr(
                 format!("{command}: {e}\n").as_bytes(),
             );
             ExitCode::from(e.exit_code())

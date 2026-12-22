@@ -1,7 +1,7 @@
 //! What a command produces, in the order it produces it: bytes for
 //! standard output, messages for standard error, and files. A command
 //! records them here and does no output itself; `main` hands them to
-//! `baldssl-fs`, so a command is tested by what it records.
+//! `baldssl-os`, so a command is tested by what it records.
 
 use std::{
     ffi::OsStr,
@@ -12,7 +12,7 @@ use baldssl_core::Result;
 use baldssl_crypto::randomness::Randomness;
 #[cfg(any(test, feature = "testing"))]
 use baldssl_crypto::randomness::SeededRandomness;
-use baldssl_fs::{
+use baldssl_os::{
     Access, write_chunks, write_file, write_stderr, write_stdout,
 };
 

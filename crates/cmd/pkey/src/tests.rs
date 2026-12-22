@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use baldssl_cli::{outputs::Outputs, world::Fixture};
 use baldssl_core::{Error, encoding::Decodable, pem::Pem as _};
 use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
-use baldssl_fs::Access;
+use baldssl_os::Access;
 use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey};
 
 use super::{Check, Checked, Key, Text, Written, parse_options, run};

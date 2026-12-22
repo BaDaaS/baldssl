@@ -60,7 +60,7 @@ fn write_pem_is_to_pem() {
 #[test]
 fn owner_only_file() {
     let dir =
-        std::env::temp_dir().join(format!("baldssl-fs-{}", std::process::id()));
+        std::env::temp_dir().join(format!("baldssl-os-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("k.pem");
     let value = Fixed(b"secret");
@@ -80,7 +80,7 @@ fn owner_only_file() {
 #[test]
 fn files_round_trip() {
     let dir = std::env::temp_dir()
-        .join(format!("baldssl-fs-files-{}", std::process::id()));
+        .join(format!("baldssl-os-files-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("f");
     assert_eq!(read_if_present(&path).unwrap(), None);

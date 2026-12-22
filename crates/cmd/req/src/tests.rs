@@ -9,7 +9,7 @@ use baldssl_x509::InputEncoding;
 
 use baldssl_core::der::TimeKind;
 
-use baldssl_fs::Access;
+use baldssl_os::Access;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{
     CertificationRequest, Compat, DistinguishedName, Extensions,

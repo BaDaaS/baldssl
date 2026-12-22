@@ -18,7 +18,7 @@ doc = false
 baldssl-cli.workspace = true
 baldssl-core.workspace = true
 baldssl-crypto.workspace = true
-baldssl-fs.workspace = true
+baldssl-os.workspace = true
 
 [features]
 default = ["openssl-3-5"]

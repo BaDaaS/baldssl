@@ -5,7 +5,7 @@ use std::{ffi::OsStr, path::PathBuf};
 use crate::world::Fixture;
 use baldssl_core::{Error, der::TimeKind};
 use baldssl_crypto::Algorithm as Digest;
-use baldssl_fs::Access;
+use baldssl_os::Access;
 
 use super::{
     DAYS_TOO_SMALL, END_BEFORE_START, Lifetime, MissingSerialFile,

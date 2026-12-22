@@ -76,7 +76,7 @@ use baldssl_crypto::{
         rsa::pss::{PssParameters, SaltLength},
     },
 };
-use baldssl_fs::{Access, FileKind};
+use baldssl_os::{Access, FileKind};
 use baldssl_pkey::{Pkey, PkeyPublic, PkeyType, SignatureCheck};
 use baldssl_x509::{DigestWithRsa, Format, Profile as _};
 

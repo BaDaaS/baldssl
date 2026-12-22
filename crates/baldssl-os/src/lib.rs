@@ -1,6 +1,9 @@
-//! The filesystem side of baldssl: reading input files and standard input,
-//! opening output files with the access OpenSSL gives them, writing the
-//! standard streams, and writing encodings and text forms to any writer.
+//! The operating system, for baldssl: the one crate that talks to it.
+//! Reading input files and standard input, opening output files with the
+//! access OpenSSL gives them, writing the standard streams, and writing
+//! encodings and text forms to any writer. The world of the commands
+//! (`baldssl-cli`'s `Os`) performs its effects through this crate, and no
+//! library depends on it.
 //!
 //! Encodings ([`Pem`], PEM being Privacy-Enhanced Mail, [RFC 7468]) and
 //! text forms ([`Text`]) live with their types and do no I/O, which keeps
@@ -11,7 +14,7 @@
 
 #![allow(
     clippy::disallowed_methods,
-    reason = "baldssl-fs is where files and the standard streams are read and \
+    reason = "baldssl-os is where files and the standard streams are read and \
               written: the world and the writer of the outputs call it"
 )]
 

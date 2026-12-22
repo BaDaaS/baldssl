@@ -10,7 +10,7 @@ repository.workspace = true
 [dependencies]
 baldssl-core.workspace = true
 baldssl-crypto.workspace = true
-baldssl-fs.workspace = true
+baldssl-os.workspace = true
 baldssl-pkey.workspace = true
 baldssl-x509.workspace = true
 
