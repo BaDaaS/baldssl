@@ -12,6 +12,7 @@ name = "baldssl"
 path = "src/main.rs"
 
 [dependencies]
+baldssl-cmd-dgst.workspace = true
 baldssl-cmd-pkey.workspace = true
 baldssl-cmd-genpkey.workspace = true
 baldssl-cmd-verify.workspace = true
@@ -27,6 +28,7 @@ default = ["openssl-3-5"]
 # The OpenSSL release line baldssl imitates: exactly one (see baldssl-cli's src/line.rs).
 openssl-3-0 = [
   "baldssl-cli/openssl-3-0",
+  "baldssl-cmd-dgst/openssl-3-0",
   "baldssl-cmd-genpkey/openssl-3-0",
   "baldssl-cmd-pkey/openssl-3-0",
   "baldssl-cmd-verify/openssl-3-0",
@@ -34,6 +36,7 @@ openssl-3-0 = [
 ]
 openssl-3-5 = [
   "baldssl-cli/openssl-3-5",
+  "baldssl-cmd-dgst/openssl-3-5",
   "baldssl-cmd-genpkey/openssl-3-5",
   "baldssl-cmd-pkey/openssl-3-5",
   "baldssl-cmd-verify/openssl-3-5",
@@ -41,6 +44,7 @@ openssl-3-5 = [
 ]
 openssl-3-6 = [
   "baldssl-cli/openssl-3-6",
+  "baldssl-cmd-dgst/openssl-3-6",
   "baldssl-cmd-genpkey/openssl-3-6",
   "baldssl-cmd-pkey/openssl-3-6",
   "baldssl-cmd-verify/openssl-3-6",
@@ -48,6 +52,7 @@ openssl-3-6 = [
 ]
 openssl-4 = [
   "baldssl-cli/openssl-4",
+  "baldssl-cmd-dgst/openssl-4",
   "baldssl-cmd-genpkey/openssl-4",
   "baldssl-cmd-pkey/openssl-4",
   "baldssl-cmd-verify/openssl-4",
@@ -55,6 +60,7 @@ openssl-4 = [
 ]
 openssl-4-1 = [
   "baldssl-cli/openssl-4-1",
+  "baldssl-cmd-dgst/openssl-4-1",
   "baldssl-cmd-genpkey/openssl-4-1",
   "baldssl-cmd-pkey/openssl-4-1",
   "baldssl-cmd-verify/openssl-4-1",
