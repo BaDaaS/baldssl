@@ -26,6 +26,17 @@
 //! nothing is trusted. Not supported, and reported as such: `-CApath`,
 //! `-CAstore`, CRLs, policies and purposes, and the chains
 //! [`baldssl_x509::TrustStore::verify`] refuses.
+//!
+//! Terms: PEM (Privacy-Enhanced Mail, [RFC 7468]) and DER (Distinguished
+//! Encoding Rules, [X.690]) encodings; CRLs (certificate revocation lists,
+//! [RFC 5280 section 5]).
+//!
+//! The crate is a library, whose [`Verify`] the `baldssl` binary runs, and
+//! a binary, `baldssl-verify`, that runs it alone.
+//!
+//! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
+//! [X.690]: https://www.itu.int/rec/T-REC-X.690
+//! [RFC 5280 section 5]: https://www.rfc-editor.org/rfc/rfc5280#section-5
 
 use std::ffi::{OsStr, OsString};
 
@@ -400,7 +411,7 @@ where
 }
 
 /// `baldssl verify`, as a [`Command`](baldssl_cli::command::Command).
-pub(crate) struct Verify;
+pub struct Verify;
 
 impl baldssl_cli::command::Command for Verify {
     const NAME: &'static str = COMMAND;

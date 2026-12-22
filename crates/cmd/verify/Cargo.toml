@@ -1,0 +1,35 @@
+[package]
+name = "baldssl-cmd-verify"
+description = "baldssl verify, as OpenSSL's `openssl verify`: a library and a binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "baldssl-verify"
+path = "src/main.rs"
+# A binary has no API: its documentation is the library's, and
+# its name would collide with a library crate's (baldssl-x509).
+doc = false
+
+[dependencies]
+baldssl-cli.workspace = true
+baldssl-core.workspace = true
+baldssl-x509.workspace = true
+
+[features]
+default = ["openssl-3-5"]
+# The OpenSSL release line imitated: exactly one (see baldssl-cli's line).
+openssl-3-0 = ["baldssl-cli/openssl-3-0", "baldssl-x509/openssl-3-0"]
+openssl-3-5 = ["baldssl-cli/openssl-3-5", "baldssl-x509/openssl-3-5"]
+openssl-3-6 = ["baldssl-cli/openssl-3-6", "baldssl-x509/openssl-3-6"]
+openssl-4 = ["baldssl-cli/openssl-4", "baldssl-x509/openssl-4"]
+openssl-4-1 = ["baldssl-cli/openssl-4-1", "baldssl-x509/openssl-4-1"]
+
+[dev-dependencies]
+baldssl-cli = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

@@ -29,7 +29,6 @@ mod genpkey;
 mod pkey;
 mod rand;
 mod req;
-mod verify;
 mod x509;
 
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
@@ -113,7 +112,7 @@ impl Command {
             Command::Pkey => pkey::PkeyCommand::NAME,
             Command::Rand => rand::Rand::NAME,
             Command::Req => req::Req::NAME,
-            Command::Verify => verify::Verify::NAME,
+            Command::Verify => baldssl_cmd_verify::Verify::NAME,
             Command::Version => "version",
             Command::X509 => x509::X509::NAME,
             Command::Digest(algorithm) => algorithm.name(),
@@ -131,7 +130,7 @@ impl Command {
             Command::Pkey => pkey::PkeyCommand::ABOUT.into(),
             Command::Rand => rand::Rand::ABOUT.into(),
             Command::Req => req::Req::ABOUT.into(),
-            Command::Verify => verify::Verify::ABOUT.into(),
+            Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
             Command::Version => "Print the baldssl version".into(),
             Command::X509 => x509::X509::ABOUT.into(),
             Command::Digest(algorithm) => format!(
@@ -170,7 +169,9 @@ impl Command {
             Command::Pkey => pkey::PkeyCommand::run(args, world, out),
             Command::Rand => rand::Rand::run(args, world, out),
             Command::Req => req::Req::run(args, world, out),
-            Command::Verify => verify::Verify::run(args, world, out),
+            Command::Verify => {
+                baldssl_cmd_verify::Verify::run(args, world, out)
+            }
             Command::Version => {
                 out.stdout(format!(
                     "baldssl {}, imitating {} (feature {})\n",
