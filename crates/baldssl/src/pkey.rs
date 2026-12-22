@@ -42,10 +42,10 @@ use baldssl_x509::{Format, TextLayout};
 
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
-    input::{format_value, read_input},
+    input::format_value,
     line::{Apps as _, Line},
     outputs::Outputs,
-    world::DrawRandomness,
+    world::{DrawRandomness, ReadInput},
 };
 
 /// The name of the command.
@@ -397,28 +397,27 @@ fn parse_options(raw: &[OsString]) -> Result<Option<Options>> {
     Ok(Some(o))
 }
 
-/// The key of the input.
-fn read_key(o: &Options) -> Result<Key> {
-    let bytes = read_input(o.input.as_deref())?;
+/// The key `bytes` hold, read as `o` asks: public or private, PEM or DER.
+fn decode_key(o: &Options, bytes: &[u8]) -> Result<Key> {
     Ok(
-        match (o.key_input, Format::given_or_detected(o.inform, &bytes)) {
+        match (o.key_input, Format::given_or_detected(o.inform, bytes)) {
             (KeyInput::Public, Format::Pem) => {
-                Key::Public(PkeyPublic::from_pem(&bytes)?)
+                Key::Public(PkeyPublic::from_pem(bytes)?)
             }
             (KeyInput::Public, Format::Der) => {
-                Key::Public(PkeyPublic::decode(&bytes)?)
+                Key::Public(PkeyPublic::decode(bytes)?)
             }
             (KeyInput::Private, Format::Pem) => {
-                Key::Private(Pkey::from_pem(&bytes)?)
+                Key::Private(Pkey::from_pem(bytes)?)
             }
             (KeyInput::Private, Format::Der) => {
-                Key::Private(Pkey::decode(&bytes)?)
+                Key::Private(Pkey::decode(bytes)?)
             }
         },
     )
 }
 
-/// Reads the key, and records what `pkey` writes.
+/// Reads the key from `world`, and records what `pkey` writes.
 ///
 /// # Errors
 ///
@@ -429,13 +428,14 @@ pub(crate) fn run<W>(
     outputs: &mut Outputs,
 ) -> Result<()>
 where
-    W: DrawRandomness,
+    W: DrawRandomness + ReadInput,
 {
     let Some(o) = parse_options(raw)? else {
         outputs.stdout(args::usage(COMMAND, SPECS));
         return Ok(());
     };
-    let key = read_key(&o)?;
+    let bytes = world.read_input(o.input.as_deref())?;
+    let key = decode_key(&o, &bytes)?;
     let mut out = Vec::new();
     match key.checked(o.check, world.randomness())? {
         Checked::Nothing => {}

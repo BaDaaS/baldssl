@@ -2,12 +2,13 @@
 
 use std::ffi::OsString;
 
-use baldssl_core::{Error, encoding::Decodable};
-use baldssl_crypto::randomness::OsRandomness;
+use baldssl_cli::{outputs::Outputs, world::Fixture};
+use baldssl_core::{Error, encoding::Decodable, pem::Pem as _};
+use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
 use baldssl_fs::Access;
 use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey};
 
-use super::{Check, Checked, Key, Text, Written, parse_options};
+use super::{Check, Checked, Key, Text, Written, parse_options, run};
 
 /// The `RSAPrivateKey` of `n = 35 * 11`, `e = 3`, whose parts agree and
 /// whose first factor is composite: 0, 385, 3, 57, 35, 11, 23, 7, 16.
@@ -187,4 +188,37 @@ fn refused() {
         Err(Error::Usage(_))
     ));
     assert!(parse_options(&os(&["-help"])).unwrap().is_none());
+}
+
+/// What `pkey` writes for `args` in `world`, or its error.
+fn pkey_in(args: &[&str], world: &mut Fixture) -> Result<Vec<u8>, Error> {
+    let mut out = Outputs::default();
+    run(&os(args), world, &mut out).map(|()| out.stdout_bytes())
+}
+
+/// `pkey` reads its key through its world: from standard input without
+/// `-in`, from the file `-in` names, and a missing file is reported as
+/// missing; it writes the key back as read, and `-pubout` its public key.
+#[test]
+fn reads_through_its_world() {
+    let mut randomness = SeededRandomness::new(&[3; 32]).unwrap();
+    let key = AnyPrivateKey::generate(Algorithm::P256, &mut randomness)
+        .unwrap()
+        .to_pem();
+    let world = || {
+        Fixture::default()
+            .with_file("key.pem", key.as_bytes())
+            .with_stdin(key.as_bytes())
+    };
+    assert_eq!(pkey_in(&[], &mut world()).unwrap(), key.as_bytes());
+    assert_eq!(
+        pkey_in(&["-in", "key.pem"], &mut world()).unwrap(),
+        key.as_bytes()
+    );
+    let public = pkey_in(&["-pubout"], &mut world()).unwrap();
+    assert!(public.starts_with(b"-----BEGIN PUBLIC KEY-----\n"));
+    assert!(matches!(
+        pkey_in(&["-in", "missing.pem"], &mut world()),
+        Err(Error::NotFound { .. })
+    ));
 }
