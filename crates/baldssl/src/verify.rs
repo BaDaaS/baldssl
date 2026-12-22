@@ -37,11 +37,10 @@ use baldssl_x509::{
 
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
-    input::read_input,
     line::{Apps as _, CertificateLoadSummary, Line},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
-    world::Clock,
+    world::{Clock, ReadInput},
 };
 
 /// The name of the command.
@@ -139,8 +138,14 @@ impl From<Error> for Unloaded {
 }
 
 /// The bytes of `path`, or standard input without one.
-fn read(path: Option<&OsStr>) -> core::result::Result<Vec<u8>, Unloaded> {
-    match read_input(path) {
+fn read<W>(
+    input: &mut W,
+    path: Option<&OsStr>,
+) -> core::result::Result<Vec<u8>, Unloaded>
+where
+    W: ReadInput,
+{
+    match input.read_input(path) {
         Err(Error::NotFound { .. }) => {
             Err(Unloaded::Reported(LoadFailure::Missing))
         }
@@ -158,10 +163,14 @@ fn decodes(der: &[u8]) -> core::result::Result<(), Unloaded> {
 /// The certificates of a file of them, every one decoding; a file with
 /// none, or one that does not decode, does not load, as `load_certs` in
 /// `apps/lib/apps.c` refuses it.
-fn certificates_of(
+fn certificates_of<W>(
+    input: &mut W,
     path: &OsStr,
-) -> core::result::Result<Vec<RawTlv>, Unloaded> {
-    let ders = certificates_der(&read(Some(path))?)
+) -> core::result::Result<Vec<RawTlv>, Unloaded>
+where
+    W: ReadInput,
+{
+    let ders = certificates_der(&read(input, Some(path))?)
         .map_err(|_| Unloaded::Reported(LoadFailure::Undecoded))?;
     if ders.is_empty() {
         return Err(Unloaded::Reported(LoadFailure::Undecoded));
@@ -175,8 +184,14 @@ fn certificates_of(
 /// The certificate to verify in `path`, or standard input without one.
 /// What baldssl does not read (a `TRUSTED CERTIFICATE`) stays its own
 /// error; anything else that does not decode does not load.
-fn target_of(path: Option<&OsStr>) -> core::result::Result<Vec<u8>, Unloaded> {
-    let der = match certificate_der(&read(path)?, None) {
+fn target_of<W>(
+    input: &mut W,
+    path: Option<&OsStr>,
+) -> core::result::Result<Vec<u8>, Unloaded>
+where
+    W: ReadInput,
+{
+    let der = match certificate_der(&read(input, path)?, None) {
         Ok(der) => der,
         Err(e @ Error::Unsupported(_)) => return Err(Unloaded::Error(e)),
         Err(_) => return Err(Unloaded::Reported(LoadFailure::Undecoded)),
@@ -186,8 +201,15 @@ fn target_of(path: Option<&OsStr>) -> core::result::Result<Vec<u8>, Unloaded> {
 }
 
 /// The intermediates in `path`, or the loader's line and exit code 1.
-fn load_untrusted(outputs: &mut Outputs, path: &OsStr) -> Result<Vec<RawTlv>> {
-    certificates_of(path).map_err(|unloaded| match unloaded {
+fn load_untrusted<W>(
+    input: &mut W,
+    outputs: &mut Outputs,
+    path: &OsStr,
+) -> Result<Vec<RawTlv>>
+where
+    W: ReadInput,
+{
+    certificates_of(input, path).map_err(|unloaded| match unloaded {
         Unloaded::Error(e) => e,
         Unloaded::Reported(failure) => {
             outputs.diagnostic(load_line(
@@ -205,8 +227,15 @@ fn load_untrusted(outputs: &mut Outputs, path: &OsStr) -> Result<Vec<RawTlv>> {
 }
 
 /// The trust anchors in `path`, or `setup_verify`'s line and exit code 1.
-fn load_trusted(outputs: &mut Outputs, path: &OsStr) -> Result<Vec<RawTlv>> {
-    certificates_of(path).map_err(|unloaded| match unloaded {
+fn load_trusted<W>(
+    input: &mut W,
+    outputs: &mut Outputs,
+    path: &OsStr,
+) -> Result<Vec<RawTlv>>
+where
+    W: ReadInput,
+{
+    certificates_of(input, path).map_err(|unloaded| match unloaded {
         Unloaded::Error(e) => e,
         Unloaded::Reported(_) => {
             outputs.diagnostic(format!(
@@ -254,7 +283,7 @@ pub(crate) fn run<W>(
     outputs: &mut Outputs,
 ) -> Result<()>
 where
-    W: Clock,
+    W: Clock + ReadInput,
 {
     run_as::<Line, W>(raw, world, outputs)
 }
@@ -267,7 +296,7 @@ fn run_as<P, W>(
 ) -> Result<()>
 where
     P: Profile,
-    W: Clock,
+    W: Clock + ReadInput,
 {
     let (opts, files) =
         args::parse_with_operands(COMMAND, raw, SPECS, Unknown::Refused)?;
@@ -282,7 +311,7 @@ where
             }
             Opt::CaFile(v) => trusted_paths.push(v),
             Opt::Untrusted(v) => {
-                untrusted_ders.extend(load_untrusted(outputs, &v)?);
+                untrusted_ders.extend(load_untrusted(world, outputs, &v)?);
             }
             Opt::AtTime(v) => at_time = Some(args::intmax(COMMAND, &v)?),
             Opt::CaPath(_) | Opt::CaStore(_) => {
@@ -295,7 +324,7 @@ where
     }
     let mut trusted_ders = Vec::new();
     for path in &trusted_paths {
-        trusted_ders.extend(load_trusted(outputs, path)?);
+        trusted_ders.extend(load_trusted(world, outputs, path)?);
     }
     let trusted = parse_all(&trusted_ders)?;
     let untrusted = parse_all(&untrusted_ders)?;
@@ -317,7 +346,7 @@ where
             || STDIN_LABEL.into(),
             |p| p.to_string_lossy().into_owned(),
         );
-        let der = match target_of(path.as_deref()) {
+        let der = match target_of(world, path.as_deref()) {
             Ok(der) => der,
             Err(Unloaded::Error(e)) => return Err(e),
             Err(Unloaded::Reported(failure)) => {
