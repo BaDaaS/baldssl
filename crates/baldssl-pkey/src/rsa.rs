@@ -36,17 +36,17 @@ use baldssl_core::{
     pem::{Pem, PemBlock},
 };
 use baldssl_crypto::{
-    keys::{
-        KeyPair,
-        rsa::{
-            RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
-        },
+    keys::rsa::{
+        RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
     },
     randomness::{Randomness, RandomnessError},
     signature::rsa::PublicKey as RsaVerifyingKey,
 };
 use baldssl_math::{
-    bignum::{BigUint, prime::fips186::RsaPrimesError},
+    bignum::{
+        BigUint,
+        prime::{fips186::RsaPrimesError, progress::Progress},
+    },
     secret::SecretBytes,
 };
 
@@ -70,35 +70,40 @@ pub struct RsaPrivateKey {
 /// The generation of an RSA private key from a source of randomness.
 /// Variable time, as OpenSSL's.
 pub trait RsaGenerationVartime: Sized {
-    /// A new key, as `openssl genpkey -algorithm RSA` generates it for at
-    /// least 2048 bits and `e` above `2^16` (the
-    /// [`KeyPair::generate_vartime`] of [`RsaKeyPair`]).
+    /// A new key, as `openssl genpkey -algorithm RSA` generates it
+    /// ([`RsaKeyPair::generate_with_progress_vartime`]), reporting the
+    /// steps of the search for its primes to `progress`.
     ///
     /// # Errors
     ///
     /// [`Error::Invalid`] with OpenSSL's reason (`key size too small`,
     /// `pub exponent out of range`, ...), and the error of `randomness`.
-    fn generate_vartime<R>(
+    fn generate_vartime<R, P>(
         parameters: &RsaKeyParameters,
         randomness: &mut R,
-    ) -> Result<Self>
-    where
-        R: Randomness;
-}
-
-impl RsaGenerationVartime for RsaPrivateKey {
-    fn generate_vartime<R>(
-        parameters: &RsaKeyParameters,
-        randomness: &mut R,
+        progress: &mut P,
     ) -> Result<Self>
     where
         R: Randomness,
+        P: Progress;
+}
+
+impl RsaGenerationVartime for RsaPrivateKey {
+    fn generate_vartime<R, P>(
+        parameters: &RsaKeyParameters,
+        randomness: &mut R,
+        progress: &mut P,
+    ) -> Result<Self>
+    where
+        R: Randomness,
+        P: Progress,
     {
-        let pair =
-            RsaKeyPair::generate_vartime(parameters, |bytes: &mut [u8]| {
-                randomness.fill(bytes)
-            })
-            .map_err(generate_error)?;
+        let pair = RsaKeyPair::generate_with_progress_vartime(
+            parameters,
+            |bytes: &mut [u8]| randomness.fill(bytes),
+            progress,
+        )
+        .map_err(generate_error)?;
         Ok(RsaPrivateKey { pair })
     }
 }

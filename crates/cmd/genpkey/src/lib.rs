@@ -142,9 +142,13 @@ impl Generated {
             KeySpec::Typed(algorithm) => Generated::Typed(
                 AnyPrivateKey::generate(algorithm, randomness)?,
             ),
-            KeySpec::Rsa(parameters) => Generated::Rsa(
-                RsaPrivateKey::generate_vartime(&parameters, randomness)?,
-            ),
+            KeySpec::Rsa(parameters) => {
+                Generated::Rsa(RsaPrivateKey::generate_vartime(
+                    &parameters,
+                    randomness,
+                    &mut (),
+                )?)
+            }
         })
     }
 
