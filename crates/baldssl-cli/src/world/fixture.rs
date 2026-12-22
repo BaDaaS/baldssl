@@ -2,13 +2,14 @@
 //! tests and behind the `testing` feature, never into a binary.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     path::{Path, PathBuf},
 };
 
 use baldssl_core::{Error, Result};
 use baldssl_crypto::randomness::SeededRandomness;
+use baldssl_fs::FileKind;
 
 use super::{Clock, DrawRandomness, ReadInput};
 
@@ -20,6 +21,9 @@ use super::{Clock, DrawRandomness, ReadInput};
 pub struct Fixture {
     /// The files, by path.
     files: BTreeMap<PathBuf, Vec<u8>>,
+    /// The paths that are devices such as `/dev/null`: they open and read
+    /// empty, but are not regular files.
+    others: BTreeSet<PathBuf>,
     /// What is left of standard input.
     stdin: Vec<u8>,
     /// The seeded source.
@@ -41,6 +45,7 @@ impl Default for Fixture {
     fn default() -> Self {
         Fixture {
             files: BTreeMap::new(),
+            others: BTreeSet::new(),
             stdin: Vec::new(),
             randomness: seeded(&FIXTURE_SEED),
             now: FIXTURE_TIME,
@@ -85,6 +90,14 @@ impl Fixture {
         self
     }
 
+    /// The world in which `path` is a device such as `/dev/null`: it opens
+    /// and reads empty, but is not a regular file.
+    #[must_use]
+    pub fn with_other(mut self, path: impl Into<PathBuf>) -> Self {
+        self.others.insert(path.into());
+        self
+    }
+
     /// The world whose standard input is `bytes`.
     #[must_use]
     pub fn with_stdin(mut self, bytes: impl Into<Vec<u8>>) -> Self {
@@ -98,12 +111,20 @@ impl ReadInput for Fixture {
         let Some(path) = path.map(Path::new) else {
             return Ok(std::mem::take(&mut self.stdin));
         };
-        self.files
-            .get(path)
-            .cloned()
-            .ok_or_else(|| Error::NotFound {
-                path: path.display().to_string(),
-            })
+        match (self.files.get(path), self.others.contains(path)) {
+            (Some(bytes), _) => Ok(bytes.clone()),
+            (None, true) => Ok(Vec::new()),
+            (None, false) => Err(missing(path)),
+        }
+    }
+
+    fn opened_kind(&mut self, path: &OsStr) -> Result<FileKind> {
+        let path = Path::new(path);
+        match (self.files.contains_key(path), self.others.contains(path)) {
+            (true, _) => Ok(FileKind::Regular),
+            (false, true) => Ok(FileKind::Other),
+            (false, false) => Err(missing(path)),
+        }
     }
 }
 
@@ -118,5 +139,13 @@ impl DrawRandomness for Fixture {
 
     fn randomness(&mut self) -> &mut SeededRandomness {
         &mut self.randomness
+    }
+}
+
+/// The error of a path the world does not hold, as the operating system
+/// reports a missing file.
+fn missing(path: &Path) -> Error {
+    Error::NotFound {
+        path: path.display().to_string(),
     }
 }

@@ -25,6 +25,7 @@ use std::{
 
 use baldssl_core::{Error, Result};
 use baldssl_crypto::randomness::{OsRandomness, Randomness};
+use baldssl_fs::FileKind;
 
 /// Reading what a command is given: a file, or standard input.
 ///
@@ -33,6 +34,7 @@ use baldssl_crypto::randomness::{OsRandomness, Randomness};
 /// Reading a file twice gives the same result, bytes or error: no command
 /// writes a file while it runs, since it only records what it writes.
 /// Standard input is read once; a second read finds it at its end, empty.
+/// A path's kind is known exactly when the path can be read.
 pub trait ReadInput {
     /// The bytes of the file `path`, or of standard input without one.
     ///
@@ -42,6 +44,14 @@ pub trait ReadInput {
     /// with the path as given; [`Error::Io`]
     /// otherwise.
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>>;
+
+    /// The kind of the file `path` names, once opened: a regular file, or
+    /// anything else (a directory, a pipe, a device). Nothing is read.
+    ///
+    /// # Errors
+    ///
+    /// As [`ReadInput::read_input`], when the file cannot be opened.
+    fn opened_kind(&mut self, path: &OsStr) -> Result<FileKind>;
 }
 
 /// Drawing randomness that secrets may depend on: the world's source, which
@@ -76,6 +86,10 @@ pub struct Os {
 impl ReadInput for Os {
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>> {
         baldssl_fs::read_input(path.map(Path::new))
+    }
+
+    fn opened_kind(&mut self, path: &OsStr) -> Result<FileKind> {
+        baldssl_fs::opened_kind(Path::new(path))
     }
 }
 
