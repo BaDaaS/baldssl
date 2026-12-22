@@ -484,5 +484,20 @@ where
     Ok(())
 }
 
+/// `baldssl pkey`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct PkeyCommand;
+
+impl baldssl_cli::command::Command for PkeyCommand {
+    const NAME: &'static str = COMMAND;
+    const ABOUT: &'static str = "Read, convert, print and check keys";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(args, world, out)
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -22,6 +22,7 @@
 //! [NIST SP 800-90A]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
 
 pub mod args;
+pub mod command;
 pub mod digest;
 pub mod input;
 pub mod issuing;

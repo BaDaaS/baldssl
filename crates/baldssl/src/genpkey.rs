@@ -230,6 +230,21 @@ where
     Ok(())
 }
 
+/// `baldssl genpkey`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct Genpkey;
+
+impl baldssl_cli::command::Command for Genpkey {
+    const NAME: &'static str = COMMAND;
+    const ABOUT: &'static str = "Generate a private key";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(args, world, out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

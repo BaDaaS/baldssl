@@ -836,6 +836,21 @@ where
     Ok(())
 }
 
+/// `baldssl x509`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct X509;
+
+impl baldssl_cli::command::Command for X509 {
+    const NAME: &'static str = COMMAND;
+    const ABOUT: &'static str = "Display X.509 certificates";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(args, world, out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use baldssl_core::der::{

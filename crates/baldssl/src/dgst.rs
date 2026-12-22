@@ -1371,5 +1371,20 @@ where
     }
 }
 
+/// `baldssl dgst`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct Dgst;
+
+impl baldssl_cli::command::Command for Dgst {
+    const NAME: &'static str = "dgst";
+    const ABOUT: &'static str = "Hash, MAC, sign and verify files";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(Self::NAME, None, args, world, out)
+    }
+}
+
 #[cfg(test)]
 mod tests;

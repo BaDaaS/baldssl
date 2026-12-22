@@ -782,5 +782,20 @@ where
     Ok(())
 }
 
+/// `baldssl req`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct Req;
+
+impl baldssl_cli::command::Command for Req {
+    const NAME: &'static str = COMMAND;
+    const ABOUT: &'static str = "Create, read and verify certificate requests";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(args, world, out)
+    }
+}
+
 #[cfg(test)]
 mod tests;
