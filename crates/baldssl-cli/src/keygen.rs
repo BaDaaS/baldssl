@@ -320,12 +320,6 @@ impl RsaOptions {
                 if size.div_ceil(2).div_ceil(BN_BITS2) > BN_MAX_WORDS {
                     return Err(Report::GeneratingRsa.into());
                 }
-                if primes != RSA_TWO_PRIMES {
-                    return Err(Error::unsupported(
-                        "RSA keys of more than two primes",
-                    )
-                    .into());
-                }
                 Ok(RsaKeyParameters {
                     bits: size,
                     e: e.clone(),

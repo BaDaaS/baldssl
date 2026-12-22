@@ -2,6 +2,7 @@
 
 use std::ffi::OsStr;
 
+use baldssl_crypto::keys::rsa::RsaKeyParameters;
 use baldssl_math::bignum::BigUint;
 use baldssl_pkey::Algorithm;
 
@@ -152,12 +153,23 @@ fn rsa_sizes() {
     ));
     assert_eq!(bits_of(rsa(&["rsa_keygen_bits:1024"])), 1024);
     assert_eq!(bits_of(rsa(&[e3])), 2048);
+    // Up to the most primes the size allows (`ossl_rsa_multip_cap`).
     assert!(matches!(
         rsa(&["rsa_keygen_primes:3"]),
-        Err(KeygenError::Error(Error::Library(
-            baldssl_core::Error::Unsupported(_)
-        )))
+        Ok(KeySpec::Rsa(RsaKeyParameters { primes: 3, .. }))
     ));
+    for refused in [
+        &["rsa_keygen_primes:4"][..],
+        &["rsa_keygen_bits:1023", "rsa_keygen_primes:3"],
+    ] {
+        assert!(
+            matches!(
+                rsa(refused),
+                Err(KeygenError::Reported(Report::GeneratingRsa))
+            ),
+            "{refused:?}"
+        );
+    }
     assert_eq!(RsaOptions::default().primes, 2);
 }
 
