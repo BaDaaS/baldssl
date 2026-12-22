@@ -15,7 +15,7 @@ use baldssl_core::{
     der::{Time, TimeKind},
     num::atoi,
 };
-use baldssl_crypto::{Algorithm as Digest, randomness::OsRandomness};
+use baldssl_crypto::{Algorithm as Digest, randomness::Randomness};
 use baldssl_fs::{Access, read_if_present};
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
@@ -317,7 +317,8 @@ pub(crate) fn default_serial_file(ca: &OsStr) -> PathBuf {
 }
 
 impl SerialSource {
-    /// The serial number to use; a serial file's new contents go to
+    /// The serial number to use, a random one drawn from `randomness`; a
+    /// serial file's new contents go to
     /// `out`, written before the certificate is signed, as OpenSSL's
     /// `x509_load_serial` saves it.
     ///
@@ -325,9 +326,16 @@ impl SerialSource {
     ///
     /// A missing file that is not to be created, an unreadable one, or one
     /// that holds no number.
-    pub(crate) fn next(&self, out: &mut Outputs) -> Result<SerialNumber> {
+    pub(crate) fn next<R>(
+        &self,
+        randomness: &mut R,
+        out: &mut Outputs,
+    ) -> Result<SerialNumber>
+    where
+        R: Randomness,
+    {
         match self {
-            SerialSource::Random => SerialNumber::random(&mut OsRandomness),
+            SerialSource::Random => SerialNumber::random(randomness),
             SerialSource::Given(s) => Ok(s.clone()),
             SerialSource::File { path, missing } => {
                 let shown = path.display().to_string();
@@ -343,7 +351,7 @@ impl SerialSource {
                             .map_err(|e| prefixed(&shown, e))?
                     }
                     (None, MissingSerialFile::Created) => {
-                        SerialNumber::random(&mut OsRandomness)?
+                        SerialNumber::random(randomness)?
                     }
                     (None, MissingSerialFile::Refused) => {
                         return Err(Error::Io {

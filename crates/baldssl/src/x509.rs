@@ -67,7 +67,9 @@ use baldssl_cli::{
         ExtensionsWithoutFile, Line,
     },
     outputs::Outputs,
+    world::DrawRandomness,
 };
+use baldssl_crypto::randomness::Randomness;
 
 /// The name of the command.
 const COMMAND: &str = "x509";
@@ -624,7 +626,14 @@ fn extension_file(s: &Signing, out: &mut Outputs) -> Result<Extensions> {
 
 /// The certificate `-req` signs: the request of the input, checked, then
 /// signed by the CA. Records what OpenSSL prints on standard error.
-fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
+fn issue<R>(
+    o: &Options,
+    randomness: &mut R,
+    out: &mut Outputs,
+) -> Result<Vec<u8>>
+where
+    R: Randomness,
+{
     let s = &o.signing;
     // OpenSSL checks the extension file before it reads the request.
     let section = extension_file(s, out)?;
@@ -683,7 +692,7 @@ fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
         &request,
         &ca,
         &ca_key,
-        serial_source(s).next(out)?,
+        serial_source(s).next(randomness, out)?,
         s.lifetime.validity(out)?,
         &IssuedExtensions {
             extensions: s
@@ -722,13 +731,20 @@ fn check_error_opt(cert: &Certificate<'_>) -> Option<VerifyError> {
 /// # Errors
 ///
 /// Usage, decoding, or unsupported-feature errors.
-pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
+pub(crate) fn run<W>(
+    raw: &[OsString],
+    world: &mut W,
+    outputs: &mut Outputs,
+) -> Result<()>
+where
+    W: DrawRandomness,
+{
     let Some(o) = parse_options(raw)? else {
         outputs.stdout(args::usage(COMMAND, SPECS));
         return Ok(());
     };
     let der = match o.source {
-        Source::Request => issue(&o, outputs)?,
+        Source::Request => issue(&o, world.randomness(), outputs)?,
         Source::Certificate => {
             certificate_der(&read_input(o.input.as_deref())?, o.inform)?
         }
@@ -826,6 +842,7 @@ mod tests {
     };
 
     use super::*;
+    use baldssl_cli::world::Fixture;
 
     fn os(v: &[&str]) -> Vec<OsString> {
         v.iter().map(OsString::from).collect()
@@ -908,7 +925,7 @@ mod tests {
     #[test]
     fn help_lists_every_option() {
         let mut out = Outputs::default();
-        run(&os(&["-help"]), &mut out).unwrap();
+        run(&os(&["-help"]), &mut Fixture::default(), &mut out).unwrap();
         let text = String::from_utf8(out.stdout_bytes()).unwrap();
         assert!(text.starts_with("Usage: baldssl x509 [options]\n"));
         for spec in SPECS {

@@ -53,7 +53,7 @@ use baldssl_core::{
     pem::{self, Pem},
     text::Text as _,
 };
-use baldssl_crypto::{Algorithm as Digest, randomness::OsRandomness};
+use baldssl_crypto::Algorithm as Digest;
 use baldssl_fs::Access;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{
@@ -74,7 +74,9 @@ use baldssl_cli::{
     input::{OutputForm, format_value, read_key, read_request},
     line::{Apps as _, Line, Stream},
     outputs::Outputs,
+    world::DrawRandomness,
 };
+use baldssl_crypto::randomness::Randomness;
 
 /// The name of the command.
 const COMMAND: &str = "req";
@@ -487,7 +489,14 @@ fn subject(o: &Options, out: &mut Outputs) -> Result<DistinguishedName> {
 }
 
 /// The key of `-key`, or the one `-newkey` generates, written to its file.
-fn key(o: &Options, out: &mut Outputs) -> Result<AnyPrivateKey> {
+fn key<R>(
+    o: &Options,
+    randomness: &mut R,
+    out: &mut Outputs,
+) -> Result<AnyPrivateKey>
+where
+    R: Randomness,
+{
     match &o.key {
         None => Err(Error::unsupported(
             "req -new without -key or -newkey (a key from the configuration)",
@@ -496,7 +505,7 @@ fn key(o: &Options, out: &mut Outputs) -> Result<AnyPrivateKey> {
         Some(KeySource::New(new)) => {
             let key = AnyPrivateKey::generate(
                 new.parameters.algorithm()?,
-                &mut OsRandomness,
+                randomness,
             )?;
             // OpenSSL's line for a generated key, the same for every
             // algorithm baldssl generates.
@@ -508,8 +517,15 @@ fn key(o: &Options, out: &mut Outputs) -> Result<AnyPrivateKey> {
 }
 
 /// A new request, from `-key` and `-subj`.
-fn create(o: &Options, out: &mut Outputs) -> Result<CertificationRequest> {
-    let key = key(o, out)?;
+fn create<R>(
+    o: &Options,
+    randomness: &mut R,
+    out: &mut Outputs,
+) -> Result<CertificationRequest>
+where
+    R: Randomness,
+{
+    let key = key(o, randomness, out)?;
     CertificationRequest::sign(
         &subject(o, out)?,
         &key,
@@ -520,13 +536,20 @@ fn create(o: &Options, out: &mut Outputs) -> Result<CertificationRequest> {
 
 /// A new self-signed certificate, DER, from `-key`, `-subj` and the
 /// validity and serial options.
-fn self_sign(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
-    let key = key(o, out)?;
+fn self_sign<R>(
+    o: &Options,
+    randomness: &mut R,
+    out: &mut Outputs,
+) -> Result<Vec<u8>>
+where
+    R: Randomness,
+{
+    let key = key(o, randomness, out)?;
     let subject = subject(o, out)?;
     let mut template = CertificateTemplate::self_signed::<Line>(
         &subject,
         &(&key).into(),
-        o.serial.next(out)?,
+        o.serial.next(randomness, out)?,
         o.lifetime.validity(out)?,
     );
     // -addext replaces v3_ca's extension of the same kind (which moves to
@@ -699,7 +722,14 @@ fn verify(request: &CertificationRequest, out: &mut Outputs) -> Result<()> {
 ///
 /// Usage errors, unreadable keys or requests, unsupported options, and a
 /// failed `-verify`.
-pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
+pub(crate) fn run<W>(
+    raw: &[OsString],
+    world: &mut W,
+    out: &mut Outputs,
+) -> Result<()>
+where
+    W: DrawRandomness,
+{
     let Some(o) = parse_options(raw)? else {
         out.stdout(args::usage(COMMAND, SPECS));
         return Ok(());
@@ -707,7 +737,7 @@ pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
     let mut bytes = Vec::new();
     match o.product {
         Product::Certificate => {
-            let der = self_sign(&o, out)?;
+            let der = self_sign(&o, world.randomness(), out)?;
             match o.text {
                 Text::Omitted => {}
                 Text::Printed => {
@@ -727,7 +757,7 @@ pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
         }
         Product::Request => {
             let request = match o.mode {
-                Mode::Create => create(&o, out)?,
+                Mode::Create => create(&o, world.randomness(), out)?,
                 Mode::Read => read_request(o.input.as_deref(), o.inform)?,
             };
             match o.verify {

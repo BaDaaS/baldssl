@@ -133,7 +133,7 @@ fn checked() {
         (&ec, Check::Public, Checked::Valid),
         (&ec_public, Check::Public, Checked::Valid),
     ] {
-        let checked = key.checked(check).unwrap();
+        let checked = key.checked(check, &mut OsRandomness).unwrap();
         assert_eq!(checked, exp_checked, "{check:?}");
     }
     for (key, check) in [
@@ -141,7 +141,7 @@ fn checked() {
         (&rsa_public, Check::Public),
         (&rsa_public, Check::Key),
     ] {
-        let refused = key.checked(check);
+        let refused = key.checked(check, &mut OsRandomness);
         assert!(matches!(refused, Err(Error::Unsupported(_))), "{check:?}");
     }
 }

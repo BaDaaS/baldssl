@@ -26,6 +26,7 @@ openssl-4-1 = ["baldssl-x509/openssl-4-1"]
 testing = ["baldssl-crypto/testing"]
 
 [dev-dependencies]
+baldssl-crypto = { workspace = true, features = ["testing"] }
 proptest.workspace = true
 
 [lints]

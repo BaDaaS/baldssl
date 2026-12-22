@@ -42,7 +42,7 @@ use baldssl_x509::Profile;
 use baldssl_cli::{
     digest::DigestChoice,
     outputs::Outputs,
-    world::{Os, ReadInput},
+    world::{DrawRandomness, Os, ReadInput},
 };
 
 /// A command of `baldssl`.
@@ -157,7 +157,7 @@ impl Command {
         out: &mut Outputs,
     ) -> Result<()>
     where
-        W: ReadInput,
+        W: ReadInput + DrawRandomness,
     {
         match self {
             Command::Dgst => dgst::run(self.name(), None, args, out),
@@ -165,14 +165,14 @@ impl Command {
             Command::Digest(algorithm) => {
                 dgst::run(self.name(), Some(algorithm), args, out)
             }
-            Command::Genpkey => genpkey::run(args, out),
+            Command::Genpkey => genpkey::run(args, world, out),
             Command::Help => {
                 out.stdout(help());
                 Ok(())
             }
-            Command::Pkey => pkey::run(args, out),
+            Command::Pkey => pkey::run(args, world, out),
             Command::Rand => rand::run(args, out),
-            Command::Req => req::run(args, out),
+            Command::Req => req::run(args, world, out),
             Command::Verify => verify::run(args, out),
             Command::Version => {
                 out.stdout(format!(
@@ -183,7 +183,7 @@ impl Command {
                 ));
                 Ok(())
             }
-            Command::X509 => x509::run(args, out),
+            Command::X509 => x509::run(args, world, out),
         }
     }
 }
@@ -230,7 +230,7 @@ fn dispatch<W>(
     out: &mut Outputs,
 ) -> Result<()>
 where
-    W: ReadInput,
+    W: ReadInput + DrawRandomness,
 {
     let Some((name, rest)) = args.split_first() else {
         out.stdout(help());
@@ -251,7 +251,7 @@ where
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut out = Outputs::default();
-    let outcome = dispatch(&args, &mut Os, &mut out);
+    let outcome = dispatch(&args, &mut Os::default(), &mut out);
     let command = args
         .first()
         .map_or_else(|| "baldssl".into(), |c| c.to_string_lossy());

@@ -48,7 +48,10 @@ fn os_and_fixture_agree() {
     let mut fixture = Fixture::default().with_file(&path, b"some bytes\n");
     let missing = path.with_extension("missing");
     for p in [path.as_os_str(), missing.as_os_str()] {
-        assert_eq!(shown(&mut Os, Some(p)), shown(&mut fixture, Some(p)));
+        assert_eq!(
+            shown(&mut Os::default(), Some(p)),
+            shown(&mut fixture, Some(p))
+        );
     }
     std::fs::remove_file(&path).unwrap();
 }

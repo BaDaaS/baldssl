@@ -3,7 +3,9 @@
 //! function names its effects in its constraints (`MonadIO m => ...`). A
 //! function whose bounds do not name an effect cannot perform it.
 //!
-//! [`ReadInput`] reads files and standard input. What a command writes is
+//! [`ReadInput`] reads files and standard input; [`DrawRandomness`] gives
+//! the source of randomness that keys and serial numbers are drawn from.
+//! What a command writes is
 //! not here: it records it in an [`Outputs`](crate::outputs::Outputs), which
 //! only the binary applies.
 //!
@@ -16,6 +18,7 @@
 use std::{ffi::OsStr, path::Path};
 
 use baldssl_core::Result;
+use baldssl_crypto::randomness::{OsRandomness, Randomness};
 
 /// Reading what a command is given: a file, or standard input.
 ///
@@ -35,13 +38,35 @@ pub trait ReadInput {
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>>;
 }
 
-/// The operating system: the world a binary runs in, through `baldssl-fs`.
+/// Drawing randomness that secrets may depend on: the world's source, which
+/// the libraries take as a parameter ([`Randomness`]).
+pub trait DrawRandomness {
+    /// The world's source of randomness.
+    type Source: Randomness;
+
+    /// The source, to draw from.
+    fn randomness(&mut self) -> &mut Self::Source;
+}
+
+/// The operating system: the world a binary runs in, through `baldssl-fs`
+/// and the operating system's generator.
 #[derive(Debug, Default)]
-pub struct Os;
+pub struct Os {
+    /// The operating system's generator.
+    randomness: OsRandomness,
+}
 
 impl ReadInput for Os {
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>> {
         baldssl_fs::read_input(path.map(Path::new))
+    }
+}
+
+impl DrawRandomness for Os {
+    type Source = OsRandomness;
+
+    fn randomness(&mut self) -> &mut OsRandomness {
+        &mut self.randomness
     }
 }
 

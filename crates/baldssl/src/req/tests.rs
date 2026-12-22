@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 
+use baldssl_cli::world::Fixture;
 use baldssl_core::Error;
 use baldssl_crypto::{Algorithm as Digest, randomness::OsRandomness};
 use baldssl_x509::InputEncoding;
@@ -229,7 +230,7 @@ fn added_extensions() {
 
 fn run_to_outputs(v: &[&str]) -> (Outputs, baldssl_core::Result<()>) {
     let mut out = Outputs::default();
-    let result = run(&os(v), &mut out);
+    let result = run(&os(v), &mut Fixture::default(), &mut out);
     (out, result)
 }
 

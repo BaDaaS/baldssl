@@ -33,7 +33,8 @@ use baldssl_core::{
     text::Text as _,
 };
 use baldssl_crypto::{
-    bignum::prime::Primality, keys::rsa::FactorPrimalityVartime, os_rng,
+    bignum::prime::Primality, keys::rsa::FactorPrimalityVartime,
+    randomness::Randomness,
 };
 use baldssl_fs::Access;
 use baldssl_pkey::{Pkey, PkeyPublic};
@@ -44,6 +45,7 @@ use baldssl_cli::{
     input::{format_value, read_input},
     line::{Apps as _, Line},
     outputs::Outputs,
+    world::DrawRandomness,
 };
 
 /// The name of the command.
@@ -197,7 +199,10 @@ impl Key {
     ///
     /// [`Error::Unsupported`] for the check of an RSA public key, and the
     /// randomness's error.
-    fn checked(&self, check: Check) -> Result<Checked> {
+    fn checked<R>(&self, check: Check, randomness: &mut R) -> Result<Checked>
+    where
+        R: Randomness,
+    {
         match (check, self) {
             (Check::Skipped, _) => Ok(Checked::Nothing),
             (
@@ -207,10 +212,14 @@ impl Key {
             ) => Ok(Checked::Valid),
             (Check::Key, Key::Private(Pkey::Rsa(k))) => {
                 let pair = k.key_pair();
-                Ok(match pair.check_factors_vartime(os_rng::fill)? {
-                    Primality::ProbablyPrime => Checked::Valid,
-                    Primality::Composite => Checked::Invalid,
-                })
+                Ok(
+                    match pair.check_factors_vartime(|bytes: &mut [u8]| {
+                        randomness.fill(bytes)
+                    })? {
+                        Primality::ProbablyPrime => Checked::Valid,
+                        Primality::Composite => Checked::Invalid,
+                    },
+                )
             }
             (Check::Public, Key::Private(Pkey::Rsa(_)))
             | (Check::Public | Check::Key, Key::Public(PkeyPublic::Rsa(_))) => {
@@ -414,14 +423,21 @@ fn read_key(o: &Options) -> Result<Key> {
 /// # Errors
 ///
 /// Usage errors, unreadable keys, and unsupported options or keys.
-pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
+pub(crate) fn run<W>(
+    raw: &[OsString],
+    world: &mut W,
+    outputs: &mut Outputs,
+) -> Result<()>
+where
+    W: DrawRandomness,
+{
     let Some(o) = parse_options(raw)? else {
         outputs.stdout(args::usage(COMMAND, SPECS));
         return Ok(());
     };
     let key = read_key(&o)?;
     let mut out = Vec::new();
-    match key.checked(o.check)? {
+    match key.checked(o.check, world.randomness())? {
         Checked::Nothing => {}
         Checked::Valid => out.extend_from_slice(KEY_IS_VALID),
         Checked::Invalid => {

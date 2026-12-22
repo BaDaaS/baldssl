@@ -3,7 +3,7 @@
 use std::ffi::OsStr;
 
 use baldssl_core::{Error, der::TimeKind};
-use baldssl_crypto::Algorithm as Digest;
+use baldssl_crypto::{Algorithm as Digest, randomness::OsRandomness};
 use baldssl_fs::Access;
 
 use super::{
@@ -163,7 +163,7 @@ fn serial_files() {
         path: path.clone(),
         missing: MissingSerialFile::Refused,
     }
-    .next(&mut out)
+    .next(&mut OsRandomness, &mut out)
     .unwrap();
     assert_eq!(used.as_be_bytes(), [0x0b]);
     assert_eq!(
@@ -180,13 +180,16 @@ fn serial_files() {
         path: path.clone(),
         missing: MissingSerialFile::Refused,
     };
-    assert!(matches!(missing.next(&mut out), Err(Error::Io { .. })));
+    assert!(matches!(
+        missing.next(&mut OsRandomness, &mut out),
+        Err(Error::Io { .. })
+    ));
     assert_eq!(out.effects(), []);
     let created = SerialSource::File {
         path: path.clone(),
         missing: MissingSerialFile::Created,
     }
-    .next(&mut out)
+    .next(&mut OsRandomness, &mut out)
     .unwrap();
     // 159 random bits: at most 20 bytes, the top bit clear, and one byte
     // shorter whenever the top 7 bits are all zero.
