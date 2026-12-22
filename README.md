@@ -147,6 +147,14 @@ The same list is on the website, rendered from `website/src/practices.json`;
 - **unsafe in one module.** The workspace denies unsafe code. The one exception
   is the operating system's random number interface, in baldssl-crypto's os_rng
   module. Checked by: make check-unsafe fails on unsafe anywhere else.
+- **Typed effects.** What a function does to the world is in its signature:
+  reading files, telling the time and drawing randomness are traits of a world a
+  command is given, and a function is bounded by exactly the effects it
+  performs. The library crates perform none, so everything they compute is a
+  function of its arguments; what a command writes is recorded and written by
+  its binary. Clippy refuses the operating system's entry points outside the few
+  places that are the operating system. Tests run commands in a world in memory,
+  with its files given, its clock stopped and its randomness seeded.
 - **Output identical to OpenSSL.** Commands print what OpenSSL prints, byte for
   byte; an input baldssl cannot print exactly is rejected as unsupported rather
   than printed differently. Checked by: Golden files recorded from OpenSSL

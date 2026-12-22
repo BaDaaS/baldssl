@@ -49,6 +49,11 @@ pub trait Command {
 /// The `main` of a binary that is the command `C`: its arguments are the
 /// process's, its world the operating system, and what it records is
 /// written by [`finish`], so it reports errors as `baldssl` does.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "run_main is a binary's entry point: it reads the arguments \
+              the command's run takes as a parameter"
+)]
 pub fn run_main<C>() -> ExitCode
 where
     C: Command,

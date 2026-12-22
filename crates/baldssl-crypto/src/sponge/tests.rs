@@ -155,7 +155,7 @@ proptest! {
 /// can for a bijection.
 #[test]
 fn toy_is_a_permutation() {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::BTreeSet::new();
     for i in 0u128..1 << 16 {
         let mut t = Toy(i);
         t.permute();

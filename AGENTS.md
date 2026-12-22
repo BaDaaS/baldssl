@@ -23,13 +23,13 @@ practices" says what the project does; this file says how to work in it.
 - Decide the crate of a new item before writing it, and say which: the lowest
   crate whose dependencies already give every type the item needs
   (`baldssl-core`, then `baldssl-crypto`, `baldssl-pkey`, `baldssl-x509`,
-  `baldssl-cli`, which holds what the commands share, and the commands;
-  `baldssl-fs` beside them on `baldssl-core`). An item placed higher than it
-  must be is out of reach of the crates below, which then copy it. A value is
-  interpreted only in the crate that defines its type; a crate that carries a
-  key or a DER element calls that crate's decoder and checks. A new dependency
-  between baldssl's crates, or an item no crate's scope covers, is the
-  maintainers' decision.
+  `baldssl-cli`, which holds what the commands share, and one crate per command,
+  `baldssl-cmd-<name>`; `baldssl-fs` beside them on `baldssl-core`). An item
+  placed higher than it must be is out of reach of the crates below, which then
+  copy it. A value is interpreted only in the crate that defines its type; a
+  crate that carries a key or a DER element calls that crate's decoder and
+  checks. A new dependency between baldssl's crates, or an item no crate's scope
+  covers, is the maintainers' decision.
 - Search before defining a constant, a type, a function or an algorithm: by the
   name you would give it, by the literal value, by the standard and section, and
   by the name OpenSSL's source uses. A near copy is a copy (the same fields, an
@@ -104,10 +104,10 @@ practices" says what the project does; this file says how to work in it.
   `ToDecimal`, so that printing it is a call a reviewer sees, never a `{}`.
 - Take and return the type a value has, never its raw bytes when a type exists:
   a DER element is a `RawTlv` or a `Tlv`, not a `&[u8]` or a `Vec<u8>`.
-- Encodings and text forms do no I/O. Reading and writing files lives in
-  `baldssl-fs`, generic over `io::Write`; who may read a file is decided where
-  it is opened (`create_owner_only`). A module holds one concern: no file
-  handling in a command's key generation, no printing in a parser.
+- Encodings and text forms do no I/O (see Effects). Reading and writing files
+  lives in `baldssl-fs`, generic over `io::Write`; who may read a file is
+  decided where it is opened (`create_owner_only`). A module holds one concern:
+  no file handling in a command's key generation, no printing in a parser.
 - Every item, public or private, has a `///` comment
   (`clippy::missing_docs_in_private_items`, outside tests). A field of a struct
   says what it holds: its meaning, its unit or length and byte order, its range
@@ -135,8 +135,8 @@ practices" says what the project does; this file says how to work in it.
   the same structure exists only with the reason in its documentation (the
   `-text` printer accepts the malformed values OpenSSL prints, which the typed
   decoding refuses).
-- A command returns what it writes on standard output and never writes standard
-  output itself; a failure that has output carries it
+- A command records what it writes in `Outputs` and never writes itself (see
+  Effects); a failure that has output carries it
   (`Error::Reported { code, output }`).
 - A difference between OpenSSL release lines is an item of
   `baldssl_x509::Profile` named for what differs (`Profile::NOT_YET_VALID`,
@@ -248,6 +248,57 @@ practices" says what the project does; this file says how to work in it.
   error.
 - An `allow` silences one lint and says why: one attribute per lint, each with
   its own `reason = "..."`, specific to that lint at that place.
+
+## Effects
+
+Every effect is typed, as a Haskell function names its effects in its
+constraints: what a function may do to the world is in its signature, and the
+compiler checks it.
+
+- An effect is a trait of the world (`baldssl_cli::world`): `ReadInput` reads
+  files, standard input and the kind of a path, `Clock` tells the time, and
+  `DrawRandomness` gives the source of randomness. A function that performs an
+  effect takes the world, or the part of it it uses, and is bounded by exactly
+  the effects it performs (`where W: ReadInput`); one that performs none takes
+  no world. A new effect is a new trait of the world, with its laws stated and
+  tested, an implementation for `Os` and one for `Fixture`.
+- What a command writes (standard output, standard error, files, random output)
+  is not an effect it performs: it records it in `Outputs`, a list of `Effect`
+  values, and only the binary's `finish` performs them, in order.
+- The library crates (`baldssl-core`, `baldssl-crypto`, `baldssl-pkey`,
+  `baldssl-x509`) perform no effect: everything they compute is a function of
+  their arguments, so that they can be exported as they are, to C or elsewhere.
+  What they would read is a parameter of their type (a `RawTlv`, a
+  `Certificate`), the time is a value, and randomness is a `Randomness`
+  (`baldssl_crypto::randomness`, sealed) given by the caller. No library
+  function draws for itself.
+- A function reads the world once for each thing it decides, and passes what it
+  read on as a value: a command reads the clock in its `run` and gives the time
+  to the functions that date; a decoder takes the bytes, not the path. Split
+  reading from decoding (`read_key` is `decode_key` of what `ReadInput` read).
+- The operating system is reached only through `Os` and `OsRandomness`, the
+  writer of the outputs (`Outputs::apply`, `finish`), `baldssl-fs`, and the
+  binaries' entry points, which read the arguments. `clippy.toml` refuses its
+  entry points everywhere else (`disallowed-methods`, `disallowed-macros`,
+  `disallowed-types`), and each of those places carries an `allow` that says
+  why. A refused call is not worked around: the effect goes through the world.
+- Nothing draws randomness behind the code's back: no `HashMap` or `HashSet`
+  with the default hasher, whose seed is drawn from the operating system and
+  whose order changes from run to run; use `BTreeMap` and `BTreeSet`.
+- A test runs a command or a function in a `Fixture`: its files and standard
+  input given, its clock stopped, its randomness seeded (`SeededRandomness`). It
+  writes no temporary file and depends on neither the time nor the machine. A
+  test that checks `Os` itself says so with its `allow`.
+- With a seeded source and a stopped clock, a command is a function of its
+  arguments and its world: test that the same world gives the same outputs, byte
+  for byte, and that another seed or time gives other ones.
+- A command is a type implementing `Command` (`NAME`, `ABOUT`, `run` over a
+  `World`, which has every effect), in a crate of its own, `crates/cmd/<name>`,
+  package `baldssl-cmd-<name>`: a library the `baldssl` binary dispatches to,
+  and a binary, `baldssl-<name>`, that is `run_main::<C>()`. The crate forwards
+  the release-line features and is listed in the Makefile's `COMMAND_CRATES`.
+  What several commands share is in `baldssl-cli`, never in one command's crate
+  for another to import.
 
 ## Python
 
