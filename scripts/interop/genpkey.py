@@ -8,13 +8,19 @@ their lengths (d, dP, dQ and qInv may be a byte shorter), so for RSA only
 the depths, the types and their order are compared. The file mode is
 OpenSSL's for a private key, readable by its owner only (`bio_open_owner`,
 apps/lib/apps.c).
+
+What a generation writes on standard error, by the release line's default
+and -verbose and -quiet, is compared with each line of progress (one
+character per step, `progress_cb` in apps/lib/s_cb.c) replaced by
+`PROGRESS_TOKEN`, when it has the shape of OpenSSL's: the number of each
+step is random.
 """
 
 from __future__ import annotations
 
 import re
 
-from .cases import Case, Suite
+from .cases import Case, Suite, skip_on
 from .checks import (
     Compose,
     Mask,
@@ -24,8 +30,10 @@ from .checks import (
     SameExit,
     SameMode,
     SameSeenByOpenSSL,
+    SameStderr,
     mask_hex_dumps,
 )
+from .lines import Line
 from .wasi import NO_FILE_MODES
 
 # The key types generated: the algorithm, and its option where it has one.
@@ -46,6 +54,27 @@ KEYS = (
 )
 PEM = "key.pem"
 DER = "key.der"
+# The options that choose whether a generation is reported, in the orders
+# that tell whether the last one wins.
+VERBOSITY = (
+    (),
+    ("-verbose",),
+    ("-quiet",),
+    ("-quiet", "-verbose"),
+    ("-verbose", "-quiet"),
+)
+VERBOSE_NOT_ON_30 = skip_on(
+    Line.V3_0, reason="OpenSSL 3.0's genpkey has -quiet but no -verbose"
+)
+
+# A line of progress: the searches of a prime, each a candidate (`.`) with
+# the rounds it passed (`+`), separated by an auxiliary prime found or a
+# prime drawn again (`*`), up to the end of the prime (the newline).
+PROGRESS_LINE = re.compile(rb"^(?:\.\+*)+(?:\*(?:\.\+*)+)*$", re.M)
+PROGRESS_TOKEN = b"<progress>"
+PROGRESS = Mask(PROGRESS_LINE, PROGRESS_TOKEN)
+"""Each line of progress replaced by `PROGRESS_TOKEN`, which holds no step,
+so that the replacement is idempotent."""
 
 
 # An `asn1parse` line's offset, header length and length, before its depth
@@ -76,7 +105,8 @@ def _args(algorithm: str, option: str | None) -> tuple[str, ...]:
 
 
 def cases() -> list[Case]:
-    """For each key type: the key in PEM, in DER, and with `-text`."""
+    """For each key type: the key in PEM, in DER, with `-text`, and what
+    each choice of verbosity writes on standard error."""
     out = []
     for algorithm, option in KEYS:
         name = option or algorithm
@@ -128,6 +158,17 @@ def cases() -> list[Case]:
                 (SameExit(), OpenSSLPrintsStdoutBack(["pkey", "-text"])),
             )
         )
+        for verbosity in VERBOSITY:
+            out.append(
+                Case(
+                    " ".join((name, *verbosity)) + ": standard error",
+                    (*args, *verbosity, "-out", PEM),
+                    (SameExit(), SameStderr(PROGRESS, PROGRESS)),
+                    skips=(
+                        (VERBOSE_NOT_ON_30,) if "-verbose" in verbosity else ()
+                    ),
+                )
+            )
     return out
 
 
