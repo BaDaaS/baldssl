@@ -9,6 +9,9 @@ use std::{
 };
 
 use baldssl_core::Result;
+use baldssl_crypto::randomness::Randomness;
+#[cfg(any(test, feature = "testing"))]
+use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_fs::{
     Access, write_chunks, write_file, write_stderr, write_stdout,
 };
@@ -119,27 +122,57 @@ impl Outputs {
         &self.effects
     }
 
-    /// Everything for standard output, concatenated.
-    /// Random output for standard output is drawn here.
+    /// Everything for standard output, concatenated. Random output for
+    /// standard output is drawn here, from a source seeded with zeros, so
+    /// that it repeats ([`Outputs::stdout_bytes_from`] takes another).
+    ///
+    /// # Panics
+    ///
+    /// When a draw fails, which fails the test that asked.
+    #[cfg(any(test, feature = "testing"))]
+    #[allow(
+        clippy::unwrap_used,
+        reason = "a test helper: a 32-byte seed instantiates the DRBG"
+    )]
+    #[must_use]
+    pub fn stdout_bytes(&self) -> Vec<u8> {
+        let mut randomness = SeededRandomness::new(&[0; 32]).unwrap();
+        self.stdout_bytes_from(&mut randomness)
+    }
+
+    /// Everything for standard output, concatenated, random output drawn
+    /// from `randomness`.
+    ///
+    /// # Panics
+    ///
+    /// When a draw fails, which fails the test that asked.
     #[cfg(any(test, feature = "testing"))]
     #[allow(
         clippy::unwrap_used,
         reason = "a test helper: a failed draw fails the test that asked"
     )]
     #[must_use]
-    pub fn stdout_bytes(&self) -> Vec<u8> {
-        self.effects
-            .iter()
-            .flat_map(|e| match e {
-                Effect::Stdout(b) => b.clone(),
+    pub fn stdout_bytes_from<R>(&self, randomness: &mut R) -> Vec<u8>
+    where
+        R: Randomness,
+    {
+        let mut bytes = Vec::new();
+        for effect in &self.effects {
+            match effect {
+                Effect::Stdout(b) => bytes.extend_from_slice(b),
                 Effect::Random {
                     path: None, output, ..
-                } => output.chunks().flat_map(Result::unwrap).collect(),
+                } => {
+                    for chunk in output.chunks(randomness) {
+                        bytes.extend(chunk.unwrap());
+                    }
+                }
                 Effect::Stderr(_)
                 | Effect::Random { path: Some(_), .. }
-                | Effect::File { .. } => Vec::new(),
-            })
-            .collect()
+                | Effect::File { .. } => {}
+            }
+        }
+        bytes
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -164,10 +197,15 @@ impl Outputs {
     /// not a terminal, at the end. `extra` is what goes to standard output
     /// after the rest (the output of [`baldssl_core::Error::Reported`]).
     ///
+    /// Random output is drawn from `randomness`.
+    ///
     /// # Errors
     ///
     /// The first effect that fails; the ones before it are done.
-    pub fn apply(self, extra: &[u8]) -> Result<()> {
+    pub fn apply<R>(self, extra: &[u8], randomness: &mut R) -> Result<()>
+    where
+        R: Randomness,
+    {
         let mut stdout = Vec::new();
         for effect in self.effects {
             match effect {
@@ -182,7 +220,11 @@ impl Outputs {
                     path: Some(path),
                     access,
                     output,
-                } => write_chunks(Some(&path), access, output.chunks())?,
+                } => write_chunks(
+                    Some(&path),
+                    access,
+                    output.chunks(randomness),
+                )?,
                 // Too large to buffer: what standard output holds goes
                 // first, then the chunks as they are drawn.
                 Effect::Random {
@@ -194,7 +236,7 @@ impl Outputs {
                         write_stdout(&stdout)?;
                         stdout.clear();
                     }
-                    write_chunks(None, access, output.chunks())?;
+                    write_chunks(None, access, output.chunks(randomness))?;
                 }
             }
         }

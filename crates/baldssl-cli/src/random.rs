@@ -1,9 +1,9 @@
 //! Random output described rather than drawn: what `openssl rand` writes
-//! (`apps/rand.c`), drawn from the operating system a chunk at a time when
-//! the output is written, so that memory does not grow with the count.
+//! (`apps/rand.c`), drawn from the world's source of randomness a chunk at a
+//! time when the output is written, so that memory does not grow with the count.
 
 use baldssl_core::{Result, hex};
-use baldssl_crypto::os_rng;
+use baldssl_crypto::randomness::Randomness;
 
 use crate::wrapped_base64;
 
@@ -48,11 +48,16 @@ pub struct RandomOutput {
 }
 
 impl RandomOutput {
-    /// The chunks of the output, each drawn when it is asked for.
+    /// The chunks of the output, each drawn from `randomness` when it is
+    /// asked for.
     #[must_use]
-    pub fn chunks(self) -> RandomChunks {
+    pub fn chunks<R>(self, randomness: &mut R) -> RandomChunks<'_, R>
+    where
+        R: Randomness,
+    {
         RandomChunks {
             output: self,
+            randomness,
             left: self.count,
             phase: Phase::Drawing,
         }
@@ -73,16 +78,21 @@ enum Phase {
 /// The chunks of a [`RandomOutput`]: at most [`CHUNK`] bytes drawn each,
 /// then the newline of `-hex`.
 #[derive(Debug)]
-pub struct RandomChunks {
+pub struct RandomChunks<'r, R> {
     /// What is written.
     output: RandomOutput,
+    /// Where the bytes are drawn from.
+    randomness: &'r mut R,
     /// The bytes left to draw.
     left: u64,
     /// Where it is.
     phase: Phase,
 }
 
-impl Iterator for RandomChunks {
+impl<R> Iterator for RandomChunks<'_, R>
+where
+    R: Randomness,
+{
     type Item = Result<Vec<u8>>;
 
     fn next(&mut self) -> Option<Result<Vec<u8>>> {
@@ -105,14 +115,17 @@ impl Iterator for RandomChunks {
     }
 }
 
-impl RandomChunks {
+impl<R> RandomChunks<'_, R>
+where
+    R: Randomness,
+{
     /// The next chunk: up to [`CHUNK`] bytes drawn, then written in the
     /// output's form.
     fn draw(&mut self) -> Result<Vec<u8>> {
         // At most CHUNK, which a usize holds: the fallback is never taken.
         let len = usize::try_from(self.left).map_or(CHUNK, |l| l.min(CHUNK));
         let mut bytes = vec![0u8; len];
-        if let Err(e) = os_rng::fill(&mut bytes) {
+        if let Err(e) = self.randomness.fill(&mut bytes) {
             self.phase = Phase::Done;
             return Err(e.into());
         }
