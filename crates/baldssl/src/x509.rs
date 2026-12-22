@@ -61,7 +61,7 @@ use crate::{
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     digest::{DigestChoice, DigestName},
-    input::{OutputForm, format_value, read_input, read_key, read_request},
+    input::{OutputForm, format_value, read_key, read_request},
     line::{
         Apps as _, CertificateCheck, CsrSignatureWarning,
         ExtensionsWithoutFile, Line,
@@ -588,7 +588,14 @@ fn copy_extensions(value: &OsStr) -> Result<CopyExtensions> {
 /// ignored or looked up in the default configuration file by the release
 /// line ([`Apps::EXTENSIONS_WITHOUT_FILE`](baldssl_cli::line::Apps::EXTENSIONS_WITHOUT_FILE)); baldssl does not read that
 /// file, so it fails there as OpenSSL does for a missing section.
-fn extension_file(s: &Signing, out: &mut Outputs) -> Result<Extensions> {
+fn extension_file<W>(
+    s: &Signing,
+    input: &mut W,
+    out: &mut Outputs,
+) -> Result<Extensions>
+where
+    W: ReadInput,
+{
     let Some(path) = &s.extfile else {
         match (&s.section, Line::EXTENSIONS_WITHOUT_FILE) {
             (Some(section), ExtensionsWithoutFile::DefaultConfiguration) => {
@@ -607,7 +614,7 @@ fn extension_file(s: &Signing, out: &mut Outputs) -> Result<Extensions> {
         }
         return Ok(Extensions::new());
     };
-    let bytes = read_input(Some(path))?;
+    let bytes = input.read_input(Some(path))?;
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| Error::Usage("x509 -extfile: not UTF-8".into()))?;
     let config: Config = text.parse()?;
@@ -636,7 +643,7 @@ where
 {
     let s = &o.signing;
     // OpenSSL checks the extension file before it reads the request.
-    let section = extension_file(s, out)?;
+    let section = extension_file(s, world, out)?;
     let request = read_request(world, o.input.as_deref(), o.inform)?;
     if !request.verify() {
         match Line::CSR_SIGNATURE_WARNING {
@@ -660,7 +667,7 @@ where
         .ca
         .as_deref()
         .ok_or_else(|| Error::unsupported("x509 -req without -CA (-key)"))?;
-    let ca_der = certificate_der(&read_input(Some(ca_path))?, s.ca_form)?;
+    let ca_der = certificate_der(&world.read_input(Some(ca_path))?, s.ca_form)?;
     let ca = Certificate::from_der(&ca_der)?;
     // Without -CAkey the key is read from the -CA file, as OpenSSL's x509
     // reads it (`CAkeyfile = CAfile`).
@@ -692,7 +699,7 @@ where
         &request,
         &ca,
         &ca_key,
-        serial_source(s).next(world.randomness(), out)?,
+        serial_source(s).next(world, out)?,
         s.lifetime.validity(now, out)?,
         &IssuedExtensions {
             extensions: s
@@ -749,7 +756,7 @@ where
             issue(&o, world, now, outputs)?
         }
         Source::Certificate => {
-            certificate_der(&read_input(o.input.as_deref())?, o.inform)?
+            certificate_der(&world.read_input(o.input.as_deref())?, o.inform)?
         }
     };
     let cert = Certificate::from_der(&der)?;
@@ -1075,9 +1082,60 @@ mod tests {
                 continue;
             }
             let mut out = Outputs::default();
-            let result = extension_file(&o.signing, &mut out);
+            let result =
+                extension_file(&o.signing, &mut Fixture::default(), &mut out);
             assert_eq!(result.is_err(), fails, "{compat:?}");
             assert_eq!(out.stderr_bytes(), stderr.as_bytes(), "{compat:?}");
         }
+    }
+
+    /// A self-signed P-256 CA certificate of baldssl's test fixtures
+    /// (`certs/p256-full.crt`).
+    const P256_FULL: &str = "-----BEGIN CERTIFICATE-----
+MIICZTCCAgqgAwIBAgIUWsvR+Dxjl+bz4NmN7iPBxUpKQWUwCgYIKoZIzj0EAwIw
+NTELMAkGA1UEBhMCQkUxDzANBgNVBAoMBkJhRGFhUzEVMBMGA1UEAwwMZnVsbC5l
+eGFtcGxlMB4XDTI2MTEyMTEyMjkyNloXDTM2MTExODEyMjkyNlowNTELMAkGA1UE
+BhMCQkUxDzANBgNVBAoMBkJhRGFhUzEVMBMGA1UEAwwMZnVsbC5leGFtcGxlMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjrtDaDoBYMOScr7NjBocgsClFst9o9fQ
+C/DVyfflWsuW7bVccneYFtedjGPvhzPC0Ecvj17k0LbBK26A7M3GRKOB9zCB9DBh
+BgNVHREEWjBYgglhLmV4YW1wbGWCCWIuZXhhbXBsZYcECgAAAYcQIAENuAAAAAAA
+AAAAAAAAAYENeEBleGFtcGxlLmNvbYYUaHR0cHM6Ly9leGFtcGxlLmNvbS+IAyoD
+BDAPBgNVHQ8BAf8EBQMDB/+AMEsGA1UdJQREMEIGCCsGAQUFBwMBBggrBgEFBQcD
+AgYIKwYBBQUHAwMGCCsGAQUFBwMEBggrBgEFBQcDCAYIKwYBBQUHAwkGBCoDBAUw
+EgYDVR0TAQH/BAgwBgEB/wIBAjAdBgNVHQ4EFgQU1PxlosQDYy23wcSYYmsoOaAT
+lUIwCgYIKoZIzj0EAwIDSQAwRgIhAOYsJfpN6fKEPCGo9ljXmEsu3O6jcX7PYdl9
+1Km4buCPAiEA0RajfI9dMDc8rShYIo8xVtzhypX2Ij1gQ1YXlJqhDkA=
+-----END CERTIFICATE-----
+";
+
+    /// What `openssl x509 -noout -serial` (OpenSSL 3.5.10) writes for
+    /// [`P256_FULL`].
+    const P256_FULL_SERIAL: &[u8] =
+        b"serial=5ACBD1F83C6397E6F3E0D98DEE23C1C54A4A4165\n";
+
+    /// `x509` reads its certificate through its world: from standard
+    /// input without `-in`, from the file `-in` names, and a missing file
+    /// is reported as missing.
+    #[test]
+    fn reads_through_its_world() {
+        let serial_of = |args: &[&str]| {
+            let mut world = Fixture::default()
+                .with_file("cert.pem", P256_FULL.as_bytes())
+                .with_stdin(P256_FULL.as_bytes());
+            let mut out = Outputs::default();
+            run(&os(args), &mut world, &mut out).map(|()| out.stdout_bytes())
+        };
+        assert_eq!(
+            serial_of(&["-noout", "-serial"]).unwrap(),
+            P256_FULL_SERIAL
+        );
+        assert_eq!(
+            serial_of(&["-noout", "-serial", "-in", "cert.pem"]).unwrap(),
+            P256_FULL_SERIAL
+        );
+        assert!(matches!(
+            serial_of(&["-noout", "-serial", "-in", "missing.pem"]),
+            Err(Error::NotFound { .. })
+        ));
     }
 }

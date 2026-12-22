@@ -547,7 +547,7 @@ where
     let mut template = CertificateTemplate::self_signed::<Line>(
         &subject,
         &(&key).into(),
-        o.serial.next(world.randomness(), out)?,
+        o.serial.next(world, out)?,
         o.lifetime.validity(now, out)?,
     );
     // -addext replaces v3_ca's extension of the same kind (which moves to
