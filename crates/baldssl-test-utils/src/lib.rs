@@ -89,6 +89,10 @@ pub fn minimal_twos_complement(v: i64) -> Vec<u8> {
 ///
 /// If the fixture cannot be read.
 #[must_use]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "test support: the fixtures are files on disk, read by tests"
+)]
 pub fn fixture(relative: &str) -> String {
     let path = fixture_path(relative);
     std::fs::read_to_string(&path).unwrap_or_else(|e| {

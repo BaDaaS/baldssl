@@ -1,5 +1,10 @@
 //! The laws of [`ReadInput`], and the agreement of its two interpreters.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the agreement of Os and Fixture is checked on real files"
+)]
+
 use std::ffi::OsStr;
 
 use proptest::prelude::*;

@@ -9,6 +9,12 @@
 //!
 //! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "baldssl-fs is where files and the standard streams are read and \
+              written: the world and the writer of the outputs call it"
+)]
+
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::{

@@ -48,6 +48,8 @@ unreachable_pub = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(aeneas)"] }
 
 [workspace.lints.clippy]
+# IO only through the world, or where an `allow` says why (clippy.toml).
+disallowed_methods = "deny"
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 # Prose names ASN.1 types (UTCTime, BOOLEAN) and specs constantly.

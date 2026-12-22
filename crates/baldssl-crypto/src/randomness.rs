@@ -41,6 +41,11 @@ pub struct OsRandomness;
 impl crate::sealed::Sealed for OsRandomness {}
 
 impl Randomness for OsRandomness {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "OsRandomness is the operating system's generator: the one \
+                  Randomness that calls it"
+    )]
     fn fill(&mut self, bytes: &mut [u8]) -> Result<(), RngError> {
         os_rng::fill(bytes)
     }

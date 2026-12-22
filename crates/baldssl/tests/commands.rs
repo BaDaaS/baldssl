@@ -4,7 +4,10 @@
 //! (a standard command, a digest shortcut such as `sha256`, or a cipher
 //! command such as `base64`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "reads the website table and runs the built binary"
+)]
 use std::{collections::BTreeSet, fs, path::Path, process::Command};
 
 /// `(kind, name, status)` per command. The file is written one object per

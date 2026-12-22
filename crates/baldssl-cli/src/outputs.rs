@@ -202,6 +202,11 @@ impl Outputs {
     /// # Errors
     ///
     /// The first effect that fails; the ones before it are done.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "apply is the writer of the outputs: it performs what \
+                  commands record"
+    )]
     pub fn apply<R>(self, extra: &[u8], randomness: &mut R) -> Result<()>
     where
         R: Randomness,

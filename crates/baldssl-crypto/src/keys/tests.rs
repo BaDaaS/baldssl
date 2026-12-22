@@ -18,7 +18,7 @@ use crate::{
     bignum::prime::tests::{bases, counter_seed},
     instances::{P256, P384, P521},
     models::weierstrass::projective::Projective,
-    os_rng,
+    randomness::{Randomness as _, SeededRandomness},
     signature::{
         DigitalSignature,
         eddsa::{Ed25519, Ed25519Parameters},
@@ -103,12 +103,16 @@ fn rejections() {
 /// P-521's order has 521 bits, so the top byte of a scalar is 0 or 1, and
 /// both occur, each with probability close to 1/2: the mask keeps exactly
 /// the bits below the bit length of n. A mask that always yields 0, or
-/// always 1, fails; 64 draws all equal has probability about 2^-63.
+/// always 1, fails; 64 draws all equal has probability about 2^-63, here
+/// from a seeded source, so the test is deterministic.
 #[test]
 fn p521_secrets_use_both_top_byte_values() {
+    let mut randomness = SeededRandomness::new(&[0; 32]).unwrap();
     let mut tops = [false; 2];
     for _ in 0..64 {
-        let pair = EcKeyPair::<P521>::generate(os_rng::fill).unwrap();
+        let pair =
+            EcKeyPair::<P521>::generate(|b: &mut [u8]| randomness.fill(b))
+                .unwrap();
         let top = pair.secret().expose().to_bytes_be()[0];
         assert!(top <= 1, "top byte {top}");
         tops[usize::from(top)] = true;
