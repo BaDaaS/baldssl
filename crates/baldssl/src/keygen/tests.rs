@@ -2,6 +2,7 @@
 
 use std::ffi::OsStr;
 
+use baldssl_cli::world::Fixture;
 use baldssl_core::Error;
 use baldssl_crypto::bignum::BigUint;
 use baldssl_pkey::Algorithm;
@@ -21,7 +22,7 @@ fn newkey_values() {
             p.pkeyopt("req", OsStr::new(o))
                 .map_err(super::KeygenError::unreported)?;
         }
-        p.algorithm()
+        p.algorithm(&mut Fixture::default())
     };
     assert_eq!(newkey("ed25519", &[]).unwrap(), Algorithm::Ed25519);
     assert_eq!(newkey("ED25519", &[]).unwrap(), Algorithm::Ed25519);
@@ -61,25 +62,24 @@ fn newkey_values() {
     ));
 }
 
-/// `-newkey ec:<file>` reads the curve from `openssl ecparam`'s output.
+/// `-newkey ec:<file>` reads the curve from `openssl ecparam`'s output,
+/// through the world.
 #[test]
 fn parameters_file() {
-    let dir = std::env::temp_dir()
-        .join(format!("baldssl-keygen-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("p.pem");
     // `openssl ecparam -name secp384r1`: the OID 1.3.132.0.34.
-    std::fs::write(
-        &file,
-        "-----BEGIN EC PARAMETERS-----\nBgUrgQQAIg==\n-----END EC PARAMETERS-----\n",
-    )
-    .unwrap();
+    let mut world = Fixture::default().with_file(
+        "p.pem",
+        b"-----BEGIN EC PARAMETERS-----\nBgUrgQQAIg==\n\
+          -----END EC PARAMETERS-----\n"
+            .to_vec(),
+    );
     let mut p = KeyParameters::default();
-    p.set_newkey(OsStr::new(&format!("ec:{}", file.display())))
-        .unwrap();
-    assert_eq!(p.algorithm().unwrap(), Algorithm::P384);
-    std::fs::remove_file(&file).unwrap();
-    std::fs::remove_dir(&dir).unwrap();
+    p.set_newkey(OsStr::new("ec:p.pem")).unwrap();
+    assert_eq!(p.algorithm(&mut world).unwrap(), Algorithm::P384);
+    assert!(matches!(
+        p.algorithm(&mut Fixture::default()),
+        Err(Error::NotFound { .. })
+    ));
 }
 
 /// `BN_asc2bn` as `params_from_text` applies it, as OpenSSL 3.5.9 and
@@ -112,7 +112,7 @@ fn rsa(options: &[&str]) -> Result<KeySpec, KeygenError> {
     for o in options {
         p.pkeyopt("genpkey", OsStr::new(o))?;
     }
-    p.key_spec()
+    p.key_spec(&mut Fixture::default())
 }
 
 fn bits_of(spec: Result<KeySpec, KeygenError>) -> usize {
@@ -165,5 +165,8 @@ fn rsa_sizes() {
 fn rsa_in_req() {
     let mut p = KeyParameters::default();
     p.set_newkey(OsStr::new("rsa")).unwrap();
-    assert!(matches!(p.algorithm(), Err(Error::Unsupported(_))));
+    assert!(matches!(
+        p.algorithm(&mut Fixture::default()),
+        Err(Error::Unsupported(_))
+    ));
 }

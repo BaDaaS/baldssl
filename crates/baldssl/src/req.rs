@@ -74,9 +74,8 @@ use baldssl_cli::{
     input::{OutputForm, format_value, read_key, read_request},
     line::{Apps as _, Line, Stream},
     outputs::Outputs,
-    world::{Clock, DrawRandomness},
+    world::{Clock, DrawRandomness, ReadInput},
 };
-use baldssl_crypto::randomness::Randomness;
 
 /// The name of the command.
 const COMMAND: &str = "req";
@@ -489,13 +488,13 @@ fn subject(o: &Options, out: &mut Outputs) -> Result<DistinguishedName> {
 }
 
 /// The key of `-key`, or the one `-newkey` generates, written to its file.
-fn key<R>(
+fn key<W>(
     o: &Options,
-    randomness: &mut R,
+    world: &mut W,
     out: &mut Outputs,
 ) -> Result<AnyPrivateKey>
 where
-    R: Randomness,
+    W: DrawRandomness + ReadInput,
 {
     match &o.key {
         None => Err(Error::unsupported(
@@ -503,10 +502,8 @@ where
         )),
         Some(KeySource::File(path)) => read_key(path, o.keyform),
         Some(KeySource::New(new)) => {
-            let key = AnyPrivateKey::generate(
-                new.parameters.algorithm()?,
-                randomness,
-            )?;
+            let algorithm = new.parameters.algorithm(world)?;
+            let key = AnyPrivateKey::generate(algorithm, world.randomness())?;
             // OpenSSL's line for a generated key, the same for every
             // algorithm baldssl generates.
             out.diagnostic(KEY_GENERATED);
@@ -517,15 +514,15 @@ where
 }
 
 /// A new request, from `-key` and `-subj`.
-fn create<R>(
+fn create<W>(
     o: &Options,
-    randomness: &mut R,
+    world: &mut W,
     out: &mut Outputs,
 ) -> Result<CertificationRequest>
 where
-    R: Randomness,
+    W: DrawRandomness + ReadInput,
 {
-    let key = key(o, randomness, out)?;
+    let key = key(o, world, out)?;
     CertificationRequest::sign(
         &subject(o, out)?,
         &key,
@@ -536,21 +533,21 @@ where
 
 /// A new self-signed certificate, DER, from `-key`, `-subj` and the
 /// validity and serial options.
-fn self_sign<R>(
+fn self_sign<W>(
     o: &Options,
-    randomness: &mut R,
+    world: &mut W,
     now: u64,
     out: &mut Outputs,
 ) -> Result<Vec<u8>>
 where
-    R: Randomness,
+    W: DrawRandomness + ReadInput,
 {
-    let key = key(o, randomness, out)?;
+    let key = key(o, world, out)?;
     let subject = subject(o, out)?;
     let mut template = CertificateTemplate::self_signed::<Line>(
         &subject,
         &(&key).into(),
-        o.serial.next(randomness, out)?,
+        o.serial.next(world.randomness(), out)?,
         o.lifetime.validity(now, out)?,
     );
     // -addext replaces v3_ca's extension of the same kind (which moves to
@@ -729,7 +726,7 @@ pub(crate) fn run<W>(
     out: &mut Outputs,
 ) -> Result<()>
 where
-    W: Clock + DrawRandomness,
+    W: Clock + DrawRandomness + ReadInput,
 {
     let Some(o) = parse_options(raw)? else {
         out.stdout(args::usage(COMMAND, SPECS));
@@ -739,7 +736,7 @@ where
     match o.product {
         Product::Certificate => {
             let now = world.unix_now()?;
-            let der = self_sign(&o, world.randomness(), now, out)?;
+            let der = self_sign(&o, world, now, out)?;
             match o.text {
                 Text::Omitted => {}
                 Text::Printed => {
@@ -759,7 +756,7 @@ where
         }
         Product::Request => {
             let request = match o.mode {
-                Mode::Create => create(&o, world.randomness(), out)?,
+                Mode::Create => create(&o, world, out)?,
                 Mode::Read => read_request(o.input.as_deref(), o.inform)?,
             };
             match o.verify {

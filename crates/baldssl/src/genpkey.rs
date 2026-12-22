@@ -39,7 +39,7 @@ use baldssl_cli::{
     input::format_value,
     line::{Apps as _, Line},
     outputs::Outputs,
-    world::DrawRandomness,
+    world::{DrawRandomness, ReadInput},
 };
 
 /// The name of the command.
@@ -183,7 +183,7 @@ pub(crate) fn run<W>(
     out: &mut Outputs,
 ) -> Result<()>
 where
-    W: DrawRandomness,
+    W: DrawRandomness + ReadInput,
 {
     // As `apps/genpkey.c`: operands first, then the options; without an
     // algorithm, only the hint at -help; then the undeclared option, read
@@ -214,7 +214,9 @@ where
         return Err(args::opthelp(COMMAND, None));
     }
     pending.read(COMMAND, &mut Vec::new())?;
-    let spec = parameters.key_spec().map_err(|e| e.report(COMMAND, out))?;
+    let spec = parameters
+        .key_spec(world)
+        .map_err(|e| e.report(COMMAND, out))?;
     let key = Generated::new(spec, world.randomness())?;
     let mut bytes = match format {
         Format::Der => key.der(),

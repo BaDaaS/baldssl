@@ -20,7 +20,7 @@ use baldssl_crypto::{
 };
 use baldssl_pkey::Algorithm;
 
-use baldssl_cli::{input::read_input, outputs::Outputs};
+use baldssl_cli::{outputs::Outputs, world::ReadInput};
 
 /// The PEM label of EC parameters, as `openssl ecparam` writes them
 /// (`PEM_STRING_ECPARAMETERS` in `include/openssl/pem.h`).
@@ -437,11 +437,17 @@ impl KeyParameters {
     ///
     /// The errors of `RsaOptions::spec` for an RSA key, and of
     /// [`KeyParameters::algorithm`] for the others.
-    pub(crate) fn key_spec(&self) -> std::result::Result<KeySpec, KeygenError> {
+    pub(crate) fn key_spec<W>(
+        &self,
+        input: &mut W,
+    ) -> std::result::Result<KeySpec, KeygenError>
+    where
+        W: ReadInput,
+    {
         match &self.algorithm {
             Some(Ok(KeyAlgorithm::Rsa)) => Ok(KeySpec::Rsa(self.rsa.spec()?)),
             Some(Ok(KeyAlgorithm::Ec | KeyAlgorithm::Ed25519) | Err(_))
-            | None => Ok(KeySpec::Typed(self.algorithm()?)),
+            | None => Ok(KeySpec::Typed(self.algorithm(input)?)),
         }
     }
 
@@ -454,13 +460,16 @@ impl KeyParameters {
     ///
     /// # Errors
     ///
-    /// No algorithm, an EC key without a curve, an unreadable parameters
-    /// file, or an algorithm or curve baldssl does not implement.
-    pub(crate) fn algorithm(&self) -> Result<Algorithm> {
+    /// No algorithm, an EC key without a curve, a parameters file `input`
+    /// cannot read, or an algorithm or curve baldssl does not implement.
+    pub(crate) fn algorithm<W>(&self, input: &mut W) -> Result<Algorithm>
+    where
+        W: ReadInput,
+    {
         match &self.algorithm {
             Some(Ok(KeyAlgorithm::Ec)) => {
                 if let Some(file) = &self.parameters {
-                    let bytes = read_input(Some(file))?;
+                    let bytes = input.read_input(Some(file))?;
                     let block =
                         pem::decode_first(&bytes, &[EC_PARAMETERS_LABEL])?;
                     return Algorithm::try_from(&RawTlv::parse(
