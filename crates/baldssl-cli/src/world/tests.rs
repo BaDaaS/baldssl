@@ -38,6 +38,52 @@ proptest! {
     }
 }
 
+proptest! {
+    /// A path's kind is known exactly when the path can be read.
+    #[test]
+    fn kind_known_when_readable(held in 0u8..3) {
+        let path = OsStr::new("f");
+        let mut world = match held {
+            0 => Fixture::default(),
+            1 => Fixture::default().with_file("f", b"x".to_vec()),
+            _ => Fixture::default().with_other("f"),
+        };
+        prop_assert_eq!(
+            world.opened_kind(path).is_ok(),
+            world.read_input(Some(path)).is_ok()
+        );
+    }
+}
+
+/// The operating system and a fixture agree on the kind of a regular file,
+/// of a missing one, and of `/dev/null`.
+#[cfg(unix)]
+#[test]
+fn os_and_fixture_agree_on_kinds() {
+    let path = std::env::temp_dir()
+        .join(format!("baldssl-world-kind-{}.bin", std::process::id()));
+    std::fs::write(&path, b"x").unwrap();
+    let missing = path.with_extension("missing");
+    let mut fixture = Fixture::default()
+        .with_file(&path, b"x".to_vec())
+        .with_other("/dev/null");
+    let mut os = Os::default();
+    for p in [
+        path.as_os_str(),
+        missing.as_os_str(),
+        OsStr::new("/dev/null"),
+    ] {
+        let kind =
+            |w: &mut dyn ReadInput| w.opened_kind(p).map_err(|e| e.to_string());
+        assert_eq!(kind(&mut os), kind(&mut fixture), "{p:?}");
+    }
+    assert_eq!(
+        os.read_input(Some(OsStr::new("/dev/null"))).unwrap(),
+        fixture.read_input(Some(OsStr::new("/dev/null"))).unwrap()
+    );
+    std::fs::remove_file(&path).unwrap();
+}
+
 /// The operating system and a fixture holding the same file read the same
 /// bytes, and report a missing file alike.
 #[test]

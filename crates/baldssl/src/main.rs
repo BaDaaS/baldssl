@@ -160,10 +160,10 @@ impl Command {
         W: Clock + DrawRandomness + ReadInput,
     {
         match self {
-            Command::Dgst => dgst::run(self.name(), None, args, out),
+            Command::Dgst => dgst::run(self.name(), None, args, world, out),
             Command::Enc(name) => enc::run(name, args, world, out),
             Command::Digest(algorithm) => {
-                dgst::run(self.name(), Some(algorithm), args, out)
+                dgst::run(self.name(), Some(algorithm), args, world, out)
             }
             Command::Genpkey => genpkey::run(args, world, out),
             Command::Help => {

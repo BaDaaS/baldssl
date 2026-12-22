@@ -50,7 +50,7 @@
 //! 16 MiB (OpenSSL allocates up to 2 GiB), signing with RSASSA-PSS, and the
 //! X9.31 padding.
 
-use std::{ffi::OsString, fmt::Write as _, path::Path};
+use std::{ffi::OsString, fmt::Write as _};
 
 use baldssl_core::{Error, Result, encoding::Decodable as _, num::atoi};
 use baldssl_crypto::{
@@ -61,20 +61,21 @@ use baldssl_crypto::{
         rsa::pss::{PssParameters, SaltLength},
     },
 };
-use baldssl_fs::{Access, FileKind, opened_kind};
+use baldssl_fs::{Access, FileKind};
 use baldssl_pkey::{Pkey, PkeyPublic, PkeyType, SignatureCheck};
 use baldssl_x509::{DigestWithRsa, Format, Profile as _};
 
 use baldssl_cli::{
     args::{self, IntKind, Kind, Spec, Unknown},
     digest::{DigestChoice, DigestName},
-    input::{format_value, read_input},
+    input::format_value,
     line::{
         Apps as _, Line, NumberReading, OneshotInput, OneshotSigning,
         PublicKeyLoading,
     },
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
+    world::ReadInput,
 };
 
 /// An option of `baldssl dgst` and of its shortcuts.
@@ -779,19 +780,23 @@ fn public_key(bytes: &[u8], format: Format) -> Result<PkeyPublic> {
 }
 
 /// The key of `-sign`, `-verify` or `-prverify`.
-fn load_key(
+fn load_key<W>(
+    input: &mut W,
     out: &mut Outputs,
     o: &Options,
     path: &OsString,
     role: KeyRole,
-) -> Result<Operation> {
+) -> Result<Operation>
+where
+    W: ReadInput,
+{
     let label = path.to_string_lossy();
     let kind = role.key_kind();
     let mut fail = |failure| {
         let line = key_load_line(&label, kind, failure);
         report(out, &line)
     };
-    let bytes = match read_input(Some(path)) {
+    let bytes = match input.read_input(Some(path)) {
         Ok(bytes) => bytes,
         Err(Error::NotFound { .. }) => return Err(fail(LoadFailure::Missing)),
         Err(e) => return Err(e),
@@ -819,13 +824,17 @@ fn load_key(
 
 /// The signature to verify: the first bytes of the file, up to the longest
 /// signature of the key, as OpenSSL reads it.
-fn read_signature(
+fn read_signature<W>(
+    input: &mut W,
     out: &mut Outputs,
     path: &OsString,
     public: &PkeyPublic,
-) -> Result<Vec<u8>> {
+) -> Result<Vec<u8>>
+where
+    W: ReadInput,
+{
     let label = path.to_string_lossy();
-    let Ok(mut bytes) = read_input(Some(path)) else {
+    let Ok(mut bytes) = input.read_input(Some(path)) else {
         return Err(report(out, &format!("{OPENING_SIGNATURE} {label}")));
     };
     bytes.truncate(public.max_signature_len());
@@ -837,7 +846,15 @@ fn read_signature(
 
 /// Everything to know before reading the inputs, checked in OpenSSL's
 /// order.
-fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Prepared> {
+fn prepare<W>(
+    input: &mut W,
+    out: &mut Outputs,
+    command: &str,
+    o: &Options,
+) -> Result<Prepared>
+where
+    W: ReadInput,
+{
     if o.key_file.is_some() && o.files.len() > 1 {
         return Err(report(out, &format!("{command}: {ONE_FILE_ONLY}")));
     }
@@ -853,7 +870,7 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Prepared> {
     }
     let mut operation = match (&o.key_file, o.role, &o.hmac) {
         (Some(path), Some(role), _) => {
-            match (load_key(out, o, path, role)?, role.purpose()) {
+            match (load_key(input, out, o, path, role)?, role.purpose()) {
                 (Operation::Sign(private), Purpose::Verifies) => {
                     Operation::Verify(private.public(), Vec::new())
                 }
@@ -896,15 +913,15 @@ fn prepare(out: &mut Outputs, command: &str, o: &Options) -> Result<Prepared> {
     if let Some(path) = &o.signature {
         operation = match operation {
             Operation::Verify(public, _) => {
-                let signature = read_signature(out, path, &public)?;
+                let signature = read_signature(input, out, path, &public)?;
                 Operation::Verify(public, signature)
             }
             Operation::Sign(key) => {
-                read_signature(out, path, &key.public())?;
+                read_signature(input, out, path, &key.public())?;
                 Operation::VerifyWhileSigning(key)
             }
             Operation::Hmac(_) => {
-                if read_input(Some(path)).is_err() {
+                if input.read_input(Some(path)).is_err() {
                     return Err(report(
                         out,
                         &format!(
@@ -1136,14 +1153,18 @@ enum Outcome {
 /// one-shot signature: it is mapped into memory, which a file that is not
 /// a regular file refuses (`app_mmap_file` in `apps/lib/apps.c`). `None`
 /// when the input is read.
-fn mapping_failure_opt(
+fn mapping_failure_opt<W>(
+    input: &mut W,
     out: &mut Outputs,
     operation: &Operation,
     path: &OsString,
-) -> Option<Outcome> {
+) -> Option<Outcome>
+where
+    W: ReadInput,
+{
     match (operation.signer(), Line::ONESHOT_INPUT) {
         (Signer::Oneshot, OneshotInput::MappedFiles) => {
-            match opened_kind(Path::new(path)) {
+            match input.opened_kind(path) {
                 Ok(FileKind::Regular) => None,
                 Ok(FileKind::Other) => {
                     out.diagnostic(MAPPING_FAILED);
@@ -1291,21 +1312,25 @@ fn process(
 /// code [`DGST_FAILED`] for what OpenSSL reports itself (a file that
 /// cannot be read, a signature that does not verify, and the errors of its
 /// checks), after recording whatever was computed.
-pub(crate) fn run(
+pub(crate) fn run<W>(
     command: &str,
     preset: Option<DigestChoice>,
     raw: &[OsString],
+    world: &mut W,
     out: &mut Outputs,
-) -> Result<()> {
+) -> Result<()>
+where
+    W: ReadInput,
+{
     let Some(o) = parse_options(command, preset, raw)? else {
         out.stdout(args::usage(command, SPECS));
         return Ok(());
     };
-    let prepared = prepare(out, command, &o)?;
+    let prepared = prepare(world, out, command, &o)?;
     let mut results = Vec::new();
     let mut outcome = Outcome::Done;
     if o.files.is_empty() {
-        let data = read_input(None)?;
+        let data = world.read_input(None)?;
         outcome = outcome.max(process(
             out,
             &mut results,
@@ -1316,12 +1341,13 @@ pub(crate) fn run(
         )?);
     }
     for path in &o.files {
-        if let Some(step) = mapping_failure_opt(out, &prepared.operation, path)
+        if let Some(step) =
+            mapping_failure_opt(world, out, &prepared.operation, path)
         {
             outcome = outcome.max(step);
             continue;
         }
-        let step = match read_input(Some(path)) {
+        let step = match world.read_input(Some(path)) {
             Ok(data) => {
                 let file = path.to_string_lossy();
                 process(out, &mut results, &o, &prepared, &data, Some(&file))?

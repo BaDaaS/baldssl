@@ -4,6 +4,7 @@
 
 use std::ffi::OsString;
 
+use baldssl_cli::world::Fixture;
 use baldssl_core::Error;
 use baldssl_crypto::{
     hash::Algorithm,
@@ -18,10 +19,10 @@ use baldssl_x509::{Compat, DigestWithRsa, Profile as _};
 use baldssl_pkey::{Algorithm as KeyAlgorithm, AnyPrivateKey, Pkey};
 
 use super::{
-    Encoding, Escape, EscapedName, KeyKind, KeyRole, Labels, MAPPING_FAILED,
-    ONESHOT_MAX, Operation, Options, Outcome, PaddingMode, Prepared,
-    RsaPadding, RsaParameter, Separator, SigoptRefusal, key_load_line,
-    mapping_failure_opt, parse_options, prepare, process,
+    DGST_FAILED, Encoding, Escape, EscapedName, KeyKind, KeyRole, Labels,
+    MAPPING_FAILED, ONESHOT_MAX, Operation, Options, Outcome, PaddingMode,
+    Prepared, RsaPadding, RsaParameter, Separator, SigoptRefusal,
+    key_load_line, mapping_failure_opt, parse_options, prepare, process, run,
 };
 use baldssl_cli::{
     digest::DigestChoice,
@@ -160,7 +161,7 @@ fn checks() {
     let refused = |v: &[&str]| {
         let mut out = Outputs::default();
         matches!(
-            prepare(&mut out, "dgst", &options(v)),
+            prepare(&mut Fixture::default(), &mut out, "dgst", &options(v)),
             Err(Error::Reported { code: 1, .. })
         ) && !out.stderr_bytes().is_empty()
     };
@@ -237,9 +238,9 @@ fn key_load_lines() {
 /// sign them (`do_fp_oneshot_sign` in `apps/dgst.c`): to 4.0 an input over
 /// 16 MiB is "Read error in <file>"; from 4.1 a named file of any length is
 /// signed, standard input over 16 MiB fails with no message, and a named
-/// file that is not a regular file (`/dev/null`) is refused before it is
-/// read, on Unix systems. OpenSSL 3.0 signs no one-shot input in `dgst`
-/// (`prepare`).
+/// file that is not a regular file (`/dev/null`, in the test's world) is
+/// refused before it is read, on Unix systems. OpenSSL 3.0 signs no
+/// one-shot input in `dgst` (`prepare`).
 #[test]
 fn oneshot_inputs() {
     let key =
@@ -263,7 +264,9 @@ fn oneshot_inputs() {
     };
     let mapped = |path: &str| {
         let mut out = Outputs::default();
+        let mut world = Fixture::default().with_other("/dev/null");
         let outcome = mapping_failure_opt(
+            &mut world,
             &mut out,
             &prepared.operation,
             &OsString::from(path),
@@ -445,4 +448,38 @@ fn padding_algorithms() {
         padding(&["rsa_padding_mode:x931"]).unwrap().algorithm(d),
         Err(Error::Unsupported(_))
     ));
+}
+
+/// `dgst` reads its inputs through its world: standard input without an
+/// operand, the files it names, and a missing file fails with OpenSSL's
+/// exit code after the others are hashed.
+#[test]
+fn reads_through_its_world() {
+    let run_in = |args: &[&str]| {
+        let mut world = Fixture::default()
+            .with_file("abc.txt", b"abc".to_vec())
+            .with_stdin(b"abc".to_vec());
+        let mut out = Outputs::default();
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let result = run("dgst", None, &args, &mut world, &mut out);
+        (result, String::from_utf8(out.stdout_bytes()).unwrap())
+    };
+    let (result, stdin) = run_in(&["-sha256"]);
+    assert!(result.is_ok());
+    assert!(stdin.contains(SHA256_ABC), "{stdin}");
+    let (result, file) = run_in(&["-sha256", "abc.txt"]);
+    assert!(result.is_ok());
+    assert!(
+        file.contains("abc.txt") && file.contains(SHA256_ABC),
+        "{file}"
+    );
+    let (result, partial) = run_in(&["-sha256", "missing.txt", "abc.txt"]);
+    assert!(matches!(
+        result,
+        Err(Error::Reported {
+            code: DGST_FAILED,
+            ..
+        })
+    ));
+    assert!(partial.contains(SHA256_ABC), "{partial}");
 }
