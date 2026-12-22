@@ -10,8 +10,9 @@ rsa_multiprime_keygen below 2048 bits, with e = 3, or with three or four
 primes, `multi(1)` with otherPrimeInfos), each read
 as PKCS#8 and in its traditional form (RSA PRIVATE KEY), PEM and DER, and
 its public key; and an RSA key whose parts agree and whose first factor is
-composite, which reads and which `-check` refuses. The check of an RSA
-public key is not supported.
+composite, which reads and which `-check` refuses; and a key whose
+rsaEncryption has other parameters than NULL, which OpenSSL reads and
+writes back with NULL. The check of an RSA public key is not supported.
 
 The PEM and public forms of each key are what the OpenSSL under test makes
 of its DER (the suite's setup), as is the zero-led key's public point.
@@ -19,6 +20,7 @@ of its DER (the suite's setup), as is the zero-led key's public point.
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 
 from .cases import Case, Input, Shared, Skip, Suite, SuiteSetup, skip_on
@@ -34,7 +36,7 @@ from .checks import (
     Side,
 )
 from .lines import Line
-from .tools import ROOT
+from .tools import ROOT, SetupError
 from .wasi import NO_FILE_MODES
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
@@ -145,6 +147,21 @@ COMPOSITE_FACTOR = bytes.fromhex(
     "301c0201000202018102010302013902012302010b020117020107020110"
 )
 
+# rsaEncryption's AlgorithmIdentifier as OpenSSL writes it, with NULL
+# parameters (1.2.840.113549.1.1.1), DER; and its OBJECT IDENTIFIER alone.
+RSA_ENCRYPTION_NULL = bytes.fromhex("300d06092a864886f70d0101010500")
+RSA_ENCRYPTION_OID = bytes.fromhex("06092a864886f70d010101")
+# Other parameters, which RFC 8017 forbids and OpenSSL reads: absent, an
+# empty OCTET STRING, an empty SEQUENCE, the INTEGER 0.
+RSA_PARAMETERS = {
+    "absent": b"",
+    "OCTET STRING": bytes.fromhex("0400"),
+    "SEQUENCE": bytes.fromhex("3000"),
+    "INTEGER": bytes.fromhex("020100"),
+}
+# The key whose parameters are changed.
+RSA_PARAMETERS_KEY = "rsa1024"
+
 # A P-256 secret whose first byte is zero: 00 then 81 to 9f.
 ZERO_SECRET = bytes([0, *range(0x81, 0xA0)])
 # RFC 5915's ECPrivateKey with that secret and P-256's OID
@@ -186,6 +203,41 @@ def keys() -> list[tuple[str, bytes]]:
     return out
 
 
+def der_tlv(tag: int, contents: bytes) -> bytes:
+    """The DER element of `tag` and `contents`, its length in the shortest
+    form (X.690, 10.1)."""
+    n = len(contents)
+    if n < 0x80:
+        return bytes([tag, n]) + contents
+    size = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(size)]) + size + contents
+
+
+def contents_start(der: bytes) -> int:
+    """Where the contents of the DER element `der` begin: after its tag and
+    its length, one byte, or 0x80 plus the number of length bytes that
+    follow (X.690, 8.1.3)."""
+    length = der[1]
+    return 2 + (length & 0x7F if length & 0x80 else 0)
+
+
+def with_rsa_parameters(der: bytes, parameters: bytes) -> bytes:
+    """The SubjectPublicKeyInfo or PrivateKeyInfo `der` with the parameters
+    of its rsaEncryption replaced by `parameters`, its outer SEQUENCE's
+    length made to fit."""
+    head, algorithm, tail = der.partition(RSA_ENCRYPTION_NULL)
+    if not algorithm:
+        raise SetupError("no rsaEncryption with NULL parameters in the key")
+    replaced = der_tlv(0x30, RSA_ENCRYPTION_OID + parameters)
+    return der_tlv(0x30, head[contents_start(der) :] + replaced + tail)
+
+
+def pem_der(pem: bytes) -> bytes:
+    """The DER a PEM block holds."""
+    lines = pem.splitlines()
+    return base64.b64decode(b"".join(lines[1:-1]))
+
+
 def setup(s: SuiteSetup) -> None:
     """With the OpenSSL under test: each key in PEM, and its public key in
     PEM and DER; the zero-led key's public point, and the key in PEM with
@@ -218,6 +270,20 @@ def setup(s: SuiteSetup) -> None:
     s.openssl("pkey", "-in", "zero0.der", "-inform", "DER", "-out", "nopub.pem")
     for key in RSA_KEYS:
         _setup_rsa(s, key)
+    _setup_rsa_parameters(s)
+
+
+def _setup_rsa_parameters(s: SuiteSetup) -> None:
+    """`RSA_PARAMETERS_KEY` in PKCS#8 and its public key, with each of
+    `RSA_PARAMETERS`."""
+    d = s.directory / RSA_PARAMETERS_KEY
+    private = pem_der((d / "r.pem").read_bytes())
+    public = (d / "rp.der").read_bytes()
+    for n, parameters in enumerate(RSA_PARAMETERS.values()):
+        changed = with_rsa_parameters(private, parameters)
+        (d / f"params{n}.der").write_bytes(changed)
+        changed = with_rsa_parameters(public, parameters)
+        (d / f"params{n}p.der").write_bytes(changed)
 
 
 def _setup_rsa(s: SuiteSetup, key: RsaKey) -> None:
@@ -355,6 +421,7 @@ def cases() -> list[Case]:
     )
     for key in RSA_KEYS:
         out += _rsa_cases(key)
+    out += _rsa_parameters_cases()
     composite: dict[str, Input] = {"composite.der": COMPOSITE_FACTOR}
     out.append(
         Case(
@@ -370,6 +437,31 @@ def cases() -> list[Case]:
             files=composite,
         )
     )
+    return out
+
+
+def _rsa_parameters_cases() -> list[Case]:
+    """A key, private and public, read with each of `RSA_PARAMETERS`, and
+    written back or printed."""
+    out = []
+    d = RSA_PARAMETERS_KEY
+    for n, name in enumerate(RSA_PARAMETERS):
+        for pubin, file in (
+            ((), f"params{n}.der"),
+            (("-pubin",), f"params{n}p.der"),
+        ):
+            files: dict[str, Input] = {file: Shared(f"{d}/{file}")}
+            for args in ("", "-text -noout"):
+                out.append(
+                    _case(
+                        " ".join(
+                            ("RSA parameters", name, *pubin, args)
+                        ).strip(),
+                        files,
+                        *pubin,
+                        *("-in", file, *DER, *args.split()),
+                    )
+                )
     return out
 
 
