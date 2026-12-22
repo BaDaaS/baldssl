@@ -35,7 +35,7 @@ export CARGO_TARGET_DIR="$root/target/android-$build_api"
 export CARGO_TERM_COLOR=never
 log="$(mktemp)"
 set +e
-(cd "$root" && cargo test --locked -p baldssl-crypto --lib --no-run \
+(cd "$root" && cargo test --locked -p baldssl-os --lib --no-run \
     --target "$target") >"$log" 2>&1
 status=$?
 set -e

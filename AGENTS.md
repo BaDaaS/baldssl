@@ -42,7 +42,7 @@ practices" says what the project does; this file says how to work in it.
 
 - No new dependency, ever, without the maintainers' approval.
   `make check-no-deps` enforces it for build and run time.
-- `unsafe` only in `baldssl-crypto`'s `os_rng` (`make check-unsafe`).
+- `unsafe` only in `baldssl-os`'s `os_rng` (`make check-unsafe`).
 - Trait bounds go in `where` clauses (`clippy::inline_trait_bounds` on
   functions, `make check-where-clauses` on every item), and `use` declarations
   at the top of their module, never inside a function. A type is imported and
@@ -207,7 +207,11 @@ practices" says what the project does; this file says how to work in it.
   what builds a value owns it (`RawTlv`, `ObjectId`). A view becomes an owned
   value through `From`, never through its text or a re-encoding.
 - A trait whose laws baldssl relies on to verify, sign or encode is sealed, so
-  that no implementation outside the crate can break them.
+  that no implementation outside the crate can break them. The exception is
+  `Randomness`: its law (bytes uniform and independent of what an adversary
+  sees) cannot be checked by a type, the operating system's generator lives in
+  `baldssl-os`, and choosing a source is the caller's responsibility, as it is
+  for the closures the key generation takes.
 - An outcome enum and a function returning `Result` are `#[must_use]`, and a
   `let _ =` on a `Result` says in a comment why the result does not matter.
 - Push a precondition into a type so the operation is total
@@ -270,25 +274,28 @@ compiler checks it.
   their arguments, so that they can be exported as they are, to C or elsewhere.
   What they would read is a parameter of their type (a `RawTlv`, a
   `Certificate`), the time is a value, and randomness is a `Randomness`
-  (`baldssl_crypto::randomness`, sealed) given by the caller. No library
-  function draws for itself.
+  (`baldssl_crypto::randomness`) given by the caller. No library function draws
+  for itself.
 - A function reads the world once for each thing it decides, and passes what it
   read on as a value: a command reads the clock in its `run` and gives the time
   to the functions that date; a decoder takes the bytes, not the path. Split
   reading from decoding (`read_key` is `decode_key` of what `ReadInput` read).
-- The operating system is reached only through `Os` and `OsRandomness`, the
-  writer of the outputs (`Outputs::apply`, `finish`), `baldssl-os`, and the
-  binaries' entry points, which read the arguments. `clippy.toml` refuses its
-  entry points everywhere else (`disallowed-methods`, `disallowed-macros`,
-  `disallowed-types`), and each of those places carries an `allow` that says
-  why. A refused call is not worked around: the effect goes through the world.
+- The operating system is reached only through `Os` and `baldssl-os` (which
+  holds `OsRandomness`), the writer of the outputs (`Outputs::apply`, `finish`),
+  `baldssl-os`, and the binaries' entry points, which read the arguments.
+  `clippy.toml` refuses its entry points everywhere else (`disallowed-methods`,
+  `disallowed-macros`, `disallowed-types`), and each of those places carries an
+  `allow` that says why. A refused call is not worked around: the effect goes
+  through the world.
 - Nothing draws randomness behind the code's back: no `HashMap` or `HashSet`
   with the default hasher, whose seed is drawn from the operating system and
   whose order changes from run to run; use `BTreeMap` and `BTreeSet`.
 - A test runs a command or a function in a `Fixture`: its files and standard
-  input given, its clock stopped, its randomness seeded (`SeededRandomness`). It
-  writes no temporary file and depends on neither the time nor the machine. A
-  test that checks `Os` itself says so with its `allow`.
+  input given, its clock stopped, its randomness seeded (`SeededRandomness`; a
+  test names each source it draws from, `SeededRandomness::numbered(n)`, and no
+  helper hides a counter). It writes no temporary file and depends on neither
+  the time nor the machine. A test that checks `Os` itself says so with its
+  `allow`.
 - With a seeded source and a stopped clock, a command is a function of its
   arguments and its world: test that the same world gives the same outputs, byte
   for byte, and that another seed or time gives other ones.

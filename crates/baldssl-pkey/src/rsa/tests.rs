@@ -11,7 +11,7 @@ use baldssl_crypto::{
     algebra::{natural::NaturalVartime, neutral::Zero},
     bignum::BigUint,
     keys::rsa::RsaKeyParameters,
-    randomness::{OsRandomness, SeededRandomness},
+    randomness::SeededRandomness,
 };
 use proptest::prelude::*;
 
@@ -257,17 +257,24 @@ fn generation_errors_and_debug() {
         e: e.clone(),
     };
     assert!(
-        RsaPrivateKey::generate_vartime(&too_small, &mut OsRandomness)
-            .is_err_and(|err| err.to_string().contains("key size too small"))
+        RsaPrivateKey::generate_vartime(
+            &too_small,
+            &mut SeededRandomness::numbered(1)
+        )
+        .is_err_and(|err| err.to_string().contains("key size too small"))
     );
     let even = RsaKeyParameters {
         bits: 2048,
         e: BigUint::from(65_536u64),
     };
     assert!(
-        RsaPrivateKey::generate_vartime(&even, &mut OsRandomness).is_err_and(
-            |err| { err.to_string().contains("pub exponent out of range") }
+        RsaPrivateKey::generate_vartime(
+            &even,
+            &mut SeededRandomness::numbered(2)
         )
+        .is_err_and(|err| {
+            err.to_string().contains("pub exponent out of range")
+        })
     );
     let debug = format!(
         "{:?}",
@@ -288,8 +295,11 @@ fn generated_key_round_trips() {
         bits: 2048,
         e: BigUint::from(65_537u64),
     };
-    let key = RsaPrivateKey::generate_vartime(&parameters, &mut OsRandomness)
-        .unwrap();
+    let key = RsaPrivateKey::generate_vartime(
+        &parameters,
+        &mut SeededRandomness::numbered(3),
+    )
+    .unwrap();
     assert_eq!(key.key_pair().n().bits(), 2048);
     assert_same(&RsaPrivateKey::decode(key.pkcs8().expose()).unwrap(), &key);
     let record = RsaPrivateKeyRecord::decode(key.traditional().expose());

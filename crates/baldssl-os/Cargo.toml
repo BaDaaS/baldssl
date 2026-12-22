@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 baldssl-core.workspace = true
+baldssl-crypto.workspace = true
 
 [lints]
 workspace = true

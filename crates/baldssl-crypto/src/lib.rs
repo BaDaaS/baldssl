@@ -23,9 +23,10 @@
 //!
 //! [`numeral`] (the representations of numbers as digits: hexadecimal,
 //! decimal, big-endian bytes), [`ct`] (constant-time building blocks),
-//! [`secret`] (byte strings
-//! overwritten on drop) and [`os_rng`] (randomness from the operating
-//! system, the only module allowed to use `unsafe`) support all of them.
+//! [`secret`] (byte strings overwritten on drop) and [`randomness`] (the
+//! source of randomness a caller gives) support all of them. The crate
+//! performs no IO and uses no `unsafe`: the operating system's generator is
+//! in `baldssl-os`.
 //! So does the sponge construction (FIPS 202 section 4), a mode of
 //! operation generic over its permutation, of which SHA-3 and SHAKE are
 //! instances on Keccak-f\[1600\]; it is crate-private.
@@ -95,7 +96,6 @@ pub mod keys;
 pub mod mac;
 pub mod models;
 pub mod numeral;
-pub mod os_rng;
 pub mod randomness;
 pub mod secret;
 pub mod signature;

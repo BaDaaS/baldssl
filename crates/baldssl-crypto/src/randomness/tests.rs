@@ -3,7 +3,7 @@
 
 use proptest::prelude::*;
 
-use super::{OsRandomness, Randomness, SeededRandomness};
+use super::{Randomness, SeededRandomness};
 
 /// `len` bytes from `source`.
 fn drawn(source: &mut impl Randomness, len: usize) -> Vec<u8> {
@@ -39,8 +39,11 @@ fn seeded_long_fill() {
     assert_ne!(first, second);
 }
 
-/// Two draws from the operating system differ.
+/// Sources of different numbers give different streams.
 #[test]
-fn os_draws_differ() {
-    assert_ne!(drawn(&mut OsRandomness, 32), drawn(&mut OsRandomness, 32));
+fn numbered_streams_differ() {
+    assert_ne!(
+        drawn(&mut SeededRandomness::numbered(1), 32),
+        drawn(&mut SeededRandomness::numbered(2), 32)
+    );
 }

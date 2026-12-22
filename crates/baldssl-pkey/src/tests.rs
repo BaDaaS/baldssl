@@ -6,7 +6,7 @@ use baldssl_core::{
     encoding::{Decodable, Encodable},
     pem::{self, Pem},
 };
-use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
+use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
@@ -78,8 +78,10 @@ fn check_generated<A>()
 where
     A: KeyAlgorithm,
 {
-    let a = PrivateKey::<A>::generate(&mut OsRandomness).unwrap();
-    let b = PrivateKey::<A>::generate(&mut OsRandomness).unwrap();
+    let a =
+        PrivateKey::<A>::generate(&mut SeededRandomness::numbered(1)).unwrap();
+    let b =
+        PrivateKey::<A>::generate(&mut SeededRandomness::numbered(2)).unwrap();
     assert_ne!(a.public_key(), b.public_key(), "{:?}", A::ALGORITHM);
     let again = PrivateKey::<A>::from_secret(a.secret().expose()).unwrap();
     assert_eq!(again.public_key(), a.public_key());
@@ -104,7 +106,9 @@ fn generated_keys_are_valid_and_distinct() {
 #[test]
 fn any_private_key_dispatches() {
     for alg in Algorithm::ALL {
-        let key = AnyPrivateKey::generate(alg, &mut OsRandomness).unwrap();
+        let key =
+            AnyPrivateKey::generate(alg, &mut SeededRandomness::numbered(3))
+                .unwrap();
         assert_eq!(key.algorithm(), alg);
         let again =
             AnyPrivateKey::from_secret(alg, key.secret().expose()).unwrap();
@@ -140,7 +144,9 @@ fn generation_is_a_function_of_the_seed() {
 #[test]
 fn der_forms() {
     for alg in Algorithm::ALL {
-        let key = AnyPrivateKey::generate(alg, &mut OsRandomness).unwrap();
+        let key =
+            AnyPrivateKey::generate(alg, &mut SeededRandomness::numbered(4))
+                .unwrap();
         let pkcs8 = key.der(PrivateKeyDer::Pkcs8);
         assert_eq!(pkcs8.expose(), key.pkcs8().expose());
         let traditional = key.der(PrivateKeyDer::Traditional);

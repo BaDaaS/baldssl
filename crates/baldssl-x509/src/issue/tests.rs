@@ -13,7 +13,7 @@ use baldssl_core::{
     der::syntax::{Any, BitString, RawTlv, Sequence, decode},
     encoding::Decodable,
 };
-use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
+use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use baldssl_test_utils::{fixture, hex};
 
@@ -385,7 +385,8 @@ fn serial_numbers() {
 #[test]
 fn random_serials() {
     for _ in 0..64 {
-        let serial = SerialNumber::random(&mut OsRandomness).unwrap();
+        let serial =
+            SerialNumber::random(&mut SeededRandomness::numbered(1)).unwrap();
         let bytes = serial.as_be_bytes();
         assert!(!bytes.is_empty() && bytes.len() <= 20);
         assert_ne!(bytes[0], 0);

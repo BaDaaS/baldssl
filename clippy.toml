@@ -24,7 +24,7 @@ disallowed-methods = [
   { path = "std::env::var", reason = "a command's configuration is its arguments" },
   { path = "std::env::var_os", reason = "a command's configuration is its arguments" },
   { path = "std::time::SystemTime::now", reason = "tell the time with the world's Clock" },
-  { path = "baldssl_crypto::os_rng::fill", reason = "draw from a Randomness the caller gives" },
+  { path = "baldssl_os::os_rng::fill", reason = "draw from a Randomness the caller gives" },
   { path = "baldssl_os::read_input", reason = "read through the world's ReadInput" },
   { path = "baldssl_os::read_if_present", reason = "read through the world's ReadInput" },
   { path = "baldssl_os::opened_kind", reason = "ask the world's ReadInput::opened_kind" },
@@ -59,4 +59,5 @@ disallowed-macros = [
 disallowed-types = [
   { path = "std::collections::HashMap", reason = "use BTreeMap: RandomState draws randomness" },
   { path = "std::collections::HashSet", reason = "use BTreeSet: RandomState draws randomness" },
+  { path = "baldssl_os::OsRandomness", reason = "draw from the world's DrawRandomness" },
 ]

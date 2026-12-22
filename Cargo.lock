@@ -149,6 +149,7 @@ name = "baldssl-os"
 version = "0.1.0"
 dependencies = [
  "baldssl-core",
+ "baldssl-crypto",
 ]
 
 [[package]]
