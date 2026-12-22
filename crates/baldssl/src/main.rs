@@ -256,6 +256,11 @@ where
     command.run(rest, world, out)
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "main is the binary's entry point: it reads the arguments the \
+              command it dispatches to takes as a parameter"
+)]
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut out = Outputs::default();

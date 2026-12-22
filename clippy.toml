@@ -33,4 +33,30 @@ disallowed-methods = [
   { path = "baldssl_fs::write_stdout", reason = "record standard output in Outputs" },
   { path = "baldssl_fs::write_stderr", reason = "record standard error in Outputs" },
   { path = "baldssl_fs::create_owner_only", reason = "record the file in Outputs" },
+  { path = "std::process::exit", reason = "return an error; finish gives the exit code" },
+  { path = "std::process::Command::new", reason = "baldssl runs no other program" },
+  { path = "std::thread::spawn", reason = "the commands are sequential" },
+  { path = "std::thread::sleep", reason = "the commands do not wait" },
+  { path = "std::time::Instant::now", reason = "tell the time with the world's Clock" },
+  { path = "std::env::args", reason = "a command's arguments are the parameter of its run" },
+  { path = "std::env::args_os", reason = "a command's arguments are the parameter of its run" },
+  { path = "std::env::current_dir", reason = "paths are as given, read through the world" },
+  { path = "std::env::temp_dir", reason = "a test gives its files to a Fixture" },
+]
+
+# Printing is writing: record it in Outputs.
+disallowed-macros = [
+  { path = "std::print", reason = "record standard output in Outputs" },
+  { path = "std::println", reason = "record standard output in Outputs" },
+  { path = "std::eprint", reason = "record standard error in Outputs" },
+  { path = "std::eprintln", reason = "record standard error in Outputs" },
+  { path = "std::dbg", reason = "record standard error in Outputs" },
+]
+
+# The default hasher of HashMap and HashSet (RandomState) is seeded from the
+# operating system's randomness: a hidden effect, and an iteration order that
+# differs from run to run. BTreeMap and BTreeSet are ordered and need none.
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "use BTreeMap: RandomState draws randomness" },
+  { path = "std::collections::HashSet", reason = "use BTreeSet: RandomState draws randomness" },
 ]
