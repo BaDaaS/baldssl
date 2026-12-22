@@ -95,6 +95,16 @@ where
 /// outputs (`bio_open_owner` in `apps/lib/apps.c`). An existing file keeps
 /// its mode, as with OpenSSL.
 ///
+/// The WASI build (`wasm32-wasip1`) cannot do this: [`path_open`] in WASI
+/// preview 1 takes no permission bits, no other preview 1 function sets
+/// them, and Rust's `std::os::wasi::fs::OpenOptionsExt` accordingly has no
+/// `mode`. So a file it creates has the runtime's default mode, 0644 under
+/// a usual umask on a Unix host, where OpenSSL's is 0600: a private key
+/// written to a file there is readable by others. This is a limit of the
+/// platform, which the README states.
+///
+/// [`path_open`]: https://github.com/WebAssembly/WASI/blob/v0.2.0/legacy/preview1/docs.md#path_open
+///
 /// # Errors
 ///
 /// [`Error::Io`] when the file cannot be created.
