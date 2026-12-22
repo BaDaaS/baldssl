@@ -96,6 +96,7 @@ pub mod mac;
 pub mod models;
 pub mod numeral;
 pub mod os_rng;
+pub mod randomness;
 pub mod secret;
 pub mod signature;
 mod sponge;

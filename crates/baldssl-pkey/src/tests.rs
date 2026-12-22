@@ -6,6 +6,7 @@ use baldssl_core::{
     encoding::{Decodable, Encodable},
     pem::{self, Pem},
 };
+use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
 use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
@@ -77,8 +78,8 @@ fn check_generated<A>()
 where
     A: KeyAlgorithm,
 {
-    let a = PrivateKey::<A>::generate().unwrap();
-    let b = PrivateKey::<A>::generate().unwrap();
+    let a = PrivateKey::<A>::generate(&mut OsRandomness).unwrap();
+    let b = PrivateKey::<A>::generate(&mut OsRandomness).unwrap();
     assert_ne!(a.public_key(), b.public_key(), "{:?}", A::ALGORITHM);
     let again = PrivateKey::<A>::from_secret(a.secret().expose()).unwrap();
     assert_eq!(again.public_key(), a.public_key());
@@ -103,7 +104,7 @@ fn generated_keys_are_valid_and_distinct() {
 #[test]
 fn any_private_key_dispatches() {
     for alg in Algorithm::ALL {
-        let key = AnyPrivateKey::generate(alg).unwrap();
+        let key = AnyPrivateKey::generate(alg, &mut OsRandomness).unwrap();
         assert_eq!(key.algorithm(), alg);
         let again =
             AnyPrivateKey::from_secret(alg, key.secret().expose()).unwrap();
@@ -116,6 +117,22 @@ fn any_private_key_dispatches() {
     }
 }
 
+/// Generation is a function of its randomness: the same seed gives the
+/// same key, of every algorithm, and another seed another key.
+#[test]
+fn generation_is_a_function_of_the_seed() {
+    let key = |alg, seed: u8| {
+        let mut randomness = SeededRandomness::new(&[seed; 32]).unwrap();
+        AnyPrivateKey::generate(alg, &mut randomness)
+            .unwrap()
+            .encode()
+    };
+    for alg in Algorithm::ALL {
+        assert_eq!(key(alg, 1), key(alg, 1), "{alg:?}");
+        assert_ne!(key(alg, 1), key(alg, 2), "{alg:?}");
+    }
+}
+
 /// [`AnyPrivateKey::der`] writes PKCS#8 for [`PrivateKeyDer::Pkcs8`], and
 /// for [`PrivateKeyDer::Traditional`] the traditional form where the
 /// algorithm has one and PKCS#8 where it has none; in both forms the key
@@ -123,7 +140,7 @@ fn any_private_key_dispatches() {
 #[test]
 fn der_forms() {
     for alg in Algorithm::ALL {
-        let key = AnyPrivateKey::generate(alg).unwrap();
+        let key = AnyPrivateKey::generate(alg, &mut OsRandomness).unwrap();
         let pkcs8 = key.der(PrivateKeyDer::Pkcs8);
         assert_eq!(pkcs8.expose(), key.pkcs8().expose());
         let traditional = key.der(PrivateKeyDer::Traditional);

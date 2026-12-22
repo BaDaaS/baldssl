@@ -540,7 +540,9 @@ impl Text for AnyPrivateKey {
 
 #[cfg(test)]
 mod tests {
-    use baldssl_crypto::{bignum::BigUint, numeral::BigEndianBytes};
+    use baldssl_crypto::{
+        bignum::BigUint, numeral::BigEndianBytes, randomness::OsRandomness,
+    };
     use baldssl_test_utils::strategies::{bytes, sign_magnitude};
     use proptest::prelude::*;
 
@@ -812,7 +814,8 @@ mod tests {
     fn keys_of_every_algorithm() {
         for algorithm in Algorithm::ALL {
             for _ in 0..8 {
-                let key = AnyPrivateKey::generate(algorithm).unwrap();
+                let key = AnyPrivateKey::generate(algorithm, &mut OsRandomness)
+                    .unwrap();
                 let public = PublicKey::from(&key);
                 for indent in [0, 4, 16] {
                     for (flat, deep) in layouts(0).zip(layouts(indent)) {

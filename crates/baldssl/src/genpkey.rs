@@ -26,6 +26,7 @@
 use std::ffi::OsString;
 
 use baldssl_core::{Result, pem::Pem, text::Text as _};
+use baldssl_crypto::randomness::Randomness;
 use baldssl_fs::Access;
 use baldssl_pkey::{
     AnyPrivateKey, PrivateKeyDer, RsaGenerationVartime, RsaPrivateKey,
@@ -38,6 +39,7 @@ use baldssl_cli::{
     input::format_value,
     line::{Apps as _, Line},
     outputs::Outputs,
+    world::DrawRandomness,
 };
 
 /// The name of the command.
@@ -118,14 +120,17 @@ impl Generated {
     /// # Errors
     ///
     /// The randomness's errors, and an RSA key's (OpenSSL's reasons).
-    fn new(spec: KeySpec) -> Result<Self> {
+    fn new<R>(spec: KeySpec, randomness: &mut R) -> Result<Self>
+    where
+        R: Randomness,
+    {
         Ok(match spec {
-            KeySpec::Typed(algorithm) => {
-                Generated::Typed(AnyPrivateKey::generate(algorithm)?)
-            }
-            KeySpec::Rsa(parameters) => {
-                Generated::Rsa(RsaPrivateKey::generate_vartime(&parameters)?)
-            }
+            KeySpec::Typed(algorithm) => Generated::Typed(
+                AnyPrivateKey::generate(algorithm, randomness)?,
+            ),
+            KeySpec::Rsa(parameters) => Generated::Rsa(
+                RsaPrivateKey::generate_vartime(&parameters, randomness)?,
+            ),
         })
     }
 
@@ -172,7 +177,14 @@ impl Generated {
 /// # Errors
 ///
 /// Usage errors, unsupported algorithms or options, and randomness errors.
-pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
+pub(crate) fn run<W>(
+    raw: &[OsString],
+    world: &mut W,
+    out: &mut Outputs,
+) -> Result<()>
+where
+    W: DrawRandomness,
+{
     // As `apps/genpkey.c`: operands first, then the options; without an
     // algorithm, only the hint at -help; then the undeclared option, read
     // as a cipher.
@@ -203,7 +215,7 @@ pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
     }
     pending.read(COMMAND, &mut Vec::new())?;
     let spec = parameters.key_spec().map_err(|e| e.report(COMMAND, out))?;
-    let key = Generated::new(spec)?;
+    let key = Generated::new(spec, world.randomness())?;
     let mut bytes = match format {
         Format::Der => key.der(),
         Format::Pem => key.pem(),
@@ -219,6 +231,7 @@ pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use baldssl_cli::world::Fixture;
     use baldssl_core::{Error, der::parse_tlv, encoding::Decodable as _};
 
     fn os(v: &[&str]) -> Vec<OsString> {
@@ -227,7 +240,27 @@ mod tests {
 
     fn run_to_outputs(v: &[&str]) -> Result<Outputs> {
         let mut out = Outputs::default();
-        run(&os(v), &mut out).map(|()| out)
+        run(&os(v), &mut Fixture::default(), &mut out).map(|()| out)
+    }
+
+    /// A generated key is a function of the world's randomness: the same
+    /// seed writes the same key, of each kind, and another seed another.
+    #[test]
+    fn generation_follows_the_seed() {
+        let key = |args: &[&str], seed: u8| {
+            let mut world = Fixture::default().with_seed(&[seed; 32]);
+            let mut out = Outputs::default();
+            run(&os(args), &mut world, &mut out).unwrap();
+            out.stdout_bytes()
+        };
+        for args in [
+            &["-algorithm", "ED25519"][..],
+            &["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256"],
+            &["-algorithm", "RSA"],
+        ] {
+            assert_eq!(key(args, 1), key(args, 1), "{args:?}");
+            assert_ne!(key(args, 1), key(args, 2), "{args:?}");
+        }
     }
 
     #[test]
@@ -387,9 +420,12 @@ mod tests {
             ("rsa_keygen_primes:6", "genpkey: Error generating RSA key\n"),
         ] {
             let mut out = Outputs::default();
-            let err =
-                run(&os(&["-algorithm", "RSA", "-pkeyopt", pkeyopt]), &mut out)
-                    .unwrap_err();
+            let err = run(
+                &os(&["-algorithm", "RSA", "-pkeyopt", pkeyopt]),
+                &mut Fixture::default(),
+                &mut out,
+            )
+            .unwrap_err();
             assert_eq!(err.exit_code(), 1, "{pkeyopt}");
             assert!(matches!(err, Error::Reported { .. }), "{pkeyopt}");
             assert_eq!(out.stderr_bytes(), line.as_bytes(), "{pkeyopt}");

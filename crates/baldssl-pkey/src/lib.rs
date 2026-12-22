@@ -186,7 +186,7 @@ use baldssl_crypto::{
         COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED, affine::Affine,
         compressed::Compressed,
     },
-    os_rng,
+    randomness::Randomness,
     secret::SecretBytes,
     signature::{
         ecdsa::PublicKey as EcdsaPublicKey,
@@ -381,16 +381,24 @@ impl WithKeyAlgorithm for Names {
 }
 
 /// A new random key.
-struct Generate;
+struct Generate<'r, R> {
+    /// Where the secret is drawn from.
+    randomness: &'r mut R,
+}
 
-impl WithKeyAlgorithm for Generate {
+impl<R> WithKeyAlgorithm for Generate<'_, R>
+where
+    R: Randomness,
+{
     type Output = Result<AnyPrivateKey>;
 
     fn run<A>(self) -> Result<AnyPrivateKey>
     where
         A: Signing,
     {
-        Ok(A::private_into_any(PrivateKey::<A>::generate()?))
+        Ok(A::private_into_any(PrivateKey::<A>::generate(
+            self.randomness,
+        )?))
     }
 }
 
@@ -828,10 +836,13 @@ impl KeyAlgorithm for Ed25519 {
 /// different algorithms cannot be mixed, and neither can their public keys.
 ///
 /// ```compile_fail
-/// use baldssl_crypto::instances::{P256, P384};
+/// use baldssl_crypto::{
+///     instances::{P256, P384},
+///     randomness::OsRandomness,
+/// };
 /// use baldssl_pkey::PrivateKey;
-/// let a = PrivateKey::<P256>::generate().unwrap();
-/// let b = PrivateKey::<P384>::generate().unwrap();
+/// let a = PrivateKey::<P256>::generate(&mut OsRandomness).unwrap();
+/// let b = PrivateKey::<P384>::generate(&mut OsRandomness).unwrap();
 /// // PublicKey<P256> and PublicKey<P384> are different types.
 /// assert_eq!(a.public_key(), b.public_key());
 /// ```
@@ -866,14 +877,16 @@ impl<A> PrivateKey<A>
 where
     A: KeyAlgorithm,
 {
-    /// A new random key: the secret drawn uniformly from the operating
-    /// system's randomness.
+    /// A new random key: the secret drawn uniformly from `randomness`.
     ///
     /// # Errors
     ///
-    /// When the operating system provides no randomness.
-    pub fn generate() -> Result<Self> {
-        let pair = A::generate(os_rng::fill)?;
+    /// When `randomness` gives no bytes.
+    pub fn generate<R>(randomness: &mut R) -> Result<Self>
+    where
+        R: Randomness,
+    {
+        let pair = A::generate(|bytes: &mut [u8]| randomness.fill(bytes))?;
         Ok(PrivateKey {
             pair,
             public: PublicKeyField::Included,
@@ -1157,13 +1170,17 @@ impl AnyPrivateKey {
         }
     }
 
-    /// A new random key of the given algorithm.
+    /// A new random key of the given algorithm, its secret drawn from
+    /// `randomness`.
     ///
     /// # Errors
     ///
-    /// When the operating system provides no randomness.
-    pub fn generate(algorithm: Algorithm) -> Result<Self> {
-        algorithm.with(Generate)
+    /// When `randomness` gives no bytes.
+    pub fn generate<R>(algorithm: Algorithm, randomness: &mut R) -> Result<Self>
+    where
+        R: Randomness,
+    {
+        algorithm.with(Generate { randomness })
     }
 
     /// The key of the given algorithm with this secret (see

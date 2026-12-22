@@ -10,6 +10,7 @@ use baldssl_core::{
     encoding::{Decodable, Encodable},
     pem::{self, Pem, PemBlock},
 };
+use baldssl_crypto::randomness::OsRandomness;
 use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
@@ -284,7 +285,8 @@ fn embedded_public_key() {
         AnyPrivateKey::decode(with(&compressed(&g)).as_bytes()).is_ok(),
         "compressed"
     );
-    let other = AnyPrivateKey::generate(Algorithm::P256).unwrap();
+    let other =
+        AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness).unwrap();
     assert!(
         invalid(&AnyPrivateKey::decode(
             with(&other.public_key_bytes()).as_bytes()
@@ -442,7 +444,8 @@ fn other_algorithms_are_unsupported() {
 
 #[test]
 fn framing() {
-    let key = AnyPrivateKey::generate(Algorithm::P256).unwrap();
+    let key =
+        AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness).unwrap();
     let mut trailing = key.encode();
     trailing.push(0);
     assert!(matches!(
@@ -515,7 +518,8 @@ fn public_key_rules() {
 /// `EC PRIVATE KEY` (as SEC 1), each with the exact error otherwise.
 #[test]
 fn pem_blocks() {
-    let key = AnyPrivateKey::generate(Algorithm::P256).unwrap();
+    let key =
+        AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness).unwrap();
     let pkcs8 = key.encode();
     let public = PublicKey::decode(spki_of(&key).as_bytes()).unwrap();
     let block = |label: &str, contents: &[u8]| PemBlock {
@@ -562,7 +566,8 @@ fn pem_blocks() {
 #[test]
 fn public_key_records() {
     for alg in Algorithm::ALL {
-        let spki = spki_of(&AnyPrivateKey::generate(alg).unwrap());
+        let spki =
+            spki_of(&AnyPrivateKey::generate(alg, &mut OsRandomness).unwrap());
         let record = SubjectPublicKeyInfo::decode(spki.as_bytes()).unwrap();
         assert_eq!(record.encode(), spki.as_bytes(), "{alg:?}: record");
         let public = PublicKey::try_from(record.clone()).unwrap();
