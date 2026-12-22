@@ -290,9 +290,10 @@
       "section": "tasks",
       "title": "Generate random bytes",
       "explanation": "Prints 32 random bytes in hexadecimal, for example as a secret token.",
-      "status": "not-yet",
+      "status": "supported",
       "deterministic": false,
-      "lines": ["openssl rand -hex 32"]
+      "lines": ["openssl rand -hex 32"],
+      "verify": ["grep -Eqx '[0-9a-f]{64}'"]
     },
     {
       "id": "enc",

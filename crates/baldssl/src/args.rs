@@ -364,6 +364,24 @@ impl<O> Parsed<O> {
         Err(opthelp(command, Some(&line)))
     }
 
+    /// As [`Parsed::check_no_operands`], for an application that takes one
+    /// operand at most (`rand`'s count): two or more are refused, naming the
+    /// first, as `opt_check_rest_arg` does when the application calls it
+    /// with them left.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Usage`] for a second operand.
+    pub(crate) fn check_at_most_one_operand(
+        &self,
+        command: &str,
+    ) -> Result<()> {
+        match self.operands.as_slice() {
+            [] | [_] => Ok(()),
+            [_, _, ..] => self.check_no_operands(command),
+        }
+    }
+
     /// The options and operands, the undeclared option read as the
     /// application reads it ([`Pending::read`]).
     ///
