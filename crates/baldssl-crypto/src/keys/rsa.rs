@@ -101,24 +101,10 @@ impl<E> From<RsaPrimesError<E>> for RsaKeyError<E> {
 /// An RSA key pair of two primes; see the module documentation.
 #[derive(Clone)]
 pub struct RsaKeyPair {
-    /// The modulus `p q`.
-    n: BigUint,
-    /// The public exponent.
-    e: BigUint,
-    /// The private exponent, with `e d = 1 mod lambda(n)`: the inverse
-    /// modulo `lambda(n)` in a key generated here.
-    d: BigUint,
-    /// The first prime, RFC 8017's `prime1`: the larger one in a key
-    /// generated here.
-    p: BigUint,
-    /// The second prime, `prime2`.
-    q: BigUint,
-    /// `d mod (p - 1)`.
-    dp: BigUint,
-    /// `d mod (q - 1)`.
-    dq: BigUint,
-    /// `q^-1 mod p`.
-    qinv: BigUint,
+    /// Its parts, which agree as [`RsaKeyPair::from_parts`] checks: `e d =
+    /// 1 mod lambda(n)`, `d` the inverse modulo `lambda(n)` and `p > q` in
+    /// a key generated here.
+    parts: RsaParts,
 }
 
 impl core::fmt::Debug for RsaKeyPair {
@@ -126,8 +112,8 @@ impl core::fmt::Debug for RsaKeyPair {
         write!(
             f,
             "RsaKeyPair(n: {} bits, e: {} bits)",
-            self.n.bits(),
-            self.e.bits()
+            self.parts.n.bits(),
+            self.parts.e.bits()
         )
     }
 }
@@ -236,12 +222,13 @@ where
 }
 
 /// The parts of an RSA private key of two primes, RFC 8017's
-/// `RSAPrivateKey` fields ([appendix A.1.2][rfc8017-a.1.2]) in their order,
-/// to build a key with [`RsaKeyPair::from_parts`], which takes them apart.
-/// The type has no [`Drop`] of its own, which would forbid that: each part
-/// is a [`BigUint`], wiped when it is dropped.
+/// `RSAPrivateKey` fields ([appendix A.1.2][rfc8017-a.1.2]) in their order:
+/// what [`RsaKeyPair::from_parts`] checks and an [`RsaKeyPair`] holds, and
+/// what a key's encoding writes. It is wiped when dropped (`Wipe`), so it
+/// is read by reference, never taken apart.
 ///
 /// [rfc8017-a.1.2]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
+#[derive(Clone)]
 pub struct RsaParts {
     /// `modulus`.
     pub n: BigUint,
@@ -387,14 +374,16 @@ impl RsaKeyPair {
         let dp = d.rem_ct(&fp1).to_biguint();
         let dq = d.rem_ct(&fq1).to_biguint();
         Ok(RsaKeyPair {
-            n,
-            e: e.clone(),
-            d: d.to_biguint(),
-            p,
-            q,
-            dp,
-            dq,
-            qinv: qinv.to_biguint(),
+            parts: RsaParts {
+                n,
+                e: e.clone(),
+                d: d.to_biguint(),
+                p,
+                q,
+                dp,
+                dq,
+                qinv: qinv.to_biguint(),
+            },
         })
     }
 
@@ -412,7 +401,7 @@ impl RsaKeyPair {
         nbits: usize,
     ) -> Result<Derivation, RsaKeyError<E>> {
         let key = Self::derive(p, q, e, ExponentModulus::Carmichael)?;
-        if key.d.bits() <= nbits / 2 {
+        if key.parts.d.bits() <= nbits / 2 {
             return Ok(Derivation::SmallExponent);
         }
         Ok(Derivation::Key(key))
@@ -438,9 +427,9 @@ impl RsaKeyPair {
             dp,
             dq,
             qinv,
-        } = parts;
+        } = &parts;
         let one = BigUint::one();
-        if !e.bit_vartime(0) || e == one {
+        if !e.bit_vartime(0) || *e == one {
             return Err(RsaKeyCheck::BadE);
         }
         let positive = |x: &BigUint| !x.is_zero().to_bool_vartime();
@@ -452,45 +441,37 @@ impl RsaKeyPair {
             .sub_vartime_opt(&one)
             .filter(positive)
             .ok_or(RsaKeyCheck::QNotPrime)?;
-        if p.mul_vartime(&q) != n {
+        if p.mul_vartime(q) != *n {
             return Err(RsaKeyCheck::NDoesNotEqualPq);
         }
         let lambda =
             carmichael_opt(&p1, &q1).ok_or(RsaKeyCheck::DeNotCongruentTo1)?;
-        let ed = e.mul_vartime(&d).rem_vartime(&lambda);
+        let ed = e.mul_vartime(d).rem_vartime(&lambda);
         if ed != one.rem_vartime(&lambda) {
             return Err(RsaKeyCheck::DeNotCongruentTo1);
         }
-        if d.rem_vartime(&p1).as_ref() != Ok(&dp) {
+        if d.rem_vartime(&p1).as_ref() != Ok(dp) {
             return Err(RsaKeyCheck::Dmp1NotCongruentToD);
         }
-        if d.rem_vartime(&q1).as_ref() != Ok(&dq) {
+        if d.rem_vartime(&q1).as_ref() != Ok(dq) {
             return Err(RsaKeyCheck::Dmq1NotCongruentToD);
         }
-        let inverse = q.mul_vartime(&qinv).rem_vartime(&p);
+        let inverse = q.mul_vartime(qinv).rem_vartime(p);
         if qinv >= p || inverse != Ok(one) {
             return Err(RsaKeyCheck::IqmpNotInverseOfQ);
         }
-        Ok(RsaKeyPair {
-            n,
-            e,
-            d,
-            p,
-            q,
-            dp,
-            dq,
-            qinv,
-        })
+        Ok(RsaKeyPair { parts })
     }
 
     /// The pairwise test of SP 800-56B section 6.4.1.1, as
     /// `ossl_rsa_sp800_56b_pairwise_test`: `(2^e)^d = 2 mod n`.
     fn pairwise_test<E>(&self) -> Result<(), RsaKeyError<E>> {
-        let modulus = Modulus::new(&self.n)
-            .map_err(|_| RsaKeyError::PairwiseTestFailure)?;
+        let RsaParts { n, e, d, .. } = &self.parts;
+        let modulus =
+            Modulus::new(n).map_err(|_| RsaKeyError::PairwiseTestFailure)?;
         let k = BigUint::from(PAIRWISE_BASE);
-        let c = modulus.residue_vartime(&k).pow_vartime(&self.e);
-        let m = c.pow_ct(&self.d, self.n.bits());
+        let c = modulus.residue_vartime(&k).pow_vartime(e);
+        let m = c.pow_ct(d, n.bits());
         if m.to_biguint_vartime() == k {
             Ok(())
         } else {
@@ -502,56 +483,62 @@ impl RsaKeyPair {
     /// tests of a signer's fault check.
     #[cfg(test)]
     pub(crate) fn with_dp_for_tests(mut self, dp: BigUint) -> Self {
-        self.dp = dp;
+        self.parts.dp = dp;
         self
     }
 
     /// The modulus `n = p q`.
     #[must_use]
     pub fn n(&self) -> &BigUint {
-        &self.n
+        &self.parts.n
     }
 
     /// The public exponent `e`.
     #[must_use]
     pub fn e(&self) -> &BigUint {
-        &self.e
+        &self.parts.e
     }
 
     /// The private exponent `d`, with `e d = 1 mod lambda(n)`.
     #[must_use]
     pub fn d(&self) -> &BigUint {
-        &self.d
+        &self.parts.d
     }
 
     /// The first prime, RFC 8017's `prime1`.
     #[must_use]
     pub fn p(&self) -> &BigUint {
-        &self.p
+        &self.parts.p
     }
 
     /// The second prime, `prime2`.
     #[must_use]
     pub fn q(&self) -> &BigUint {
-        &self.q
+        &self.parts.q
     }
 
     /// `dP = d mod (p - 1)`, `exponent1`.
     #[must_use]
     pub fn dp(&self) -> &BigUint {
-        &self.dp
+        &self.parts.dp
     }
 
     /// `dQ = d mod (q - 1)`, `exponent2`.
     #[must_use]
     pub fn dq(&self) -> &BigUint {
-        &self.dq
+        &self.parts.dq
     }
 
     /// `qInv = q^-1 mod p`, `coefficient`.
     #[must_use]
     pub fn qinv(&self) -> &BigUint {
-        &self.qinv
+        &self.parts.qinv
+    }
+
+    /// The parts, in RFC 8017's order, as an encoding writes them.
+    #[must_use]
+    pub fn parts(&self) -> &RsaParts {
+        &self.parts
     }
 }
 
@@ -579,17 +566,17 @@ impl FactorPrimalityVartime for RsaKeyPair {
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
-        match self.p.check_prime_vartime(&mut fill)? {
+        match self.parts.p.check_prime_vartime(&mut fill)? {
             Primality::Composite => Ok(Primality::Composite),
-            Primality::ProbablyPrime => self.q.check_prime_vartime(fill),
+            Primality::ProbablyPrime => self.parts.q.check_prime_vartime(fill),
         }
     }
 }
 
 /// Overwrites the secret parts: `d`, the primes and the CRT parts.
-impl Wipe for RsaKeyPair {
+impl Wipe for RsaParts {
     fn wipe(&mut self) {
-        let RsaKeyPair {
+        let RsaParts {
             n: _,
             e: _,
             d,
@@ -602,6 +589,20 @@ impl Wipe for RsaKeyPair {
         for part in [d, p, q, dp, dq, qinv] {
             part.wipe();
         }
+    }
+}
+
+/// Wipes the value (`Wipe`).
+impl Drop for RsaParts {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
+/// Overwrites the secret parts ([`RsaParts`]'s `Wipe`).
+impl Wipe for RsaKeyPair {
+    fn wipe(&mut self) {
+        self.parts.wipe();
     }
 }
 

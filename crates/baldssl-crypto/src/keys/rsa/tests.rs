@@ -452,19 +452,15 @@ fn other_writers() {
         .unwrap()
         .0;
     let exp_d = k.d.add_vartime(&lambda);
-    let larger = RsaParts {
-        d: exp_d.clone(),
-        ..parts(&OPENSSL_3_5_9)
-    };
+    let mut larger = parts(&OPENSSL_3_5_9);
+    larger.d = exp_d.clone();
     assert_eq!(*RsaKeyPair::from_parts(larger).unwrap().d(), exp_d);
-    let swapped = RsaParts {
-        qinv: k.p.inverse_mod_vartime_opt(&k.q).unwrap(),
-        p: k.q.clone(),
-        q: k.p.clone(),
-        dp: k.dq.clone(),
-        dq: k.dp.clone(),
-        ..parts(&OPENSSL_3_5_9)
-    };
+    let mut swapped = parts(&OPENSSL_3_5_9);
+    swapped.qinv = k.p.inverse_mod_vartime_opt(&k.q).unwrap();
+    swapped.p = k.q.clone();
+    swapped.q = k.p.clone();
+    swapped.dp = k.dq.clone();
+    swapped.dq = k.dp.clone();
     let read = RsaKeyPair::from_parts(swapped).unwrap();
     assert!(read.p() < read.q());
 }
@@ -511,79 +507,57 @@ fn factor_primality() {
 #[test]
 fn checks() {
     let one = BigUint::one();
-    let k = || parts(&OPENSSL_4_1_0);
     let bump = |v: &BigUint| v.add_vartime(&one);
+    // OpenSSL 4.1.0's key with one part changed.
+    let with = |change: &dyn Fn(&mut RsaParts)| {
+        let mut parts = parts(&OPENSSL_4_1_0);
+        change(&mut parts);
+        parts
+    };
     let cases: [(RsaParts, RsaKeyCheck, &str); 9] = [
         (
-            RsaParts {
-                e: one.clone(),
-                ..k()
-            },
+            with(&|p| p.e = one.clone()),
             RsaKeyCheck::BadE,
             "bad e value",
         ),
         (
-            RsaParts {
-                e: BigUint::from(65_536u64),
-                ..k()
-            },
+            with(&|p| p.e = BigUint::from(65_536u64)),
             RsaKeyCheck::BadE,
             "bad e value",
         ),
         (
-            RsaParts {
-                p: one.clone(),
-                ..k()
-            },
+            with(&|p| p.p = one.clone()),
             RsaKeyCheck::PNotPrime,
             "p not prime",
         ),
         (
-            RsaParts {
-                q: BigUint::zero(),
-                ..k()
-            },
+            with(&|p| p.q = BigUint::zero()),
             RsaKeyCheck::QNotPrime,
             "q not prime",
         ),
         (
-            RsaParts {
-                n: bump(&k().n),
-                ..k()
-            },
+            with(&|p| p.n = bump(&p.n)),
             RsaKeyCheck::NDoesNotEqualPq,
             "n does not equal p q",
         ),
         (
-            RsaParts {
-                d: bump(&k().d),
-                ..k()
-            },
+            with(&|p| p.d = bump(&p.d)),
             RsaKeyCheck::DeNotCongruentTo1,
             "d e not congruent to 1",
         ),
         (
-            RsaParts {
-                dp: bump(&k().dp),
-                ..k()
-            },
+            with(&|p| p.dp = bump(&p.dp)),
             RsaKeyCheck::Dmp1NotCongruentToD,
             "dmp1 not congruent to d",
         ),
         (
-            RsaParts {
-                dq: bump(&k().dq),
-                ..k()
-            },
+            with(&|p| p.dq = bump(&p.dq)),
             RsaKeyCheck::Dmq1NotCongruentToD,
             "dmq1 not congruent to d",
         ),
         // An inverse plus p: right modulo p, but not reduced.
         (
-            RsaParts {
-                qinv: k().qinv.add_vartime(&k().p),
-                ..k()
-            },
+            with(&|p| p.qinv = p.qinv.add_vartime(&p.p)),
             RsaKeyCheck::IqmpNotInverseOfQ,
             "iqmp not inverse of q",
         ),
