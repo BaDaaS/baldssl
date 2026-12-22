@@ -188,7 +188,7 @@ fn new_keys() {
     };
     assert_eq!(new.keyout, OsString::from("privkey.pem"));
     assert_eq!(
-        new.parameters.algorithm().unwrap(),
+        new.parameters.algorithm(&mut Fixture::default()).unwrap(),
         baldssl_pkey::Algorithm::P256
     );
     let o =
