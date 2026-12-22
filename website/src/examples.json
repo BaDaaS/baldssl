@@ -206,6 +206,15 @@
       "lines": ["openssl x509 -in cert.crt \\", "  -noout -dates"]
     },
     {
+      "id": "x509-dates-iso",
+      "section": "tasks",
+      "title": "Print a certificate's dates in ISO 8601",
+      "explanation": "The validity period as 2026-12-22 10:00:00Z rather than Dec 22 10:00:00 2026 GMT, easier to sort and to parse.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl x509 -in cert.crt \\", "  -noout -dates -dateopt iso_8601"]
+    },
+    {
       "id": "x509-fingerprint",
       "section": "tasks",
       "title": "Compute a certificate's fingerprint",

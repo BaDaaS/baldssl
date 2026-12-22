@@ -158,6 +158,7 @@
     "x509-text": [28],
     "x509-names": [29],
     "x509-dates": [29],
+    "x509-dates-iso": [518],
     "x509-fingerprint": [29],
     "x509-to-der": [29],
     "x509-from-der": [29]

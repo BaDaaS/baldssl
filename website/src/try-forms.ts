@@ -552,6 +552,7 @@ export const TASKS: readonly Task[] = [
           { value: 'text', label: 'Every field' },
           { value: 'names', label: 'Subject and issuer' },
           { value: 'dates', label: 'Validity dates' },
+          { value: 'iso-dates', label: 'Validity dates, ISO 8601' },
           { value: 'fingerprint', label: 'SHA-256 fingerprint' },
           { value: 'pubkey', label: 'Public key' },
         ],
@@ -563,6 +564,7 @@ export const TASKS: readonly Task[] = [
         text: ['-text'],
         names: ['-subject', '-issuer'],
         dates: ['-dates'],
+        'iso-dates': ['-dates', '-dateopt', 'iso_8601'],
         fingerprint: ['-fingerprint', '-sha256'],
         pubkey: ['-pubkey'],
       };
