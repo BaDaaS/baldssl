@@ -33,6 +33,7 @@ pub mod wrapped_base64;
 use std::process::ExitCode;
 
 use baldssl_core::{Error, Result};
+use baldssl_crypto::randomness::Randomness;
 
 use crate::outputs::Outputs;
 
@@ -40,8 +41,17 @@ use crate::outputs::Outputs;
 /// `outcome`. An error is written to standard error after the command's
 /// name, `command`, as `<command>: <error>`; a failure the command reported
 /// itself ([`Error::Reported`]) adds nothing there, and what it had for
-/// standard output still goes there.
-pub fn finish(command: &str, outcome: Result<()>, out: Outputs) -> ExitCode {
+/// standard output still goes there. Random output is drawn from
+/// `randomness`.
+pub fn finish<R>(
+    command: &str,
+    outcome: Result<()>,
+    out: Outputs,
+    randomness: &mut R,
+) -> ExitCode
+where
+    R: Randomness,
+{
     let (extra, outcome) = match outcome {
         Ok(()) => (Vec::new(), Ok(ExitCode::SUCCESS)),
         Err(Error::Reported { code, output }) => {
@@ -51,7 +61,7 @@ pub fn finish(command: &str, outcome: Result<()>, out: Outputs) -> ExitCode {
     };
     // What the command recorded before failing is written all the same,
     // as OpenSSL had written it by then.
-    match out.apply(&extra).and(outcome) {
+    match out.apply(&extra, randomness).and(outcome) {
         Ok(code) => code,
         Err(e) => {
             // Nothing more to do if standard error is gone.

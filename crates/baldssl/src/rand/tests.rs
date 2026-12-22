@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 
 use baldssl_core::{Error, base64};
+use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
 use proptest::prelude::*;
 
 use super::{MAX_BYTES, count, run};
@@ -36,7 +37,11 @@ fn output(count: u64, form: Form) -> Vec<u8> {
         form,
         newline: Newline::Written,
     };
-    output.chunks().flat_map(Result::unwrap).collect()
+    let mut randomness = SeededRandomness::new(&[0; 32]).unwrap();
+    output
+        .chunks(&mut randomness)
+        .flat_map(Result::unwrap)
+        .collect()
 }
 
 /// The count `operand` asks for, or the error and what went to standard
@@ -136,10 +141,25 @@ fn no_newline() {
     }
 }
 
-/// Two draws of 32 bytes differ (a failure has probability `2^-256`).
+/// `rand` records what it writes, and the bytes are drawn when the output
+/// is: from the same seed the same bytes, from another seed others, and
+/// two draws from the operating system differ (a failure has probability
+/// `2^-256`).
 #[test]
-fn draws_differ() {
-    assert_ne!(stdout(&["32"]), stdout(&["32"]));
+fn bytes_follow_the_source() {
+    let mut out = Outputs::default();
+    run(&os(&["32"]), &mut out).unwrap();
+    let seeded = |seed: u8| {
+        out.stdout_bytes_from(&mut SeededRandomness::new(&[seed; 32]).unwrap())
+    };
+    assert_eq!(seeded(1).len(), 32);
+    assert_eq!(seeded(1), seeded(1));
+    assert_ne!(seeded(1), seeded(2));
+    let mut system = OsRandomness;
+    assert_ne!(
+        out.stdout_bytes_from(&mut system),
+        out.stdout_bytes_from(&mut system)
+    );
 }
 
 /// Every chunk holds at most [`CHUNK`] drawn bytes, so memory does not
@@ -152,8 +172,9 @@ fn chunks_are_bounded() {
         form: Form::Hex,
         newline: Newline::Written,
     };
+    let mut randomness = SeededRandomness::new(&[0; 32]).unwrap();
     let mut total = 0;
-    for chunk in output.chunks() {
+    for chunk in output.chunks(&mut randomness) {
         let chunk = chunk.unwrap();
         assert!(chunk.len() <= 2 * CHUNK);
         total += chunk.len();

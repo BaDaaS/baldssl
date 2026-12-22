@@ -251,11 +251,12 @@ where
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut out = Outputs::default();
-    let outcome = dispatch(&args, &mut Os::default(), &mut out);
+    let mut world = Os::default();
+    let outcome = dispatch(&args, &mut world, &mut out);
     let command = args
         .first()
         .map_or_else(|| "baldssl".into(), |c| c.to_string_lossy());
-    baldssl_cli::finish(&command, outcome, out)
+    baldssl_cli::finish(&command, outcome, out, world.randomness())
 }
 
 #[cfg(test)]
