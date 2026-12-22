@@ -1,6 +1,9 @@
 //! Robustness of the certificate decoder on corrupted real certificates.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "reads the certificate fixtures from disk"
+)]
 use std::{fs, path::Path};
 
 use baldssl_core::text::Text as _;

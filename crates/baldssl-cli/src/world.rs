@@ -84,16 +84,28 @@ pub struct Os {
 }
 
 impl ReadInput for Os {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Os is the operating system: it reads the files"
+    )]
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>> {
         baldssl_fs::read_input(path.map(Path::new))
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Os is the operating system: it opens the files"
+    )]
     fn opened_kind(&mut self, path: &OsStr) -> Result<FileKind> {
         baldssl_fs::opened_kind(Path::new(path))
     }
 }
 
 impl Clock for Os {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Os is the operating system: it reads its clock"
+    )]
     fn unix_now(&self) -> Result<u64> {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)

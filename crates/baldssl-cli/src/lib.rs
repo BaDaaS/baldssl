@@ -43,6 +43,11 @@ use crate::outputs::Outputs;
 /// itself ([`Error::Reported`]) adds nothing there, and what it had for
 /// standard output still goes there. Random output is drawn from
 /// `randomness`.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "finish carries out what a command recorded: it writes the \
+              outputs and the error"
+)]
 pub fn finish<R>(
     command: &str,
     outcome: Result<()>,

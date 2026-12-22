@@ -3,7 +3,10 @@
 //! the binary is built for (`make check-profiles` builds each). Needs no
 //! OpenSSL at test time, so it runs on every CI platform.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "runs the built binary on fixture files and reads what it writes"
+)]
 use std::{
     fs,
     path::{Path, PathBuf},

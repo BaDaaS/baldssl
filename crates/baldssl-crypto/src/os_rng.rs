@@ -304,6 +304,10 @@ mod imp {
         all(target_os = "wasi", target_env = "p1")
     )
 ))]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the tests of os_rng call the operating system's generator"
+)]
 mod tests {
     use super::*;
 

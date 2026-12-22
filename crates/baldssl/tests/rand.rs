@@ -2,7 +2,10 @@
 //! as they come, while the command holds one chunk at a time (the chunks'
 //! bound is a unit test of `rand`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+#![allow(
+    clippy::disallowed_methods,
+    reason = "runs the built binary and reads its output through a pipe"
+)]
 use std::{
     io::Read as _,
     process::{Command, Stdio},
