@@ -25,7 +25,6 @@
 
 mod dgst;
 mod enc;
-mod genpkey;
 mod pkey;
 mod rand;
 mod req;
@@ -107,7 +106,7 @@ impl Command {
             Command::Dgst => dgst::Dgst::NAME,
             Command::Enc(enc::Name::Enc) => enc::Enc::NAME,
             Command::Enc(enc::Name::Base64) => enc::Base64::NAME,
-            Command::Genpkey => genpkey::Genpkey::NAME,
+            Command::Genpkey => baldssl_cmd_genpkey::Genpkey::NAME,
             Command::Help => "help",
             Command::Pkey => pkey::PkeyCommand::NAME,
             Command::Rand => rand::Rand::NAME,
@@ -125,7 +124,7 @@ impl Command {
             Command::Dgst => dgst::Dgst::ABOUT.into(),
             Command::Enc(enc::Name::Base64) => enc::Base64::ABOUT.into(),
             Command::Enc(enc::Name::Enc) => enc::Enc::ABOUT.into(),
-            Command::Genpkey => genpkey::Genpkey::ABOUT.into(),
+            Command::Genpkey => baldssl_cmd_genpkey::Genpkey::ABOUT.into(),
             Command::Help => "List the commands".into(),
             Command::Pkey => pkey::PkeyCommand::ABOUT.into(),
             Command::Rand => rand::Rand::ABOUT.into(),
@@ -161,7 +160,9 @@ impl Command {
             Command::Digest(algorithm) => {
                 dgst::run(self.name(), Some(algorithm), args, world, out)
             }
-            Command::Genpkey => genpkey::Genpkey::run(args, world, out),
+            Command::Genpkey => {
+                baldssl_cmd_genpkey::Genpkey::run(args, world, out)
+            }
             Command::Help => {
                 out.stdout(help());
                 Ok(())

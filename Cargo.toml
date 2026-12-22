@@ -11,6 +11,7 @@ members = [
   "crates/baldssl-pkey",
   "crates/baldssl-test-utils",
   "crates/baldssl-x509",
+  "crates/cmd/genpkey",
   "crates/cmd/verify",
 ]
 
@@ -27,6 +28,7 @@ repository = "https://github.com/BaDaaS/baldssl"
 [workspace.dependencies]
 baldssl-cli = { path = "crates/baldssl-cli", version = "0.1.0", default-features = false }
 baldssl-cmd-verify = { path = "crates/cmd/verify", version = "0.1.0", default-features = false }
+baldssl-cmd-genpkey = { path = "crates/cmd/genpkey", version = "0.1.0", default-features = false }
 baldssl-core = { path = "crates/baldssl-core", version = "0.1.0" }
 baldssl-crypto = { path = "crates/baldssl-crypto", version = "0.1.0" }
 baldssl-fs = { path = "crates/baldssl-fs", version = "0.1.0" }
