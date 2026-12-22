@@ -22,7 +22,7 @@
 use std::ffi::OsString;
 
 use baldssl_core::{Error, Result};
-use baldssl_fs::Access;
+use baldssl_os::Access;
 
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},

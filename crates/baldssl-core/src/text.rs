@@ -12,7 +12,7 @@
 //!   byte.
 //!
 //! Like the encodings ([`Encodable`](crate::encoding::Encodable),
-//! [`Pem`](crate::pem::Pem)), a text form does no I/O; `baldssl-fs` writes
+//! [`Pem`](crate::pem::Pem)), a text form does no I/O; `baldssl-os` writes
 //! it to a writer.
 
 use crate::Result;

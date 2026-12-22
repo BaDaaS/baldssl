@@ -40,7 +40,7 @@ use std::ffi::OsString;
 
 use baldssl_core::{Result, pem::Pem, text::Text as _};
 use baldssl_crypto::randomness::Randomness;
-use baldssl_fs::Access;
+use baldssl_os::Access;
 use baldssl_pkey::{
     AnyPrivateKey, PrivateKeyDer, RsaGenerationVartime, RsaPrivateKey,
 };

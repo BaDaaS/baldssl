@@ -15,7 +15,7 @@ use baldssl_core::{
     num::atoi,
 };
 use baldssl_crypto::Algorithm as Digest;
-use baldssl_fs::Access;
+use baldssl_os::Access;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
 

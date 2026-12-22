@@ -1,6 +1,6 @@
 [package]
-name = "baldssl-fs"
-description = "Files for baldssl: output files opened as OpenSSL opens them, and encodings written to them"
+name = "baldssl-os"
+description = "The operating system, for baldssl: files and the standard streams, opened and written as OpenSSL does"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

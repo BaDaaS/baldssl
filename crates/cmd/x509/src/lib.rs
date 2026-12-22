@@ -54,7 +54,7 @@ use std::ffi::{OsStr, OsString};
 
 use baldssl_core::{Error, Result, pem, text::Text as _};
 use baldssl_crypto::Algorithm;
-use baldssl_fs::Access;
+use baldssl_os::Access;
 use baldssl_x509::{
     Certificate, CertificateTemplate, Config, CopyExtensions,
     DuplicateExtensions, ExtensionFile, Extensions, Format, IssuedExtensions,

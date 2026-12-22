@@ -24,7 +24,7 @@ practices" says what the project does; this file says how to work in it.
   crate whose dependencies already give every type the item needs
   (`baldssl-core`, then `baldssl-crypto`, `baldssl-pkey`, `baldssl-x509`,
   `baldssl-cli`, which holds what the commands share, and one crate per command,
-  `baldssl-cmd-<name>`; `baldssl-fs` beside them on `baldssl-core`). An item
+  `baldssl-cmd-<name>`; `baldssl-os` beside them on `baldssl-core`). An item
   placed higher than it must be is out of reach of the crates below, which then
   copy it. A value is interpreted only in the crate that defines its type; a
   crate that carries a key or a DER element calls that crate's decoder and
@@ -105,7 +105,7 @@ practices" says what the project does; this file says how to work in it.
 - Take and return the type a value has, never its raw bytes when a type exists:
   a DER element is a `RawTlv` or a `Tlv`, not a `&[u8]` or a `Vec<u8>`.
 - Encodings and text forms do no I/O (see Effects). Reading and writing files
-  lives in `baldssl-fs`, generic over `io::Write`; who may read a file is
+  lives in `baldssl-os`, generic over `io::Write`; who may read a file is
   decided where it is opened (`create_owner_only`). A module holds one concern:
   no file handling in a command's key generation, no printing in a parser.
 - Every item, public or private, has a `///` comment
@@ -277,7 +277,7 @@ compiler checks it.
   to the functions that date; a decoder takes the bytes, not the path. Split
   reading from decoding (`read_key` is `decode_key` of what `ReadInput` read).
 - The operating system is reached only through `Os` and `OsRandomness`, the
-  writer of the outputs (`Outputs::apply`, `finish`), `baldssl-fs`, and the
+  writer of the outputs (`Outputs::apply`, `finish`), `baldssl-os`, and the
   binaries' entry points, which read the arguments. `clippy.toml` refuses its
   entry points everywhere else (`disallowed-methods`, `disallowed-macros`,
   `disallowed-types`), and each of those places carries an `allow` that says

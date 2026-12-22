@@ -9,7 +9,7 @@ use std::{
 
 use baldssl_core::{Error, Result};
 use baldssl_crypto::randomness::SeededRandomness;
-use baldssl_fs::FileKind;
+use baldssl_os::FileKind;
 
 use super::{Clock, DrawRandomness, ReadInput};
 

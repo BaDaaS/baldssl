@@ -31,7 +31,7 @@ version = "0.1.0"
 dependencies = [
  "baldssl-core",
  "baldssl-crypto",
- "baldssl-fs",
+ "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
  "proptest",
@@ -44,7 +44,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
- "baldssl-fs",
+ "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
 ]
@@ -55,7 +55,7 @@ version = "0.1.0"
 dependencies = [
  "baldssl-cli",
  "baldssl-core",
- "baldssl-fs",
+ "baldssl-os",
  "proptest",
 ]
 
@@ -66,7 +66,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
- "baldssl-fs",
+ "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
 ]
@@ -78,7 +78,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
- "baldssl-fs",
+ "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
 ]
@@ -90,7 +90,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
- "baldssl-fs",
+ "baldssl-os",
  "proptest",
 ]
 
@@ -101,7 +101,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
- "baldssl-fs",
+ "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
 ]
@@ -122,7 +122,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
- "baldssl-fs",
+ "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
 ]
@@ -145,7 +145,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "baldssl-fs"
+name = "baldssl-os"
 version = "0.1.0"
 dependencies = [
  "baldssl-core",

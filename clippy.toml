@@ -7,7 +7,7 @@ allow-indexing-slicing-in-tests = true
 # reads through `ReadInput`, tells the time with `Clock` and draws with
 # `DrawRandomness`, and records what it writes in `Outputs`. The library
 # crates perform no IO at all. These are the operating system's entry
-# points; the few places allowed to call them (baldssl-fs, `Os`,
+# points; the few places allowed to call them (baldssl-os, `Os`,
 # `OsRandomness`, the writer of the outputs, and test code) each say so
 # with an `allow` and its reason.
 disallowed-methods = [
@@ -25,14 +25,14 @@ disallowed-methods = [
   { path = "std::env::var_os", reason = "a command's configuration is its arguments" },
   { path = "std::time::SystemTime::now", reason = "tell the time with the world's Clock" },
   { path = "baldssl_crypto::os_rng::fill", reason = "draw from a Randomness the caller gives" },
-  { path = "baldssl_fs::read_input", reason = "read through the world's ReadInput" },
-  { path = "baldssl_fs::read_if_present", reason = "read through the world's ReadInput" },
-  { path = "baldssl_fs::opened_kind", reason = "ask the world's ReadInput::opened_kind" },
-  { path = "baldssl_fs::write_file", reason = "record the file in Outputs" },
-  { path = "baldssl_fs::write_chunks", reason = "record the output in Outputs" },
-  { path = "baldssl_fs::write_stdout", reason = "record standard output in Outputs" },
-  { path = "baldssl_fs::write_stderr", reason = "record standard error in Outputs" },
-  { path = "baldssl_fs::create_owner_only", reason = "record the file in Outputs" },
+  { path = "baldssl_os::read_input", reason = "read through the world's ReadInput" },
+  { path = "baldssl_os::read_if_present", reason = "read through the world's ReadInput" },
+  { path = "baldssl_os::opened_kind", reason = "ask the world's ReadInput::opened_kind" },
+  { path = "baldssl_os::write_file", reason = "record the file in Outputs" },
+  { path = "baldssl_os::write_chunks", reason = "record the output in Outputs" },
+  { path = "baldssl_os::write_stdout", reason = "record standard output in Outputs" },
+  { path = "baldssl_os::write_stderr", reason = "record standard error in Outputs" },
+  { path = "baldssl_os::create_owner_only", reason = "record the file in Outputs" },
   { path = "std::process::exit", reason = "return an error; finish gives the exit code" },
   { path = "std::process::Command::new", reason = "baldssl runs no other program" },
   { path = "std::thread::spawn", reason = "the commands are sequential" },
