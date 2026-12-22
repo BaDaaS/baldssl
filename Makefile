@@ -111,15 +111,20 @@ lint: ## Run clippy, warnings as errors
 
 # The OpenSSL release lines, one Cargo feature each (see baldssl-x509's
 # profile module).
+# The command crates, each built and tested per release line.
+COMMAND_CRATES := baldssl-cmd-verify
+
 PROFILES := openssl-3-0 openssl-3-5 openssl-3-6 openssl-4 openssl-4-1
 
 .PHONY: check-profiles
 check-profiles: fixtures ## Lint and test each OpenSSL release line compiled alone
 	for p in $(PROFILES); do \
 		cargo clippy -p baldssl-x509 -p baldssl-cli -p baldssl \
+			$(COMMAND_CRATES:%=-p %) \
 			--no-default-features --features $$p --all-targets \
 			-- -D warnings && \
 		cargo test -p baldssl-x509 -p baldssl-cli -p baldssl \
+			$(COMMAND_CRATES:%=-p %) \
 			--no-default-features --features $$p || exit 1; \
 	done
 
