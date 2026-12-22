@@ -164,7 +164,7 @@ proptest! {
     #[test]
     fn round_trip(data in prop::collection::vec(any::<u8>(), 0..20_000)) {
         for layout in [Layout::Lines, Layout::OneLine] {
-            let encoded = crate::enc::encode(&data, layout);
+            let encoded = crate::encode(&data, layout);
             prop_assert_eq!(decode(&encoded, layout), data.clone());
         }
     }
@@ -172,7 +172,7 @@ proptest! {
     /// Whitespace and CRLF line endings change nothing in lines.
     #[test]
     fn whitespace(data in prop::collection::vec(any::<u8>(), 1..2000)) {
-        let encoded = crate::enc::encode(&data, Layout::Lines);
+        let encoded = crate::encode(&data, Layout::Lines);
         let crlf: Vec<u8> = encoded
             .iter()
             .flat_map(|&b| if b == b'\n' { vec![b'\r', b'\n'] } else { vec![b] })

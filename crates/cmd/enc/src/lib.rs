@@ -10,7 +10,11 @@
 //! Encoding is [RFC 4648, section 4][rfc4648-4] in lines of 64 characters,
 //! each followed by a newline, as `EVP_EncodeUpdate` writes them
 //! (`crypto/evp/encode.c`); with `-A`, one line and no newline. Decoding is
-//! OpenSSL's, lenient and truncating, as [`decode`] describes.
+//! OpenSSL's, lenient and truncating, as the `decode` module describes.
+//!
+//! The crate is a library, whose [`Enc`] and [`Base64`] the `baldssl`
+//! binary runs, and two binaries, `baldssl-enc` and `baldssl-base64`, that
+//! run them alone.
 //!
 //! [rfc4648-4]: https://www.rfc-editor.org/rfc/rfc4648#section-4
 
@@ -32,7 +36,7 @@ pub(crate) use decode::Layout;
 /// The command `apps/enc.c` runs as, which decides whether it starts in
 /// base64.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Name {
+pub enum Name {
     /// `base64`: base64 from the start.
     Base64,
     /// `enc`: base64 only with `-a` or `-base64`.
@@ -41,7 +45,8 @@ pub(crate) enum Name {
 
 impl Name {
     /// The command's name.
-    pub(crate) const fn as_str(self) -> &'static str {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
         match self {
             Name::Base64 => "base64",
             Name::Enc => "enc",
@@ -327,7 +332,7 @@ pub(crate) fn encode(data: &[u8], layout: Layout) -> Vec<u8> {
 }
 
 /// `baldssl enc`, as a [`Command`](baldssl_cli::command::Command).
-pub(crate) struct Enc;
+pub struct Enc;
 
 impl baldssl_cli::command::Command for Enc {
     const NAME: &'static str = Name::Enc.as_str();
@@ -343,7 +348,7 @@ impl baldssl_cli::command::Command for Enc {
 }
 
 /// `baldssl base64`, as a [`Command`](baldssl_cli::command::Command).
-pub(crate) struct Base64;
+pub struct Base64;
 
 impl baldssl_cli::command::Command for Base64 {
     const NAME: &'static str = Name::Base64.as_str();

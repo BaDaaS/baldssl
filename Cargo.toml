@@ -11,6 +11,7 @@ members = [
   "crates/baldssl-pkey",
   "crates/baldssl-test-utils",
   "crates/baldssl-x509",
+  "crates/cmd/enc",
   "crates/cmd/x509",
   "crates/cmd/req",
   "crates/cmd/dgst",
@@ -37,6 +38,7 @@ baldssl-cmd-pkey = { path = "crates/cmd/pkey", version = "0.1.0", default-featur
 baldssl-cmd-dgst = { path = "crates/cmd/dgst", version = "0.1.0", default-features = false }
 baldssl-cmd-req = { path = "crates/cmd/req", version = "0.1.0", default-features = false }
 baldssl-cmd-x509 = { path = "crates/cmd/x509", version = "0.1.0", default-features = false }
+baldssl-cmd-enc = { path = "crates/cmd/enc", version = "0.1.0", default-features = false }
 baldssl-core = { path = "crates/baldssl-core", version = "0.1.0" }
 baldssl-crypto = { path = "crates/baldssl-crypto", version = "0.1.0" }
 baldssl-fs = { path = "crates/baldssl-fs", version = "0.1.0" }

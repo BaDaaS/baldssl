@@ -23,7 +23,6 @@
 //! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
 //! [RFC 5280 section 4.1.2.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.4
 
-mod enc;
 mod rand;
 
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
@@ -44,7 +43,7 @@ enum Command {
     /// `dgst`.
     Dgst,
     /// `enc` or `base64`, which `apps/enc.c` runs both.
-    Enc(enc::Name),
+    Enc(baldssl_cmd_enc::Name),
     /// `genpkey`.
     Genpkey,
     /// `help`.
@@ -72,9 +71,9 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 impl Command {
     /// Every command but the digest shortcuts.
     const NAMED: [Command; 11] = [
-        Command::Enc(enc::Name::Base64),
+        Command::Enc(baldssl_cmd_enc::Name::Base64),
         Command::Dgst,
-        Command::Enc(enc::Name::Enc),
+        Command::Enc(baldssl_cmd_enc::Name::Enc),
         Command::Genpkey,
         Command::Help,
         Command::Pkey,
@@ -100,8 +99,12 @@ impl Command {
     fn name(self) -> &'static str {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::NAME,
-            Command::Enc(enc::Name::Enc) => enc::Enc::NAME,
-            Command::Enc(enc::Name::Base64) => enc::Base64::NAME,
+            Command::Enc(baldssl_cmd_enc::Name::Enc) => {
+                baldssl_cmd_enc::Enc::NAME
+            }
+            Command::Enc(baldssl_cmd_enc::Name::Base64) => {
+                baldssl_cmd_enc::Base64::NAME
+            }
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::NAME,
             Command::Help => "help",
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::NAME,
@@ -118,8 +121,12 @@ impl Command {
     fn about(self) -> String {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::ABOUT.into(),
-            Command::Enc(enc::Name::Base64) => enc::Base64::ABOUT.into(),
-            Command::Enc(enc::Name::Enc) => enc::Enc::ABOUT.into(),
+            Command::Enc(baldssl_cmd_enc::Name::Base64) => {
+                baldssl_cmd_enc::Base64::ABOUT.into()
+            }
+            Command::Enc(baldssl_cmd_enc::Name::Enc) => {
+                baldssl_cmd_enc::Enc::ABOUT.into()
+            }
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::ABOUT.into(),
             Command::Help => "List the commands".into(),
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::ABOUT.into(),
@@ -149,9 +156,11 @@ impl Command {
     {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::run(args, world, out),
-            Command::Enc(enc::Name::Enc) => enc::Enc::run(args, world, out),
-            Command::Enc(enc::Name::Base64) => {
-                enc::Base64::run(args, world, out)
+            Command::Enc(baldssl_cmd_enc::Name::Enc) => {
+                baldssl_cmd_enc::Enc::run(args, world, out)
+            }
+            Command::Enc(baldssl_cmd_enc::Name::Base64) => {
+                baldssl_cmd_enc::Base64::run(args, world, out)
             }
             Command::Digest(algorithm) => baldssl_cmd_dgst::run(
                 self.name(),
