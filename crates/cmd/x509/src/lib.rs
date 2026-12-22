@@ -38,6 +38,17 @@
 //! The printing options then apply to the new certificate. Not supported:
 //! `-key` (self-signing), `-CA` without `-req`, and the configuration file
 //! syntax [`baldssl_x509::Config`] does not read.
+//!
+//! Terms: X.509 certificates ([RFC 5280]); PEM (Privacy-Enhanced Mail,
+//! [RFC 7468]) and DER (Distinguished Encoding Rules, [X.690]) encodings;
+//! a CA (certificate authority) issues with `-CA` and `-CAkey`.
+//!
+//! The crate is a library, whose [`X509`] the `baldssl` binary runs, and a
+//! binary, `baldssl-x509`, that runs it alone.
+//!
+//! [RFC 5280]: https://www.rfc-editor.org/rfc/rfc5280
+//! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
+//! [X.690]: https://www.itu.int/rec/T-REC-X.690
 
 use std::ffi::{OsStr, OsString};
 
@@ -837,7 +848,7 @@ where
 }
 
 /// `baldssl x509`, as a [`Command`](baldssl_cli::command::Command).
-pub(crate) struct X509;
+pub struct X509;
 
 impl baldssl_cli::command::Command for X509 {
     const NAME: &'static str = COMMAND;
