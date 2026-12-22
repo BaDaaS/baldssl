@@ -5,16 +5,26 @@ use std::ffi::OsString;
 use baldssl_core::Error;
 use proptest::prelude::*;
 
+use baldssl_cli::{outputs::Outputs, world::Fixture};
+
 use super::{Layout, Name, encode, run};
-use baldssl_cli::outputs::Outputs;
 
 fn os(v: &[&str]) -> Vec<OsString> {
     v.iter().map(OsString::from).collect()
 }
 
+/// The file the tests read, and its contents.
+const FILE: (&str, &[u8]) =
+    ("abc.txt", b"abc, and some more bytes to encode\n");
+
+/// What `name` records on `v`, in a world holding [`FILE`] and with
+/// [`FILE`]'s contents on standard input too.
 fn run_to_outputs(name: Name, v: &[&str]) -> Result<Outputs, Error> {
+    let mut world = Fixture::default()
+        .with_file(FILE.0, FILE.1)
+        .with_stdin(FILE.1);
     let mut out = Outputs::default();
-    run(name, &os(v), &mut out).map(|()| out)
+    run(name, &os(v), &mut world, &mut out).map(|()| out)
 }
 
 /// Encoding as OpenSSL writes it: nothing for nothing, 64 characters a
@@ -53,44 +63,28 @@ proptest! {
 }
 
 /// The two commands: `base64` encodes by default, `enc` copies unless
-/// `-a` or `-base64`; of `-e` and `-d` the last wins.
+/// `-a` or `-base64`; of `-e` and `-d` the last wins; without `-in`, the
+/// input is standard input.
 #[test]
 fn commands() {
-    let stdin_free = |name, args: &[&str]| {
-        run_to_outputs(name, args).map(|o| o.stdout_bytes())
+    let stdout = |name, args: &[&str]| {
+        run_to_outputs(name, args)
+            .map(|o| o.stdout_bytes())
+            .unwrap()
     };
-    // Without `-in` the input is standard input, which a test cannot give,
-    // so the input is a file of its own.
-    let path = std::env::temp_dir()
-        .join(format!("baldssl-enc-commands-{}.txt", std::process::id()));
-    std::fs::write(&path, b"abc, and some more bytes to encode\n").unwrap();
-    let abc = path.to_str().unwrap();
-    let expected_b64 = encode(&std::fs::read(abc).unwrap(), Layout::Lines);
+    let (path, contents) = FILE;
+    let lines = encode(contents, Layout::Lines);
+    assert_eq!(stdout(Name::Base64, &["-in", path]), lines);
+    assert_eq!(stdout(Name::Base64, &[]), lines);
+    assert_eq!(stdout(Name::Enc, &["-a", "-in", path]), lines);
+    assert_eq!(stdout(Name::Enc, &["-base64", "-in", path]), lines);
+    assert_eq!(stdout(Name::Enc, &["-in", path]), contents);
+    assert_eq!(stdout(Name::Enc, &[]), contents);
+    assert_eq!(stdout(Name::Base64, &["-d", "-e", "-in", path]), lines);
     assert_eq!(
-        stdin_free(Name::Base64, &["-in", abc]).unwrap(),
-        expected_b64
+        stdout(Name::Base64, &["-A", "-in", path]),
+        encode(contents, Layout::OneLine)
     );
-    assert_eq!(
-        stdin_free(Name::Enc, &["-a", "-in", abc]).unwrap(),
-        expected_b64
-    );
-    assert_eq!(
-        stdin_free(Name::Enc, &["-base64", "-in", abc]).unwrap(),
-        expected_b64
-    );
-    assert_eq!(
-        stdin_free(Name::Enc, &["-in", abc]).unwrap(),
-        std::fs::read(abc).unwrap()
-    );
-    assert_eq!(
-        stdin_free(Name::Base64, &["-d", "-e", "-in", abc]).unwrap(),
-        expected_b64
-    );
-    assert_eq!(
-        stdin_free(Name::Base64, &["-A", "-in", abc]).unwrap(),
-        encode(&std::fs::read(abc).unwrap(), Layout::OneLine)
-    );
-    std::fs::remove_file(&path).unwrap();
 }
 
 /// `-help`, the unsupported options, an unknown option (read as a cipher),

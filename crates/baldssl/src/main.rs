@@ -39,7 +39,11 @@ use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
 use baldssl_core::{Error, Result};
 use baldssl_x509::Profile;
 
-use baldssl_cli::{digest::DigestChoice, outputs::Outputs};
+use baldssl_cli::{
+    digest::DigestChoice,
+    outputs::Outputs,
+    world::{Os, ReadInput},
+};
 
 /// A command of `baldssl`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,11 +148,20 @@ impl Command {
         }
     }
 
-    /// Runs the command on `args`, recording what it writes in `out`.
-    fn run(self, args: &[OsString], out: &mut Outputs) -> Result<()> {
+    /// Runs the command on `args` in `world`, recording what it writes in
+    /// `out`. The bounds on `W` are every effect a command performs.
+    fn run<W>(
+        self,
+        args: &[OsString],
+        world: &mut W,
+        out: &mut Outputs,
+    ) -> Result<()>
+    where
+        W: ReadInput,
+    {
         match self {
             Command::Dgst => dgst::run(self.name(), None, args, out),
-            Command::Enc(name) => enc::run(name, args, out),
+            Command::Enc(name) => enc::run(name, args, world, out),
             Command::Digest(algorithm) => {
                 dgst::run(self.name(), Some(algorithm), args, out)
             }
@@ -209,8 +222,16 @@ fn help() -> String {
     s
 }
 
-/// Runs the command `args` names, recording what it writes in `out`.
-fn dispatch(args: &[OsString], out: &mut Outputs) -> Result<()> {
+/// Runs the command `args` names in `world`, recording what it writes in
+/// `out`.
+fn dispatch<W>(
+    args: &[OsString],
+    world: &mut W,
+    out: &mut Outputs,
+) -> Result<()>
+where
+    W: ReadInput,
+{
     let Some((name, rest)) = args.split_first() else {
         out.stdout(help());
         return Ok(());
@@ -224,13 +245,13 @@ fn dispatch(args: &[OsString], out: &mut Outputs) -> Result<()> {
         },
         str::parse,
     )?;
-    command.run(rest, out)
+    command.run(rest, world, out)
 }
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut out = Outputs::default();
-    let outcome = dispatch(&args, &mut out);
+    let outcome = dispatch(&args, &mut Os, &mut out);
     let command = args
         .first()
         .map_or_else(|| "baldssl".into(), |c| c.to_string_lossy());

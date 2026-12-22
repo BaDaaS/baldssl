@@ -2,8 +2,9 @@
 //! `apps/lib`: the option parser ([`args`]), what a command writes
 //! ([`outputs`]), reading inputs ([`input`]) and loading credentials
 //! ([`load`]), digest names ([`digest`]), random output ([`random`]), base64
-//! in lines ([`wrapped_base64`]), and the release line the commands imitate
-//! ([`line`](mod@line)), which one Cargo feature chooses.
+//! in lines ([`wrapped_base64`]), the release line the commands imitate
+//! ([`line`](mod@line)), which one Cargo feature chooses, and the effects a
+//! command performs on the world, typed ([`world`]).
 //!
 //! A command records what it writes in an [`outputs::Outputs`] and does no
 //! output itself; [`finish`] writes it and gives the exit code, so every
@@ -26,6 +27,7 @@ pub mod line;
 pub mod load;
 pub mod outputs;
 pub mod random;
+pub mod world;
 pub mod wrapped_base64;
 
 use std::process::ExitCode;
