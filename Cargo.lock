@@ -17,15 +17,12 @@ dependencies = [
  "baldssl-cmd-enc",
  "baldssl-cmd-genpkey",
  "baldssl-cmd-pkey",
+ "baldssl-cmd-rand",
  "baldssl-cmd-req",
  "baldssl-cmd-verify",
  "baldssl-cmd-x509",
  "baldssl-core",
- "baldssl-crypto",
- "baldssl-fs",
- "baldssl-pkey",
  "baldssl-x509",
- "proptest",
 ]
 
 [[package]]
@@ -84,6 +81,17 @@ dependencies = [
  "baldssl-fs",
  "baldssl-pkey",
  "baldssl-x509",
+]
+
+[[package]]
+name = "baldssl-cmd-rand"
+version = "0.1.0"
+dependencies = [
+ "baldssl-cli",
+ "baldssl-core",
+ "baldssl-crypto",
+ "baldssl-fs",
+ "proptest",
 ]
 
 [[package]]

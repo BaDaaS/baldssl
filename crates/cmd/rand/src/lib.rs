@@ -15,6 +15,9 @@
 //!
 //! The bytes are drawn when the output is written, a chunk at a time
 //! ([`RandomOutput`]), so memory does not grow with `num`.
+//!
+//! The crate is a library, whose [`Rand`] the `baldssl` binary runs, and a
+//! binary, `baldssl-rand`, that runs it alone.
 
 use std::ffi::OsString;
 
@@ -270,7 +273,7 @@ pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
 }
 
 /// `baldssl rand`, as a [`Command`](baldssl_cli::command::Command).
-pub(crate) struct Rand;
+pub struct Rand;
 
 impl baldssl_cli::command::Command for Rand {
     const NAME: &'static str = COMMAND;
