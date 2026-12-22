@@ -25,7 +25,6 @@
 
 mod enc;
 mod rand;
-mod req;
 mod x509;
 
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
@@ -108,7 +107,7 @@ impl Command {
             Command::Help => "help",
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::NAME,
             Command::Rand => rand::Rand::NAME,
-            Command::Req => req::Req::NAME,
+            Command::Req => baldssl_cmd_req::Req::NAME,
             Command::Verify => baldssl_cmd_verify::Verify::NAME,
             Command::Version => "version",
             Command::X509 => x509::X509::NAME,
@@ -126,7 +125,7 @@ impl Command {
             Command::Help => "List the commands".into(),
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::ABOUT.into(),
             Command::Rand => rand::Rand::ABOUT.into(),
-            Command::Req => req::Req::ABOUT.into(),
+            Command::Req => baldssl_cmd_req::Req::ABOUT.into(),
             Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
             Command::Version => "Print the baldssl version".into(),
             Command::X509 => x509::X509::ABOUT.into(),
@@ -173,7 +172,7 @@ impl Command {
                 baldssl_cmd_pkey::PkeyCommand::run(args, world, out)
             }
             Command::Rand => rand::Rand::run(args, world, out),
-            Command::Req => req::Req::run(args, world, out),
+            Command::Req => baldssl_cmd_req::Req::run(args, world, out),
             Command::Verify => {
                 baldssl_cmd_verify::Verify::run(args, world, out)
             }

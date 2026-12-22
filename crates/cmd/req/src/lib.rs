@@ -44,6 +44,19 @@
 //! (signing an existing request), `-x509` with `-verify`, negative or zero
 //! serials, the interactive prompts (a request is created only with
 //! `-subj`), and encrypted keys.
+//!
+//! Terms: PKCS#10 (Public-Key Cryptography Standards #10, certificate
+//! requests, [RFC 2986]); PEM (Privacy-Enhanced Mail, [RFC 7468]) and DER
+//! (Distinguished Encoding Rules, [X.690]) encodings; X.509 certificates
+//! ([RFC 5280]).
+//!
+//! The crate is a library, whose [`Req`] the `baldssl` binary runs, and a
+//! binary, `baldssl-req`, that runs it alone.
+//!
+//! [RFC 2986]: https://www.rfc-editor.org/rfc/rfc2986
+//! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
+//! [X.690]: https://www.itu.int/rec/T-REC-X.690
+//! [RFC 5280]: https://www.rfc-editor.org/rfc/rfc5280
 
 use std::ffi::{OsStr, OsString};
 
@@ -783,7 +796,7 @@ where
 }
 
 /// `baldssl req`, as a [`Command`](baldssl_cli::command::Command).
-pub(crate) struct Req;
+pub struct Req;
 
 impl baldssl_cli::command::Command for Req {
     const NAME: &'static str = COMMAND;
