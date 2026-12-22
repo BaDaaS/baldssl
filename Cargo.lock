@@ -14,6 +14,7 @@ version = "0.1.0"
 dependencies = [
  "baldssl-cli",
  "baldssl-cmd-dgst",
+ "baldssl-cmd-enc",
  "baldssl-cmd-genpkey",
  "baldssl-cmd-pkey",
  "baldssl-cmd-req",
@@ -49,6 +50,16 @@ dependencies = [
  "baldssl-fs",
  "baldssl-pkey",
  "baldssl-x509",
+]
+
+[[package]]
+name = "baldssl-cmd-enc"
+version = "0.1.0"
+dependencies = [
+ "baldssl-cli",
+ "baldssl-core",
+ "baldssl-fs",
+ "proptest",
 ]
 
 [[package]]
