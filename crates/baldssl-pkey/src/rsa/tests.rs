@@ -3,6 +3,7 @@
 //! and the records refuse what their writers never write.
 
 use baldssl_core::{
+    der::syntax::RawTlv,
     encoding::{Decodable, Encodable},
     pem::{self, Pem},
     text::Text,
@@ -17,9 +18,12 @@ use baldssl_math::{
 };
 use proptest::prelude::*;
 
-use super::{RsaGenerationVartime, RsaPrivateKey, RsaPrivateKeyRecord};
+use super::{
+    RsaGenerationVartime, RsaPrivateKey, RsaPrivateKeyRecord, RsaPublicKey,
+};
 use crate::{
-    BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT, asn1::PrivateKeyRecord,
+    BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT,
+    asn1::{PrivateKeyRecord, RSA_ENCRYPTION, SubjectPublicKeyInfo},
 };
 
 fn hex(h: &str) -> Vec<u8> {
@@ -213,9 +217,8 @@ fn openssl_text() {
 }
 
 /// What the records refuse: version 1 without other primes, a version
-/// above 1, an empty `otherPrimeInfos`, another algorithm, absent
-/// parameters, parts that disagree (with OpenSSL's reason), and trailing
-/// bytes.
+/// above 1, an empty `otherPrimeInfos`, another algorithm, parts that
+/// disagree (with OpenSSL's reason), and trailing bytes.
 #[test]
 fn refusals() {
     let traditional = hex(TRADITIONAL);
@@ -255,14 +258,8 @@ fn refusals() {
     let mut trailing = traditional;
     trailing.push(0);
     assert!(RsaPrivateKeyRecord::decode(&trailing).is_err());
-    // rsaEncryption without its NULL parameters.
     let key = key();
     let inner = key.traditional();
-    let bare = PrivateKeyRecord::new(
-        (crate::asn1::RSA_ENCRYPTION, (None, ())),
-        baldssl_math::secret::SecretBytes::new(inner.expose().to_vec()),
-    );
-    assert!(RsaPrivateKey::try_from(&bare).is_err());
     let ed25519 = PrivateKeyRecord::new(
         (crate::asn1::ID_ED25519, (None, ())),
         baldssl_math::secret::SecretBytes::new(inner.expose().to_vec()),
@@ -564,4 +561,41 @@ fn three_primes() {
         let text = String::from_utf8(key.to_text(layout).unwrap()).unwrap();
         assert_eq!(text, expected);
     }
+}
+
+/// `rsaEncryption` with any parameters reads, public and private, as
+/// OpenSSL reads them (3.0.22, 3.5.9 and 4.1.1): absent, an empty OCTET
+/// STRING, an empty SEQUENCE, an INTEGER; and the key is written back with
+/// NULL, its canonical form. Another algorithm is still refused.
+#[test]
+fn any_rsa_encryption_parameters() {
+    let key = key();
+    let public = RsaPublicKey::from(&key);
+    let canonical = public.encode();
+    let spki = SubjectPublicKeyInfo::decode(&canonical).unwrap();
+    for parameters in [
+        None,
+        Some(RawTlv::from_tag_and_contents(0x04, &[])),
+        Some(RawTlv::from_tag_and_contents(0x30, &[])),
+        Some(RawTlv::from_tag_and_contents(0x02, &[0x00])),
+    ] {
+        let algorithm = (RSA_ENCRYPTION, (parameters.clone(), ()));
+        let lenient = SubjectPublicKeyInfo {
+            algorithm: algorithm.clone(),
+            key: spki.key.clone(),
+        }
+        .encode();
+        let read = RsaPublicKey::decode(&lenient).unwrap();
+        assert_eq!(read.encode(), canonical, "{parameters:?}");
+        let record = PrivateKeyRecord::new(algorithm, key.traditional());
+        let read = RsaPrivateKey::try_from(&record).unwrap();
+        assert_same(&read, &key);
+        assert_eq!(read.pkcs8().expose(), key.pkcs8().expose());
+    }
+    let other = SubjectPublicKeyInfo {
+        algorithm: (crate::asn1::ID_ED25519, (None, ())),
+        key: spki.key,
+    }
+    .encode();
+    assert!(RsaPublicKey::decode(&other).is_err());
 }

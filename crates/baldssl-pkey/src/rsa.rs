@@ -324,9 +324,26 @@ impl TryFrom<&RsaPrivateKeyRecord> for RsaPrivateKey {
 }
 
 /// The AlgorithmIdentifier of an RSA key, as OpenSSL writes it:
+/// What a key of another algorithm is refused with.
+const NOT_RSA_ENCRYPTION: &str = "not an rsaEncryption key";
+
 /// `rsaEncryption` with NULL parameters.
 fn rsa_encryption() -> AlgorithmIdentifierValue {
     (RSA_ENCRYPTION, (Some(RawTlv::encode(&Null, &())), ()))
+}
+
+/// Whether a key's AlgorithmIdentifier is `rsaEncryption`, whatever its
+/// parameters: a lenient reader, as OpenSSL's, which reads absent or any
+/// parameters (the RSA key decoder looks at the identifier only) and writes
+/// the key back with NULL, where RFC 8017 ([appendix A.1]) and RFC 3279
+/// ([section 2.3.1]) say they must be NULL. Nothing depends on them once
+/// the algorithm is known, so the key written is canonical; RSASSA-PSS
+/// keys, whose parameters matter, have another identifier.
+///
+/// [appendix A.1]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1
+/// [section 2.3.1]: https://www.rfc-editor.org/rfc/rfc3279#section-2.3.1
+fn is_rsa_encryption(algorithm: &AlgorithmIdentifierValue) -> bool {
+    algorithm.0 == RSA_ENCRYPTION
 }
 
 /// The PKCS#8 record a key is written as: `rsaEncryption` with NULL
@@ -342,7 +359,8 @@ impl From<&RsaPrivateKey> for PrivateKeyRecord {
 ///
 /// # Errors
 ///
-/// [`Error::Invalid`] for another version, algorithm or parameters; the
+/// [`Error::Invalid`] for another version or algorithm (any parameters of
+/// `rsaEncryption` are read, see `is_rsa_encryption`); the
 /// errors of reading an [`RsaPrivateKeyRecord`] and of
 /// `TryFrom<&RsaPrivateKeyRecord>`.
 impl TryFrom<&PrivateKeyRecord> for RsaPrivateKey {
@@ -352,10 +370,8 @@ impl TryFrom<&PrivateKeyRecord> for RsaPrivateKey {
         if record.version() != PRIVATE_KEY_INFO_VERSION {
             return Err(Error::invalid("PrivateKeyInfo version"));
         }
-        if *record.algorithm() != rsa_encryption() {
-            return Err(Error::invalid(
-                "not an rsaEncryption key with NULL parameters",
-            ));
+        if !is_rsa_encryption(record.algorithm()) {
+            return Err(Error::invalid(NOT_RSA_ENCRYPTION));
         }
         let inner = RsaPrivateKeyRecord::decode(record.private_key().expose())?;
         RsaPrivateKey::try_from(&inner)
@@ -490,13 +506,14 @@ impl Encodable for RsaPublicKey {
     }
 }
 
-/// The key of a `SubjectPublicKeyInfo` of `rsaEncryption` with NULL
-/// parameters; the inverse of the encoding.
+/// The key of a `SubjectPublicKeyInfo` of `rsaEncryption`, with any
+/// parameters (`is_rsa_encryption`): the inverse of the encoding on what
+/// it writes, which has NULL parameters, and lenient beyond.
 ///
 /// # Errors
 ///
 /// [`Error::Der`] for malformed DER, and [`Error::Invalid`] for another
-/// algorithm or parameters.
+/// algorithm.
 impl Decodable for RsaPublicKey {
     type Error = Error;
 
@@ -515,10 +532,8 @@ impl TryFrom<&SubjectPublicKeyInfo> for RsaPublicKey {
     type Error = Error;
 
     fn try_from(spki: &SubjectPublicKeyInfo) -> Result<Self> {
-        if spki.algorithm != rsa_encryption() {
-            return Err(Error::invalid(
-                "not an rsaEncryption key with NULL parameters",
-            ));
+        if !is_rsa_encryption(&spki.algorithm) {
+            return Err(Error::invalid(NOT_RSA_ENCRYPTION));
         }
         Ok(RsaPublicKey {
             key: spki.rsa_key()?,
