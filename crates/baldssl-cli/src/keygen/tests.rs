@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 
-use baldssl_cli::world::Fixture;
+use crate::world::Fixture;
 use baldssl_core::Error;
 use baldssl_crypto::bignum::BigUint;
 use baldssl_pkey::Algorithm;

@@ -19,7 +19,7 @@ use baldssl_fs::Access;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
 
-use baldssl_cli::{
+use crate::{
     args::{self, IntKind},
     line::{Apps as _, EndBeforeStart, Line, NumberReading},
     outputs::Outputs,
@@ -28,7 +28,7 @@ use baldssl_cli::{
 
 /// The validity in days without `-days`: `DEFAULT_DAYS` in OpenSSL's
 /// `apps/req.c` and `apps/x509.c`.
-pub(crate) const DEFAULT_DAYS: i64 = 30;
+pub const DEFAULT_DAYS: i64 = 30;
 
 /// The value of `-days` below which OpenSSL refuses it: `UNSET_DAYS` in
 /// `apps/req.c` and `apps/x509.c`, which also means that no `-days` was
@@ -89,7 +89,7 @@ fn prefixed(prefix: &str, error: Error) -> Error {
 ///
 /// A usage error on what is not a number; unsupported for zero, negative
 /// numbers and serials longer than 20 octets.
-pub(crate) fn set_serial(value: &OsStr) -> Result<SerialNumber> {
+pub fn set_serial(value: &OsStr) -> Result<SerialNumber> {
     value
         .to_str()
         .ok_or_else(|| {
@@ -100,7 +100,7 @@ pub(crate) fn set_serial(value: &OsStr) -> Result<SerialNumber> {
 
 /// A `-not_before` or `-not_after` time: now, or a given time.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ValidityTime {
+pub enum ValidityTime {
     /// `today`: the time the certificate is made.
     Today,
     /// A UTCTime or GeneralizedTime.
@@ -150,10 +150,7 @@ impl ValidityTime {
 /// # Errors
 ///
 /// A usage error on what is not one.
-pub(crate) fn validity_time(
-    option: &str,
-    value: &OsStr,
-) -> Result<ValidityTime> {
+pub fn validity_time(option: &str, value: &OsStr) -> Result<ValidityTime> {
     let prefix = format!("-{option}");
     value
         .to_str()
@@ -167,13 +164,13 @@ pub(crate) fn validity_time(
 /// The validity options: `-days` ([`DEFAULT_DAYS`] by default, as in
 /// OpenSSL), and the explicit times, which win over it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Lifetime {
+pub struct Lifetime {
     /// `-days`: negative for a validity that ends before now (-1).
-    pub(crate) days: i64,
+    pub days: i64,
     /// `-not_before`.
-    pub(crate) not_before: Option<ValidityTime>,
+    pub not_before: Option<ValidityTime>,
     /// `-not_after`.
-    pub(crate) not_after: Option<ValidityTime>,
+    pub not_after: Option<ValidityTime>,
 }
 
 impl Default for Lifetime {
@@ -189,13 +186,13 @@ impl Default for Lifetime {
 impl Lifetime {
     /// Reads `-days` of `command`, whose value is of kind `kind`, as the
     /// release line does: checked by `opt_next` ([`args::int`]), then read
-    /// as [`Apps::DAYS_VALUE`](baldssl_cli::line::Apps::DAYS_VALUE) says, and
-    /// refused at [`UNSET_DAYS`] or less.
+    /// as [`Apps::DAYS_VALUE`](crate::line::Apps::DAYS_VALUE) says, and
+    /// refused at `UNSET_DAYS` or less.
     ///
     /// # Errors
     ///
     /// [`Error::Usage`] with OpenSSL's messages.
-    pub(crate) fn set_days(
+    pub fn set_days(
         &mut self,
         command: &str,
         value: &OsStr,
@@ -222,12 +219,8 @@ impl Lifetime {
     /// When `-days` takes the end past what a time can hold; [`Error::Reported`], after OpenSSL's line on `out`,
     /// when the end is before the start (`-days -1`, or `-not_after` before
     /// `-not_before`), which `req` and `x509` refuse from 3.2
-    /// ([`Apps::END_BEFORE_START`](baldssl_cli::line::Apps::END_BEFORE_START)).
-    pub(crate) fn validity(
-        &self,
-        now: u64,
-        out: &mut Outputs,
-    ) -> Result<Validity> {
+    /// ([`Apps::END_BEFORE_START`](crate::line::Apps::END_BEFORE_START)).
+    pub fn validity(&self, now: u64, out: &mut Outputs) -> Result<Validity> {
         let too_large =
             || Error::Usage(format!("-days {} too large", self.days));
         let not_before = self
@@ -271,7 +264,7 @@ impl Lifetime {
 
 /// What a missing serial file means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum MissingSerialFile {
+pub enum MissingSerialFile {
     /// An error.
     #[default]
     Refused,
@@ -281,7 +274,7 @@ pub(crate) enum MissingSerialFile {
 
 /// Where the serial number of a certificate comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) enum SerialSource {
+pub enum SerialSource {
     /// 159 random bits, as OpenSSL draws them.
     #[default]
     Random,
@@ -301,7 +294,7 @@ pub(crate) enum SerialSource {
 /// The default serial file of a CA certificate, as OpenSSL names it: the
 /// file name with its extension, if any, replaced by `.srl`.
 #[must_use]
-pub(crate) fn default_serial_file(ca: &OsStr) -> PathBuf {
+pub fn default_serial_file(ca: &OsStr) -> PathBuf {
     Path::new(ca).with_extension("srl")
 }
 
@@ -315,7 +308,7 @@ impl SerialSource {
     ///
     /// A missing file that is not to be created, an unreadable one, or one
     /// that holds no number.
-    pub(crate) fn next<W>(
+    pub fn next<W>(
         &self,
         world: &mut W,
         out: &mut Outputs,
@@ -368,7 +361,7 @@ impl SerialSource {
 /// sign with them too (exit code 1).
 /// `None` for those.
 #[must_use]
-pub(crate) fn signing_digest_opt(digest: Digest) -> Option<Digest> {
+pub fn signing_digest_opt(digest: Digest) -> Option<Digest> {
     match digest {
         Digest::Md5
         | Digest::Sha1
@@ -392,7 +385,8 @@ pub(crate) fn signing_digest_opt(digest: Digest) -> Option<Digest> {
 /// The signature algorithm: the key's default, with the digest of a
 /// `-<digest>` option as ECDSA's hash. Ed25519 fixes its hash, so a digest
 /// does not change it, as in OpenSSL.
-pub(crate) fn signature_algorithm(
+#[must_use]
+pub fn signature_algorithm(
     key: &AnyPrivateKey,
     digest: Option<Digest>,
 ) -> SignatureAlgorithm {

@@ -51,17 +51,14 @@ use baldssl_x509::{
     fingerprint_line, serial_line, time_rfc822,
 };
 
-use crate::{
+use baldssl_cli::{
+    args::{self, Kind, Spec, Unknown, utf8},
+    digest::{DigestChoice, DigestName},
+    input::{OutputForm, format_value, read_key, read_request},
     issuing::{
         Lifetime, MissingSerialFile, SerialSource, default_serial_file,
         set_serial, signature_algorithm, signing_digest_opt, validity_time,
     },
-    keygen::utf8,
-};
-use baldssl_cli::{
-    args::{self, Kind, Spec, Unknown},
-    digest::{DigestChoice, DigestName},
-    input::{OutputForm, format_value, read_key, read_request},
     line::{
         Apps as _, CertificateCheck, CsrSignatureWarning,
         ExtensionsWithoutFile, Line,
@@ -837,6 +834,21 @@ where
     }
     outputs.output(o.output_path.as_deref(), Access::Default, out);
     Ok(())
+}
+
+/// `baldssl x509`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct X509;
+
+impl baldssl_cli::command::Command for X509 {
+    const NAME: &'static str = COMMAND;
+    const ABOUT: &'static str = "Display X.509 certificates";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(args, world, out)
+    }
 }
 
 #[cfg(test)]

@@ -16,9 +16,9 @@ use baldssl_x509::{
 };
 
 use super::{KeySource, Mode, Product, Verify, parse_options, run, verify};
-use crate::issuing::{SerialSource, ValidityTime};
 use baldssl_cli::{
     input::OutputForm,
+    issuing::{SerialSource, ValidityTime},
     outputs::{Effect, Outputs},
 };
 

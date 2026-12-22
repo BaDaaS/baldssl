@@ -33,10 +33,10 @@ use baldssl_pkey::{
 };
 use baldssl_x509::{Format, TextLayout};
 
-use crate::keygen::{KeyParameters, KeySpec};
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::format_value,
+    keygen::{KeyParameters, KeySpec},
     line::{Apps as _, Line},
     outputs::Outputs,
     world::{DrawRandomness, ReadInput},
@@ -228,6 +228,21 @@ where
     }
     out.output(output.as_deref(), Access::OwnerOnly, bytes);
     Ok(())
+}
+
+/// `baldssl genpkey`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct Genpkey;
+
+impl baldssl_cli::command::Command for Genpkey {
+    const NAME: &'static str = COMMAND;
+    const ABOUT: &'static str = "Generate a private key";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(args, world, out)
+    }
 }
 
 #[cfg(test)]

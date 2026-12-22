@@ -26,8 +26,6 @@
 mod dgst;
 mod enc;
 mod genpkey;
-mod issuing;
-mod keygen;
 mod pkey;
 mod rand;
 mod req;
@@ -40,9 +38,10 @@ use baldssl_core::{Error, Result};
 use baldssl_x509::Profile;
 
 use baldssl_cli::{
+    command::{Command as _, World},
     digest::DigestChoice,
     outputs::Outputs,
-    world::{Clock, DrawRandomness, Os, ReadInput},
+    world::{DrawRandomness, Os},
 };
 
 /// A command of `baldssl`.
@@ -106,16 +105,17 @@ impl Command {
     /// The name it is called by.
     fn name(self) -> &'static str {
         match self {
-            Command::Dgst => "dgst",
-            Command::Enc(name) => name.as_str(),
-            Command::Genpkey => "genpkey",
+            Command::Dgst => dgst::Dgst::NAME,
+            Command::Enc(enc::Name::Enc) => enc::Enc::NAME,
+            Command::Enc(enc::Name::Base64) => enc::Base64::NAME,
+            Command::Genpkey => genpkey::Genpkey::NAME,
             Command::Help => "help",
-            Command::Pkey => "pkey",
-            Command::Rand => "rand",
-            Command::Req => "req",
-            Command::Verify => "verify",
+            Command::Pkey => pkey::PkeyCommand::NAME,
+            Command::Rand => rand::Rand::NAME,
+            Command::Req => req::Req::NAME,
+            Command::Verify => verify::Verify::NAME,
             Command::Version => "version",
-            Command::X509 => "x509",
+            Command::X509 => x509::X509::NAME,
             Command::Digest(algorithm) => algorithm.name(),
         }
     }
@@ -123,23 +123,17 @@ impl Command {
     /// What it does, for `help`.
     fn about(self) -> String {
         match self {
-            Command::Dgst => "Hash, MAC, sign and verify files".into(),
-            Command::Enc(enc::Name::Base64) => {
-                "Base64 encode and decode files".into()
-            }
-            Command::Enc(enc::Name::Enc) => {
-                "Base64 encode and decode files (-a), or copy them".into()
-            }
-            Command::Genpkey => "Generate a private key".into(),
+            Command::Dgst => dgst::Dgst::ABOUT.into(),
+            Command::Enc(enc::Name::Base64) => enc::Base64::ABOUT.into(),
+            Command::Enc(enc::Name::Enc) => enc::Enc::ABOUT.into(),
+            Command::Genpkey => genpkey::Genpkey::ABOUT.into(),
             Command::Help => "List the commands".into(),
-            Command::Pkey => "Read, convert, print and check keys".into(),
-            Command::Rand => "Generate random bytes".into(),
-            Command::Req => {
-                "Create, read and verify certificate requests".into()
-            }
-            Command::Verify => "Verify certificate chains".into(),
+            Command::Pkey => pkey::PkeyCommand::ABOUT.into(),
+            Command::Rand => rand::Rand::ABOUT.into(),
+            Command::Req => req::Req::ABOUT.into(),
+            Command::Verify => verify::Verify::ABOUT.into(),
             Command::Version => "Print the baldssl version".into(),
-            Command::X509 => "Display X.509 certificates".into(),
+            Command::X509 => x509::X509::ABOUT.into(),
             Command::Digest(algorithm) => format!(
                 "Hash files with {} (dgst -{})",
                 algorithm.fetched_name(),
@@ -157,23 +151,26 @@ impl Command {
         out: &mut Outputs,
     ) -> Result<()>
     where
-        W: Clock + DrawRandomness + ReadInput,
+        W: World,
     {
         match self {
-            Command::Dgst => dgst::run(self.name(), None, args, world, out),
-            Command::Enc(name) => enc::run(name, args, world, out),
+            Command::Dgst => dgst::Dgst::run(args, world, out),
+            Command::Enc(enc::Name::Enc) => enc::Enc::run(args, world, out),
+            Command::Enc(enc::Name::Base64) => {
+                enc::Base64::run(args, world, out)
+            }
             Command::Digest(algorithm) => {
                 dgst::run(self.name(), Some(algorithm), args, world, out)
             }
-            Command::Genpkey => genpkey::run(args, world, out),
+            Command::Genpkey => genpkey::Genpkey::run(args, world, out),
             Command::Help => {
                 out.stdout(help());
                 Ok(())
             }
-            Command::Pkey => pkey::run(args, world, out),
-            Command::Rand => rand::run(args, out),
-            Command::Req => req::run(args, world, out),
-            Command::Verify => verify::run(args, world, out),
+            Command::Pkey => pkey::PkeyCommand::run(args, world, out),
+            Command::Rand => rand::Rand::run(args, world, out),
+            Command::Req => req::Req::run(args, world, out),
+            Command::Verify => verify::Verify::run(args, world, out),
             Command::Version => {
                 out.stdout(format!(
                     "baldssl {}, imitating {} (feature {})\n",
@@ -183,7 +180,7 @@ impl Command {
                 ));
                 Ok(())
             }
-            Command::X509 => x509::run(args, world, out),
+            Command::X509 => x509::X509::run(args, world, out),
         }
     }
 }
@@ -230,7 +227,7 @@ fn dispatch<W>(
     out: &mut Outputs,
 ) -> Result<()>
 where
-    W: Clock + DrawRandomness + ReadInput,
+    W: World,
 {
     let Some((name, rest)) = args.split_first() else {
         out.stdout(help());

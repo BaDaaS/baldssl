@@ -657,6 +657,17 @@ pub fn usage<O>(command: &str, specs: &[Spec<O>]) -> String {
     s
 }
 
+/// An option value as UTF-8.
+///
+/// # Errors
+///
+/// A usage error when it is not.
+pub fn utf8<'a>(option: &str, value: &'a OsStr) -> Result<&'a str> {
+    value
+        .to_str()
+        .ok_or_else(|| Error::Usage(format!("-{option}: not UTF-8")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

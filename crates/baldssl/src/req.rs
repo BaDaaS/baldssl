@@ -62,16 +62,14 @@ use baldssl_x509::{
     RdnPosition, SubjWarning, TextLayout, UTF8_ONLY,
 };
 
-use crate::{
+use baldssl_cli::{
+    args::{self, IntKind, Kind, Spec, Unknown, utf8},
+    input::{OutputForm, format_value, read_key, read_request},
     issuing::{
         Lifetime, SerialSource, set_serial, signature_algorithm,
         signing_digest_opt, validity_time,
     },
-    keygen::{KeyParameters, KeygenError, utf8},
-};
-use baldssl_cli::{
-    args::{self, IntKind, Kind, Spec, Unknown},
-    input::{OutputForm, format_value, read_key, read_request},
+    keygen::{KeyParameters, KeygenError},
     line::{Apps as _, Line, Stream},
     outputs::Outputs,
     world::{Clock, DrawRandomness, ReadInput},
@@ -782,6 +780,21 @@ where
     }
     out.output(o.output_path.as_deref(), Access::Default, bytes);
     Ok(())
+}
+
+/// `baldssl req`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct Req;
+
+impl baldssl_cli::command::Command for Req {
+    const NAME: &'static str = COMMAND;
+    const ABOUT: &'static str = "Create, read and verify certificate requests";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(args, world, out)
+    }
 }
 
 #[cfg(test)]

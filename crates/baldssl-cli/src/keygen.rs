@@ -20,7 +20,7 @@ use baldssl_crypto::{
 };
 use baldssl_pkey::Algorithm;
 
-use baldssl_cli::{outputs::Outputs, world::ReadInput};
+use crate::{args::utf8, outputs::Outputs, world::ReadInput};
 
 /// The PEM label of EC parameters, as `openssl ecparam` writes them
 /// (`PEM_STRING_ECPARAMETERS` in `include/openssl/pem.h`).
@@ -28,7 +28,7 @@ const EC_PARAMETERS_LABEL: &str = "EC PARAMETERS";
 
 /// The key algorithms OpenSSL names that baldssl generates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum KeyAlgorithm {
+pub enum KeyAlgorithm {
     /// `EC`: an elliptic-curve key, on the curve the options name.
     Ec,
     /// `ED25519`.
@@ -53,7 +53,7 @@ const KEYGEN_FAILED: u8 = 1;
 /// A failure OpenSSL reports on standard error in a line of its own,
 /// followed by its error stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Report {
+pub enum Report {
     /// `<command>: Error setting <option> parameter:`, for a `-pkeyopt` the
     /// key type refuses (`apps/genpkey.c`, `apps/lib/apps.c`'s
     /// `pkey_ctrl_string` caller).
@@ -65,7 +65,7 @@ pub(crate) enum Report {
 
 /// Why the options give no key: a line OpenSSL prints, or any other error.
 #[derive(Debug)]
-pub(crate) enum KeygenError {
+pub enum KeygenError {
     /// A failure with OpenSSL's line.
     Reported(Report),
     /// Any other error.
@@ -88,7 +88,8 @@ impl KeygenError {
     /// The error where no line can be written (`req` reads its options
     /// before it has an output): only an RSA key's options are reported,
     /// and `req` signs with its key, which an RSA key does not yet.
-    pub(crate) fn unreported(self) -> Error {
+    #[must_use]
+    pub fn unreported(self) -> Error {
         match self {
             KeygenError::Error(e) => e,
             KeygenError::Reported(
@@ -99,7 +100,7 @@ impl KeygenError {
 
     /// The error, with OpenSSL's line written on standard error for a
     /// reported one.
-    pub(crate) fn report(self, command: &str, out: &mut Outputs) -> Error {
+    pub fn report(self, command: &str, out: &mut Outputs) -> Error {
         let line = match self {
             KeygenError::Error(e) => return e,
             KeygenError::Reported(Report::Setting(option)) => {
@@ -120,7 +121,7 @@ impl KeygenError {
 /// The key `genpkey` generates: one of the typed algorithms, or an RSA key
 /// of these parameters.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum KeySpec {
+pub enum KeySpec {
     /// An EC or Ed25519 key.
     Typed(Algorithm),
     /// An RSA key.
@@ -330,7 +331,7 @@ impl RsaOptions {
 /// An algorithm name baldssl does not generate, lower case, as the error
 /// names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct UnknownAlgorithm(String);
+pub struct UnknownAlgorithm(String);
 
 /// An algorithm name, in any case, as OpenSSL reads `-algorithm` and
 /// `-newkey`.
@@ -350,20 +351,9 @@ impl FromStr for KeyAlgorithm {
     }
 }
 
-/// An option value as UTF-8.
-///
-/// # Errors
-///
-/// A usage error when it is not.
-pub(crate) fn utf8<'a>(option: &str, value: &'a OsStr) -> Result<&'a str> {
-    value
-        .to_str()
-        .ok_or_else(|| Error::Usage(format!("-{option}: not UTF-8")))
-}
-
 /// What the options say about the key to generate.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct KeyParameters {
+pub struct KeyParameters {
     /// The algorithm named; an unknown name is kept so that it is refused
     /// after the other options, where OpenSSL refuses it.
     algorithm: Option<std::result::Result<KeyAlgorithm, UnknownAlgorithm>>,
@@ -381,7 +371,7 @@ impl KeyParameters {
     /// # Errors
     ///
     /// A name that is not UTF-8.
-    pub(crate) fn set_algorithm(&mut self, value: &OsStr) -> Result<()> {
+    pub fn set_algorithm(&mut self, value: &OsStr) -> Result<()> {
         self.algorithm = Some(utf8("algorithm", value)?.parse());
         Ok(())
     }
@@ -391,7 +381,7 @@ impl KeyParameters {
     /// # Errors
     ///
     /// A value that is not UTF-8.
-    pub(crate) fn set_newkey(&mut self, value: &OsStr) -> Result<()> {
+    pub fn set_newkey(&mut self, value: &OsStr) -> Result<()> {
         let text = utf8("newkey", value)?;
         let (name, file) = match text.split_once(':') {
             Some((name, file)) => (name, Some(file)),
@@ -409,7 +399,7 @@ impl KeyParameters {
     /// For an RSA key, the [`Report::Setting`] of `RsaOptions::set`; for
     /// the others, unsupported for any option but the curve and
     /// `ec_param_enc`.
-    pub(crate) fn pkeyopt(
+    pub fn pkeyopt(
         &mut self,
         command: &str,
         value: &OsStr,
@@ -437,7 +427,7 @@ impl KeyParameters {
     ///
     /// The errors of `RsaOptions::spec` for an RSA key, and of
     /// [`KeyParameters::algorithm`] for the others.
-    pub(crate) fn key_spec<W>(
+    pub fn key_spec<W>(
         &self,
         input: &mut W,
     ) -> std::result::Result<KeySpec, KeygenError>
@@ -452,7 +442,8 @@ impl KeyParameters {
     }
 
     /// Whether an algorithm was named (`-newkey` was given).
-    pub(crate) fn is_named(&self) -> bool {
+    #[must_use]
+    pub fn is_named(&self) -> bool {
         self.algorithm.is_some()
     }
 
@@ -462,7 +453,7 @@ impl KeyParameters {
     ///
     /// No algorithm, an EC key without a curve, a parameters file `input`
     /// cannot read, or an algorithm or curve baldssl does not implement.
-    pub(crate) fn algorithm<W>(&self, input: &mut W) -> Result<Algorithm>
+    pub fn algorithm<W>(&self, input: &mut W) -> Result<Algorithm>
     where
         W: ReadInput,
     {

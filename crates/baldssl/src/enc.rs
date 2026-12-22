@@ -41,7 +41,7 @@ pub(crate) enum Name {
 
 impl Name {
     /// The command's name.
-    pub(crate) fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Name::Base64 => "base64",
             Name::Enc => "enc",
@@ -323,6 +323,37 @@ pub(crate) fn encode(data: &[u8], layout: Layout) -> Vec<u8> {
     match layout {
         Layout::OneLine => base64::encode(data).into_bytes(),
         Layout::Lines => wrapped_base64::encode(data),
+    }
+}
+
+/// `baldssl enc`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct Enc;
+
+impl baldssl_cli::command::Command for Enc {
+    const NAME: &'static str = Name::Enc.as_str();
+    const ABOUT: &'static str =
+        "Base64 encode and decode files (-a), or copy them";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(Name::Enc, args, world, out)
+    }
+}
+
+/// `baldssl base64`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct Base64;
+
+impl baldssl_cli::command::Command for Base64 {
+    const NAME: &'static str = Name::Base64.as_str();
+    const ABOUT: &'static str = "Base64 encode and decode files";
+
+    fn run<W>(args: &[OsString], world: &mut W, out: &mut Outputs) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(Name::Base64, args, world, out)
     }
 }
 

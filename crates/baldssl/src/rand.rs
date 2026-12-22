@@ -269,5 +269,26 @@ pub(crate) fn run(raw: &[OsString], out: &mut Outputs) -> Result<()> {
     Ok(())
 }
 
+/// `baldssl rand`, as a [`Command`](baldssl_cli::command::Command).
+pub(crate) struct Rand;
+
+impl baldssl_cli::command::Command for Rand {
+    const NAME: &'static str = COMMAND;
+    const ABOUT: &'static str = "Generate random bytes";
+
+    /// The world is not used: `rand` draws nothing itself, and its output
+    /// is drawn from the world's source when it is written.
+    fn run<W>(
+        args: &[OsString],
+        _world: &mut W,
+        out: &mut Outputs,
+    ) -> Result<()>
+    where
+        W: baldssl_cli::command::World,
+    {
+        run(args, out)
+    }
+}
+
 #[cfg(test)]
 mod tests;
