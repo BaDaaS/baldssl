@@ -4,11 +4,11 @@ from interop import genpkey
 from interop.lines import Line
 from interop.tools import Platform
 
-# For each of twelve key types (four curves, Ed25519, RSA at 2048, 3072 and
-# 1024 bits and with e = 3, Ed448, X25519, X448): the key in PEM, its
-# file's mode, in DER, with -text, and standard error by each choice of
-# verbosity.
-BASH_CASES = 12 * (4 + len(genpkey.VERBOSITY))
+# For each of thirteen key types (four curves, Ed25519, RSA at 2048, 3072
+# and 1024 bits, with e = 3 and with three primes, Ed448, X25519, X448): the
+# key in PEM, its file's mode, in DER, with -text, and standard error by
+# each choice of verbosity.
+BASH_CASES = len(genpkey.KEYS) * (4 + len(genpkey.VERBOSITY))
 
 
 def test_every_case_of_the_bash_is_here_with_its_name() -> None:
@@ -36,11 +36,10 @@ def test_progress_lines_are_masked_when_they_have_openssl_s_shape() -> None:
     two_primes = b"....." + b"+" * 64 + b"\n" + b".+*." + b"+" * 64 + b"\n"
     announced = b"Generating RSA key\n" + fips
     token = genpkey.PROGRESS_TOKEN
-    assert genpkey.PROGRESS(fips) == token + b"\n"
-    assert genpkey.PROGRESS(two_primes) == token + b"\n" + token + b"\n"
-    assert (
-        genpkey.PROGRESS(announced) == b"Generating RSA key\n" + token + b"\n"
-    )
+    assert genpkey.PROGRESS(fips) == token
+    # Any number of lines is one run.
+    assert genpkey.PROGRESS(two_primes) == token
+    assert genpkey.PROGRESS(announced) == b"Generating RSA key\n" + token
     # A step out of place, or another character: left as it is.
     for not_progress in (b"+.\n", b".*\n", b"*.\n", b"..+x\n", b"\n"):
         assert genpkey.PROGRESS(not_progress) == not_progress
