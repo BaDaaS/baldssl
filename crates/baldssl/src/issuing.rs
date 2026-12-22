@@ -14,8 +14,8 @@ use baldssl_core::{
     der::{Time, TimeKind},
     num::atoi,
 };
-use baldssl_crypto::{Algorithm as Digest, randomness::Randomness};
-use baldssl_fs::{Access, read_if_present};
+use baldssl_crypto::Algorithm as Digest;
+use baldssl_fs::Access;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
 
@@ -23,6 +23,7 @@ use baldssl_cli::{
     args::{self, IntKind},
     line::{Apps as _, EndBeforeStart, Line, NumberReading},
     outputs::Outputs,
+    world::{DrawRandomness, ReadInput},
 };
 
 /// The validity in days without `-days`: `DEFAULT_DAYS` in OpenSSL's
@@ -305,29 +306,34 @@ pub(crate) fn default_serial_file(ca: &OsStr) -> PathBuf {
 }
 
 impl SerialSource {
-    /// The serial number to use, a random one drawn from `randomness`; a
-    /// serial file's new contents go to
-    /// `out`, written before the certificate is signed, as OpenSSL's
-    /// `x509_load_serial` saves it.
+    /// The serial number to use: a random one drawn from `world`, or one
+    /// following the serial file `world` holds. A serial file's new
+    /// contents go to `out`, written before the certificate is signed, as
+    /// OpenSSL's `x509_load_serial` saves it.
     ///
     /// # Errors
     ///
     /// A missing file that is not to be created, an unreadable one, or one
     /// that holds no number.
-    pub(crate) fn next<R>(
+    pub(crate) fn next<W>(
         &self,
-        randomness: &mut R,
+        world: &mut W,
         out: &mut Outputs,
     ) -> Result<SerialNumber>
     where
-        R: Randomness,
+        W: DrawRandomness + ReadInput,
     {
         match self {
-            SerialSource::Random => SerialNumber::random(randomness),
+            SerialSource::Random => SerialNumber::random(world.randomness()),
             SerialSource::Given(s) => Ok(s.clone()),
             SerialSource::File { path, missing } => {
                 let shown = path.display().to_string();
-                let serial = match (read_if_present(path)?, missing) {
+                let present = match world.read_input(Some(path.as_os_str())) {
+                    Ok(bytes) => Some(bytes),
+                    Err(Error::NotFound { .. }) => None,
+                    Err(e) => return Err(e),
+                };
+                let serial = match (present, missing) {
                     (Some(bytes), _) => {
                         let text =
                             std::str::from_utf8(&bytes).map_err(|_| {
@@ -339,7 +345,7 @@ impl SerialSource {
                             .map_err(|e| prefixed(&shown, e))?
                     }
                     (None, MissingSerialFile::Created) => {
-                        SerialNumber::random(randomness)?
+                        SerialNumber::random(world.randomness())?
                     }
                     (None, MissingSerialFile::Refused) => {
                         return Err(Error::Io {

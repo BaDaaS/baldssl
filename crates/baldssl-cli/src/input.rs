@@ -1,27 +1,17 @@
-//! Reading a command's input and the `-inform`/`-outform` values, shared by
-//! the commands.
+//! Decoding a command's input, reading it through the command's world, and
+//! the `-inform`/`-outform` values, shared by the commands.
 
-use std::{ffi::OsStr, path::Path};
+use std::ffi::OsStr;
 
 use baldssl_core::{
     Error, Result,
     encoding::Decodable,
     pem::{self, Pem},
 };
-use baldssl_fs::read_input as read_fs;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{CertificationRequest, Format};
 
 use crate::world::ReadInput;
-
-/// The bytes of the file `path`, or of standard input without one.
-///
-/// # Errors
-///
-/// [`Error::NotFound`] for a missing file, [`Error::Io`] otherwise.
-pub fn read_input(path: Option<&OsStr>) -> Result<Vec<u8>> {
-    read_fs(path.map(Path::new))
-}
 
 /// What `opt_format` in OpenSSL's `apps/lib/opt.c` prints before a format
 /// value it does not know.

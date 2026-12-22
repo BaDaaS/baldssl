@@ -1,9 +1,10 @@
 //! Serials, times and serial files.
 
-use std::ffi::OsStr;
+use std::{ffi::OsStr, path::PathBuf};
 
+use baldssl_cli::world::Fixture;
 use baldssl_core::{Error, der::TimeKind};
-use baldssl_crypto::{Algorithm as Digest, randomness::OsRandomness};
+use baldssl_crypto::Algorithm as Digest;
 use baldssl_fs::Access;
 
 use super::{
@@ -157,21 +158,20 @@ fn signing_digests() {
 
 /// The file is read and incremented, and its new contents are an effect
 /// for `main` to write, as OpenSSL's `x509` saves it; a missing file is
-/// an error unless it is to be created.
+/// an error unless it is to be created, and then the serial is drawn from
+/// the world's source: the same in the same seeded world.
 #[test]
 fn serial_files() {
-    let dir = std::env::temp_dir()
-        .join(format!("baldssl-srl-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("ca.srl");
-    std::fs::write(&path, "0A\n").unwrap();
-    let mut out = Outputs::default();
-    let used = SerialSource::File {
+    let path = PathBuf::from("ca.srl");
+    let file = |missing| SerialSource::File {
         path: path.clone(),
-        missing: MissingSerialFile::Refused,
-    }
-    .next(&mut OsRandomness, &mut out)
-    .unwrap();
+        missing,
+    };
+    let mut world = Fixture::default().with_file(&path, b"0A\n".to_vec());
+    let mut out = Outputs::default();
+    let used = file(MissingSerialFile::Refused)
+        .next(&mut world, &mut out)
+        .unwrap();
     assert_eq!(used.as_be_bytes(), [0x0b]);
     assert_eq!(
         out.effects(),
@@ -181,23 +181,16 @@ fn serial_files() {
             bytes: b"0B\n".to_vec(),
         }]
     );
-    std::fs::remove_file(&path).unwrap();
     let mut out = Outputs::default();
-    let missing = SerialSource::File {
-        path: path.clone(),
-        missing: MissingSerialFile::Refused,
-    };
     assert!(matches!(
-        missing.next(&mut OsRandomness, &mut out),
+        file(MissingSerialFile::Refused)
+            .next(&mut Fixture::default(), &mut out),
         Err(Error::Io { .. })
     ));
     assert_eq!(out.effects(), []);
-    let created = SerialSource::File {
-        path: path.clone(),
-        missing: MissingSerialFile::Created,
-    }
-    .next(&mut OsRandomness, &mut out)
-    .unwrap();
+    let created = file(MissingSerialFile::Created)
+        .next(&mut Fixture::default(), &mut out)
+        .unwrap();
     // 159 random bits: at most 20 bytes, the top bit clear, and one byte
     // shorter whenever the top 7 bits are all zero.
     let bytes = created.as_be_bytes();
@@ -211,5 +204,8 @@ fn serial_files() {
             bytes: created.to_serial_file().into_bytes(),
         }]
     );
-    std::fs::remove_dir(&dir).unwrap();
+    let again = file(MissingSerialFile::Created)
+        .next(&mut Fixture::default(), &mut Outputs::default())
+        .unwrap();
+    assert_eq!(again, created);
 }
