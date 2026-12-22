@@ -17,13 +17,9 @@
 //! so the same code runs in both, and a test gives its inputs without
 //! temporary files.
 
-use std::{
-    ffi::OsStr,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{ffi::OsStr, path::Path};
 
-use baldssl_core::{Error, Result};
+use baldssl_core::Result;
 use baldssl_crypto::randomness::Randomness;
 use baldssl_os::FileKind;
 #[allow(
@@ -45,8 +41,8 @@ pub trait ReadInput {
     ///
     /// # Errors
     ///
-    /// [`Error::NotFound`] for a missing file,
-    /// with the path as given; [`Error::Io`]
+    /// [`Error::NotFound`](baldssl_core::Error::NotFound) for a missing file,
+    /// with the path as given; [`Error::Io`](baldssl_core::Error::Io)
     /// otherwise.
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>>;
 
@@ -75,8 +71,8 @@ pub trait Clock {
     ///
     /// # Errors
     ///
-    /// [`Error::Invalid`] when the clock is before 1970, which no time
-    /// baldssl writes or checks can start from.
+    /// [`Error::Invalid`](baldssl_core::Error::Invalid) when the clock is
+    /// before 1970, which no time baldssl writes or checks can start from.
     fn unix_now(&self) -> Result<u64>;
 }
 
@@ -116,10 +112,7 @@ impl Clock for Os {
         reason = "Os is the operating system: it reads its clock"
     )]
     fn unix_now(&self) -> Result<u64> {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .map_err(|_| Error::invalid("the system clock is before 1970"))
+        baldssl_os::unix_now()
     }
 }
 
