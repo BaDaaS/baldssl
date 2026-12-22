@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from . import dgst, genpkey, pkey, req, usage, verify, x509, x509_req
+from . import dgst, enc, genpkey, pkey, req, usage, verify, x509, x509_req
 from .cases import Suite
 
 SUITES: tuple[Suite, ...] = (
@@ -11,6 +11,7 @@ SUITES: tuple[Suite, ...] = (
     genpkey.SUITE,
     pkey.SUITE,
     dgst.SUITE,
+    enc.SUITE,
     verify.SUITE,
     req.SUITE,
     x509_req.SUITE,

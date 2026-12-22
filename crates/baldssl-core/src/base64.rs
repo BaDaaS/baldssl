@@ -51,8 +51,10 @@ pub enum Base64Error {
 const ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// Maps one alphabet byte to its 6-bit value.
-fn sextet_opt(c: u8) -> Option<u8> {
+/// Maps one alphabet byte to its 6-bit value (RFC 4648 section 4, table 1);
+/// `None` for any other byte, `=` included.
+#[must_use]
+pub fn sextet_opt(c: u8) -> Option<u8> {
     if c >= b'A' && c <= b'Z' {
         Some(c - b'A')
     } else if c >= b'a' && c <= b'z' {

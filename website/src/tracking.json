@@ -1,6 +1,7 @@
 {
   "comment": "Which GitHub issues track each item of the website, rendered as links by vite.config.js. Kept apart from commands.json, examples.json and primitives.json so that the pull requests editing those files do not conflict with tracking changes. The build fails on an unknown id, and on any command, task or building block without an issue.",
   "commands": {
+    "base64": [17],
     "ca": [33],
     "dgst": [16],
     "ecparam": [45],

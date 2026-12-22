@@ -30,6 +30,11 @@ STATUSES = ("supported", "partial", "planned", "not-started")
 # Commands without a manual page of their own, described from openssl(1).
 FALLBACK = {"help": "Display information about a command's options"}
 
+# Cipher commands `openssl help` lists that `openssl list -cipher-commands`
+# leaves out, as they name no cipher: `base64` is `enc -base64`
+# (apps/progs.pl writes it among the cipher commands).
+HELP_ONLY_CIPHERS = ("base64",)
+
 
 def run(openssl: str, *args: str) -> list[str]:
     # The binary is one named on the command line.
@@ -70,6 +75,17 @@ def description(openssl: str, name: str) -> str | None:
 KIND_ORDER = {"standard": 0, "digest": 1, "cipher": 2}
 
 
+def help_only_ciphers(binary: str) -> list[str]:
+    """The commands of `HELP_ONLY_CIPHERS` that `binary`'s help lists, on
+    standard error."""
+    # The binary is one named on the command line.
+    listing = subprocess.run(  # noqa: S603
+        [binary, "help"], capture_output=True, text=True, check=True
+    ).stderr
+    words = set(listing.split())
+    return [name for name in HELP_ONLY_CIPHERS if name in words]
+
+
 def listed_order(key: tuple[str, str]) -> tuple[int, str]:
     """Where the command `(kind, name)` goes in the list: by kind, then by
     name."""
@@ -102,7 +118,10 @@ def main() -> int:
             ("digest", "-digest-commands"),
             ("cipher", "-cipher-commands"),
         ):
-            for name in run(binary, "list", "-1", flag):
+            names = run(binary, "list", "-1", flag)
+            if kind == "cipher":
+                names += help_only_ciphers(binary)
+            for name in names:
                 e = entries.setdefault(
                     (kind, name),
                     {
