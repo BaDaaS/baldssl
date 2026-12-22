@@ -25,7 +25,7 @@ use crate::{
     },
     keys::{
         KeyPair,
-        rsa::{RsaKeyPair, RsaKeyParameters, RsaParts},
+        rsa::{RsaKeyPair, RsaKeyParameters, RsaParts, TWO_PRIMES},
     },
     signature::{SignatureAlgorithm, Signer, Verifier, VerifyEncoded},
 };
@@ -157,6 +157,7 @@ fn key_pair() -> RsaKeyPair {
         dp: b(DP),
         dq: b(DQ),
         qinv: b(QINV),
+        others: Vec::new(),
     })
     .unwrap()
 }
@@ -516,6 +517,7 @@ fn digest_too_big() {
     let parameters = RsaKeyParameters {
         bits: 512,
         e: BigUint::from(65_537u64),
+        primes: TWO_PRIMES,
     };
     let mut state = 7u64;
     let fill = |buf: &mut [u8]| -> Result<(), core::convert::Infallible> {
@@ -675,4 +677,25 @@ proptest! {
         other.push(1);
         prop_assert!(!RsaPkcs1v15::<Sha256>::verify(&key(), &other, &s));
     }
+}
+
+/// A key of three primes signs as OpenSSL does (`openssl dgst -sha256
+/// -sign` of "abc", 3.5.10): the CRT over the three primes gives `m^d mod
+/// n`.
+#[test]
+fn three_primes_sign_as_openssl() {
+    let key = crate::keys::rsa::tests::three_primes();
+    let expected = concat!(
+        "509ca364ea5a26907ae4a1cb405cf9b908564fca8776c03c72eb4b0adf64a21a",
+        "001fb034b1eb864e5a9fed881c2a7812fbe5d6921578678ccca081a0bbf84f44",
+        "a3104b70d2199dba50a38670b7e2db570424505349230adac492b245fb73bdc6",
+        "bc7f358891cecd369d3d14afa937cede3b6093c07b511aa4339debaed5526c86",
+    );
+    let signature = RsaPkcs1v15::<Sha256>::sign(&key, b"abc").unwrap();
+    assert_eq!(signature.as_bytes(), hex(expected));
+    assert!(RsaPkcs1v15::<Sha256>::verify(
+        &PublicKey::from(&key),
+        b"abc",
+        &signature
+    ));
 }
