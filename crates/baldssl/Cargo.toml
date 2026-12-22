@@ -12,6 +12,7 @@ name = "baldssl"
 path = "src/main.rs"
 
 [dependencies]
+baldssl-cmd-pkey.workspace = true
 baldssl-cmd-genpkey.workspace = true
 baldssl-cmd-verify.workspace = true
 baldssl-cli.workspace = true
@@ -27,30 +28,35 @@ default = ["openssl-3-5"]
 openssl-3-0 = [
   "baldssl-cli/openssl-3-0",
   "baldssl-cmd-genpkey/openssl-3-0",
+  "baldssl-cmd-pkey/openssl-3-0",
   "baldssl-cmd-verify/openssl-3-0",
   "baldssl-x509/openssl-3-0",
 ]
 openssl-3-5 = [
   "baldssl-cli/openssl-3-5",
   "baldssl-cmd-genpkey/openssl-3-5",
+  "baldssl-cmd-pkey/openssl-3-5",
   "baldssl-cmd-verify/openssl-3-5",
   "baldssl-x509/openssl-3-5",
 ]
 openssl-3-6 = [
   "baldssl-cli/openssl-3-6",
   "baldssl-cmd-genpkey/openssl-3-6",
+  "baldssl-cmd-pkey/openssl-3-6",
   "baldssl-cmd-verify/openssl-3-6",
   "baldssl-x509/openssl-3-6",
 ]
 openssl-4 = [
   "baldssl-cli/openssl-4",
   "baldssl-cmd-genpkey/openssl-4",
+  "baldssl-cmd-pkey/openssl-4",
   "baldssl-cmd-verify/openssl-4",
   "baldssl-x509/openssl-4",
 ]
 openssl-4-1 = [
   "baldssl-cli/openssl-4-1",
   "baldssl-cmd-genpkey/openssl-4-1",
+  "baldssl-cmd-pkey/openssl-4-1",
   "baldssl-cmd-verify/openssl-4-1",
   "baldssl-x509/openssl-4-1",
 ]
