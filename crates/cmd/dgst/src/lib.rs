@@ -49,6 +49,21 @@
 //! KECCAK), `-mac`, `-macopt`, `-passin`, `-list`, an `-xoflen` above
 //! 16 MiB (OpenSSL allocates up to 2 GiB), signing with RSASSA-PSS, and the
 //! X9.31 padding.
+//!
+//! Terms: PEM (Privacy-Enhanced Mail, [RFC 7468]) and DER (Distinguished
+//! Encoding Rules, [X.690]) encodings; HMAC (hash-based message
+//! authentication code, [RFC 2104]); RSA (Rivest-Shamir-Adleman) keys,
+//! RSASSA-PSS (the RSA signature scheme with the probabilistic signature
+//! scheme, [RFC 8017 section 8.1]); XOF (extendable-output function).
+//!
+//! The crate is a library, whose [`Dgst`] the `baldssl` binary runs, with
+//! [`run`] for the digest shortcuts (`sha256` is `dgst -sha256`), and a
+//! binary, `baldssl-dgst`, that runs it alone.
+//!
+//! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
+//! [X.690]: https://www.itu.int/rec/T-REC-X.690
+//! [RFC 2104]: https://www.rfc-editor.org/rfc/rfc2104
+//! [RFC 8017 section 8.1]: https://www.rfc-editor.org/rfc/rfc8017#section-8.1
 
 use std::{ffi::OsString, fmt::Write as _};
 
@@ -1309,10 +1324,10 @@ fn process(
 /// # Errors
 ///
 /// Usage errors and unsupported options; [`Error::Reported`] with exit
-/// code [`DGST_FAILED`] for what OpenSSL reports itself (a file that
+/// code 1 (`DGST_FAILED`) for what OpenSSL reports itself (a file that
 /// cannot be read, a signature that does not verify, and the errors of its
 /// checks), after recording whatever was computed.
-pub(crate) fn run<W>(
+pub fn run<W>(
     command: &str,
     preset: Option<DigestChoice>,
     raw: &[OsString],
@@ -1372,7 +1387,7 @@ where
 }
 
 /// `baldssl dgst`, as a [`Command`](baldssl_cli::command::Command).
-pub(crate) struct Dgst;
+pub struct Dgst;
 
 impl baldssl_cli::command::Command for Dgst {
     const NAME: &'static str = "dgst";

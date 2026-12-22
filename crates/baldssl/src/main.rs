@@ -23,7 +23,6 @@
 //! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
 //! [RFC 5280 section 4.1.2.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.4
 
-mod dgst;
 mod enc;
 mod rand;
 mod req;
@@ -102,7 +101,7 @@ impl Command {
     /// The name it is called by.
     fn name(self) -> &'static str {
         match self {
-            Command::Dgst => dgst::Dgst::NAME,
+            Command::Dgst => baldssl_cmd_dgst::Dgst::NAME,
             Command::Enc(enc::Name::Enc) => enc::Enc::NAME,
             Command::Enc(enc::Name::Base64) => enc::Base64::NAME,
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::NAME,
@@ -120,7 +119,7 @@ impl Command {
     /// What it does, for `help`.
     fn about(self) -> String {
         match self {
-            Command::Dgst => dgst::Dgst::ABOUT.into(),
+            Command::Dgst => baldssl_cmd_dgst::Dgst::ABOUT.into(),
             Command::Enc(enc::Name::Base64) => enc::Base64::ABOUT.into(),
             Command::Enc(enc::Name::Enc) => enc::Enc::ABOUT.into(),
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::ABOUT.into(),
@@ -151,14 +150,18 @@ impl Command {
         W: World,
     {
         match self {
-            Command::Dgst => dgst::Dgst::run(args, world, out),
+            Command::Dgst => baldssl_cmd_dgst::Dgst::run(args, world, out),
             Command::Enc(enc::Name::Enc) => enc::Enc::run(args, world, out),
             Command::Enc(enc::Name::Base64) => {
                 enc::Base64::run(args, world, out)
             }
-            Command::Digest(algorithm) => {
-                dgst::run(self.name(), Some(algorithm), args, world, out)
-            }
+            Command::Digest(algorithm) => baldssl_cmd_dgst::run(
+                self.name(),
+                Some(algorithm),
+                args,
+                world,
+                out,
+            ),
             Command::Genpkey => {
                 baldssl_cmd_genpkey::Genpkey::run(args, world, out)
             }
