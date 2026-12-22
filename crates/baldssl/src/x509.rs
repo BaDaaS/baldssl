@@ -67,7 +67,7 @@ use baldssl_cli::{
         ExtensionsWithoutFile, Line,
     },
     outputs::Outputs,
-    world::DrawRandomness,
+    world::{Clock, DrawRandomness},
 };
 use baldssl_crypto::randomness::Randomness;
 
@@ -629,6 +629,7 @@ fn extension_file(s: &Signing, out: &mut Outputs) -> Result<Extensions> {
 fn issue<R>(
     o: &Options,
     randomness: &mut R,
+    now: u64,
     out: &mut Outputs,
 ) -> Result<Vec<u8>>
 where
@@ -693,7 +694,7 @@ where
         &ca,
         &ca_key,
         serial_source(s).next(randomness, out)?,
-        s.lifetime.validity(out)?,
+        s.lifetime.validity(now, out)?,
         &IssuedExtensions {
             extensions: s
                 .copy
@@ -737,14 +738,17 @@ pub(crate) fn run<W>(
     outputs: &mut Outputs,
 ) -> Result<()>
 where
-    W: DrawRandomness,
+    W: Clock + DrawRandomness,
 {
     let Some(o) = parse_options(raw)? else {
         outputs.stdout(args::usage(COMMAND, SPECS));
         return Ok(());
     };
     let der = match o.source {
-        Source::Request => issue(&o, world.randomness(), outputs)?,
+        Source::Request => {
+            let now = world.unix_now()?;
+            issue(&o, world.randomness(), now, outputs)?
+        }
         Source::Certificate => {
             certificate_der(&read_input(o.input.as_deref())?, o.inform)?
         }

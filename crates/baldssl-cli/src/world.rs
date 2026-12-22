@@ -4,7 +4,9 @@
 //! function whose bounds do not name an effect cannot perform it.
 //!
 //! [`ReadInput`] reads files and standard input; [`DrawRandomness`] gives
-//! the source of randomness that keys and serial numbers are drawn from.
+//! the source of randomness that keys and serial numbers are drawn from;
+//! [`Clock`] tells the time. A command reads the clock once and passes the
+//! time on as a value, so what depends on it is a function of it.
 //! What a command writes is
 //! not here: it records it in an [`Outputs`](crate::outputs::Outputs), which
 //! only the binary applies.
@@ -15,9 +17,13 @@
 //! so the same code runs in both, and a test gives its inputs without
 //! temporary files.
 
-use std::{ffi::OsStr, path::Path};
+use std::{
+    ffi::OsStr,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use baldssl_core::Result;
+use baldssl_core::{Error, Result};
 use baldssl_crypto::randomness::{OsRandomness, Randomness};
 
 /// Reading what a command is given: a file, or standard input.
@@ -32,8 +38,8 @@ pub trait ReadInput {
     ///
     /// # Errors
     ///
-    /// [`Error::NotFound`](baldssl_core::Error::NotFound) for a missing file,
-    /// with the path as given; [`Error::Io`](baldssl_core::Error::Io)
+    /// [`Error::NotFound`] for a missing file,
+    /// with the path as given; [`Error::Io`]
     /// otherwise.
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>>;
 }
@@ -48,6 +54,17 @@ pub trait DrawRandomness {
     fn randomness(&mut self) -> &mut Self::Source;
 }
 
+/// Telling the time.
+pub trait Clock {
+    /// Seconds since the Unix epoch, now.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the clock is before 1970, which no time
+    /// baldssl writes or checks can start from.
+    fn unix_now(&self) -> Result<u64>;
+}
+
 /// The operating system: the world a binary runs in, through `baldssl-fs`
 /// and the operating system's generator.
 #[derive(Debug, Default)]
@@ -59,6 +76,15 @@ pub struct Os {
 impl ReadInput for Os {
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>> {
         baldssl_fs::read_input(path.map(Path::new))
+    }
+}
+
+impl Clock for Os {
+    fn unix_now(&self) -> Result<u64> {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .map_err(|_| Error::invalid("the system clock is before 1970"))
     }
 }
 

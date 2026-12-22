@@ -42,7 +42,7 @@ use baldssl_x509::Profile;
 use baldssl_cli::{
     digest::DigestChoice,
     outputs::Outputs,
-    world::{DrawRandomness, Os, ReadInput},
+    world::{Clock, DrawRandomness, Os, ReadInput},
 };
 
 /// A command of `baldssl`.
@@ -157,7 +157,7 @@ impl Command {
         out: &mut Outputs,
     ) -> Result<()>
     where
-        W: ReadInput + DrawRandomness,
+        W: Clock + DrawRandomness + ReadInput,
     {
         match self {
             Command::Dgst => dgst::run(self.name(), None, args, out),
@@ -173,7 +173,7 @@ impl Command {
             Command::Pkey => pkey::run(args, world, out),
             Command::Rand => rand::run(args, out),
             Command::Req => req::run(args, world, out),
-            Command::Verify => verify::run(args, out),
+            Command::Verify => verify::run(args, world, out),
             Command::Version => {
                 out.stdout(format!(
                     "baldssl {}, imitating {} (feature {})\n",
@@ -230,7 +230,7 @@ fn dispatch<W>(
     out: &mut Outputs,
 ) -> Result<()>
 where
-    W: ReadInput + DrawRandomness,
+    W: Clock + DrawRandomness + ReadInput,
 {
     let Some((name, rest)) = args.split_first() else {
         out.stdout(help());

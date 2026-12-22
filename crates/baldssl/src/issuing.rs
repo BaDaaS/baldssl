@@ -7,7 +7,6 @@ use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
     str::FromStr,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use baldssl_core::{
@@ -96,19 +95,6 @@ pub(crate) fn set_serial(value: &OsStr) -> Result<SerialNumber> {
             Error::Usage(format!("invalid serial number {}", value.display()))
         })?
         .parse()
-}
-
-/// Seconds since the Unix epoch, now.
-///
-/// # Errors
-///
-/// [`Error::Invalid`] when the clock is before 1970, which no certificate
-/// time baldssl writes can start from.
-pub(crate) fn unix_now() -> Result<u64> {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .map_err(|_| Error::invalid("the system clock is before 1970"))
 }
 
 /// A `-not_before` or `-not_after` time: now, or a given time.
@@ -232,13 +218,15 @@ impl Lifetime {
     ///
     /// # Errors
     ///
-    /// When `-days` takes the end past what a time can hold, or the clock
-    /// is before 1970; [`Error::Reported`], after OpenSSL's line on `out`,
+    /// When `-days` takes the end past what a time can hold; [`Error::Reported`], after OpenSSL's line on `out`,
     /// when the end is before the start (`-days -1`, or `-not_after` before
     /// `-not_before`), which `req` and `x509` refuse from 3.2
     /// ([`Apps::END_BEFORE_START`](baldssl_cli::line::Apps::END_BEFORE_START)).
-    pub(crate) fn validity(&self, out: &mut Outputs) -> Result<Validity> {
-        let now = unix_now()?;
+    pub(crate) fn validity(
+        &self,
+        now: u64,
+        out: &mut Outputs,
+    ) -> Result<Validity> {
         let too_large =
             || Error::Usage(format!("-days {} too large", self.days));
         let not_before = self

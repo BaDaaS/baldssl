@@ -35,13 +35,13 @@ use baldssl_x509::{
     certificates_der,
 };
 
-use crate::issuing::unix_now;
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::read_input,
     line::{Apps as _, CertificateLoadSummary, Line},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
+    world::Clock,
 };
 
 /// The name of the command.
@@ -248,14 +248,26 @@ fn parse_all(ders: &[RawTlv]) -> Result<Vec<Certificate<'_>>> {
 /// Usage errors, unreadable files, what baldssl cannot check, and
 /// [`Error::Reported`] with exit code 2 when a certificate does not
 /// verify, as OpenSSL exits.
-pub(crate) fn run(raw: &[OsString], outputs: &mut Outputs) -> Result<()> {
-    run_as::<Line>(raw, outputs)
+pub(crate) fn run<W>(
+    raw: &[OsString],
+    world: &mut W,
+    outputs: &mut Outputs,
+) -> Result<()>
+where
+    W: Clock,
+{
+    run_as::<Line, W>(raw, world, outputs)
 }
 
 /// `verify` as the release line `P` does it.
-fn run_as<P>(raw: &[OsString], outputs: &mut Outputs) -> Result<()>
+fn run_as<P, W>(
+    raw: &[OsString],
+    world: &mut W,
+    outputs: &mut Outputs,
+) -> Result<()>
 where
     P: Profile,
+    W: Clock,
 {
     let (opts, files) =
         args::parse_with_operands(COMMAND, raw, SPECS, Unknown::Refused)?;
@@ -290,7 +302,7 @@ where
     let store = TrustStore::new(&trusted, &untrusted)?;
     let now = match at_time {
         Some(seconds) => seconds,
-        None => i64::try_from(unix_now()?)
+        None => i64::try_from(world.unix_now()?)
             .map_err(|_| Error::invalid("the system clock is past 64 bits"))?,
     };
     let targets: Vec<Option<OsString>> = if files.is_empty() {

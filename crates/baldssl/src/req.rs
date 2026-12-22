@@ -74,7 +74,7 @@ use baldssl_cli::{
     input::{OutputForm, format_value, read_key, read_request},
     line::{Apps as _, Line, Stream},
     outputs::Outputs,
-    world::DrawRandomness,
+    world::{Clock, DrawRandomness},
 };
 use baldssl_crypto::randomness::Randomness;
 
@@ -539,6 +539,7 @@ where
 fn self_sign<R>(
     o: &Options,
     randomness: &mut R,
+    now: u64,
     out: &mut Outputs,
 ) -> Result<Vec<u8>>
 where
@@ -550,7 +551,7 @@ where
         &subject,
         &(&key).into(),
         o.serial.next(randomness, out)?,
-        o.lifetime.validity(out)?,
+        o.lifetime.validity(now, out)?,
     );
     // -addext replaces v3_ca's extension of the same kind (which moves to
     // the end) and adds the others, as OpenSSL's replace mode does.
@@ -728,7 +729,7 @@ pub(crate) fn run<W>(
     out: &mut Outputs,
 ) -> Result<()>
 where
-    W: DrawRandomness,
+    W: Clock + DrawRandomness,
 {
     let Some(o) = parse_options(raw)? else {
         out.stdout(args::usage(COMMAND, SPECS));
@@ -737,7 +738,8 @@ where
     let mut bytes = Vec::new();
     match o.product {
         Product::Certificate => {
-            let der = self_sign(&o, world.randomness(), out)?;
+            let now = world.unix_now()?;
+            let der = self_sign(&o, world.randomness(), now, out)?;
             match o.text {
                 Text::Omitted => {}
                 Text::Printed => {

@@ -333,3 +333,44 @@ fn verified_stream() {
         assert_eq!(out.stderr_bytes(), stderr, "{compat:?}");
     }
 }
+
+/// The time [`self_signed_follows_the_world`] dates at:
+/// 2026-01-01T00:00:00Z.
+const NOW: u64 = 1_767_225_600;
+
+/// `req -x509 -newkey` in a world with a seeded source and a stopped clock
+/// is a function of that world: the same world writes the same key and
+/// certificate, byte for byte, and the certificate starts at the clock's
+/// time; another time writes another certificate.
+#[test]
+fn self_signed_follows_the_world() {
+    let issued = |now: u64| {
+        let mut world = Fixture::default().with_time(now);
+        let mut out = Outputs::default();
+        run(
+            &os(&["-x509", "-newkey", "ed25519", "-nodes", "-subj", "/CN=x"]),
+            &mut world,
+            &mut out,
+        )
+        .unwrap();
+        out.effects().to_vec()
+    };
+    assert_eq!(issued(NOW), issued(NOW));
+    assert_ne!(issued(NOW), issued(NOW + 1));
+    let certificate = issued(NOW)
+        .into_iter()
+        .find_map(|e| match e {
+            Effect::Stdout(bytes) => Some(bytes),
+            Effect::Stderr(_) | Effect::Random { .. } | Effect::File { .. } => {
+                None
+            }
+        })
+        .unwrap();
+    let der = baldssl_core::pem::decode_first(&certificate, &["CERTIFICATE"])
+        .unwrap();
+    let parsed = baldssl_x509::Certificate::from_der(&der.contents).unwrap();
+    assert_eq!(
+        parsed.validity.not_before.to_unix_seconds(),
+        i64::try_from(NOW).unwrap()
+    );
+}

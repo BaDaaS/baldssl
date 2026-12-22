@@ -10,11 +10,12 @@ use std::{
 use baldssl_core::{Error, Result};
 use baldssl_crypto::randomness::SeededRandomness;
 
-use super::{DrawRandomness, ReadInput};
+use super::{Clock, DrawRandomness, ReadInput};
 
 /// A world in memory, for tests: the files it holds, by path, its
-/// standard input, and a seeded source of randomness, so that what a
-/// command draws repeats. A file it does not hold is missing.
+/// standard input, a seeded source of randomness, and a stopped clock, so
+/// that what a command draws or dates repeats. A file it does not hold is
+/// missing.
 #[derive(Debug)]
 pub struct Fixture {
     /// The files, by path.
@@ -23,19 +24,26 @@ pub struct Fixture {
     stdin: Vec<u8>,
     /// The seeded source.
     randomness: SeededRandomness,
+    /// The time the clock shows, in seconds since the Unix epoch.
+    now: u64,
 }
+
+/// The time a [`Fixture`]'s clock shows unless the test gives another:
+/// 2026-01-01T00:00:00Z.
+const FIXTURE_TIME: u64 = 1_767_225_600;
 
 /// The seed of a [`Fixture`]'s randomness unless the test gives another.
 const FIXTURE_SEED: [u8; 32] = [0; 32];
 
 impl Default for Fixture {
-    /// No file, an empty standard input, and randomness seeded with
-    /// [`FIXTURE_SEED`].
+    /// No file, an empty standard input, randomness seeded with
+    /// [`FIXTURE_SEED`], and the clock at [`FIXTURE_TIME`].
     fn default() -> Self {
         Fixture {
             files: BTreeMap::new(),
             stdin: Vec::new(),
             randomness: seeded(&FIXTURE_SEED),
+            now: FIXTURE_TIME,
         }
     }
 }
@@ -52,6 +60,13 @@ fn seeded(seed: &[u8; 32]) -> SeededRandomness {
 }
 
 impl Fixture {
+    /// The world whose clock shows `now`, in seconds since the Unix epoch.
+    #[must_use]
+    pub fn with_time(mut self, now: u64) -> Self {
+        self.now = now;
+        self
+    }
+
     /// The world whose randomness is seeded with `seed`.
     #[must_use]
     pub fn with_seed(mut self, seed: &[u8; 32]) -> Self {
@@ -89,6 +104,12 @@ impl ReadInput for Fixture {
             .ok_or_else(|| Error::NotFound {
                 path: path.display().to_string(),
             })
+    }
+}
+
+impl Clock for Fixture {
+    fn unix_now(&self) -> Result<u64> {
+        Ok(self.now)
     }
 }
 
