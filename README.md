@@ -48,15 +48,17 @@ imitates exactly one, chosen when it is built by its Cargo feature
 cargo build -p baldssl --no-default-features --features openssl-4-1
 ```
 
-The library, `baldssl-x509`, compiles all five by default and tests each;
-`make check-profiles` builds and tests each line alone. Golden files exist per
-line (`golden/v30`, `v3`, `v4` in the fixtures, recorded from OpenSSL 3.0.22,
-3.5.9 and 4.1.0; 3.6 prints certificates as 3.5 does, and 4.0 as 4.1), and
-`make interop OPENSSL=...` builds baldssl for the line of the OpenSSL under test
-(`make build-for-openssl`). CI requires 3.0.22, 3.5.9, 3.6.5, 4.0.3 and 4.1.0 to
-pass. A case that cannot hold on a line is skipped there with its reason
-(OpenSSL 3.0's `x509` silently ignores unknown options, which baldssl rejects);
-`make interop-list` lists every case and every skip.
+The library, `baldssl-x509`, compiles all five by default and tests each. The
+commands take the line from `baldssl-cli`, the library of what they share, whose
+feature the binary forwards. `make check-profiles` builds and tests each line
+alone. Golden files exist per line (`golden/v30`, `v3`, `v4` in the fixtures,
+recorded from OpenSSL 3.0.22, 3.5.9 and 4.1.0; 3.6 prints certificates as 3.5
+does, and 4.0 as 4.1), and `make interop OPENSSL=...` builds baldssl for the
+line of the OpenSSL under test (`make build-for-openssl`). CI requires 3.0.22,
+3.5.9, 3.6.5, 4.0.3 and 4.1.0 to pass. A case that cannot hold on a line is
+skipped there with its reason (OpenSSL 3.0's `x509` silently ignores unknown
+options, which baldssl rejects); `make interop-list` lists every case and every
+skip.
 
 Rule for new output: never print something OpenSSL would print differently.
 Unimplemented cases return `Error::Unsupported`; the status of each command is

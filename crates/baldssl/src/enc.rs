@@ -21,13 +21,13 @@ use std::ffi::OsString;
 use baldssl_core::{Error, Result, base64};
 use baldssl_fs::Access;
 
-use crate::{
+use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::read_input,
     outputs::Outputs,
 };
 
-use decode::LINE_CHARS;
+use baldssl_cli::wrapped_base64;
 
 pub(crate) use decode::Layout;
 
@@ -313,17 +313,13 @@ pub(crate) fn run(
 }
 
 /// The base64 of `data` as `openssl enc -base64` writes it: in lines of
-/// [`LINE_CHARS`] characters, each followed by a newline, or with
+/// [`wrapped_base64::LINE_CHARS`] characters, each followed by a newline, or with
 /// [`Layout::OneLine`] on one line without a newline; nothing for nothing.
 #[must_use]
 pub(crate) fn encode(data: &[u8], layout: Layout) -> Vec<u8> {
-    let encoded = base64::encode(data).into_bytes();
     match layout {
-        Layout::OneLine => encoded,
-        Layout::Lines => encoded
-            .chunks(LINE_CHARS)
-            .flat_map(|line| line.iter().chain(b"\n").copied())
-            .collect(),
+        Layout::OneLine => base64::encode(data).into_bytes(),
+        Layout::Lines => wrapped_base64::encode(data),
     }
 }
 

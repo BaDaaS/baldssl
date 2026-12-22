@@ -17,7 +17,7 @@ use baldssl_x509::{CertificationRequest, Format};
 /// # Errors
 ///
 /// [`Error::NotFound`] for a missing file, [`Error::Io`] otherwise.
-pub(crate) fn read_input(path: Option<&OsStr>) -> Result<Vec<u8>> {
+pub fn read_input(path: Option<&OsStr>) -> Result<Vec<u8>> {
     read_fs(path.map(Path::new))
 }
 
@@ -36,7 +36,7 @@ const INVALID_FORMAT: &str = "Invalid format";
 /// [`Error::Usage`] for anything else, with OpenSSL's two lines: `Bad
 /// format "<value>"` from `opt_format`, then `<command>: Invalid format
 /// "<value>" for option -<option>` from `opt_next` (`apps/lib/opt.c`).
-pub(crate) fn format_value(
+pub fn format_value(
     value: &OsStr,
     command: &str,
     option: &str,
@@ -55,7 +55,7 @@ pub(crate) fn format_value(
 /// How a command writes what it produces: in `-outform`, unless `-noout`,
 /// which wins wherever it comes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum OutputForm {
+pub enum OutputForm {
     /// PEM.
     #[default]
     Pem,
@@ -68,7 +68,7 @@ pub(crate) enum OutputForm {
 impl OutputForm {
     /// After `-outform <format>`: that format, unless `-noout` came first.
     #[must_use]
-    pub(crate) fn with_format(self, format: Format) -> OutputForm {
+    pub fn with_format(self, format: Format) -> OutputForm {
         match (self, format) {
             (OutputForm::Nothing, _) => OutputForm::Nothing,
             (OutputForm::Pem | OutputForm::Der, Format::Pem) => OutputForm::Pem,
@@ -82,10 +82,7 @@ impl OutputForm {
 /// # Errors
 ///
 /// An unreadable file or key.
-pub(crate) fn read_key(
-    path: &OsStr,
-    form: Option<Format>,
-) -> Result<AnyPrivateKey> {
+pub fn read_key(path: &OsStr, form: Option<Format>) -> Result<AnyPrivateKey> {
     let bytes = read_input(Some(path))?;
     match Format::given_or_detected(form, &bytes) {
         Format::Pem => AnyPrivateKey::from_pem(&bytes),
@@ -98,7 +95,7 @@ pub(crate) fn read_key(
 /// # Errors
 ///
 /// An unreadable file or request.
-pub(crate) fn read_request(
+pub fn read_request(
     path: Option<&OsStr>,
     form: Option<Format>,
 ) -> Result<CertificationRequest> {

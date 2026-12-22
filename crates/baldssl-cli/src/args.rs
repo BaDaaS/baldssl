@@ -84,7 +84,7 @@ mod message {
     reason = "a build imitates one release line, which may construct only \
               one variant"
 )]
-pub(crate) enum IntKind {
+pub enum IntKind {
     /// Any `int` (`'n'`).
     Any,
     /// A positive `int` (`'p'`).
@@ -101,7 +101,7 @@ pub(crate) enum IntKind {
 /// [`Error::Usage`] with OpenSSL's message for each check: [`intmax`]'s,
 /// then `Value "<value>" outside integer range`, then `Non-positive number
 /// "<value>" for option -<name>`.
-pub(crate) fn int(
+pub fn int(
     command: &str,
     name: &str,
     value: &OsStr,
@@ -134,7 +134,7 @@ pub(crate) fn int(
 ///
 /// [`Error::Usage`] with `opt_number_error`'s message, which names the base
 /// by the value's first characters.
-pub(crate) fn intmax(command: &str, value: &OsStr) -> Result<i64> {
+pub fn intmax(command: &str, value: &OsStr) -> Result<i64> {
     let bytes = value.as_encoded_bytes();
     strtoimax_opt(bytes).ok_or_else(|| {
         let kind = message::NUMBER_BASES
@@ -156,7 +156,8 @@ pub(crate) fn intmax(command: &str, value: &OsStr) -> Result<i64> {
 /// line saying what is wrong, if there is one, then `<command>: Use -help
 /// for summary.`. The `<command>: ` before the first line is the one every
 /// error gets when it is printed.
-pub(crate) fn opthelp(command: &str, line: Option<&str>) -> Error {
+#[must_use]
+pub fn opthelp(command: &str, line: Option<&str>) -> Error {
     Error::Usage(match line {
         Some(line) => format!("{line}\n{command}: {}", message::USE_HELP),
         None => message::USE_HELP.into(),
@@ -202,7 +203,7 @@ fn strtoimax_opt(s: &[u8]) -> Option<i64> {
 /// What an option is: a flag, or an option that takes a value, given as
 /// the variant it parses to.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Kind<O> {
+pub enum Kind<O> {
     /// `-text`: the variant.
     Flag(O),
     /// `-in <file>`: the variant holding the value.
@@ -211,7 +212,7 @@ pub(crate) enum Kind<O> {
 
 /// One accepted option.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Spec<O> {
+pub struct Spec<O> {
     /// The name without dashes.
     pub name: &'static str,
     /// Flag or value, and the variant.
@@ -222,7 +223,7 @@ pub(crate) struct Spec<O> {
 
 /// What a command does with an option its table does not name.
 #[derive(Debug)]
-pub(crate) enum Unknown<O> {
+pub enum Unknown<O> {
     /// It is refused (`Unknown option: -name`).
     Refused,
     /// It may name a cipher (`-aes256`), read once the options are, as
@@ -246,7 +247,7 @@ impl<O> Copy for Unknown<O> {}
 
 /// A parsed option occurrence.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Given<O> {
+pub struct Given<O> {
     /// The name as typed, without dashes (case preserved, so `-SHA256`
     /// stays `SHA256`).
     pub name: String,
@@ -315,7 +316,7 @@ struct Undeclared {
 /// [`Parsed::into_options`], [`Parsed::split`]).
 #[derive(Debug)]
 #[must_use]
-pub(crate) struct Parsed<O> {
+pub struct Parsed<O> {
     /// The options, in command-line order.
     options: Vec<Given<O>>,
     /// The arguments from the first that is not an option.
@@ -341,7 +342,7 @@ impl<O> Parsed<O> {
     /// # Errors
     ///
     /// [`Error::Usage`] for an operand.
-    pub(crate) fn check_no_operands(&self, command: &str) -> Result<()> {
+    pub fn check_no_operands(&self, command: &str) -> Result<()> {
         let Some(operand) = self.operands.first() else {
             return Ok(());
         };
@@ -372,10 +373,7 @@ impl<O> Parsed<O> {
     /// # Errors
     ///
     /// [`Error::Usage`] for a second operand.
-    pub(crate) fn check_at_most_one_operand(
-        &self,
-        command: &str,
-    ) -> Result<()> {
+    pub fn check_at_most_one_operand(&self, command: &str) -> Result<()> {
         match self.operands.as_slice() {
             [] | [_] => Ok(()),
             [_, _, ..] => self.check_no_operands(command),
@@ -388,7 +386,7 @@ impl<O> Parsed<O> {
     /// # Errors
     ///
     /// As [`Pending::read`].
-    pub(crate) fn into_options(
+    pub fn into_options(
         self,
         command: &str,
     ) -> Result<(Vec<Given<O>>, Vec<OsString>)> {
@@ -400,7 +398,7 @@ impl<O> Parsed<O> {
     /// The declared options, the operands, and the undeclared option, for
     /// an application that reads it after checks of its own (`genpkey`
     /// reads its algorithm first).
-    pub(crate) fn split(self) -> (Vec<Given<O>>, Vec<OsString>, Pending<O>) {
+    pub fn split(self) -> (Vec<Given<O>>, Vec<OsString>, Pending<O>) {
         let Parsed {
             options,
             operands,
@@ -425,7 +423,7 @@ impl<O> Parsed<O> {
 /// ones are, as a digest or cipher application reads it.
 #[derive(Debug)]
 #[must_use]
-pub(crate) struct Pending<O> {
+pub struct Pending<O> {
     /// What the application makes of it.
     unknown: Unknown<O>,
     /// The option, if one was given.
@@ -444,7 +442,7 @@ impl<O> Pending<O> {
     /// [`Error::Usage`] for an undeclared option that is not a digest the
     /// application takes; baldssl encrypts no key, so a cipher application
     /// refuses every one ([`Apps::UNKNOWN_CIPHER_MESSAGE`]).
-    pub(crate) fn read(
+    pub fn read(
         self,
         command: &str,
         options: &mut Vec<Given<O>>,
@@ -493,7 +491,7 @@ impl<O> Unknown<O> {
 /// [`Error::Usage`] with OpenSSL's lines, in OpenSSL's order: a missing
 /// value, a value given to a flag or a refused option as it is read, then
 /// an operand, then the undeclared option.
-pub(crate) fn parse<O>(
+pub fn parse<O>(
     command: &str,
     args: &[OsString],
     specs: &[Spec<O>],
@@ -513,7 +511,7 @@ where
 /// # Errors
 ///
 /// As [`parse`], except for operands.
-pub(crate) fn parse_with_operands<O>(
+pub fn parse_with_operands<O>(
     command: &str,
     args: &[OsString],
     specs: &[Spec<O>],
@@ -537,7 +535,7 @@ where
 /// undeclared option when `unknown` is [`Unknown::Refused`], and, from
 /// OpenSSL 3.2, a second undeclared option
 /// ([`Apps::UNDECLARED_OPTIONS`]).
-pub(crate) fn parse_line<O>(
+pub fn parse_line<O>(
     command: &str,
     args: &[OsString],
     specs: &[Spec<O>],
@@ -641,7 +639,7 @@ where
 
 /// The `-help` text.
 #[must_use]
-pub(crate) fn usage<O>(command: &str, specs: &[Spec<O>]) -> String {
+pub fn usage<O>(command: &str, specs: &[Spec<O>]) -> String {
     let mut s = format!("Usage: baldssl {command} [options]\n");
     for spec in specs {
         let arg = match spec.kind {

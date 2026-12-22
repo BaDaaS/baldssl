@@ -35,10 +35,10 @@ use baldssl_x509::{
     certificates_der,
 };
 
-use crate::{
+use crate::issuing::unix_now;
+use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::read_input,
-    issuing::unix_now,
     line::{Apps as _, CertificateLoadSummary, Line},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
@@ -61,7 +61,7 @@ const UNTRUSTED_DESC: &str = "untrusted certificates";
 const ERROR_LOADING_FILE: &str = "Error loading file";
 /// What `load_cert` (`apps/lib/apps.c`) prints before the description of a
 /// certificate it could not load, where it does
-/// ([`Apps::CERTIFICATE_LOAD_SUMMARY`](crate::line::Apps::CERTIFICATE_LOAD_SUMMARY)).
+/// ([`Apps::CERTIFICATE_LOAD_SUMMARY`](baldssl_cli::line::Apps::CERTIFICATE_LOAD_SUMMARY)).
 const UNABLE_TO_LOAD: &str = "Unable to load";
 
 /// An option of `baldssl verify`.

@@ -22,9 +22,10 @@ practices" says what the project does; this file says how to work in it.
   against the release lines its changes touch.
 - Decide the crate of a new item before writing it, and say which: the lowest
   crate whose dependencies already give every type the item needs
-  (`baldssl-core`, then `baldssl-crypto`, `baldssl-pkey`, `baldssl-x509` and the
-  CLI; `baldssl-fs` beside them on `baldssl-core`). An item placed higher than
-  it must be is out of reach of the crates below, which then copy it. A value is
+  (`baldssl-core`, then `baldssl-crypto`, `baldssl-pkey`, `baldssl-x509`,
+  `baldssl-cli`, which holds what the commands share, and the commands;
+  `baldssl-fs` beside them on `baldssl-core`). An item placed higher than it
+  must be is out of reach of the crates below, which then copy it. A value is
   interpreted only in the crate that defines its type; a crate that carries a
   key or a DER element calls that crate's decoder and checks. A new dependency
   between baldssl's crates, or an item no crate's scope covers, is the
@@ -143,11 +144,11 @@ practices" says what the project does; this file says how to work in it.
   that differs; its default is what the lines share, and each line's type
   overrides it where it differs. Code that depends on the line is generic over
   `P: Profile`. A difference of OpenSSL's applications (`apps/`: messages,
-  option parsing, what a command writes) is an item of the CLI's `line::Apps` in
-  the same way (`Apps::LOAD_MESSAGE`). Callers ask the item; they never compare
-  lines (`compat != Compat::V4`), which silently puts a new line on one side.
-  `Compat` is the line as a value, for `Compat::run` and for tests that pick a
-  known answer by line.
+  option parsing, what a command writes) is an item of `baldssl-cli`'s
+  `line::Apps` in the same way (`Apps::LOAD_MESSAGE`). Callers ask the item;
+  they never compare lines (`compat != Compat::V4`), which silently puts a new
+  line on one side. `Compat` is the line as a value, for `Compat::run` and for
+  tests that pick a known answer by line.
 - Before an OpenSSL release joins CI, diff the sources baldssl reproduces
   (`apps/*.c`, the message tables such as `crypto/x509/x509_txt.c`) against the
   release line it would share a profile with; any difference that reaches

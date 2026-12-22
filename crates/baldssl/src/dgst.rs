@@ -37,7 +37,7 @@
 //!
 //! SHAKE128 and SHAKE256 take their output length from `-xoflen`, a positive
 //! `int` in any base, read as the release line does
-//! ([`Apps::XOFLEN_VALUE`](crate::line::Apps::XOFLEN_VALUE): `0x10` is no
+//! ([`Apps::XOFLEN_VALUE`](baldssl_cli::line::Apps::XOFLEN_VALUE): `0x10` is no
 //! length and `010` is 10 to 4.0, 16 and 8 from 4.1); as in OpenSSL 3.4
 //! and later, they have no
 //! default length, so without `-xoflen` each input fails with nothing
@@ -65,7 +65,7 @@ use baldssl_fs::{Access, FileKind, opened_kind};
 use baldssl_pkey::{Pkey, PkeyPublic, PkeyType, SignatureCheck};
 use baldssl_x509::{DigestWithRsa, Format, Profile as _};
 
-use crate::{
+use baldssl_cli::{
     args::{self, IntKind, Kind, Spec, Unknown},
     digest::{DigestChoice, DigestName},
     input::{format_value, read_input},
@@ -239,7 +239,7 @@ fn usize_len(len: u32) -> usize {
 /// The largest input OpenSSL reads into memory for a one-shot signature
 /// (Ed25519), 16 MiB (`maxlen` in `do_fp_oneshot_sign`, `apps/dgst.c`):
 /// every input to 4.0, standard input only from 4.1
-/// ([`Apps::ONESHOT_INPUT`](crate::line::Apps::ONESHOT_INPUT)).
+/// ([`Apps::ONESHOT_INPUT`](baldssl_cli::line::Apps::ONESHOT_INPUT)).
 const ONESHOT_MAX: usize = 16 * 1024 * 1024;
 
 /// What `openssl dgst` prints for a signature that verifies (`do_fp` in
@@ -747,7 +747,7 @@ fn report(out: &mut Outputs, line: &str) -> Error {
 /// The line OpenSSL prints when it cannot load the key of `-sign` or
 /// `-prverify` (private) or `-verify` (public) from `path`. A public key
 /// that fails to load where OpenSSL falls back to a private key
-/// ([`Apps::PUBLIC_KEY_LOADING`](crate::line::Apps::PUBLIC_KEY_LOADING)) is reported as that fallback's failure,
+/// ([`Apps::PUBLIC_KEY_LOADING`](baldssl_cli::line::Apps::PUBLIC_KEY_LOADING)) is reported as that fallback's failure,
 /// a private key described as "public key".
 fn key_load_line(path: &str, kind: KeyKind, failure: LoadFailure) -> String {
     let (credential, desc) = match (kind, Line::PUBLIC_KEY_LOADING) {

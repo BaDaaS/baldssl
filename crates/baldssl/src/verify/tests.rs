@@ -12,7 +12,7 @@ use super::{
     ERROR_LOADING_FILE, LOAD_FAILED, TARGET_DESC, UNTRUSTED_DESC,
     VERIFY_FAILED, run, target_report,
 };
-use crate::{
+use baldssl_cli::{
     line::{Apps as _, CertificateLoadSummary, Line, compat},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,

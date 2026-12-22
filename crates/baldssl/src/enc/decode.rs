@@ -43,6 +43,7 @@
     reason = "counts are bounded by the block sizes"
 )]
 
+use baldssl_cli::wrapped_base64::LINE_CHARS;
 use baldssl_core::base64::sextet_opt;
 
 /// The size of a read from the input (`B64_BLOCK_SIZE`,
@@ -51,11 +52,6 @@ pub(crate) const BLOCK_SIZE: usize = 1024;
 
 /// The size of a read by `apps/enc.c` from the BIO (`BSIZE`, `8 * 1024`).
 pub(crate) const ENC_BUFFER: usize = 8 * 1024;
-
-/// The characters of an encoded line (`EVP_ENCODE_B64_LENGTH`,
-/// `crypto/evp/encode.c`), which `EVP_DecodeUpdate` keeps before it decodes
-/// them.
-pub(super) const LINE_CHARS: usize = 64;
 
 /// The characters of a group, which decodes to three bytes.
 const GROUP_CHARS: usize = 4;

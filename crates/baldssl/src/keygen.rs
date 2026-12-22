@@ -20,7 +20,7 @@ use baldssl_crypto::{
 };
 use baldssl_pkey::Algorithm;
 
-use crate::{input::read_input, outputs::Outputs};
+use baldssl_cli::{input::read_input, outputs::Outputs};
 
 /// The PEM label of EC parameters, as `openssl ecparam` writes them
 /// (`PEM_STRING_ECPARAMETERS` in `include/openssl/pem.h`).

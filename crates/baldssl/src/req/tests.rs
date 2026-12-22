@@ -15,9 +15,9 @@ use baldssl_x509::{
 };
 
 use super::{KeySource, Mode, Product, Verify, parse_options, run, verify};
-use crate::{
+use crate::issuing::{SerialSource, ValidityTime};
+use baldssl_cli::{
     input::OutputForm,
-    issuing::{SerialSource, ValidityTime},
     outputs::{Effect, Outputs},
 };
 
@@ -320,7 +320,7 @@ fn verified_stream() {
             b"",
         ),
     ] {
-        if compat != crate::line::compat() {
+        if compat != baldssl_cli::line::compat() {
             continue;
         }
         let mut out = Outputs::default();

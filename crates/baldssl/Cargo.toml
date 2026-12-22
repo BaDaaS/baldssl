@@ -12,6 +12,7 @@ name = "baldssl"
 path = "src/main.rs"
 
 [dependencies]
+baldssl-cli.workspace = true
 baldssl-core.workspace = true
 baldssl-crypto.workspace = true
 baldssl-fs.workspace = true
@@ -20,14 +21,15 @@ baldssl-x509.workspace = true
 
 [features]
 default = ["openssl-3-5"]
-# The OpenSSL release line baldssl imitates: exactly one (see src/line.rs).
-openssl-3-0 = ["baldssl-x509/openssl-3-0"]
-openssl-3-5 = ["baldssl-x509/openssl-3-5"]
-openssl-3-6 = ["baldssl-x509/openssl-3-6"]
-openssl-4 = ["baldssl-x509/openssl-4"]
-openssl-4-1 = ["baldssl-x509/openssl-4-1"]
+# The OpenSSL release line baldssl imitates: exactly one (see baldssl-cli's src/line.rs).
+openssl-3-0 = ["baldssl-cli/openssl-3-0", "baldssl-x509/openssl-3-0"]
+openssl-3-5 = ["baldssl-cli/openssl-3-5", "baldssl-x509/openssl-3-5"]
+openssl-3-6 = ["baldssl-cli/openssl-3-6", "baldssl-x509/openssl-3-6"]
+openssl-4 = ["baldssl-cli/openssl-4", "baldssl-x509/openssl-4"]
+openssl-4-1 = ["baldssl-cli/openssl-4-1", "baldssl-x509/openssl-4-1"]
 
 [dev-dependencies]
+baldssl-cli = { workspace = true, features = ["testing"] }
 proptest.workspace = true
 
 [lints]
