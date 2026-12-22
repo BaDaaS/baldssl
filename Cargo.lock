@@ -22,11 +22,7 @@ dependencies = [
  "baldssl-cmd-verify",
  "baldssl-cmd-x509",
  "baldssl-core",
- "baldssl-crypto",
- "baldssl-fs",
- "baldssl-pkey",
  "baldssl-x509",
- "proptest",
 ]
 
 [[package]]
