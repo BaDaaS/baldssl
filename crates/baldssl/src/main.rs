@@ -25,7 +25,6 @@
 
 mod dgst;
 mod enc;
-mod pkey;
 mod rand;
 mod req;
 mod x509;
@@ -108,7 +107,7 @@ impl Command {
             Command::Enc(enc::Name::Base64) => enc::Base64::NAME,
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::NAME,
             Command::Help => "help",
-            Command::Pkey => pkey::PkeyCommand::NAME,
+            Command::Pkey => baldssl_cmd_pkey::PkeyCommand::NAME,
             Command::Rand => rand::Rand::NAME,
             Command::Req => req::Req::NAME,
             Command::Verify => baldssl_cmd_verify::Verify::NAME,
@@ -126,7 +125,7 @@ impl Command {
             Command::Enc(enc::Name::Enc) => enc::Enc::ABOUT.into(),
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::ABOUT.into(),
             Command::Help => "List the commands".into(),
-            Command::Pkey => pkey::PkeyCommand::ABOUT.into(),
+            Command::Pkey => baldssl_cmd_pkey::PkeyCommand::ABOUT.into(),
             Command::Rand => rand::Rand::ABOUT.into(),
             Command::Req => req::Req::ABOUT.into(),
             Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
@@ -167,7 +166,9 @@ impl Command {
                 out.stdout(help());
                 Ok(())
             }
-            Command::Pkey => pkey::PkeyCommand::run(args, world, out),
+            Command::Pkey => {
+                baldssl_cmd_pkey::PkeyCommand::run(args, world, out)
+            }
             Command::Rand => rand::Rand::run(args, world, out),
             Command::Req => req::Req::run(args, world, out),
             Command::Verify => {

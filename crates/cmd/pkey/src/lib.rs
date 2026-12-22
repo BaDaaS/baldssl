@@ -23,6 +23,18 @@
 //! keys (`-passin`, `-passout`, a cipher), `-traditional`, the check of an
 //! RSA public key (`-pubcheck`, or `-check` with `-pubin`), and RSA keys of
 //! more than two primes.
+//!
+//! Terms: PKCS#8 (Public-Key Cryptography Standards #8, private keys,
+//! [RFC 5958]); PEM (Privacy-Enhanced Mail, [RFC 7468]) and DER
+//! (Distinguished Encoding Rules, [X.690]) encodings; EC (elliptic curve)
+//! and RSA (Rivest-Shamir-Adleman) keys.
+//!
+//! The crate is a library, whose [`PkeyCommand`] the `baldssl` binary runs,
+//! and a binary, `baldssl-pkey`, that runs it alone.
+//!
+//! [RFC 5958]: https://www.rfc-editor.org/rfc/rfc5958
+//! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
+//! [X.690]: https://www.itu.int/rec/T-REC-X.690
 
 use std::ffi::OsString;
 
@@ -485,7 +497,7 @@ where
 }
 
 /// `baldssl pkey`, as a [`Command`](baldssl_cli::command::Command).
-pub(crate) struct PkeyCommand;
+pub struct PkeyCommand;
 
 impl baldssl_cli::command::Command for PkeyCommand {
     const NAME: &'static str = COMMAND;
