@@ -48,6 +48,16 @@ imitates exactly one, chosen when it is built by its Cargo feature
 cargo build -p baldssl --no-default-features --features openssl-4-1
 ```
 
+Each command is also a crate of its own, `crates/cmd/<name>`, whose binary
+`baldssl-<name>` runs the command alone, as `baldssl <name>` runs it, with the
+same release-line features: `baldssl-dgst`, `baldssl-enc`, `baldssl-base64`,
+`baldssl-genpkey`, `baldssl-pkey`, `baldssl-rand`, `baldssl-req`,
+`baldssl-verify` and `baldssl-x509`. To install one:
+
+```sh
+cargo install --git https://github.com/BaDaaS/baldssl baldssl-cmd-x509
+```
+
 The library, `baldssl-x509`, compiles all five by default and tests each. The
 commands take the line from `baldssl-cli`, the library of what they share, whose
 feature the binary forwards. `make check-profiles` builds and tests each line

@@ -413,6 +413,16 @@
       ]
     },
     {
+      "id": "install-command",
+      "section": "install",
+      "lines": [
+        "cargo install \\",
+        "  --git \\",
+        "  https://github.com/BaDaaS/baldssl \\",
+        "  baldssl-cmd-x509"
+      ]
+    },
+    {
       "id": "usage",
       "section": "usage",
       "lines": ["baldssl x509 -in cert.crt \\", "  -noout -text"]
