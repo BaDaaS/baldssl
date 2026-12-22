@@ -9,6 +9,7 @@ use baldssl_core::{
 };
 use baldssl_crypto::{
     hash::Algorithm as Hash,
+    randomness::OsRandomness,
     signature::{
         SignatureAlgorithm,
         rsa::pss::{PssParameters, SaltLength},
@@ -164,7 +165,8 @@ fn rsa_under_another_label() {
 #[test]
 fn typed_keys() {
     for algorithm in Algorithm::ALL {
-        let key = AnyPrivateKey::generate(algorithm).unwrap();
+        let key =
+            AnyPrivateKey::generate(algorithm, &mut OsRandomness).unwrap();
         let exp_public = PkeyPublic::Typed(PublicKey::from(&key));
 
         let from_pem = Pkey::from_pem(key.to_pem().as_bytes()).unwrap();
@@ -234,7 +236,8 @@ fn rsa_signatures() {
 #[test]
 fn keys_and_algorithms() {
     let typed = |algorithm| {
-        let key = AnyPrivateKey::generate(algorithm).unwrap();
+        let key =
+            AnyPrivateKey::generate(algorithm, &mut OsRandomness).unwrap();
         let signing = key.default_signature_algorithm();
         (Pkey::Typed(key), signing)
     };

@@ -61,7 +61,7 @@ use baldssl_core::{
     hex::{self, Case},
 };
 use baldssl_crypto::{
-    Digest, hash::Sha1, os_rng, signature::SignatureAlgorithm,
+    Digest, hash::Sha1, randomness::Randomness, signature::SignatureAlgorithm,
 };
 use baldssl_pkey::{AnyPrivateKey, PublicKey};
 
@@ -115,13 +115,18 @@ impl SerialNumber {
     ///
     /// # Errors
     ///
-    /// The operating system's randomness failing.
-    pub fn random() -> Result<Self> {
+    /// `randomness` failing.
+    pub fn random<R>(randomness: &mut R) -> Result<Self>
+    where
+        R: Randomness,
+    {
         loop {
             let mut bytes = [0u8; MAX_SERIAL_OCTETS];
-            os_rng::fill(&mut bytes).map_err(|e| baldssl_core::Error::Io {
-                context: "drawing a serial number".into(),
-                message: e.to_string(),
+            randomness.fill(&mut bytes).map_err(|e| {
+                baldssl_core::Error::Io {
+                    context: "drawing a serial number".into(),
+                    message: e.to_string(),
+                }
             })?;
             // Clearing the sign bit leaves 159 random bits and a positive
             // value that fits in 20 octets.

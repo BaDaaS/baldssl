@@ -15,7 +15,7 @@ use baldssl_core::{
     der::{Time, TimeKind},
     num::atoi,
 };
-use baldssl_crypto::Algorithm as Digest;
+use baldssl_crypto::{Algorithm as Digest, randomness::OsRandomness};
 use baldssl_fs::{Access, read_if_present};
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
@@ -327,7 +327,7 @@ impl SerialSource {
     /// that holds no number.
     pub(crate) fn next(&self, out: &mut Outputs) -> Result<SerialNumber> {
         match self {
-            SerialSource::Random => SerialNumber::random(),
+            SerialSource::Random => SerialNumber::random(&mut OsRandomness),
             SerialSource::Given(s) => Ok(s.clone()),
             SerialSource::File { path, missing } => {
                 let shown = path.display().to_string();
@@ -343,7 +343,7 @@ impl SerialSource {
                             .map_err(|e| prefixed(&shown, e))?
                     }
                     (None, MissingSerialFile::Created) => {
-                        SerialNumber::random()?
+                        SerialNumber::random(&mut OsRandomness)?
                     }
                     (None, MissingSerialFile::Refused) => {
                         return Err(Error::Io {

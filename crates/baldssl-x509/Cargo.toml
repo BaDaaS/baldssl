@@ -28,6 +28,7 @@ openssl-4 = []
 openssl-4-1 = []
 
 [dev-dependencies]
+baldssl-crypto = { workspace = true, features = ["testing"] }
 baldssl-core = { workspace = true, features = ["laws"] }
 baldssl-test-utils = { workspace = true, features = ["proptest"] }
 proptest.workspace = true

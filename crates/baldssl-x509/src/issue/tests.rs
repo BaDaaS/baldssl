@@ -13,6 +13,7 @@ use baldssl_core::{
     der::syntax::{Any, BitString, RawTlv, Sequence, decode},
     encoding::Decodable,
 };
+use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
 use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use baldssl_test_utils::{fixture, hex};
 
@@ -384,12 +385,24 @@ fn serial_numbers() {
 #[test]
 fn random_serials() {
     for _ in 0..64 {
-        let serial = SerialNumber::random().unwrap();
+        let serial = SerialNumber::random(&mut OsRandomness).unwrap();
         let bytes = serial.as_be_bytes();
         assert!(!bytes.is_empty() && bytes.len() <= 20);
         assert_ne!(bytes[0], 0);
         assert!(bytes.len() < 20 || bytes[0] < 0x80);
     }
+}
+
+/// A random serial is a function of its randomness: the same seed gives
+/// the same serial, and another seed another.
+#[test]
+fn random_serial_is_a_function_of_the_seed() {
+    let serial = |seed: u8| {
+        let mut randomness = SeededRandomness::new(&[seed; 32]).unwrap();
+        SerialNumber::random(&mut randomness).unwrap()
+    };
+    assert_eq!(serial(1), serial(1));
+    assert_ne!(serial(1), serial(2));
 }
 
 /// `-copy_extensions` names, in any case, as OpenSSL's `set_ext_copy`.

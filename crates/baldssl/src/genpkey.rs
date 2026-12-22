@@ -26,6 +26,7 @@
 use std::ffi::OsString;
 
 use baldssl_core::{Result, pem::Pem, text::Text as _};
+use baldssl_crypto::randomness::OsRandomness;
 use baldssl_fs::Access;
 use baldssl_pkey::{
     AnyPrivateKey, PrivateKeyDer, RsaGenerationVartime, RsaPrivateKey,
@@ -120,11 +121,14 @@ impl Generated {
     /// The randomness's errors, and an RSA key's (OpenSSL's reasons).
     fn new(spec: KeySpec) -> Result<Self> {
         Ok(match spec {
-            KeySpec::Typed(algorithm) => {
-                Generated::Typed(AnyPrivateKey::generate(algorithm)?)
-            }
+            KeySpec::Typed(algorithm) => Generated::Typed(
+                AnyPrivateKey::generate(algorithm, &mut OsRandomness)?,
+            ),
             KeySpec::Rsa(parameters) => {
-                Generated::Rsa(RsaPrivateKey::generate_vartime(&parameters)?)
+                Generated::Rsa(RsaPrivateKey::generate_vartime(
+                    &parameters,
+                    &mut OsRandomness,
+                )?)
             }
         })
     }

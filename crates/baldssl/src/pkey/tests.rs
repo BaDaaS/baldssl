@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 
 use baldssl_core::{Error, encoding::Decodable};
+use baldssl_crypto::randomness::OsRandomness;
 use baldssl_fs::Access;
 use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey};
 
@@ -117,7 +118,9 @@ fn check_orders() {
 fn checked() {
     let composite = Pkey::decode(COMPOSITE_FACTOR).unwrap();
     let prime = Pkey::decode(PRIME_FACTORS).unwrap();
-    let ec = Pkey::Typed(AnyPrivateKey::generate(Algorithm::P256).unwrap());
+    let ec = Pkey::Typed(
+        AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness).unwrap(),
+    );
     let rsa_public = Key::Public(prime.public());
     let ec_public = Key::Public(ec.public());
     let [composite, prime, ec] = [composite, prime, ec].map(Key::Private);

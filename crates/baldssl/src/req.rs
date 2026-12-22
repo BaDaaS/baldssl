@@ -53,7 +53,7 @@ use baldssl_core::{
     pem::{self, Pem},
     text::Text as _,
 };
-use baldssl_crypto::Algorithm as Digest;
+use baldssl_crypto::{Algorithm as Digest, randomness::OsRandomness};
 use baldssl_fs::Access;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{
@@ -494,7 +494,10 @@ fn key(o: &Options, out: &mut Outputs) -> Result<AnyPrivateKey> {
         )),
         Some(KeySource::File(path)) => read_key(path, o.keyform),
         Some(KeySource::New(new)) => {
-            let key = AnyPrivateKey::generate(new.parameters.algorithm()?)?;
+            let key = AnyPrivateKey::generate(
+                new.parameters.algorithm()?,
+                &mut OsRandomness,
+            )?;
             // OpenSSL's line for a generated key, the same for every
             // algorithm baldssl generates.
             out.diagnostic(KEY_GENERATED);

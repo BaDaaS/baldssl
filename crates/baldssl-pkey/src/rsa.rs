@@ -43,7 +43,8 @@ use baldssl_crypto::{
             RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
         },
     },
-    os_rng::{self, RngError},
+    os_rng::RngError,
+    randomness::Randomness,
     secret::SecretBytes,
     signature::rsa::PublicKey as RsaVerifyingKey,
 };
@@ -65,8 +66,8 @@ pub struct RsaPrivateKey {
     pair: RsaKeyPair,
 }
 
-/// The generation of an RSA private key from the operating system's
-/// randomness. Variable time, as OpenSSL's.
+/// The generation of an RSA private key from a source of randomness.
+/// Variable time, as OpenSSL's.
 pub trait RsaGenerationVartime: Sized {
     /// A new key, as `openssl genpkey -algorithm RSA` generates it for at
     /// least 2048 bits and `e` above `2^16` (the
@@ -75,13 +76,27 @@ pub trait RsaGenerationVartime: Sized {
     /// # Errors
     ///
     /// [`Error::Invalid`] with OpenSSL's reason (`key size too small`,
-    /// `pub exponent out of range`, ...), and the randomness's error.
-    fn generate_vartime(parameters: &RsaKeyParameters) -> Result<Self>;
+    /// `pub exponent out of range`, ...), and the error of `randomness`.
+    fn generate_vartime<R>(
+        parameters: &RsaKeyParameters,
+        randomness: &mut R,
+    ) -> Result<Self>
+    where
+        R: Randomness;
 }
 
 impl RsaGenerationVartime for RsaPrivateKey {
-    fn generate_vartime(parameters: &RsaKeyParameters) -> Result<Self> {
-        let pair = RsaKeyPair::generate_vartime(parameters, os_rng::fill)
+    fn generate_vartime<R>(
+        parameters: &RsaKeyParameters,
+        randomness: &mut R,
+    ) -> Result<Self>
+    where
+        R: Randomness,
+    {
+        let pair =
+            RsaKeyPair::generate_vartime(parameters, |bytes: &mut [u8]| {
+                randomness.fill(bytes)
+            })
             .map_err(generate_error)?;
         Ok(RsaPrivateKey { pair })
     }

@@ -11,6 +11,7 @@ use baldssl_crypto::{
     algebra::{natural::NaturalVartime, neutral::Zero},
     bignum::BigUint,
     keys::rsa::RsaKeyParameters,
+    randomness::{OsRandomness, SeededRandomness},
 };
 use proptest::prelude::*;
 
@@ -256,16 +257,18 @@ fn generation_errors_and_debug() {
         e: e.clone(),
     };
     assert!(
-        RsaPrivateKey::generate_vartime(&too_small)
+        RsaPrivateKey::generate_vartime(&too_small, &mut OsRandomness)
             .is_err_and(|err| err.to_string().contains("key size too small"))
     );
     let even = RsaKeyParameters {
         bits: 2048,
         e: BigUint::from(65_536u64),
     };
-    assert!(RsaPrivateKey::generate_vartime(&even).is_err_and(|err| {
-        err.to_string().contains("pub exponent out of range")
-    }));
+    assert!(
+        RsaPrivateKey::generate_vartime(&even, &mut OsRandomness).is_err_and(
+            |err| { err.to_string().contains("pub exponent out of range") }
+        )
+    );
     let debug = format!(
         "{:?}",
         RsaPrivateKeyRecord::decode(&hex(TRADITIONAL)).unwrap()
@@ -285,7 +288,8 @@ fn generated_key_round_trips() {
         bits: 2048,
         e: BigUint::from(65_537u64),
     };
-    let key = RsaPrivateKey::generate_vartime(&parameters).unwrap();
+    let key = RsaPrivateKey::generate_vartime(&parameters, &mut OsRandomness)
+        .unwrap();
     assert_eq!(key.key_pair().n().bits(), 2048);
     assert_same(&RsaPrivateKey::decode(key.pkcs8().expose()).unwrap(), &key);
     let record = RsaPrivateKeyRecord::decode(key.traditional().expose());
@@ -316,4 +320,22 @@ proptest! {
             prop_assert_eq!(again.expose(), &der[..]);
         }
     }
+}
+
+/// RSA generation is a function of its randomness: the same seed gives the
+/// same key, and another seed another.
+#[test]
+fn generation_is_a_function_of_the_seed() {
+    let parameters = RsaKeyParameters {
+        bits: 2048,
+        e: BigUint::from(65_537u64),
+    };
+    let key = |seed: u8| {
+        let mut randomness = SeededRandomness::new(&[seed; 32]).unwrap();
+        RsaPrivateKey::generate_vartime(&parameters, &mut randomness)
+            .unwrap()
+            .pkcs8()
+    };
+    assert_eq!(key(1).expose(), key(1).expose());
+    assert_ne!(key(1).expose(), key(2).expose());
 }
