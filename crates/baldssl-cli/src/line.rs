@@ -1,11 +1,13 @@
 //! The OpenSSL release line this build of baldssl imitates.
 //!
-//! The line is chosen when baldssl is built, by exactly one of its Cargo
-//! features, `openssl-3-0`, `openssl-3-5` (the default), `openssl-3-6`,
-//! `openssl-4` (OpenSSL 4.0) or `openssl-4-1`: a binary imitates one
-//! release line, and [`Line`] is its [`Profile`]. The library, `baldssl-x509`, can compile several lines at
-//! once (its tests check each); the binary is a leaf, so its features are
-//! not unified with any other crate's and can exclude each other.
+//! The line is chosen when baldssl is built, by exactly one of the Cargo
+//! features of this crate, `openssl-3-0`, `openssl-3-5` (the default),
+//! `openssl-3-6`, `openssl-4` (OpenSSL 4.0) or `openssl-4-1`, which each
+//! binary forwards: a binary imitates one release line, and [`Line`] is its
+//! [`Profile`]. The library, `baldssl-x509`, can compile several lines at
+//! once (its tests check each); only the binaries depend on this crate, so
+//! its features are unified with no other crate's and can exclude each
+//! other.
 
 #[cfg(not(any(
     all(
@@ -57,11 +59,11 @@ use crate::args::IntKind;
 
 /// The release line this build imitates: OpenSSL 3.0.
 #[cfg(feature = "openssl-3-0")]
-pub(crate) type Line = baldssl_x509::OpenSsl30;
+pub type Line = baldssl_x509::OpenSsl30;
 
 /// The release line this build imitates: OpenSSL 3.5.
 #[cfg(all(feature = "openssl-3-5", not(feature = "openssl-3-0")))]
-pub(crate) type Line = baldssl_x509::OpenSsl35;
+pub type Line = baldssl_x509::OpenSsl35;
 
 /// The release line this build imitates: OpenSSL 3.6.
 #[cfg(all(
@@ -69,7 +71,7 @@ pub(crate) type Line = baldssl_x509::OpenSsl35;
     not(feature = "openssl-3-0"),
     not(feature = "openssl-3-5")
 ))]
-pub(crate) type Line = baldssl_x509::OpenSsl36;
+pub type Line = baldssl_x509::OpenSsl36;
 
 /// The release line this build imitates: OpenSSL 4.0.
 #[cfg(all(
@@ -78,7 +80,7 @@ pub(crate) type Line = baldssl_x509::OpenSsl36;
     not(feature = "openssl-3-5"),
     not(feature = "openssl-3-6")
 ))]
-pub(crate) type Line = baldssl_x509::OpenSsl4;
+pub type Line = baldssl_x509::OpenSsl4;
 
 /// The release line this build imitates: OpenSSL 4.1.
 #[cfg(all(
@@ -88,12 +90,13 @@ pub(crate) type Line = baldssl_x509::OpenSsl4;
     not(feature = "openssl-3-6"),
     not(feature = "openssl-4")
 ))]
-pub(crate) type Line = baldssl_x509::OpenSsl41;
+pub type Line = baldssl_x509::OpenSsl41;
 
 /// The release line as a value, for the tests that pick their known answer
 /// by line.
-#[cfg(test)]
-pub(crate) const fn compat() -> baldssl_x509::Compat {
+#[cfg(any(test, feature = "testing"))]
+#[must_use]
+pub const fn compat() -> baldssl_x509::Compat {
     Line::COMPAT
 }
 
@@ -110,7 +113,7 @@ const UNKNOWN_OPTION_OR_CIPHER: &str = "Unknown option or cipher";
 /// the commands print, accept and write, beyond the library's [`Profile`].
 /// Each item's default is what the lines share; each line's type
 /// overrides it where it differs.
-pub(crate) trait Apps: Profile {
+pub trait Apps: Profile {
     /// What a second option an application does not declare does
     /// (`opt_next` in `apps/lib/opt.c`): OpenSSL 3.0 and 3.1 keep the last
     /// one, and from 3.2 the second is refused as it is read ("Multiple
@@ -306,7 +309,7 @@ impl Apps for baldssl_x509::OpenSsl41 {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum RandOptions {
+pub enum RandOptions {
     /// `-engine`, which baldssl does not implement.
     Engine,
     /// Neither.
@@ -322,7 +325,7 @@ pub(crate) enum RandOptions {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum UndeclaredOptions {
+pub enum UndeclaredOptions {
     /// Each replaces the one before it, and the last is read (OpenSSL 3.0
     /// and 3.1).
     LastKept,
@@ -338,7 +341,7 @@ pub(crate) enum UndeclaredOptions {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum ExtraOperands {
+pub enum ExtraOperands {
     /// With the hint at `-help` alone (OpenSSL 3.0 and 3.1).
     HintOnly,
     /// With a line naming it, then the hint (from OpenSSL 3.2).
@@ -353,7 +356,7 @@ pub(crate) enum ExtraOperands {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum CsrSignatureWarning {
+pub enum CsrSignatureWarning {
     /// No warning.
     Silent,
     /// "Warning: CSR self-signature does not match the contents".
@@ -368,7 +371,7 @@ pub(crate) enum CsrSignatureWarning {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum ExtensionsWithoutFile {
+pub enum ExtensionsWithoutFile {
     /// It is ignored, with a warning.
     Ignored,
     /// The section is looked up in the default configuration file.
@@ -382,7 +385,7 @@ pub(crate) enum ExtensionsWithoutFile {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum Stream {
+pub enum Stream {
     /// Standard output.
     Stdout,
     /// Standard error.
@@ -397,7 +400,7 @@ pub(crate) enum Stream {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum PublicKeyLoading {
+pub enum PublicKeyLoading {
     /// A public key only.
     PublicOnly,
     /// A public key, or else the public half of a private key.
@@ -412,7 +415,7 @@ pub(crate) enum PublicKeyLoading {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum LoadMessage {
+pub enum LoadMessage {
     /// "Could not read", the first draft's names, and no reason for a file
     /// that does not open (3.0).
     Read,
@@ -432,7 +435,7 @@ pub(crate) enum LoadMessage {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum CertificateLoadSummary {
+pub enum CertificateLoadSummary {
     /// It is (3.0).
     Printed,
     /// It is not.
@@ -447,7 +450,7 @@ pub(crate) enum CertificateLoadSummary {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum OneshotSigning {
+pub enum OneshotSigning {
     /// It refuses the key.
     Refused,
     /// It signs and verifies in one shot.
@@ -462,7 +465,7 @@ pub(crate) enum OneshotSigning {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum OneshotInput {
+pub enum OneshotInput {
     /// Every input is read into memory, at most 16 MiB; a longer one is
     /// reported as `Read error in <file>` (to 4.0).
     Buffered,
@@ -482,7 +485,7 @@ pub(crate) enum OneshotInput {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum NumberReading {
+pub enum NumberReading {
     /// With `atoi`, the decimal digits at its start
     /// ([`atoi`](baldssl_core::num::atoi)).
     Atoi,
@@ -498,7 +501,7 @@ pub(crate) enum NumberReading {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum EndBeforeStart {
+pub enum EndBeforeStart {
     /// The certificate is written (3.0).
     Accepted,
     /// It is refused (from 3.2).
@@ -512,7 +515,7 @@ pub(crate) enum EndBeforeStart {
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub(crate) enum CertificateCheck {
+pub enum CertificateCheck {
     /// Nothing, without `-checkhost`, `-checkemail` or `-checkip` (to 4.0).
     None,
     /// That it might verify, trusted by itself: an error is written on the

@@ -13,7 +13,7 @@ use super::{
 };
 use baldssl_x509::Compat;
 
-use crate::{
+use baldssl_cli::{
     args::IntKind,
     line::{Apps as _, Line, NumberReading},
     outputs::{Effect, Outputs},
@@ -62,7 +62,7 @@ fn days() {
         (lifetime.validity(&mut out), out.stderr_bytes())
     };
     let (backwards, said) = validity("-1");
-    match crate::line::compat() {
+    match baldssl_cli::line::compat() {
         // OpenSSL 3.0 writes it.
         Compat::V30 => {
             let backwards = backwards.unwrap();

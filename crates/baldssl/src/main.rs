@@ -3,8 +3,8 @@
 //! The first goal is compatibility: the same arguments, the same output
 //! bytes. The OpenSSL-compatible commands are a thin layer over the library
 //! crates, which hold the primitives. Each command records what it writes
-//! (standard output, standard error, files) in an [`outputs::Outputs`], and
-//! only `main` writes it, through `baldssl-fs`.
+//! (standard output, standard error, files) in an [`Outputs`], and only
+//! `main` writes it, through [`baldssl_cli::finish`].
 //!
 //! Terms, as the commands use them: PKCS#8 (Public-Key Cryptography
 //! Standards #8, private keys, [RFC 5958]) and PKCS#10 (certificate
@@ -23,17 +23,11 @@
 //! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
 //! [RFC 5280 section 4.1.2.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.4
 
-mod args;
 mod dgst;
-mod digest;
 mod enc;
 mod genpkey;
-mod input;
 mod issuing;
 mod keygen;
-mod line;
-mod load;
-mod outputs;
 mod pkey;
 mod rand;
 mod req;
@@ -45,7 +39,7 @@ use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
 use baldssl_core::{Error, Result};
 use baldssl_x509::Profile;
 
-use crate::{digest::DigestChoice, outputs::Outputs};
+use baldssl_cli::{digest::DigestChoice, outputs::Outputs};
 
 /// A command of `baldssl`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,8 +165,8 @@ impl Command {
                 out.stdout(format!(
                     "baldssl {}, imitating {} (feature {})\n",
                     env!("CARGO_PKG_VERSION"),
-                    <line::Line as Profile>::NAME,
-                    <line::Line as Profile>::FEATURE,
+                    <baldssl_cli::line::Line as Profile>::NAME,
+                    <baldssl_cli::line::Line as Profile>::FEATURE,
                 ));
                 Ok(())
             }
@@ -236,30 +230,11 @@ fn dispatch(args: &[OsString], out: &mut Outputs) -> Result<()> {
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut out = Outputs::default();
-    let (extra, outcome) = match dispatch(&args, &mut out) {
-        Ok(()) => (Vec::new(), Ok(ExitCode::SUCCESS)),
-        // A command that reported its failure itself adds nothing to
-        // standard error; what it had for standard output still goes there.
-        Err(Error::Reported { code, output }) => {
-            (output, Ok(ExitCode::from(code)))
-        }
-        Err(e) => (Vec::new(), Err(e)),
-    };
-    // What the command recorded before failing is written all the same,
-    // as OpenSSL had written it by then.
-    match out.apply(&extra).and(outcome) {
-        Ok(code) => code,
-        Err(e) => {
-            let command = args
-                .first()
-                .map_or_else(|| "baldssl".into(), |c| c.to_string_lossy());
-            // Nothing more to do if standard error is gone.
-            let _ = baldssl_fs::write_stderr(
-                format!("{command}: {e}\n").as_bytes(),
-            );
-            ExitCode::from(e.exit_code())
-        }
-    }
+    let outcome = dispatch(&args, &mut out);
+    let command = args
+        .first()
+        .map_or_else(|| "baldssl".into(), |c| c.to_string_lossy());
+    baldssl_cli::finish(&command, outcome, out)
 }
 
 #[cfg(test)]

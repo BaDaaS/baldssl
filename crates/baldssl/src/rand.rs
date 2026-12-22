@@ -18,25 +18,18 @@
 
 use std::ffi::OsString;
 
-use baldssl_core::{Error, Result, hex};
-use baldssl_crypto::os_rng;
+use baldssl_core::{Error, Result};
 use baldssl_fs::Access;
 
-use crate::{
+use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
-    enc::{self, Layout},
     line::{Apps as _, Line, RandOptions},
     outputs::Outputs,
+    random::{Form, Newline, RandomOutput},
 };
 
 /// The name of the command.
 const COMMAND: &str = "rand";
-
-/// The bytes drawn and written at a time: 1024 lines of base64 (48 bytes
-/// each), so that chunks encode on whole lines, and below OpenSSL's draws
-/// of `2^16` bytes (`buflen` in `apps/rand.c`). The size of a draw does
-/// not show in random output.
-const CHUNK: usize = 48 * 1024;
 
 /// `max`: `UINT64_MAX >> 3` in `apps/rand.c`, `2^61 - 1` bytes (its
 /// comment says `2^61`, the limit of one DRBG instance), and the cap on a
@@ -152,117 +145,6 @@ fn specs() -> Vec<Spec<Opt>> {
         RandOptions::NoNewline => specs.push(NO_NEWLINE),
     }
     specs
-}
-
-/// How the bytes are written; the last of `-hex` and `-base64` wins, as
-/// both set `format` in `apps/rand.c`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Form {
-    /// The bytes themselves.
-    Raw,
-    /// Lower-case hexadecimal, two digits a byte (`-hex`).
-    Hex,
-    /// Base64 in lines of 64 characters (`-base64`).
-    Base64,
-}
-
-/// Whether `-hex` ends with a newline. `-n` only moves it down: no option
-/// brings it back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Newline {
-    /// Dropped (`-n`).
-    Dropped,
-    /// Written, the default.
-    Written,
-}
-
-/// What `rand` writes, described rather than drawn: `count` random bytes
-/// in `form`, drawn [`CHUNK`] bytes at a time when the output is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RandomOutput {
-    /// How many bytes.
-    count: u64,
-    /// How they are written.
-    form: Form,
-    /// Whether `-hex` ends with a newline.
-    newline: Newline,
-}
-
-impl RandomOutput {
-    /// The chunks of the output, each drawn when it is asked for.
-    pub(crate) fn chunks(self) -> RandomChunks {
-        RandomChunks {
-            output: self,
-            left: self.count,
-            phase: Phase::Drawing,
-        }
-    }
-}
-
-/// Where [`RandomChunks`] is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Phase {
-    /// Bytes are left to draw.
-    Drawing,
-    /// The newline after `-hex` is left.
-    Ending,
-    /// Everything was given.
-    Done,
-}
-
-/// The chunks of a [`RandomOutput`]: at most [`CHUNK`] bytes drawn each,
-/// then the newline of `-hex`.
-#[derive(Debug)]
-pub(crate) struct RandomChunks {
-    /// What is written.
-    output: RandomOutput,
-    /// The bytes left to draw.
-    left: u64,
-    /// Where it is.
-    phase: Phase,
-}
-
-impl Iterator for RandomChunks {
-    type Item = Result<Vec<u8>>;
-
-    fn next(&mut self) -> Option<Result<Vec<u8>>> {
-        match self.phase {
-            Phase::Drawing if self.left > 0 => Some(self.draw()),
-            Phase::Drawing => {
-                self.phase = Phase::Ending;
-                self.next()
-            }
-            Phase::Ending => {
-                self.phase = Phase::Done;
-                match (self.output.form, self.output.newline) {
-                    (Form::Hex, Newline::Written) => Some(Ok(b"\n".to_vec())),
-                    (Form::Hex, Newline::Dropped)
-                    | (Form::Raw | Form::Base64, _) => None,
-                }
-            }
-            Phase::Done => None,
-        }
-    }
-}
-
-impl RandomChunks {
-    /// The next chunk: up to [`CHUNK`] bytes drawn, then written in the
-    /// output's form.
-    fn draw(&mut self) -> Result<Vec<u8>> {
-        // At most CHUNK, which a usize holds: the fallback is never taken.
-        let len = usize::try_from(self.left).map_or(CHUNK, |l| l.min(CHUNK));
-        let mut bytes = vec![0u8; len];
-        if let Err(e) = os_rng::fill(&mut bytes) {
-            self.phase = Phase::Done;
-            return Err(e.into());
-        }
-        self.left -= baldssl_core::num::usize_to_u64(len);
-        Ok(match self.output.form {
-            Form::Raw => bytes,
-            Form::Hex => hex::plain(&bytes, hex::Case::Lower).into_bytes(),
-            Form::Base64 => enc::encode(&bytes, Layout::Lines),
-        })
-    }
 }
 
 /// The multiplier a suffix names, as a shift: `K`, `M`, `G` and `T`,

@@ -116,10 +116,11 @@ PROFILES := openssl-3-0 openssl-3-5 openssl-3-6 openssl-4 openssl-4-1
 .PHONY: check-profiles
 check-profiles: fixtures ## Lint and test each OpenSSL release line compiled alone
 	for p in $(PROFILES); do \
-		cargo clippy -p baldssl-x509 -p baldssl --no-default-features \
-			--features $$p --all-targets -- -D warnings && \
-		cargo test -p baldssl-x509 -p baldssl --no-default-features \
-			--features $$p || exit 1; \
+		cargo clippy -p baldssl-x509 -p baldssl-cli -p baldssl \
+			--no-default-features --features $$p --all-targets \
+			-- -D warnings && \
+		cargo test -p baldssl-x509 -p baldssl-cli -p baldssl \
+			--no-default-features --features $$p || exit 1; \
 	done
 
 .PHONY: lint-beta

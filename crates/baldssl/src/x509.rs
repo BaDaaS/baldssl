@@ -52,14 +52,16 @@ use baldssl_x509::{
 };
 
 use crate::{
-    args::{self, Kind, Spec, Unknown},
-    digest::{DigestChoice, DigestName},
-    input::{OutputForm, format_value, read_input, read_key, read_request},
     issuing::{
         Lifetime, MissingSerialFile, SerialSource, default_serial_file,
         set_serial, signature_algorithm, signing_digest_opt, validity_time,
     },
     keygen::utf8,
+};
+use baldssl_cli::{
+    args::{self, Kind, Spec, Unknown},
+    digest::{DigestChoice, DigestName},
+    input::{OutputForm, format_value, read_input, read_key, read_request},
     line::{
         Apps as _, CertificateCheck, CsrSignatureWarning,
         ExtensionsWithoutFile, Line,
@@ -583,7 +585,7 @@ fn copy_extensions(value: &OsStr) -> Result<CopyExtensions> {
 /// `extensions` value of the default section, or the default section, as
 /// OpenSSL finds it. Nothing without `-extfile`, where `-extensions` is
 /// ignored or looked up in the default configuration file by the release
-/// line ([`Apps::EXTENSIONS_WITHOUT_FILE`](crate::line::Apps::EXTENSIONS_WITHOUT_FILE)); baldssl does not read that
+/// line ([`Apps::EXTENSIONS_WITHOUT_FILE`](baldssl_cli::line::Apps::EXTENSIONS_WITHOUT_FILE)); baldssl does not read that
 /// file, so it fails there as OpenSSL does for a missing section.
 fn extension_file(s: &Signing, out: &mut Outputs) -> Result<Extensions> {
     let Some(path) = &s.extfile else {
@@ -698,7 +700,7 @@ fn issue(o: &Options, out: &mut Outputs) -> Result<Vec<u8>> {
 }
 
 /// The error that the release line's check of the certificate finds
-/// ([`Apps::CERTIFICATE_CHECK`](crate::line::Apps::CERTIFICATE_CHECK)), of
+/// ([`Apps::CERTIFICATE_CHECK`](baldssl_cli::line::Apps::CERTIFICATE_CHECK)), of
 /// those baldssl checks: from OpenSSL 4.1, two extensions of one type.
 fn check_error_opt(cert: &Certificate<'_>) -> Option<VerifyError> {
     match (Line::CERTIFICATE_CHECK, Line::DUPLICATE_EXTENSIONS) {
@@ -880,7 +882,7 @@ mod tests {
     fn might_verify() {
         let der = duplicated();
         let cert = Certificate::from_der(&der).unwrap();
-        let expected = match crate::line::compat() {
+        let expected = match baldssl_cli::line::compat() {
             Compat::V41 => Some(VerifyError::DuplicateExtension),
             Compat::V30 | Compat::V3 | Compat::V36 | Compat::V4 => None,
         };
@@ -1049,7 +1051,7 @@ mod tests {
                 true,
             ),
         ] {
-            if compat != crate::line::compat() {
+            if compat != baldssl_cli::line::compat() {
                 continue;
             }
             let mut out = Outputs::default();

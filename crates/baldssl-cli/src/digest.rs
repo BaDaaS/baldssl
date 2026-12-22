@@ -31,7 +31,7 @@ fn unimplemented_names() -> impl Iterator<Item = &'static str> {
 
 /// What a `-<digest>` option names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DigestName {
+pub enum DigestName {
     /// A digest baldssl implements.
     Implemented(Algorithm),
     /// An extendable-output function baldssl implements.
@@ -43,7 +43,8 @@ pub(crate) enum DigestName {
 
 impl DigestName {
     /// The digest `-<name>` names, ignoring ASCII case, if it names one.
-    pub(crate) fn from_option_opt(name: &str) -> Option<DigestName> {
+    #[must_use]
+    pub fn from_option_opt(name: &str) -> Option<DigestName> {
         if let Some(xof) = XofAlgorithm::from_name_opt(name) {
             return Some(DigestName::Xof(xof));
         }
@@ -59,7 +60,7 @@ impl DigestName {
 /// A digest the command line can compute: a hash of fixed length, or an
 /// extendable-output function, whose length `dgst -xoflen` gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DigestChoice {
+pub enum DigestChoice {
     /// A hash.
     Hash(Algorithm),
     /// An extendable-output function.
@@ -68,7 +69,7 @@ pub(crate) enum DigestChoice {
 
 impl DigestChoice {
     /// Every digest: the hashes, then the functions.
-    pub(crate) fn all() -> impl Iterator<Item = DigestChoice> {
+    pub fn all() -> impl Iterator<Item = DigestChoice> {
         Algorithm::ALL
             .into_iter()
             .map(DigestChoice::Hash)
@@ -76,7 +77,8 @@ impl DigestChoice {
     }
 
     /// The lower-case name OpenSSL accepts as `-<name>`.
-    pub(crate) fn name(self) -> &'static str {
+    #[must_use]
+    pub fn name(self) -> &'static str {
         match self {
             DigestChoice::Hash(a) => a.name(),
             DigestChoice::Xof(x) => x.name(),
@@ -84,7 +86,8 @@ impl DigestChoice {
     }
 
     /// The name OpenSSL prints for it when it fetched it by name.
-    pub(crate) fn fetched_name(self) -> &'static str {
+    #[must_use]
+    pub fn fetched_name(self) -> &'static str {
         match self {
             DigestChoice::Hash(a) => a.fetched_name(),
             DigestChoice::Xof(x) => x.fetched_name(),

@@ -9,7 +9,7 @@
 //! `-pubcheck`. A private key in DER is written as OpenSSL 3.0 to 3.5 write
 //! it, in its traditional form when it has one (SEC 1's ECPrivateKey for
 //! EC), and as 3.6 and 4 do, in PKCS#8, by the release line
-//! ([`Apps::PRIVATE_KEY_DER`](crate::line::Apps::PRIVATE_KEY_DER)). As in OpenSSL, the check's
+//! ([`Apps::PRIVATE_KEY_DER`](baldssl_cli::line::Apps::PRIVATE_KEY_DER)). As in OpenSSL, the check's
 //! "Key is valid" comes first, then the key, then the text, all on the
 //! output; a private key written to a file is created readable by its
 //! owner only (`bio_open_owner`). RSA keys of two primes are read, written
@@ -39,7 +39,7 @@ use baldssl_fs::Access;
 use baldssl_pkey::{Pkey, PkeyPublic};
 use baldssl_x509::{Format, TextLayout};
 
-use crate::{
+use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::{format_value, read_input},
     line::{Apps as _, Line},

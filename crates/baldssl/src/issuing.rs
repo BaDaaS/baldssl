@@ -20,7 +20,7 @@ use baldssl_fs::{Access, read_if_present};
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
 
-use crate::{
+use baldssl_cli::{
     args::{self, IntKind},
     line::{Apps as _, EndBeforeStart, Line, NumberReading},
     outputs::Outputs,
@@ -202,7 +202,7 @@ impl Default for Lifetime {
 impl Lifetime {
     /// Reads `-days` of `command`, whose value is of kind `kind`, as the
     /// release line does: checked by `opt_next` ([`args::int`]), then read
-    /// as [`Apps::DAYS_VALUE`](crate::line::Apps::DAYS_VALUE) says, and
+    /// as [`Apps::DAYS_VALUE`](baldssl_cli::line::Apps::DAYS_VALUE) says, and
     /// refused at [`UNSET_DAYS`] or less.
     ///
     /// # Errors
@@ -236,7 +236,7 @@ impl Lifetime {
     /// is before 1970; [`Error::Reported`], after OpenSSL's line on `out`,
     /// when the end is before the start (`-days -1`, or `-not_after` before
     /// `-not_before`), which `req` and `x509` refuse from 3.2
-    /// ([`Apps::END_BEFORE_START`](crate::line::Apps::END_BEFORE_START)).
+    /// ([`Apps::END_BEFORE_START`](baldssl_cli::line::Apps::END_BEFORE_START)).
     pub(crate) fn validity(&self, out: &mut Outputs) -> Result<Validity> {
         let now = unix_now()?;
         let too_large =

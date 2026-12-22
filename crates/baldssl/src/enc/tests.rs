@@ -6,7 +6,7 @@ use baldssl_core::Error;
 use proptest::prelude::*;
 
 use super::{Layout, Name, encode, run};
-use crate::outputs::Outputs;
+use baldssl_cli::outputs::Outputs;
 
 fn os(v: &[&str]) -> Vec<OsString> {
     v.iter().map(OsString::from).collect()

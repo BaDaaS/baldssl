@@ -14,7 +14,7 @@
 //! 3.5 prints on standard error while it generates an RSA key (`-verbose`,
 //! `-quiet`);
 //! `-out`, `-outform PEM|DER` (in DER, the form
-//! [`Apps::GENERATED_KEY_DER`](crate::line::Apps::GENERATED_KEY_DER)
+//! [`Apps::GENERATED_KEY_DER`](baldssl_cli::line::Apps::GENERATED_KEY_DER)
 //! names for the release line), and `-text`, which follows the key with its
 //! text as `pkey -text` prints it, to the same output, as `apps/genpkey.c`
 //! does with `EVP_PKEY_print_private`.
@@ -32,10 +32,10 @@ use baldssl_pkey::{
 };
 use baldssl_x509::{Format, TextLayout};
 
-use crate::{
+use crate::keygen::{KeyParameters, KeySpec};
+use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::format_value,
-    keygen::{KeyParameters, KeySpec},
     line::{Apps as _, Line},
     outputs::Outputs,
 };
@@ -130,7 +130,7 @@ impl Generated {
     }
 
     /// The key in DER, in the form the release line writes
-    /// ([`Apps::GENERATED_KEY_DER`](crate::line::Apps::GENERATED_KEY_DER)).
+    /// ([`Apps::GENERATED_KEY_DER`](baldssl_cli::line::Apps::GENERATED_KEY_DER)).
     fn der(&self) -> Vec<u8> {
         match self {
             Generated::Typed(key) => {
@@ -251,7 +251,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             file.effects(),
-            [crate::outputs::Effect::File {
+            [baldssl_cli::outputs::Effect::File {
                 access: Access::OwnerOnly,
                 ..
             }]

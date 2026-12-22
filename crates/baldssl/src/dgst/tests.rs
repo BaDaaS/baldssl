@@ -23,7 +23,7 @@ use super::{
     RsaPadding, RsaParameter, Separator, SigoptRefusal, key_load_line,
     mapping_failure_opt, parse_options, prepare, process,
 };
-use crate::{
+use baldssl_cli::{
     digest::DigestChoice,
     line::{Line, compat as compat_built},
     load::LoadFailure,

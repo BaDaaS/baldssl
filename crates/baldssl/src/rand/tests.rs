@@ -6,10 +6,11 @@ use std::ffi::OsString;
 use baldssl_core::{Error, base64};
 use proptest::prelude::*;
 
-use super::{CHUNK, Form, MAX_BYTES, Newline, RandomOutput, count, run};
-use crate::{
+use super::{MAX_BYTES, count, run};
+use baldssl_cli::{
     line::{Apps as _, Line, RandOptions},
     outputs::Outputs,
+    random::{CHUNK, Form, Newline, RandomOutput},
 };
 
 fn os(v: &[&str]) -> Vec<OsString> {

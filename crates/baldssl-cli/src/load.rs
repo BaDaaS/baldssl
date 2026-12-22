@@ -32,7 +32,7 @@ const NO_SUCH_FILE: &str = "No such file or directory";
 
 /// What `load_key_certs_crls` is asked to load, which its message names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Credential {
+pub enum Credential {
     /// A private key (`ppkey`).
     PrivateKey,
     /// A public key (`ppubkey`).
@@ -45,7 +45,7 @@ pub(crate) enum Credential {
 
 /// Why a file did not load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LoadFailure {
+pub enum LoadFailure {
     /// The file does not exist.
     Missing,
     /// Nothing in it decodes as the credential.
@@ -109,7 +109,8 @@ impl Credential {
 /// The line, without its newline, for `credential` described as `desc`
 /// that did not load from `file`, in the form of the release line this
 /// build imitates.
-pub(crate) fn load_line(
+#[must_use]
+pub fn load_line(
     credential: Credential,
     desc: &str,
     file: &str,

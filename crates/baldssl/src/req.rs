@@ -22,7 +22,7 @@
 //! - reading one: `-in <file>` (standard input without it), `-inform`;
 //! - `-verify` (a failure on standard error, exit 1; success on standard
 //!   error with OpenSSL 3.0 and on standard output from 3.2, see
-//!   [`Apps::REQUEST_VERIFIED_STREAM`](crate::line::Apps::REQUEST_VERIFIED_STREAM)), `-text` (the request, or the `-x509` certificate, as OpenSSL
+//!   [`Apps::REQUEST_VERIFIED_STREAM`](baldssl_cli::line::Apps::REQUEST_VERIFIED_STREAM)), `-text` (the request, or the `-x509` certificate, as OpenSSL
 //!   prints it, before the PEM or DER), `-out`, `-outform PEM|DER`,
 //!   `-noout`;
 //! - a self-signed certificate instead of a request: `-x509`, which
@@ -63,13 +63,15 @@ use baldssl_x509::{
 };
 
 use crate::{
-    args::{self, IntKind, Kind, Spec, Unknown},
-    input::{OutputForm, format_value, read_key, read_request},
     issuing::{
         Lifetime, SerialSource, set_serial, signature_algorithm,
         signing_digest_opt, validity_time,
     },
     keygen::{KeyParameters, KeygenError, utf8},
+};
+use baldssl_cli::{
+    args::{self, IntKind, Kind, Spec, Unknown},
+    input::{OutputForm, format_value, read_key, read_request},
     line::{Apps as _, Line, Stream},
     outputs::Outputs,
 };
