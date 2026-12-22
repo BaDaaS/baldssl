@@ -18,16 +18,14 @@ mod decode;
 
 use std::ffi::OsString;
 
-use baldssl_core::{Error, Result, base64};
-use baldssl_fs::Access;
-
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
-    input::read_input,
     outputs::Outputs,
+    world::ReadInput,
+    wrapped_base64,
 };
-
-use baldssl_cli::wrapped_base64;
+use baldssl_core::{Error, Result, base64};
+use baldssl_fs::Access;
 
 pub(crate) use decode::Layout;
 
@@ -265,16 +263,21 @@ enum Coding {
     Base64,
 }
 
-/// Runs `enc` or `base64`, and records what it writes.
+/// Runs `enc` or `base64` in `world`, which it reads its input from, and
+/// records what it writes.
 ///
 /// # Errors
 ///
 /// Usage errors, unsupported options, and a missing input file.
-pub(crate) fn run(
+pub(crate) fn run<W>(
     name: Name,
     raw: &[OsString],
+    world: &mut W,
     out: &mut Outputs,
-) -> Result<()> {
+) -> Result<()>
+where
+    W: ReadInput,
+{
     let command = name.as_str();
     let parsed = args::parse_line(command, raw, SPECS, Unknown::Ciphers)?;
     parsed.check_no_operands(command)?;
@@ -302,7 +305,7 @@ pub(crate) fn run(
         }
     }
     pending.read(command, &mut Vec::new())?;
-    let data = read_input(input.as_deref())?;
+    let data = world.read_input(input.as_deref())?;
     let bytes = match (coding, direction) {
         (Coding::Copy, _) => data,
         (Coding::Base64, Direction::Encode) => encode(&data, layout),

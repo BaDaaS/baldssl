@@ -1,0 +1,55 @@
+//! What a command asks of the world, typed: each effect is a trait, and a
+//! command names in its bounds the effects it performs, as a Haskell
+//! function names its effects in its constraints (`MonadIO m => ...`). A
+//! function whose bounds do not name an effect cannot perform it.
+//!
+//! [`ReadInput`] reads files and standard input. What a command writes is
+//! not here: it records it in an [`Outputs`](crate::outputs::Outputs), which
+//! only the binary applies.
+//!
+//! Each effect has two interpreters: [`Os`], the operating system, the only
+//! one a binary uses; and, in tests, `Fixture`, an in-memory world given
+//! its files and its standard input. A command is generic over the world,
+//! so the same code runs in both, and a test gives its inputs without
+//! temporary files.
+
+use std::{ffi::OsStr, path::Path};
+
+use baldssl_core::Result;
+
+/// Reading what a command is given: a file, or standard input.
+///
+/// # Laws
+///
+/// Reading a file twice gives the same result, bytes or error: no command
+/// writes a file while it runs, since it only records what it writes.
+/// Standard input is read once; a second read finds it at its end, empty.
+pub trait ReadInput {
+    /// The bytes of the file `path`, or of standard input without one.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`](baldssl_core::Error::NotFound) for a missing file,
+    /// with the path as given; [`Error::Io`](baldssl_core::Error::Io)
+    /// otherwise.
+    fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>>;
+}
+
+/// The operating system: the world a binary runs in, through `baldssl-fs`.
+#[derive(Debug, Default)]
+pub struct Os;
+
+impl ReadInput for Os {
+    fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>> {
+        baldssl_fs::read_input(path.map(Path::new))
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+mod fixture;
+
+#[cfg(any(test, feature = "testing"))]
+pub use fixture::Fixture;
+
+#[cfg(test)]
+mod tests;
