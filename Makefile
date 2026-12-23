@@ -193,6 +193,11 @@ check-drop-wipes: ## Fail on a Drop that is not `self.wipe();`
 check-practices: ## Fail if the README and the website list different practices
 	python3 scripts/checks/practices.py README.md website/src/practices.json
 
+.PHONY: check-layers
+check-layers: ## Fail if a library crate depends on the OS or the command line
+	cargo metadata --format-version 1 --no-deps --locked | \
+		python3 scripts/checks/layers.py
+
 .PHONY: pkcs8-agreement
 pkcs8-agreement: fixtures ## Check OPENSSL_3 and OPENSSL_4 write equal PKCS#8
 	scripts/checks/pkcs8-agreement.sh $(OPENSSL_3) $(OPENSSL_4)
@@ -459,7 +464,7 @@ lean: ## Build the Lean 4 skeleton in proofs/ (Aeneas library, Mathlib cache)
 .PHONY: ci
 ci: check-format lint check-profiles test doc doc-private check-no-deps \
 	check-unsafe check-aeneas check-where-clauses check-use-at-top check-opt-suffix \
-	check-drop-wipes \
+	check-drop-wipes check-layers \
 	check-practices lint-shell check-py ## Run the CI checks locally
 
 .PHONY: clean

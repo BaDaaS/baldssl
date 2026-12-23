@@ -1,7 +1,8 @@
 //! The operating system, for baldssl: the one crate that talks to it.
 //! Reading input files and standard input, opening output files with the
 //! access OpenSSL gives them, writing the standard streams, writing
-//! encodings and text forms to any writer, and the operating system's
+//! encodings and text forms to any writer, the system clock ([`unix_now`]),
+//! and the operating system's
 //! cryptographic generator ([`os_rng`], [`OsRandomness`]), the only module
 //! of baldssl allowed `unsafe`. The world of the commands
 //! (`baldssl-cli`'s `Os`) performs its effects through this crate, and no
@@ -26,6 +27,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read as _, Write},
     path::Path,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use baldssl_core::{Error, Result, pem::Pem, text::Text};
@@ -296,6 +298,19 @@ pub fn write_error(path: &Path, e: &io::Error) -> Error {
         context: format!("writing {}", path.display()),
         message: e.to_string(),
     }
+}
+
+/// Seconds since the Unix epoch, now, by the system clock.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] when the clock is before 1970, which no time baldssl
+/// writes or checks can start from.
+pub fn unix_now() -> Result<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .map_err(|_| Error::invalid("the system clock is before 1970"))
 }
 
 /// The operating system's cryptographic generator ([`os_rng::fill`]): the

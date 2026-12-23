@@ -128,3 +128,10 @@ fn os_randomness_draws_differ() {
     };
     assert_ne!(draw(), draw());
 }
+
+/// The system clock is past 2026-01-01T00:00:00Z, when this test was
+/// written.
+#[test]
+fn the_clock_is_past_2026() {
+    assert!(super::unix_now().unwrap() > 1_767_225_600);
+}

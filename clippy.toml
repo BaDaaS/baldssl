@@ -33,6 +33,7 @@ disallowed-methods = [
   { path = "baldssl_os::write_stdout", reason = "record standard output in Outputs" },
   { path = "baldssl_os::write_stderr", reason = "record standard error in Outputs" },
   { path = "baldssl_os::create_owner_only", reason = "record the file in Outputs" },
+  { path = "baldssl_os::unix_now", reason = "tell the time with the world's Clock" },
   { path = "std::process::exit", reason = "return an error; finish gives the exit code" },
   { path = "std::process::Command::new", reason = "baldssl runs no other program" },
   { path = "std::thread::spawn", reason = "the commands are sequential" },
