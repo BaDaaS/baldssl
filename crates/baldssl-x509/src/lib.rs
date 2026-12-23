@@ -105,8 +105,6 @@ pub use profile::{
 pub use text::{Compat, TextLayout, serial_line, time_rfc822};
 pub use verify::{Failure, Reported, TrustStore, Verification, VerifyError};
 
-use std::str::FromStr;
-
 use baldssl_core::{Error, Result, der::syntax::RawTlv, pem};
 use baldssl_crypto::Algorithm;
 
@@ -132,7 +130,9 @@ pub fn certificates_der(input: &[u8]) -> Result<Vec<RawTlv>> {
 const PEM_LABELS: &[&str] =
     &[Certificate::<'static>::LABEL, "X509 CERTIFICATE"];
 
-/// Input or output encoding (`-inform`, `-outform`).
+/// The encoding of a certificate, a request or a key: PEM or DER. The
+/// names the command line gives them (`-inform`, `-outform`) are
+/// `baldssl-cli`'s.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     /// Base64 between `BEGIN`/`END` lines.
@@ -152,24 +152,6 @@ impl Format {
         } else {
             Format::Der
         })
-    }
-}
-
-/// `PEM` or `DER`, in any case, as OpenSSL's `opt_format` reads the value
-/// of `-inform` and `-outform` (`apps/lib/opt.c`).
-///
-/// # Errors
-///
-/// [`Error::Usage`] for any other name.
-impl FromStr for Format {
-    type Err = Error;
-
-    fn from_str(name: &str) -> Result<Self> {
-        [("PEM", Format::Pem), ("DER", Format::Der)]
-            .into_iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, format)| format)
-            .ok_or_else(|| Error::Usage(format!("invalid format {name:?}")))
     }
 }
 
