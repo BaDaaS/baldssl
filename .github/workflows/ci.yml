@@ -473,8 +473,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: make check-py
 
-  # Every URL in the sources and in the rendered Rust documentation must be
-  # reachable, and every #fragment must name an element of its page.
+  # Every URL in the sources and in the rendered Rust documentation should be
+  # reachable, and every #fragment should name an element of its page. Sites
+  # outside baldssl go down or refuse CI's runners, so a broken link does not
+  # fail the job: it is reported as a warning on the run.
   links:
     needs: changes
     if: needs.changes.outputs.links == 'true'
@@ -486,7 +488,15 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - run: make check-urls
+      - name: Check the URLs
+        id: urls
+        continue-on-error: true
+        run: make check-urls
+      - name: Warn about broken links
+        if: steps.urls.outcome == 'failure'
+        run: >-
+          echo "::warning title=links::make check-urls found unreachable
+          URLs or missing fragments; see the Check the URLs step"
 
   coverage:
     needs: changes
