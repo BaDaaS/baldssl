@@ -20,7 +20,10 @@ use std::{
 
 use baldssl_core::{Error, Result, num::C_SPACE};
 
-use crate::line::{Apps, ExtraOperands, Line, UndeclaredOptions};
+use crate::{
+    line::{Apps, ExtraOperands, Line, UndeclaredOptions},
+    outputs::Outputs,
+};
 
 /// The messages of OpenSSL's option parser, `apps/lib/opt.c`, after the
 /// command name and a colon.
@@ -162,6 +165,88 @@ pub fn opthelp(command: &str, line: Option<&str>) -> Error {
         Some(line) => format!("{line}\n{command}: {}", message::USE_HELP),
         None => message::USE_HELP.into(),
     })
+}
+
+/// A usage error whose first line OpenSSL prints as it is, without the
+/// command's name (`BIO_printf(bio_err, line)` and then `goto opthelp`):
+/// `line`, then `<command>: Use -help for summary.`, both on standard error
+/// through `out`. The failure carries nothing more to print.
+#[must_use]
+pub fn opthelp_after(command: &str, out: &mut Outputs, line: &[u8]) -> Error {
+    out.diagnostic(line);
+    out.diagnostic(format!("{command}: {}", message::USE_HELP));
+    Error::Reported {
+        code: USAGE_FAILED,
+        output: Vec::new(),
+    }
+}
+
+/// The exit code of an OpenSSL application after `goto opthelp`: every
+/// `apps/*.c` sets `ret = 1` on that path.
+const USAGE_FAILED: u8 = 1;
+
+/// A suffix of a count: a power of 1024, in upper case only, as
+/// `apps/rand.c` reads one after the number of bytes. The discriminant is
+/// the power of two it multiplies by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum BinarySuffix {
+    /// `K`, 2^10.
+    Kibi = 10,
+    /// `M`, 2^20.
+    Mebi = 20,
+    /// `G`, 2^30.
+    Gibi = 30,
+    /// `T`, 2^40.
+    Tebi = 40,
+}
+
+impl BinarySuffix {
+    /// Every suffix, in increasing order.
+    pub const ALL: [Self; 4] = [Self::Kibi, Self::Mebi, Self::Gibi, Self::Tebi];
+
+    /// The letter that names the suffix.
+    #[must_use]
+    pub const fn letter(self) -> u8 {
+        match self {
+            Self::Kibi => b'K',
+            Self::Mebi => b'M',
+            Self::Gibi => b'G',
+            Self::Tebi => b'T',
+        }
+    }
+
+    /// The power of two the suffix multiplies by: its discriminant.
+    #[must_use]
+    #[allow(
+        clippy::as_conversions,
+        reason = "reading a fieldless enum's discriminant, which is its shift"
+    )]
+    pub const fn shift(self) -> u32 {
+        self as u32
+    }
+
+    /// `count` times the suffix, `None` when the product passes 64 bits.
+    #[must_use]
+    pub const fn scale_opt(self, count: u64) -> Option<u64> {
+        if u64::MAX >> self.shift() < count {
+            None
+        } else {
+            Some(count << self.shift())
+        }
+    }
+}
+
+impl TryFrom<u8> for BinarySuffix {
+    type Error = u8;
+
+    /// The suffix a letter names; the letter itself when it names none.
+    fn try_from(letter: u8) -> core::result::Result<Self, u8> {
+        Self::ALL
+            .into_iter()
+            .find(|suffix| suffix.letter() == letter)
+            .ok_or(letter)
+    }
 }
 
 /// `strtoimax(s, &end, 0)`, when it reads the whole of `s` without
@@ -1076,5 +1161,59 @@ mod tests {
                 opts.iter().map(|o| matches!(o.option, Opt::Text)).collect();
             prop_assert_eq!(got, flags);
         }
+    }
+
+    /// Each suffix is the letter it is read from, and nothing else is one:
+    /// lower case, other letters and digits are refused.
+    #[test]
+    fn binary_suffix_letters() {
+        for suffix in BinarySuffix::ALL {
+            assert_eq!(BinarySuffix::try_from(suffix.letter()), Ok(suffix));
+        }
+        for letter in *b"kmgtPBx0" {
+            assert_eq!(BinarySuffix::try_from(letter), Err(letter));
+        }
+        let shifts = BinarySuffix::ALL.map(BinarySuffix::shift);
+        assert_eq!(shifts, [10, 20, 30, 40]);
+    }
+
+    /// `scale_opt` multiplies up to the last count whose product fits in
+    /// 64 bits, and refuses the next.
+    #[test]
+    fn binary_suffix_overflow_boundary() {
+        for suffix in BinarySuffix::ALL {
+            let last = u64::MAX >> suffix.shift();
+            assert_eq!(suffix.scale_opt(last), Some(last << suffix.shift()));
+            assert_eq!(suffix.scale_opt(last + 1), None);
+            assert_eq!(suffix.scale_opt(1), Some(1u64 << suffix.shift()));
+            assert_eq!(suffix.scale_opt(0), Some(0));
+        }
+    }
+
+    proptest! {
+        /// Where it fits, scaling is multiplication by `2^shift`.
+        #[test]
+        fn binary_suffix_scales_by_its_power(count in any::<u64>()) {
+            for suffix in BinarySuffix::ALL {
+                let factor = 1u64 << suffix.shift();
+                prop_assert_eq!(suffix.scale_opt(count), count.checked_mul(factor));
+            }
+        }
+    }
+
+    /// The line as it is, then the hint after the command's name, and a
+    /// failure with exit code 1 and nothing more to print.
+    #[test]
+    fn opthelp_after_lines() {
+        let mut out = Outputs::default();
+        let error = opthelp_after("rand", &mut out, b"Invalid size suffix x");
+        assert!(matches!(
+            error,
+            Error::Reported { code: 1, ref output } if output.is_empty()
+        ));
+        assert_eq!(
+            out.stderr_bytes(),
+            b"Invalid size suffix x\nrand: Use -help for summary.\n"
+        );
     }
 }
