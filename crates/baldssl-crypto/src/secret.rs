@@ -37,7 +37,7 @@ pub(crate) trait Wipe: Drop {
 /// length, and the bytes are overwritten with zeros on drop. The overwrite
 /// is best effort (`core::hint::black_box` keeps it from being optimised
 /// away, but copies the allocator or the compiler made are not reached), as
-/// for the key pairs of [`keys`](crate::keys).
+/// for every value wiped when dropped.
 /// Equality is only [`CtEq`]: no `==` that could stop at the first
 /// difference.
 #[derive(Clone)]

@@ -149,9 +149,9 @@ pub trait ConstantTime: crate::sealed::Sealed {}
 /// [`crate::algebra::natural::SemiringVartime`],
 /// [`crate::algebra::natural::NaturalVartime`],
 /// [`crate::bignum::modular::ModulusVartime`],
-/// [`crate::bignum::modular::ResidueVartime`],
-/// [`crate::keys::rsa::FactorPrimalityVartime`]) has it as a supertrait, so
-/// that its implementors are the crate's whole variable-time surface. A type
+/// [`crate::bignum::modular::ResidueVartime`], and the variable-time traits
+/// of the schemes built on this crate) has it as a supertrait, so that its
+/// implementors are the whole variable-time surface. A type
 /// may implement both markers: a residue has constant-time and
 /// variable-time operations.
 pub trait Vartime: crate::sealed::Sealed {}
