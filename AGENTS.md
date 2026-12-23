@@ -194,6 +194,12 @@ practices" says what the project does; this file says how to work in it.
   (`apps/*.c`, the message tables such as `crypto/x509/x509_txt.c`) against the
   release line it would share a profile with; any difference that reaches
   baldssl's output gets its own profile.
+- An OpenSSL release joins the tests by one line of
+  `scripts/setup/openssl-releases` (its version and the SHA-256 of its source
+  tarball, from OpenSSL's release page) and its jobs in CI's workflow, which
+  `make check-openssl-releases` keeps in step. Run
+  `make interop-release VERSION=...` against it before pushing a change that
+  touches its line: CI builds exactly what that target builds.
 - Command-line arguments that are data (keys, passphrases, values) are bytes,
   taken with `as_encoded_bytes()`, as OpenSSL takes them. `to_string_lossy()` is
   for messages only: it replaces what is not UTF-8.
