@@ -280,13 +280,19 @@ compiler checks it.
   read on as a value: a command reads the clock in its `run` and gives the time
   to the functions that date; a decoder takes the bytes, not the path. Split
   reading from decoding (`read_key` is `decode_key` of what `ReadInput` read).
-- The operating system is reached only through `Os` and `baldssl-os` (which
-  holds `OsRandomness`), the writer of the outputs (`Outputs::apply`, `finish`),
-  `baldssl-os`, and the binaries' entry points, which read the arguments.
-  `clippy.toml` refuses its entry points everywhere else (`disallowed-methods`,
-  `disallowed-macros`, `disallowed-types`), and each of those places carries an
-  `allow` that says why. A refused call is not worked around: the effect goes
-  through the world.
+- `baldssl-os` is the operating system, and the only crate that calls it: files,
+  the standard streams, the clock and the cryptographic generator, with all of
+  baldssl's `unsafe` (`make check-unsafe`). The world's `Os` only routes each
+  effect to it, and no library crate depends on it, directly or through another
+  crate (`make check-layers`). A new effect's implementation for the operating
+  system goes into `baldssl-os`, never into the crate that uses it.
+- Besides `baldssl-os`, the operating system is reached only by the world's
+  `Os`, the writer of the outputs (`Outputs::apply`, `finish`), and the
+  binaries' entry points, which read the arguments. `clippy.toml` refuses its
+  entry points everywhere else (`disallowed-methods`, `disallowed-macros`,
+  `disallowed-types`, including the type `OsRandomness`), and each of those
+  places carries an `allow` that says why. A refused call is not worked around:
+  the effect goes through the world.
 - Nothing draws randomness behind the code's back: no `HashMap` or `HashSet`
   with the default hasher, whose seed is drawn from the operating system and
   whose order changes from run to run; use `BTreeMap` and `BTreeSet`.

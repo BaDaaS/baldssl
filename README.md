@@ -162,9 +162,12 @@ The same list is on the website, rendered from `website/src/practices.json`;
   command is given, and a function is bounded by exactly the effects it
   performs. The library crates perform none, so everything they compute is a
   function of its arguments; what a command writes is recorded and written by
-  its binary. Clippy refuses the operating system's entry points outside the few
-  places that are the operating system. Tests run commands in a world in memory,
-  with its files given, its clock stopped and its randomness seeded.
+  its binary. The operating system is one crate, baldssl-os, on which no library
+  depends. Tests run commands in a world in memory, with its files given, its
+  clock stopped and its randomness seeded. Checked by: clippy refuses the
+  operating system's entry points outside the few places that are the operating
+  system (clippy.toml), and make check-layers fails if a library depends on
+  baldssl-os or the command line.
 - **Output identical to OpenSSL.** Commands print what OpenSSL prints, byte for
   byte; an input baldssl cannot print exactly is rejected as unsupported rather
   than printed differently. Checked by: Golden files recorded from OpenSSL
