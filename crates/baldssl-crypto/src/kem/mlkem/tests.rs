@@ -14,9 +14,12 @@ use proptest::prelude::*;
 use super::{
     Ciphertext, DecapsulationKey, EncapsulationKey, KEY_SEED_BYTES, MlKem,
     MlKem512, MlKem768, MlKem1024, MlKemError, ParameterSet, SEED_BYTES, Seed,
-    WithMlKem, XofStream, g, j,
+    WithMlKem, g, j,
 };
-use crate::hash::{Shake128, Xof};
+use crate::{
+    hash::{Shake128, Xof},
+    lattice::XofStream,
+};
 
 /// The test groups of an ACVP file.
 fn groups(name: &str) -> Vec<Value> {
@@ -380,7 +383,7 @@ fn wycheproof() {
 }
 
 /// `n` bytes of the stream.
-fn take(stream: &mut XofStream, n: usize) -> Vec<u8> {
+fn take(stream: &mut XofStream<Shake128>, n: usize) -> Vec<u8> {
     (0..n).map(|_| stream.next_byte()).collect()
 }
 
@@ -404,11 +407,7 @@ fn accumulated<
 >(
     count: usize,
 ) -> Vec<u8> {
-    let mut rng = XofStream {
-        input: Vec::new(),
-        squeezed: Vec::new(),
-        at: 0,
-    };
+    let mut rng = XofStream::<Shake128>::new(Vec::new());
     let mut out = Shake128::new();
     for _ in 0..count {
         let d = take(&mut rng, SEED_BYTES);
@@ -434,11 +433,7 @@ fn accumulated<
 /// The stream of CCTV's accumulated test starts as its README says.
 #[test]
 fn accumulated_stream() {
-    let mut rng = XofStream {
-        input: Vec::new(),
-        squeezed: Vec::new(),
-        at: 0,
-    };
+    let mut rng = XofStream::<Shake128>::new(Vec::new());
     assert_eq!(take(&mut rng, 16), hex("7f9c2ba4e88f827d616045507605853e"));
 }
 
