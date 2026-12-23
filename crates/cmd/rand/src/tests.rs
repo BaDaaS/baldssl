@@ -3,7 +3,8 @@
 
 use std::ffi::OsString;
 
-use baldssl_core::{Error, base64};
+use baldssl_cli::error::Error;
+use baldssl_core::base64;
 use baldssl_crypto::randomness::SeededRandomness;
 use proptest::prelude::*;
 
@@ -237,6 +238,9 @@ fn errors() {
     }
     for args in [&["-rand", "f", "3"][..], &["-provider", "p", "3"]] {
         let (err, _) = failure(args);
-        assert!(matches!(err, Error::Unsupported(_)), "{args:?}: {err:?}");
+        assert!(
+            matches!(err, Error::Library(baldssl_core::Error::Unsupported(_))),
+            "{args:?}: {err:?}"
+        );
     }
 }

@@ -3,8 +3,8 @@
 
 use std::ffi::OsStr;
 
+use crate::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     encoding::Decodable,
     pem::{self, Pem},
 };
@@ -89,8 +89,8 @@ impl OutputForm {
 /// Bytes that are not a key baldssl reads.
 pub fn decode_key(bytes: &[u8], form: Option<Format>) -> Result<AnyPrivateKey> {
     match Format::given_or_detected(form, bytes) {
-        Format::Pem => AnyPrivateKey::from_pem(bytes),
-        Format::Der => AnyPrivateKey::decode(bytes),
+        Format::Pem => Ok(AnyPrivateKey::from_pem(bytes)?),
+        Format::Der => Ok(AnyPrivateKey::decode(bytes)?),
     }
 }
 
@@ -107,9 +107,9 @@ pub fn decode_request(
         Format::Pem => {
             let block =
                 pem::decode_first(bytes, &[CertificationRequest::LABEL])?;
-            CertificationRequest::decode(&block.contents)
+            Ok(CertificationRequest::decode(&block.contents)?)
         }
-        Format::Der => CertificationRequest::decode(bytes),
+        Format::Der => Ok(CertificationRequest::decode(bytes)?),
     }
 }
 
@@ -150,7 +150,7 @@ where
 mod tests {
     use std::ffi::OsStr;
 
-    use baldssl_core::Error;
+    use crate::error::Error;
     use baldssl_x509::Format;
 
     use super::{OutputForm, format_value};

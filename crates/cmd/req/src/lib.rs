@@ -60,8 +60,8 @@
 
 use std::ffi::{OsStr, OsString};
 
+use baldssl_cli::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     encoding::Encodable,
     pem::{self, Pem},
     text::Text as _,
@@ -496,12 +496,12 @@ where
     W: DrawRandomness + ReadInput,
 {
     let key = key(o, world, out)?;
-    CertificationRequest::sign(
+    Ok(CertificationRequest::sign(
         &subject(o, out)?,
         &key,
         signature_algorithm(&key, o.digest),
         &o.extensions,
-    )
+    )?)
 }
 
 /// A new self-signed certificate, DER, from `-key`, `-subj` and the
@@ -527,7 +527,7 @@ where
     // -addext replaces v3_ca's extension of the same kind (which moves to
     // the end) and adds the others, as OpenSSL's replace mode does.
     template.extensions = template.extensions.override_with(&o.extensions);
-    template.sign(&key, signature_algorithm(&key, o.digest))
+    Ok(template.sign(&key, signature_algorithm(&key, o.digest))?)
 }
 
 /// One `-addext`: the extension, refused when its name was given before
@@ -546,7 +546,7 @@ fn add_extension(
         return Err(Error::Usage(format!("{DUPLICATE_EXTENSION}: {name}")));
     }
     names.push(name.to_string());
-    extensions.push_new(Extension::from_line::<Line>(line)?)
+    Ok(extensions.push_new(Extension::from_line::<Line>(line)?)?)
 }
 
 /// The digest of a `-<digest>` option: one OpenSSL's `opt_md` knows, to

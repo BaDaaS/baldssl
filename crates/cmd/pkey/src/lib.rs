@@ -38,8 +38,8 @@
 
 use std::ffi::OsString;
 
+use baldssl_cli::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     encoding::{Decodable, Encodable},
     pem::Pem,
     text::Text as _,
@@ -209,7 +209,7 @@ impl Key {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for the check of an RSA public key, and the
+    /// [`baldssl_core::Error::Unsupported`] for the check of an RSA public key, and the
     /// randomness's error.
     fn checked<R>(&self, check: Check, randomness: &mut R) -> Result<Checked>
     where

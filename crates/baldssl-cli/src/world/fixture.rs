@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use baldssl_core::{Error, Result};
+use crate::error::{Error, Result};
 use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_os::FileKind;
 

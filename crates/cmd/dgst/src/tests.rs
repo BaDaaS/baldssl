@@ -4,8 +4,7 @@
 
 use std::ffi::OsString;
 
-use baldssl_cli::world::Fixture;
-use baldssl_core::Error;
+use baldssl_cli::{error::Error, world::Fixture};
 use baldssl_crypto::{
     hash::Algorithm,
     secret::SecretBytes,
@@ -171,11 +170,11 @@ fn checks() {
     assert!(refused(&["-xoflen", "3"]));
     assert!(matches!(
         parse_options("dgst", None, &os(&["-md5-sha1"])),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
     assert!(matches!(
         parse_options("dgst", None, &os(&["-mac", "x"])),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
     assert!(matches!(
         parse_options("dgst", None, &os(&["-keyform", "XYZ"])),
@@ -388,7 +387,9 @@ fn sigopts() {
     );
     assert!(matches!(
         padding(&["rsa_padding_mode:pss", "rsa_mgf1_md:md5-sha1"]),
-        Err(SigoptRefusal::Unsupported(Error::Unsupported(_)))
+        Err(SigoptRefusal::Unsupported(Error::Library(
+            baldssl_core::Error::Unsupported(_)
+        )))
     ));
     // What OpenSSL does not set on an RSA key is refused as a parameter:
     // BLAKE2, an extendable-output function, and SM3 in 3.0.
@@ -446,7 +447,7 @@ fn padding_algorithms() {
     );
     assert!(matches!(
         padding(&["rsa_padding_mode:x931"]).unwrap().algorithm(d),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
 }
 

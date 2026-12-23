@@ -25,7 +25,7 @@
 
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
 
-use baldssl_core::{Error, Result};
+use baldssl_cli::error::{Error, Result};
 use baldssl_x509::Profile;
 
 use baldssl_cli::{

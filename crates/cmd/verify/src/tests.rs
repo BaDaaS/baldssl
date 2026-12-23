@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 
-use baldssl_core::{Error, Result};
+use baldssl_cli::error::{Error, Result};
 use baldssl_x509::Compat;
 
 use super::{
@@ -37,7 +37,7 @@ fn help_and_refusals() {
                     &mut Fixture::default(),
                     &mut Outputs::default()
                 ),
-                Err(Error::Unsupported(_))
+                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
             ),
             "{option}"
         );
@@ -125,7 +125,13 @@ fn unsupported_targets_stay_errors() {
             .to_vec(),
     );
     let (result, stderr) = run_in(&mut world, &["trusted.pem"]);
-    assert!(matches!(result, Err(Error::Unsupported(_))), "{result:?}");
+    assert!(
+        matches!(
+            result,
+            Err(Error::Library(baldssl_core::Error::Unsupported(_)))
+        ),
+        "{result:?}"
+    );
     assert_eq!(stderr, "");
 }
 

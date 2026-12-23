@@ -6,9 +6,8 @@ use std::{
     str::FromStr,
 };
 
-use baldssl_core::{
-    Error, Result, der::syntax::RawTlv, num::low_i32_of_u64, pem,
-};
+use crate::error::{Error, Result};
+use baldssl_core::{der::syntax::RawTlv, num::low_i32_of_u64, pem};
 use baldssl_crypto::{
     algebra::{
         natural::{NaturalVartime, SemiringVartime},
@@ -266,7 +265,7 @@ impl RsaOptions {
     /// FIPS path, an even `e`, or a size whose primes a BIGNUM cannot hold
     /// ("bignum too long"); on the other, a size below 512, `e` even or 1,
     /// or a count of primes outside `[2, cap]`, or a size whose first prime a
-    /// BIGNUM cannot hold; and [`Error::Unsupported`] for more than two
+    /// BIGNUM cannot hold; and [`baldssl_core::Error::Unsupported`] for more than two
     /// primes.
     fn spec(&self) -> std::result::Result<RsaKeyParameters, KeygenError> {
         let bits = low_i32_of_u64(self.bits);
@@ -463,9 +462,9 @@ impl KeyParameters {
                     let bytes = input.read_input(Some(file))?;
                     let block =
                         pem::decode_first(&bytes, &[EC_PARAMETERS_LABEL])?;
-                    return Algorithm::try_from(&RawTlv::parse(
+                    return Ok(Algorithm::try_from(&RawTlv::parse(
                         &block.contents,
-                    )?);
+                    )?)?);
                 }
                 let name = self.curve.as_deref().ok_or_else(|| {
                     Error::Usage(

@@ -67,7 +67,8 @@
 
 use std::{ffi::OsString, fmt::Write as _};
 
-use baldssl_core::{Error, Result, encoding::Decodable as _, num::atoi};
+use baldssl_cli::error::{Error, Result};
+use baldssl_core::{encoding::Decodable as _, num::atoi};
 use baldssl_crypto::{
     hash::Algorithm,
     secret::SecretBytes,
@@ -731,7 +732,7 @@ impl RsaPadding {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for X9.31.
+    /// [`baldssl_core::Error::Unsupported`] for X9.31.
     fn algorithm(self, digest: Algorithm) -> Result<SignatureAlgorithm> {
         match self.mode {
             PaddingMode::Pkcs1 => Ok(SignatureAlgorithm::RsaPkcs1v15(digest)),
@@ -781,16 +782,16 @@ fn key_load_line(path: &str, kind: KeyKind, failure: LoadFailure) -> String {
 /// A private key, PEM or DER.
 fn private_key(bytes: &[u8], format: Format) -> Result<Pkey> {
     match format {
-        Format::Pem => Pkey::from_pem(bytes),
-        Format::Der => Pkey::decode(bytes),
+        Format::Pem => Ok(Pkey::from_pem(bytes)?),
+        Format::Der => Ok(Pkey::decode(bytes)?),
     }
 }
 
 /// A public key, PEM or DER.
 fn public_key(bytes: &[u8], format: Format) -> Result<PkeyPublic> {
     match format {
-        Format::Pem => PkeyPublic::from_pem(bytes),
-        Format::Der => PkeyPublic::decode(bytes),
+        Format::Pem => Ok(PkeyPublic::from_pem(bytes)?),
+        Format::Der => Ok(PkeyPublic::decode(bytes)?),
     }
 }
 
