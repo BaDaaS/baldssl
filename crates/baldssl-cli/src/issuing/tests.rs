@@ -3,7 +3,7 @@
 use std::{ffi::OsStr, path::PathBuf};
 
 use crate::{error::Error, world::Fixture};
-use baldssl_core::der::TimeKind;
+use baldssl_core::der::{Integer, TimeKind};
 use baldssl_crypto::Algorithm as Digest;
 use baldssl_os::Access;
 
@@ -12,11 +12,11 @@ use super::{
     SerialSource, ValidityTime, default_serial_file, following_serial_file,
     serial_file, set_serial, signing_digest_opt, validity_time,
 };
-use baldssl_x509::Compat;
+use baldssl_x509::{Compat, SerialNumber};
 
 use crate::{
     args::IntKind,
-    line::{Apps as _, Line, NumberReading},
+    line::{Apps as _, Line, NumberReading, TimeFieldError},
     outputs::{Effect, Outputs},
 };
 
@@ -91,18 +91,57 @@ fn days() {
     assert_eq!(said, b"");
 }
 
+/// `-days` that takes the end past 9999 fails, as `X509_time_adj_ex` does
+/// in OpenSSL, which says so from 3.4 (`set_cert_times`); the last second
+/// of 9999 is still written.
+#[test]
+fn days_past_9999() {
+    let validity = |days: &str| {
+        let mut lifetime = Lifetime::default();
+        lifetime
+            .set_days("req", OsStr::new(days), IntKind::Positive)
+            .unwrap();
+        let mut out = Outputs::default();
+        (lifetime.validity(NOW, &mut out), out.stderr_bytes())
+    };
+    let (past, said) = validity("2914000");
+    assert!(matches!(past, Err(Error::Reported { code: 1, .. })));
+    let exp_said: &[u8] = match Line::TIME_FIELD_ERROR {
+        TimeFieldError::Printed => {
+            b"Error setting notAfter certificate field\n"
+        }
+        TimeFieldError::Silent => b"",
+    };
+    assert_eq!(said, exp_said);
+    // 2900000 days from NOW end in 9957, before the end of 9999.
+    let (within, said) = validity("2900000");
+    assert!(within.is_ok());
+    assert_eq!(said, b"");
+}
+
+/// `-set_serial` as OpenSSL reads it: any INTEGER `s2i_ASN1_INTEGER`
+/// reads, the hint alone for anything else, and a second one refused with
+/// OpenSSL's line, unprefixed.
 #[test]
 fn serials() {
-    let s = |v: &str| set_serial(OsStr::new(v));
-    assert_eq!(s("0x0102").unwrap().as_be_bytes(), [1, 2]);
+    let s = |v: &str| {
+        set_serial("req", OsStr::new(v), None, &mut Outputs::default())
+    };
+    assert_eq!(s("0x0102").unwrap().as_integer().magnitude(), [1, 2]);
+    assert_eq!(s("0").unwrap().as_integer().magnitude(), [0u8; 0]);
+    assert!(s("-1").unwrap().as_integer().is_negative());
     assert_eq!(
         s("12a").err(),
-        Some(Error::Usage("invalid serial number 12a".into()))
+        Some(Error::Usage("Use -help for summary.".into()))
     );
-    assert!(matches!(
-        s("0"),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
+    let first = s("1").unwrap();
+    let mut out = Outputs::default();
+    let twice = set_serial("x509", OsStr::new("2"), Some(&first), &mut out);
+    assert!(matches!(twice, Err(Error::Reported { .. })));
+    assert_eq!(
+        out.stderr_bytes(),
+        b"Serial number supplied twice\nx509: Use -help for summary.\n"
+    );
 }
 
 #[test]
@@ -175,7 +214,7 @@ fn serial_files() {
     let used = file(MissingSerialFile::Refused)
         .next(&mut world, &mut out)
         .unwrap();
-    assert_eq!(used.as_be_bytes(), [0x0b]);
+    assert_eq!(used.as_integer().magnitude(), [0x0b]);
     assert_eq!(
         out.effects(),
         [Effect::File {
@@ -196,7 +235,7 @@ fn serial_files() {
         .unwrap();
     // 159 random bits: at most 20 bytes, the top bit clear, and one byte
     // shorter whenever the top 7 bits are all zero.
-    let bytes = created.as_be_bytes();
+    let bytes = created.as_integer().magnitude();
     assert!((1..=20).contains(&bytes.len()));
     assert!(bytes.len() < 20 || bytes.first().is_some_and(|b| *b < 0x80));
     assert_eq!(
@@ -224,6 +263,16 @@ fn serial_file_format() {
         let next = following_serial_file(held).unwrap();
         assert_eq!(serial_file(&next), written);
     }
+    // Zero, negative and long serials, as `i2a_ASN1_INTEGER` writes them.
+    let serial = |negative, m: &[u8]| {
+        SerialNumber::from(Integer::from_sign_magnitude(negative, m))
+    };
+    assert_eq!(serial_file(&serial(false, &[])), "00\n");
+    assert_eq!(serial_file(&serial(true, &[5])), "-05\n");
+    assert_eq!(
+        serial_file(&serial(false, &[1; 21])),
+        format!("{}\n", "01".repeat(21))
+    );
     for bad in ["", "\n", "xyz"] {
         assert_eq!(
             following_serial_file(bad).err(),

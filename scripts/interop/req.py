@@ -121,6 +121,35 @@ DAYS = (
     "2147483648",
     "99999999999999999999",
 )
+# -set_serial values OpenSSL writes, as s2i_ASN1_INTEGER reads them: zero,
+# negative ones (either sign), 20 octets once encoded, 21 octets (the top
+# bit set) and longer, which RFC 5280 forbids and OpenSSL writes anyway.
+SERIALS = (
+    "0",
+    "-0",
+    "-1",
+    "-0x5",
+    "--5",
+    "0x-5",
+    "-0x80",
+    "00012",
+    "0x7f" + "ff" * 19,
+    "0x" + "ff" * 20,
+    "0x" + "ff" * 21,
+    "18446744073709551616",
+)
+# -set_serial values s2i_ASN1_INTEGER does not read.
+BAD_SERIALS = ("", "-", "0x", "+5", " 5", "5 ", "0x 5", "12a")
+# Validities at the edges: from a leap day, and ending either side of the
+# switch from UTCTime to GeneralizedTime (RFC 5280 section 4.1.2.5).
+EDGE_VALIDITIES = (
+    ("20280229000000Z", "20290228000000Z"),
+    ("20260101000000Z", "20491231235959Z"),
+    ("20491231235959Z", "20500101000000Z"),
+)
+# -days that keep the end before 9999 from now, and one that passes it,
+# which OpenSSL refuses ("Error setting notAfter certificate field").
+FAR_DAYS = ("2900000", "2914000")
 NEWKEYS = (
     "ec -pkeyopt ec_paramgen_curve:P-256",
     "ec -pkeyopt ec_paramgen_curve:secp384r1",
@@ -613,6 +642,109 @@ def _days_cases() -> list[Case]:
     return out
 
 
+def _issuing_commands() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """req -x509 and x509 -req, each signing with the shared Ed25519
+    key, which signs deterministically."""
+    return (
+        ("req", ("req", "-x509", "-new", "-subj", "/CN=x", "-key", "ed.pem")),
+        (
+            "x509",
+            (
+                "x509",
+                "-req",
+                "-in",
+                "days.csr",
+                "-CA",
+                "days-ca.pem",
+                "-CAkey",
+                "ed.pem",
+            ),
+        ),
+    )
+
+
+def _serial_cases() -> list[Case]:
+    """-set_serial and the validity's edges, for req -x509 and x509
+    -req: the serials OpenSSL writes and the validities at the edges, byte
+    for byte with a fixed validity; the values it refuses, a second
+    -set_serial, and a -days past 9999, by their reports."""
+    files: dict[str, Input] = {
+        "ed.pem": Shared("ed.pem"),
+        "days.csr": Shared("days.csr"),
+        "days-ca.pem": Shared("days-ca.pem"),
+    }
+    out_der = ("-outform", "DER", "-out", "out.der")
+    identical = (SameExit(), SameFile("out.der"))
+    refused = (SameExit(), SameStderr(FIRST_REPORT_LINE, FIRST_REPORT_LINE))
+    out = []
+    for name, command in _issuing_commands():
+        fixed = (
+            "-not_before",
+            "20261122000000Z",
+            "-not_after",
+            "20271122000000Z",
+        )
+        for serial in SERIALS:
+            out.append(
+                _case(
+                    f"{name} -set_serial {serial!r}: identical",
+                    (*command, "-set_serial", serial, *fixed, *out_der),
+                    identical,
+                    files,
+                    (NO_DATES_ON_30,),
+                )
+            )
+        for serial in BAD_SERIALS:
+            out.append(
+                _case(
+                    f"{name} -set_serial {serial!r} (refused)",
+                    (*command, "-set_serial", serial, *out_der),
+                    refused,
+                    files,
+                )
+            )
+        out.append(
+            _case(
+                f"{name} -set_serial twice (refused)",
+                (*command, "-set_serial", "1", "-set_serial", "2", *out_der),
+                refused,
+                files,
+            )
+        )
+        for start, end in EDGE_VALIDITIES:
+            out.append(
+                _case(
+                    f"{name} from {start} to {end}: identical",
+                    (
+                        *command,
+                        "-set_serial",
+                        "7",
+                        "-not_before",
+                        start,
+                        "-not_after",
+                        end,
+                        *out_der,
+                    ),
+                    identical,
+                    files,
+                    (NO_DATES_ON_30,),
+                )
+            )
+        for days in FAR_DAYS:
+            out.append(
+                _case(
+                    f"{name} -days {days}",
+                    (*command, "-set_serial", "7", "-days", days, *out_der),
+                    (
+                        *refused,
+                        AnyOf(Fails(Side.OPENSSL), SameValidity("out.der")),
+                    ),
+                    files,
+                )
+            )
+    return out
+
+
 def _newkey_cases() -> list[Case]:
     files: dict[str, Input] = {"p384.pem": Shared("p384.pem")}
     out = []
@@ -909,6 +1041,7 @@ def cases() -> list[Case]:
         *out,
         *_addext_cases(),
         *_days_cases(),
+        *_serial_cases(),
         *_newkey_cases(),
         *_last_cases(),
     ]

@@ -232,6 +232,12 @@ pub trait Apps: Profile {
     /// start date".
     const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Refused;
 
+    /// Whether `req` and `x509` say why a validity's end cannot be set
+    /// (`-days` past 9999): `set_cert_times` (`apps/lib/apps.c`) prints
+    /// "Error setting notAfter certificate field" from 3.4, and fails
+    /// without a word before.
+    const TIME_FIELD_ERROR: TimeFieldError = TimeFieldError::Printed;
+
     /// What `openssl x509` checks of the certificate before it writes it.
     /// To 4.0, `check_cert_attributes` (`apps/lib/apps.c`) checks only
     /// `-checkhost`, `-checkemail` and `-checkip`, so nothing without them.
@@ -280,6 +286,7 @@ impl Apps for baldssl_x509::OpenSsl30 {
         CertificateLoadSummary::Printed;
     const DGST_ONESHOT: OneshotSigning = OneshotSigning::Refused;
     const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Accepted;
+    const TIME_FIELD_ERROR: TimeFieldError = TimeFieldError::Silent;
 }
 
 #[cfg(feature = "openssl-3-5")]
@@ -531,6 +538,16 @@ pub enum EndBeforeStart {
     Accepted,
     /// It is refused (from 3.2).
     Refused,
+}
+
+/// Whether a failure to set a certificate's time is reported
+/// ([`Apps::TIME_FIELD_ERROR`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeFieldError {
+    /// Nothing is printed: the command fails silently (3.0).
+    Silent,
+    /// "Error setting notAfter certificate field" (from 3.4).
+    Printed,
 }
 
 /// What `x509` checks of a certificate ([`Apps::CERTIFICATE_CHECK`]).

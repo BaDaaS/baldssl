@@ -29,8 +29,13 @@ def test_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
     del keypairs
     cases = req.cases()
     assert len({c.name for c in cases}) == len(cases)
-    assert ran(cases, Line.V4_1) == 790
-    assert ran(cases, Line.V3_0) == 701
+    # Per command (req -x509, x509 -req): the serials and the edge
+    # validities, which need -not_before (absent from OpenSSL 3.0's req),
+    # then the refused serials, a second -set_serial and the far -days.
+    dated = len(req.SERIALS) + len(req.EDGE_VALIDITIES)
+    undated = len(req.BAD_SERIALS) + 1 + len(req.FAR_DAYS)
+    assert ran(cases, Line.V4_1) == 790 + 2 * (dated + undated)
+    assert ran(cases, Line.V3_0) == 701 + 2 * undated
 
 
 def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
