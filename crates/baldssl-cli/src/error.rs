@@ -73,20 +73,32 @@ impl Error {
     }
 }
 
-/// A library's error, as the command line reports it. The input and output
-/// errors the libraries still carry are taken as they are.
+/// A library's error, as the command line reports it.
 impl From<baldssl_core::Error> for Error {
     fn from(e: baldssl_core::Error) -> Self {
         match e {
-            baldssl_core::Error::NotFound { path } => Error::NotFound { path },
-            baldssl_core::Error::Io { context, message } => {
-                Error::Io { context, message }
-            }
-            e @ (baldssl_core::Error::Base64(_)
+            e @ (baldssl_core::Error::Randomness { .. }
+            | baldssl_core::Error::Base64(_)
             | baldssl_core::Error::Pem(_)
             | baldssl_core::Error::Der(_)
             | baldssl_core::Error::Invalid(_)
             | baldssl_core::Error::Unsupported(_)) => Error::Library(e),
+        }
+    }
+}
+
+/// The operating system's error, as the command line reports it: a missing
+/// file and any other input or output failure as they are.
+impl From<baldssl_os::error::Error> for Error {
+    fn from(e: baldssl_os::error::Error) -> Self {
+        match e {
+            baldssl_os::error::Error::NotFound { path } => {
+                Error::NotFound { path }
+            }
+            baldssl_os::error::Error::Io { context, message } => {
+                Error::Io { context, message }
+            }
+            baldssl_os::error::Error::Library(e) => e.into(),
         }
     }
 }

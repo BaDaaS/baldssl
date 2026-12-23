@@ -19,13 +19,12 @@ fn exit_codes() {
     assert_eq!(reported.exit_code(), 3);
 }
 
-/// Converting a library's error keeps its message, for every variant; a
-/// missing file exits with 2 and the others with 1.
+/// Converting a library's error keeps its message, for every variant, and
+/// exits with 1.
 #[test]
 fn from_library_keeps_message_and_code() {
     for e in [
-        baldssl_core::Error::NotFound { path: "p".into() },
-        baldssl_core::Error::Io {
+        baldssl_core::Error::Randomness {
             context: "c".into(),
             message: "m".into(),
         },
@@ -35,16 +34,7 @@ fn from_library_keeps_message_and_code() {
     ] {
         let converted = Error::from(e.clone());
         assert_eq!(converted.to_string(), e.to_string(), "{e:?}");
-        let code = match e {
-            baldssl_core::Error::NotFound { .. } => 2,
-            baldssl_core::Error::Io { .. }
-            | baldssl_core::Error::Base64(_)
-            | baldssl_core::Error::Pem(_)
-            | baldssl_core::Error::Der(_)
-            | baldssl_core::Error::Invalid(_)
-            | baldssl_core::Error::Unsupported(_) => 1,
-        };
-        assert_eq!(converted.exit_code(), code, "{e:?}");
+        assert_eq!(converted.exit_code(), 1, "{e:?}");
     }
 }
 
@@ -62,4 +52,48 @@ fn from_x509() {
     );
     let unsupported = baldssl_x509::Error::unsupported("x");
     assert_eq!(Error::from(unsupported), Error::unsupported("x"));
+}
+
+/// The operating system's errors keep their variant, so that a missing
+/// file still exits with 2.
+#[test]
+fn from_os() {
+    let missing = baldssl_os::error::Error::NotFound { path: "p".into() };
+    assert_eq!(Error::from(missing), Error::NotFound { path: "p".into() });
+    let io = baldssl_os::error::Error::Io {
+        context: "c".into(),
+        message: "m".into(),
+    };
+    assert_eq!(
+        Error::from(io),
+        Error::Io {
+            context: "c".into(),
+            message: "m".into()
+        }
+    );
+    let library =
+        baldssl_os::error::Error::Library(baldssl_core::Error::invalid("i"));
+    assert_eq!(Error::from(library), Error::invalid("i"));
+}
+
+/// The conversions into the command line's error agree: a library's error
+/// carried through `baldssl-x509`'s or `baldssl-os`'s error converts as it
+/// does directly, for every variant.
+#[test]
+fn conversions_commute() {
+    for e in [
+        baldssl_core::Error::Randomness {
+            context: "c".into(),
+            message: "m".into(),
+        },
+        baldssl_core::Error::Der(DerError::UnexpectedEnd),
+        baldssl_core::Error::invalid("i"),
+        baldssl_core::Error::unsupported("u"),
+    ] {
+        let direct = Error::from(e.clone());
+        let via_x509 = Error::from(baldssl_x509::Error::from(e.clone()));
+        let via_os = Error::from(baldssl_os::error::Error::from(e.clone()));
+        assert_eq!(via_x509, direct, "{e:?}");
+        assert_eq!(via_os, direct, "{e:?}");
+    }
 }

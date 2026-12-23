@@ -121,7 +121,7 @@ impl SerialNumber {
         loop {
             let mut bytes = [0u8; MAX_SERIAL_OCTETS];
             randomness.fill(&mut bytes).map_err(|e| {
-                baldssl_core::Error::Io {
+                baldssl_core::Error::Randomness {
                     context: "drawing a serial number".into(),
                     message: e.to_string(),
                 }

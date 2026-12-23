@@ -41,8 +41,8 @@ pub trait ReadInput {
     ///
     /// # Errors
     ///
-    /// [`Error::NotFound`](baldssl_core::Error::NotFound) for a missing file,
-    /// with the path as given; [`Error::Io`](baldssl_core::Error::Io)
+    /// [`Error::NotFound`](crate::error::Error::NotFound) for a missing file,
+    /// with the path as given; [`Error::Io`](crate::error::Error::Io)
     /// otherwise.
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>>;
 

@@ -9,16 +9,11 @@ use crate::{base64::Base64Error, der::DerError, pem::PemError};
 /// errors, and its exit codes, are `baldssl-cli`'s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// An input file does not exist (exit code 2).
-    NotFound {
-        /// The path as given on the command line.
-        path: String,
-    },
-    /// Any other I/O failure.
-    Io {
-        /// What was being done, e.g. `reading cert.pem`.
+    /// The source of randomness a computation draws from failed.
+    Randomness {
+        /// What was being drawn, e.g. `drawing a serial number`.
         context: String,
-        /// The operating system message.
+        /// The source's message.
         message: String,
     },
     /// Malformed base64.
@@ -68,10 +63,9 @@ impl From<DerError> for Error {
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Error::NotFound { path } => {
-                write!(f, "{path}: No such file or directory")
+            Error::Randomness { context, message } => {
+                write!(f, "{context}: {message}")
             }
-            Error::Io { context, message } => write!(f, "{context}: {message}"),
             Error::Base64(e) => write!(f, "base64: {e:?}"),
             Error::Pem(PemError::Base64(e)) => write!(f, "PEM: base64: {e:?}"),
             Error::Pem(e) => write!(f, "PEM: {e:?}"),

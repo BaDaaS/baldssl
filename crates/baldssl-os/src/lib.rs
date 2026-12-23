@@ -30,9 +30,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use baldssl_core::{Error, Result, pem::Pem, text::Text};
+use crate::error::{Error, Result};
+use baldssl_core::{pem::Pem, text::Text};
 use baldssl_crypto::randomness::{Randomness, RandomnessError};
 
+pub mod error;
 pub mod os_rng;
 
 /// Writing the PEM armour of a value to any [`io::Write`]: a file, standard
@@ -137,7 +139,8 @@ pub fn write_file(path: &Path, access: Access, bytes: &[u8]) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::Io`] when the file cannot be created or written, or standard
-/// output cannot be written; the first error a chunk carries. What was
+/// output cannot be written; [`Error::Library`] with the first error a
+/// chunk carries. What was
 /// written before an error stays written.
 pub fn write_chunks<I>(
     path: Option<&Path>,
@@ -145,7 +148,7 @@ pub fn write_chunks<I>(
     chunks: I,
 ) -> Result<()>
 where
-    I: IntoIterator<Item = Result<Vec<u8>>>,
+    I: IntoIterator<Item = baldssl_core::Result<Vec<u8>>>,
 {
     match path {
         Some(path) => {
@@ -169,7 +172,7 @@ where
 fn copy_chunks<W, I, F>(mut sink: W, chunks: I, error: F) -> Result<()>
 where
     W: Write,
-    I: IntoIterator<Item = Result<Vec<u8>>>,
+    I: IntoIterator<Item = baldssl_core::Result<Vec<u8>>>,
     F: Fn(io::Error) -> Error,
 {
     for chunk in chunks {
@@ -312,13 +315,17 @@ pub fn write_error(path: &Path, e: &io::Error) -> Error {
 ///
 /// # Errors
 ///
-/// [`Error::Invalid`] when the clock is before 1970, which no time baldssl
-/// writes or checks can start from.
+/// [`baldssl_core::Error::Invalid`] when the clock is before 1970, which no
+/// time baldssl writes or checks can start from.
 pub fn unix_now() -> Result<u64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
-        .map_err(|_| Error::invalid("the system clock is before 1970"))
+        .map_err(|_| {
+            Error::Library(baldssl_core::Error::invalid(
+                "the system clock is before 1970",
+            ))
+        })
 }
 
 /// The operating system's cryptographic generator ([`os_rng::fill`]): the
