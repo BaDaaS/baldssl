@@ -296,6 +296,155 @@ fn dispatch_is_the_typed_path() {
     );
 }
 
+/// The two kinds of Wycheproof file for ML-DSA.
+#[derive(Clone, Copy, Debug)]
+enum Wycheproof {
+    /// `mldsa_*_sign_seed_test.json` and `mldsa_*_sign_noseed_test.json`:
+    /// a group's key, from its seed or its encoding, signs each case
+    /// deterministically.
+    Signing,
+    /// `mldsa_*_verify_test.json`: a group's public key verifies each case.
+    Verification,
+}
+
+/// A Wycheproof group and its file's kind, run on the parameter set its
+/// file names: the cases whose verdict is not Wycheproof's.
+struct WycheproofGroup<'a> {
+    /// The file's kind.
+    kind: Wycheproof,
+    /// The group.
+    group: &'a Value,
+}
+
+impl WithMlDsa for WycheproofGroup<'_> {
+    type Output = Vec<u64>;
+
+    fn run<P, const K: usize, const L: usize, const W1: u32>(self) -> Vec<u64>
+    where
+        P: MlDsaParams,
+    {
+        let g = self.group;
+        let tests = g.get("tests").array();
+        let mut wrong = Vec::new();
+        for t in tests {
+            let valid = match t.get("result").str() {
+                "valid" => true,
+                "invalid" => false,
+                other => panic!("result {other}"),
+            };
+            let verdict = match self.kind {
+                Wycheproof::Signing => wycheproof_sign::<P, K, L, W1>(g, t),
+                Wycheproof::Verification => {
+                    wycheproof_verify::<P, K, L, W1>(g, t)
+                }
+            };
+            if verdict != valid {
+                wrong.push(t.get("tcId").u64());
+            }
+        }
+        wrong
+    }
+}
+
+/// A field of a case, as bytes; the empty string where it is absent.
+fn bytes_of(t: &Value, name: &str) -> Vec<u8> {
+    t.get_opt(name).map_or_else(Vec::new, |v| hex(v.str()))
+}
+
+/// Whether a signing case succeeds as Wycheproof expects: the key decodes
+/// (or comes from its seed) and gives the group's public key, signing
+/// accepts the inputs, and the signature is the expected one (or, for a
+/// randomized case, verifies).
+fn wycheproof_sign<P, const K: usize, const L: usize, const W1: u32>(
+    g: &Value,
+    t: &Value,
+) -> bool
+where
+    P: MlDsaParams,
+{
+    let sk = match g.get_opt("privateSeed") {
+        Some(seed) => match Seed::try_from(hex(seed.str()).as_slice()) {
+            Ok(seed) => MlDsa::<P, K, L, W1>::key_pair(&seed).1,
+            Err(_) => return false,
+        },
+        None => match SigningKey::<P, K, L, W1>::decode(&hex(g
+            .get("privateKey")
+            .str()))
+        {
+            Ok(sk) => sk,
+            Err(_) => return false,
+        },
+    };
+    if sk.verifying_key().encode() != hex(g.get("publicKey").str()) {
+        return false;
+    }
+    let signature = match t.get_opt("mu") {
+        Some(mu) => Ok(sk.sign_mu_with(&array(mu.str()), &[0; SEED_BYTES])),
+        None => sk.sign_deterministic(&bytes_of(t, "msg"), &bytes_of(t, "ctx")),
+    };
+    let Ok(signature) = signature else {
+        return false;
+    };
+    let randomized = t
+        .get_opt("flags")
+        .is_some_and(|f| f.array().iter().any(|x| x.str() == "Randomized"));
+    if randomized {
+        let expected = Signature::<P, K, L, W1>::decode(&bytes_of(t, "sig"));
+        let vk = sk.verifying_key();
+        return expected.is_ok_and(|s| {
+            vk.verify_with_context(&bytes_of(t, "msg"), &bytes_of(t, "ctx"), &s)
+        });
+    }
+    signature.encode() == bytes_of(t, "sig")
+}
+
+/// Whether a verification case verifies: the public key and the signature
+/// decode, and the signature verifies the message under the context.
+fn wycheproof_verify<P, const K: usize, const L: usize, const W1: u32>(
+    g: &Value,
+    t: &Value,
+) -> bool
+where
+    P: MlDsaParams,
+{
+    let Ok(vk) =
+        VerifyingKey::<P, K, L, W1>::decode(&hex(g.get("publicKey").str()))
+    else {
+        return false;
+    };
+    Signature::<P, K, L, W1>::decode(&bytes_of(t, "sig")).is_ok_and(|s| {
+        vk.verify_with_context(&bytes_of(t, "msg"), &bytes_of(t, "ctx"), &s)
+    })
+}
+
+/// Every ML-DSA case of C2SP's Wycheproof gets Wycheproof's verdict.
+#[test]
+fn wycheproof() {
+    let mut cases = 0;
+    let mut wrong = Vec::new();
+    for size in ["44", "65", "87"] {
+        let set =
+            ParameterSet::from_name_opt(&format!("ML-DSA-{size}")).unwrap();
+        for (kind, suffix) in [
+            (Wycheproof::Signing, "sign_seed"),
+            (Wycheproof::Signing, "sign_noseed"),
+            (Wycheproof::Verification, "verify"),
+        ] {
+            let path =
+                format!("wycheproof/ml-dsa/mldsa_{size}_{suffix}_test.json");
+            let file = json::parse(&fixture(&path));
+            for group in file.get("testGroups").array() {
+                cases += group.get("tests").array().len();
+                for id in set.with(WycheproofGroup { kind, group }) {
+                    wrong.push(format!("{path} tcId {id}"));
+                }
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+    assert_eq!(cases, 1138);
+}
+
 /// The accumulated key generation and signing test of C2SP's CCTV for
 /// ML-DSA over `count` seeds: seeds of 32 bytes from one SHAKE128 stream on
 /// the empty input, and for each the public key and the deterministic
