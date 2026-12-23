@@ -205,14 +205,14 @@ check-urls: doc ## Check every URL in the sources and the rendered docs
 		website/src website/test target/doc
 
 .PHONY: check-unsafe
-check-unsafe: ## Fail if unsafe code appears outside baldssl-crypto's os_rng
+check-unsafe: ## Fail if unsafe code appears outside baldssl-os's os_rng
 	@found=$$(grep -rlE 'unsafe *(\{|fn|extern|impl)' crates fuzz \
-		--include='*.rs' | grep -v '^crates/baldssl-crypto/src/os_rng.rs$$' \
+		--include='*.rs' | grep -v '^crates/baldssl-os/src/os_rng.rs$$' \
 		|| true); \
 	if [ -n "$$found" ]; then \
 		echo "unsafe code outside os_rng.rs:"; echo "$$found"; exit 1; \
 	fi; \
-	echo "unsafe code only in crates/baldssl-crypto/src/os_rng.rs"
+	echo "unsafe code only in crates/baldssl-os/src/os_rng.rs"
 
 .PHONY: check-no-deps
 check-no-deps: ## Fail if any third-party crate is a normal/build dependency
@@ -242,7 +242,7 @@ test-release: fixtures ## Run all tests in release mode
 
 # os_rng on every libc and OS version it supports. The versions CI tests are
 # in website/src/platforms.json; the minimum versions are documented in
-# crates/baldssl-crypto/src/os_rng.rs.
+# crates/baldssl-os/src/os_rng.rs.
 # Ubuntu 24.04 (noble), glibc 2.39.
 IMAGE ?= buildpack-deps:noble
 EXPECT ?= pass
@@ -267,7 +267,7 @@ endif
 
 .PHONY: test-os-rng
 test-os-rng: ## Run the os_rng tests on this machine
-	cargo test -p baldssl-crypto --lib os_rng
+	cargo test -p baldssl-os --lib os_rng
 
 .PHONY: test-os-rng-glibc
 test-os-rng-glibc: ## os_rng in a Linux container (IMAGE, EXPECT)
@@ -276,7 +276,7 @@ test-os-rng-glibc: ## os_rng in a Linux container (IMAGE, EXPECT)
 .PHONY: test-os-rng-musl
 test-os-rng-musl: ## os_rng statically linked against musl (MUSL_TARGET=)
 	rustup target add "$(MUSL_TARGET)"
-	cargo test -p baldssl-crypto --lib --target "$(MUSL_TARGET)" os_rng
+	cargo test -p baldssl-os --lib --target "$(MUSL_TARGET)" os_rng
 
 .PHONY: test-os-rng-android
 test-os-rng-android: ## os_rng on Android (ANDROID_MODE, ANDROID_API, _RUN_API)
@@ -286,7 +286,7 @@ test-os-rng-android: ## os_rng on Android (ANDROID_MODE, ANDROID_API, _RUN_API)
 .PHONY: test-os-rng-system-rust
 test-os-rng-system-rust: ## os_rng with the OS's packaged Rust (BSD VMs)
 	rustc --version
-	cargo test --ignore-rust-version -p baldssl-crypto --lib os_rng
+	cargo test --ignore-rust-version -p baldssl-os --lib os_rng
 
 # The timeout is how long a test binary may go without a response. The
 # instrumented debug build of the curve arithmetic is slow: its

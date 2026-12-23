@@ -55,7 +55,7 @@ docker run --rm \
         export PATH=/rust/bin:$PATH
         echo "glibc: $(ldd --version | head -n 1)"
         # Plain sh has no pipefail: log to a file, then test cargo itself.
-        if ! cargo test --frozen -p baldssl-crypto --lib --no-run \
+        if ! cargo test --frozen -p baldssl-os --lib --no-run \
             >/tmp/build.log 2>&1; then
             cat /tmp/build.log
             exit 1

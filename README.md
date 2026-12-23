@@ -155,7 +155,7 @@ The same list is on the website, rendered from `website/src/practices.json`;
   targets. Checked by: make check-no-deps fails if a third-party crate reaches a
   normal or build dependency.
 - **unsafe in one module.** The workspace denies unsafe code. The one exception
-  is the operating system's random number interface, in baldssl-crypto's os_rng
+  is the operating system's random number interface, in baldssl-os's os_rng
   module. Checked by: make check-unsafe fails on unsafe anywhere else.
 - **Typed effects.** What a function does to the world is in its signature:
   reading files, telling the time and drawing randomness are traits of a world a

@@ -1,7 +1,9 @@
 //! The operating system, for baldssl: the one crate that talks to it.
 //! Reading input files and standard input, opening output files with the
-//! access OpenSSL gives them, writing the standard streams, and writing
-//! encodings and text forms to any writer. The world of the commands
+//! access OpenSSL gives them, writing the standard streams, writing
+//! encodings and text forms to any writer, and the operating system's
+//! cryptographic generator ([`os_rng`], [`OsRandomness`]), the only module
+//! of baldssl allowed `unsafe`. The world of the commands
 //! (`baldssl-cli`'s `Os`) performs its effects through this crate, and no
 //! library depends on it.
 //!
@@ -27,6 +29,9 @@ use std::{
 };
 
 use baldssl_core::{Error, Result, pem::Pem, text::Text};
+use baldssl_crypto::randomness::{Randomness, RandomnessError};
+
+pub mod os_rng;
 
 /// Writing the PEM armour of a value to any [`io::Write`]: a file, standard
 /// output, a buffer. Every [`Pem`] type has it.
@@ -290,6 +295,30 @@ pub fn write_error(path: &Path, e: &io::Error) -> Error {
     Error::Io {
         context: format!("writing {}", path.display()),
         message: e.to_string(),
+    }
+}
+
+/// The operating system's cryptographic generator ([`os_rng::fill`]): the
+/// source of randomness a binary uses. Clippy refuses the type outside the
+/// world's `Os` (`clippy.toml`), so that a command draws only through its
+/// world.
+#[derive(Debug, Default)]
+#[allow(
+    clippy::disallowed_types,
+    reason = "the definition of the type, whose derives name it"
+)]
+pub struct OsRandomness;
+
+#[allow(
+    clippy::disallowed_types,
+    reason = "the operating system's generator implements its own trait"
+)]
+impl Randomness for OsRandomness {
+    fn fill(
+        &mut self,
+        bytes: &mut [u8],
+    ) -> core::result::Result<(), RandomnessError> {
+        os_rng::fill(bytes).map_err(RandomnessError::new)
     }
 }
 

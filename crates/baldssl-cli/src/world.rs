@@ -24,8 +24,13 @@ use std::{
 };
 
 use baldssl_core::{Error, Result};
-use baldssl_crypto::randomness::{OsRandomness, Randomness};
+use baldssl_crypto::randomness::Randomness;
 use baldssl_os::FileKind;
+#[allow(
+    clippy::disallowed_types,
+    reason = "Os is the operating system: its randomness is the OS's"
+)]
+use baldssl_os::OsRandomness;
 
 /// Reading what a command is given: a file, or standard input.
 ///
@@ -78,6 +83,10 @@ pub trait Clock {
 /// The operating system: the world a binary runs in, through `baldssl-os`
 /// and the operating system's generator.
 #[derive(Debug, Default)]
+#[allow(
+    clippy::disallowed_types,
+    reason = "Os is the operating system: its randomness is the OS's"
+)]
 pub struct Os {
     /// The operating system's generator.
     randomness: OsRandomness,
@@ -114,6 +123,10 @@ impl Clock for Os {
     }
 }
 
+#[allow(
+    clippy::disallowed_types,
+    reason = "Os is the operating system: its randomness is the OS's"
+)]
 impl DrawRandomness for Os {
     type Source = OsRandomness;
 

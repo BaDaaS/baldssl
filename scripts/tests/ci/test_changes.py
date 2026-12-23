@@ -57,7 +57,8 @@ def test_the_wasi_host_needs_the_wasm_job_only() -> None:
 
 def test_os_rng_follows_the_crates_its_tests_build() -> None:
     for path in [
-        "crates/baldssl-crypto/src/os_rng.rs",
+        "crates/baldssl-os/src/os_rng.rs",
+        "crates/baldssl-crypto/src/lib.rs",
         "crates/baldssl-core/src/lib.rs",
         "crates/baldssl-test-utils/src/lib.rs",
         "website/src/platforms.json",

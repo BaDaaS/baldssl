@@ -4,6 +4,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 
 use baldssl_core::{Result, encoding::Encodable, pem::Pem, text::Text};
+use baldssl_crypto::randomness::Randomness as _;
 
 use super::{
     Access, FileKind, WritePem as _, WriteText as _, create_owner_only,
@@ -110,4 +111,20 @@ fn files_round_trip() {
         Err(baldssl_core::Error::NotFound { .. })
     ));
     std::fs::remove_dir(&dir).unwrap();
+}
+
+/// Two draws from the operating system differ (a failure has probability
+/// `2^-256`).
+#[test]
+#[allow(
+    clippy::disallowed_types,
+    reason = "the test checks the operating system's own draws"
+)]
+fn os_randomness_draws_differ() {
+    let draw = || {
+        let mut bytes = [0u8; 32];
+        super::OsRandomness.fill(&mut bytes).unwrap();
+        bytes
+    };
+    assert_ne!(draw(), draw());
 }

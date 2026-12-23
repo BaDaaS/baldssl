@@ -183,7 +183,7 @@ jobs:
   # os_rng on every libc and OS version it supports. The versions come from
   # website/src/platforms.json, which the website's Platforms table also
   # reads: to test a new version, add it there. The minimum versions are
-  # documented, with their sources, in crates/baldssl-crypto/src/os_rng.rs.
+  # documented, with their sources, in crates/baldssl-os/src/os_rng.rs.
   # No sccache here: the builds are small and some run inside containers.
   platforms:
     needs: changes

@@ -4,7 +4,7 @@ use std::ffi::OsString;
 
 use baldssl_cli::{outputs::Outputs, world::Fixture};
 use baldssl_core::{Error, encoding::Decodable, pem::Pem as _};
-use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
+use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_os::Access;
 use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey};
 
@@ -120,7 +120,11 @@ fn checked() {
     let composite = Pkey::decode(COMPOSITE_FACTOR).unwrap();
     let prime = Pkey::decode(PRIME_FACTORS).unwrap();
     let ec = Pkey::Typed(
-        AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness).unwrap(),
+        AnyPrivateKey::generate(
+            Algorithm::P256,
+            &mut SeededRandomness::numbered(1),
+        )
+        .unwrap(),
     );
     let rsa_public = Key::Public(prime.public());
     let ec_public = Key::Public(ec.public());
@@ -134,7 +138,9 @@ fn checked() {
         (&ec, Check::Public, Checked::Valid),
         (&ec_public, Check::Public, Checked::Valid),
     ] {
-        let checked = key.checked(check, &mut OsRandomness).unwrap();
+        let checked = key
+            .checked(check, &mut SeededRandomness::numbered(2))
+            .unwrap();
         assert_eq!(checked, exp_checked, "{check:?}");
     }
     for (key, check) in [
@@ -142,7 +148,7 @@ fn checked() {
         (&rsa_public, Check::Public),
         (&rsa_public, Check::Key),
     ] {
-        let refused = key.checked(check, &mut OsRandomness);
+        let refused = key.checked(check, &mut SeededRandomness::numbered(3));
         assert!(matches!(refused, Err(Error::Unsupported(_))), "{check:?}");
     }
 }

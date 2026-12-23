@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 
 use baldssl_core::{Error, base64};
-use baldssl_crypto::randomness::{OsRandomness, SeededRandomness};
+use baldssl_crypto::randomness::SeededRandomness;
 use proptest::prelude::*;
 
 use super::{MAX_BYTES, count, run};
@@ -146,6 +146,10 @@ fn no_newline() {
 /// two draws from the operating system differ (a failure has probability
 /// `2^-256`).
 #[test]
+#[allow(
+    clippy::disallowed_types,
+    reason = "the test checks the operating system's own draws"
+)]
 fn bytes_follow_the_source() {
     let mut out = Outputs::default();
     run(&os(&["32"]), &mut out).unwrap();
@@ -155,7 +159,7 @@ fn bytes_follow_the_source() {
     assert_eq!(seeded(1).len(), 32);
     assert_eq!(seeded(1), seeded(1));
     assert_ne!(seeded(1), seeded(2));
-    let mut system = OsRandomness;
+    let mut system = baldssl_os::OsRandomness;
     assert_ne!(
         out.stdout_bytes_from(&mut system),
         out.stdout_bytes_from(&mut system)

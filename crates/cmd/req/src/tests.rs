@@ -4,7 +4,7 @@ use std::ffi::OsString;
 
 use baldssl_cli::world::Fixture;
 use baldssl_core::Error;
-use baldssl_crypto::{Algorithm as Digest, randomness::OsRandomness};
+use baldssl_crypto::{Algorithm as Digest, randomness::SeededRandomness};
 use baldssl_x509::InputEncoding;
 
 use baldssl_core::der::TimeKind;
@@ -287,7 +287,7 @@ fn new_key_effects() {
 fn verified_stream() {
     let key = AnyPrivateKey::generate(
         baldssl_pkey::Algorithm::Ed25519,
-        &mut OsRandomness,
+        &mut SeededRandomness::numbered(1),
     )
     .unwrap();
     let request = CertificationRequest::sign(

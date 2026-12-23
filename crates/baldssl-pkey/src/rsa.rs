@@ -43,8 +43,7 @@ use baldssl_crypto::{
             RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
         },
     },
-    os_rng::RngError,
-    randomness::Randomness,
+    randomness::{Randomness, RandomnessError},
     secret::SecretBytes,
     signature::rsa::PublicKey as RsaVerifyingKey,
 };
@@ -104,7 +103,7 @@ impl RsaGenerationVartime for RsaPrivateKey {
 
 /// A generation's error: the randomness's as baldssl's, the others, which
 /// are about the key, as invalid input with OpenSSL's reason string.
-fn generate_error(e: RsaKeyError<RngError>) -> Error {
+fn generate_error(e: RsaKeyError<RandomnessError>) -> Error {
     match e {
         RsaKeyError::Primes(RsaPrimesError::Random(e)) => e.into(),
         other @ (RsaKeyError::Primes(

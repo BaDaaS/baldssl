@@ -7,7 +7,7 @@
     },
     {
       "title": "unsafe in one module",
-      "what": "The workspace denies unsafe code. The one exception is the operating system's random number interface, in baldssl-crypto's os_rng module.",
+      "what": "The workspace denies unsafe code. The one exception is the operating system's random number interface, in baldssl-os's os_rng module.",
       "check": "make check-unsafe fails on unsafe anywhere else."
     },
     {

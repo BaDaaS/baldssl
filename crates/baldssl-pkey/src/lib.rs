@@ -838,11 +838,12 @@ impl KeyAlgorithm for Ed25519 {
 /// ```compile_fail
 /// use baldssl_crypto::{
 ///     instances::{P256, P384},
-///     randomness::OsRandomness,
+///     randomness::SeededRandomness,
 /// };
 /// use baldssl_pkey::PrivateKey;
-/// let a = PrivateKey::<P256>::generate(&mut OsRandomness).unwrap();
-/// let b = PrivateKey::<P384>::generate(&mut OsRandomness).unwrap();
+/// let mut randomness = SeededRandomness::numbered(1);
+/// let a = PrivateKey::<P256>::generate(&mut randomness).unwrap();
+/// let b = PrivateKey::<P384>::generate(&mut randomness).unwrap();
 /// // PublicKey<P256> and PublicKey<P384> are different types.
 /// assert_eq!(a.public_key(), b.public_key());
 /// ```
