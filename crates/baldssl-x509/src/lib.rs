@@ -103,7 +103,10 @@ pub use profile::{
     SelfSignedAuthorityKeyId, WithProfile,
 };
 pub use text::{Compat, TextLayout, serial_line, time_rfc822};
-pub use verify::{Failure, Reported, TrustStore, Verification, VerifyError};
+pub use verify::{
+    Callback, Failure, Reported, StopAtFirst, TrustStore, Verification,
+    VerifyError,
+};
 
 use baldssl_core::{Error, Result, der::syntax::RawTlv, pem};
 use baldssl_crypto::Algorithm;

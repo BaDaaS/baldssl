@@ -42,8 +42,8 @@ use std::ffi::{OsStr, OsString};
 
 use baldssl_core::{Error, Result, der::syntax::RawTlv};
 use baldssl_x509::{
-    Certificate, Profile, Reported, TrustStore, Verification, certificate_der,
-    certificates_der,
+    Callback, Certificate, Profile, Reported, TrustStore, Verification,
+    VerifyError, certificate_der, certificates_der,
 };
 
 use baldssl_cli::{
@@ -53,6 +53,34 @@ use baldssl_cli::{
     outputs::Outputs,
     world::{Clock, ReadInput},
 };
+
+/// The verify callback of `openssl verify` (`cb` in `apps/verify.c`): it
+/// prints each error and accepts errors 10, 18, 25, 34 and 79 (the expired
+/// certificate, the self-signed one at depth 0, the path too long, the
+/// unhandled critical extension, the issuer that is not a CA), so that
+/// verification goes on and later errors are reported too. It ends at the
+/// others.
+struct OpensslVerify;
+
+impl Callback for OpensslVerify {
+    fn accepts(&self, reported: Reported) -> bool {
+        match reported.error {
+            VerifyError::CertHasExpired
+            | VerifyError::DepthZeroSelfSignedCert
+            | VerifyError::InvalidCa
+            | VerifyError::PathLengthExceeded
+            | VerifyError::UnhandledCriticalExtension => true,
+            VerifyError::UnableToGetIssuerCert
+            | VerifyError::CertSignatureFailure
+            | VerifyError::CertNotYetValid
+            | VerifyError::ErrorInCertNotBeforeField
+            | VerifyError::SelfSignedCertInChain
+            | VerifyError::UnableToGetIssuerCertLocally
+            | VerifyError::KeyUsageNoCertSign
+            | VerifyError::DuplicateExtension => false,
+        }
+    }
+}
 
 /// The name of the command.
 const COMMAND: &str = "verify";
@@ -370,7 +398,7 @@ where
             }
         };
         let target = Certificate::from_der(&der)?;
-        match store.verify::<P>(&target, now)? {
+        match store.verify::<P, _>(&target, now, &OpensslVerify)? {
             Verification::Verified(_) => {
                 out.extend_from_slice(format!("{label}: OK\n").as_bytes());
             }

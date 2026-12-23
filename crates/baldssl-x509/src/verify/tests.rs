@@ -11,7 +11,8 @@ use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use proptest::prelude::*;
 
 use super::{
-    HANDLED_CRITICAL, Node, Reported, TrustStore, Verification, VerifyError,
+    Callback, HANDLED_CRITICAL, Node, Reported, StopAtFirst, TrustStore,
+    Verification, VerifyError,
 };
 use crate::{
     Certificate, CertificateTemplate, CertificateTimes, CertificationRequest,
@@ -154,12 +155,13 @@ fn errors_as(
             trusted,
             untrusted,
             now,
+            callback: &OpensslVerify,
         })
         .unwrap()
 }
 
 /// The errors of a verification, for the profile it is applied to.
-struct ErrorsAt<'x> {
+struct ErrorsAt<'x, C> {
     /// The certificate verified, DER.
     target: &'x [u8],
     /// The trusted certificates, DER.
@@ -168,9 +170,14 @@ struct ErrorsAt<'x> {
     untrusted: &'x [&'x [u8]],
     /// The time of verification, in seconds since the Unix epoch.
     now: i64,
+    /// What decides whether each error ends verification.
+    callback: &'x C,
 }
 
-impl WithProfile for ErrorsAt<'_> {
+impl<C> WithProfile for ErrorsAt<'_, C>
+where
+    C: Callback,
+{
     type Output = Vec<(u32, usize)>;
 
     fn call<P>(self) -> Self::Output
@@ -180,13 +187,43 @@ impl WithProfile for ErrorsAt<'_> {
         let (trusted, untrusted) = (parse(self.trusted), parse(self.untrusted));
         let target = Certificate::from_der(self.target).unwrap();
         let store = TrustStore::new(&trusted, &untrusted).unwrap();
-        match store.verify::<P>(&target, self.now).unwrap() {
+        match store
+            .verify::<P, C>(&target, self.now, self.callback)
+            .unwrap()
+        {
             Verification::Verified(_) => Vec::new(),
             Verification::Failed(f) => f
                 .errors
                 .iter()
                 .map(|Reported { error, depth }| (error.code(), *depth))
                 .collect(),
+        }
+    }
+}
+
+/// The callback of `openssl verify` (`cb` in `apps/verify.c`), which the
+/// known answers here come from: it accepts errors 10, 18, 25, 34 and 79
+/// and goes on. The command's own copy is in `baldssl-cmd-verify`; this
+/// one exists because the library's tests check its known answers
+/// without depending on the command.
+struct OpensslVerify;
+
+impl Callback for OpensslVerify {
+    fn accepts(&self, reported: Reported) -> bool {
+        match reported.error {
+            VerifyError::CertHasExpired
+            | VerifyError::DepthZeroSelfSignedCert
+            | VerifyError::InvalidCa
+            | VerifyError::PathLengthExceeded
+            | VerifyError::UnhandledCriticalExtension => true,
+            VerifyError::UnableToGetIssuerCert
+            | VerifyError::CertSignatureFailure
+            | VerifyError::CertNotYetValid
+            | VerifyError::ErrorInCertNotBeforeField
+            | VerifyError::SelfSignedCertInChain
+            | VerifyError::UnableToGetIssuerCertLocally
+            | VerifyError::KeyUsageNoCertSign
+            | VerifyError::DuplicateExtension => false,
         }
     }
 }
@@ -249,6 +286,31 @@ fn validity_bounds() {
         };
         assert_eq!(at(to), expected, "{compat:?}");
     }
+}
+
+/// Without a callback that accepts errors, as libcrypto's default
+/// (`null_callback`), verification ends at the first error: of the three
+/// expired certificates `openssl verify` reports, only the top one.
+#[test]
+fn stop_at_first() {
+    let (rk, mk, lk) = (key(1), key(2), key(3));
+    let span = (DAY, 100 * DAY);
+    let root = root(&rk, span.0, span.1);
+    let mid = issue("/CN=Mid", &mk, &root, &rk, span, true);
+    let leaf = issue("/CN=Leaf", &lk, &mid, &mk, span, false);
+    let now = i64::try_from(200 * DAY).unwrap();
+    let all = errors(&leaf, &[&root], &[&mid], now);
+    assert_eq!(all, [(10, 2), (10, 1), (10, 0)]);
+    let first = Compat::default()
+        .run(ErrorsAt {
+            target: &leaf,
+            trusted: &[&root],
+            untrusted: &[&mid],
+            now,
+            callback: &StopAtFirst,
+        })
+        .unwrap();
+    assert_eq!(first, [(10, 2)]);
 }
 
 /// OpenSSL 3.0 to 3.6 at a time outside the years 0 to 9999: error 13 at
