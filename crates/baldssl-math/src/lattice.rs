@@ -17,6 +17,8 @@
 //! - [`rounding`]: compression of $\mathbb{Z}_q$ to $d$ bits and back, by
 //!   multiplication and shift, never by division.
 //! - [`encoding`]: the canonical bit-packed encodings of polynomials.
+//! - [`sample`]: the centred binomial sampler and the uniform rejection
+//!   sampler, from bytes the caller gives.
 //!
 //! Every operation on coefficients is constant time, apart from the
 //! uniform sampler, whose running time depends on its bytes and is behind
@@ -38,6 +40,7 @@ pub mod module;
 pub mod ntt;
 pub mod poly;
 pub mod rounding;
+pub mod sample;
 
 #[cfg(test)]
 mod test_params;
