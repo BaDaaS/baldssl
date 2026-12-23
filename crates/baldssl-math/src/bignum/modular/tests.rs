@@ -7,9 +7,11 @@ use proptest::prelude::*;
 use super::{
     Modulus, ModulusError, ModulusMismatch, ModulusVartime, ResidueCt,
     ResidueVartime,
+    kernel::{Portable, ResidueKernel},
 };
 use crate::{
     algebra::{
+        laws,
         natural::{NaturalVartime, SemiringVartime},
         neutral::Zero,
     },
@@ -191,8 +193,63 @@ fn equality() {
     assert!(core::ptr::eq(a.modulus(), &raw const m));
 }
 
+/// A kernel that is wrong in one place: its subtraction flips the low bit
+/// of the reference's. It is what a faulty assembly kernel looks like to
+/// [`laws::residue_kernel`], which must refuse it.
+struct WrongSub;
+
+impl crate::sealed::Sealed for WrongSub {}
+
+impl crate::ct::ConstantTime for WrongSub {}
+
+impl ResidueKernel for WrongSub {
+    fn mul(n: &[u64], n_prime: u64, a: &[u64], b: &[u64]) -> Vec<u64> {
+        Portable::mul(n, n_prime, a, b)
+    }
+
+    fn add(n: &[u64], a: &[u64], b: &[u64]) -> Vec<u64> {
+        Portable::add(n, a, b)
+    }
+
+    fn sub(n: &[u64], a: &[u64], b: &[u64]) -> Vec<u64> {
+        let mut out = Portable::sub(n, a, b);
+        out[0] ^= 1;
+        out
+    }
+}
+
+/// The check of a kernel refuses one that differs from the reference.
+#[test]
+#[should_panic(expected = "residues: sub")]
+fn a_wrong_kernel_is_refused() {
+    let n = BigUint::from(1_000_003u64);
+    let m = Modulus::<WrongSub>::with_kernel(&n).unwrap();
+    let x = m.residue_vartime(&BigUint::from(5u64));
+    laws::residue_kernel(&x, &x);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// The kernel agrees with the reference on random residues and on the
+    /// boundaries 0, 1 and n - 1.
+    #[test]
+    fn kernel_agrees(n in odd_modulus(6), a in natural(8), b in natural(8)) {
+        let m = Modulus::new(&n).unwrap();
+        let n_minus_1 = n.sub_vartime_opt(&BigUint::from(1u64)).unwrap();
+        let values = [
+            m.residue_vartime(&a),
+            m.residue_vartime(&b),
+            m.residue_vartime(&BigUint::zero()),
+            m.residue_vartime(&BigUint::from(1u64)),
+            m.residue_vartime(&n_minus_1),
+        ];
+        for x in &values {
+            for y in &values {
+                laws::residue_kernel(x, y);
+            }
+        }
+    }
 
     /// Montgomery form is a ring isomorphism from Z/n: every operation,
     /// mapped back, is the schoolbook one reduced modulo `n`.

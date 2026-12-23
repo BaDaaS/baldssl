@@ -26,17 +26,23 @@
 use crate::{algebra::neutral::Zero, ct::ChoiceVartime};
 use core::fmt::Debug;
 
-use crate::algebra::{
-    curve::Curve,
-    encoding::{Decodable, Encodable},
-    field::Field,
-    fp::{
-        Fp, Modulus,
-        kernel::{MontgomeryKernel, MontgomeryParams, Portable},
+use crate::{
+    algebra::{
+        curve::Curve,
+        encoding::{Decodable, Encodable},
+        field::Field,
+        fp::{
+            Fp, Modulus,
+            kernel::{MontgomeryKernel, MontgomeryParams, Portable},
+        },
+        group::{Group, GroupVartime},
+        model::{CurveModel, JacobianModel, ProjectiveModel},
+        natural::{DivisionByZero, NaturalVartime, SemiringVartime},
     },
-    group::{Group, GroupVartime},
-    model::{CurveModel, JacobianModel, ProjectiveModel},
-    natural::{DivisionByZero, NaturalVartime, SemiringVartime},
+    bignum::modular::{
+        Residue,
+        kernel::{Portable as PortableResidue, ResidueKernel},
+    },
 };
 
 /// The abelian group axioms for the constant-time group law, on three
@@ -373,5 +379,35 @@ where
         <Portable as MontgomeryKernel<N>>::sub(&params, x, y),
         "{}: sub",
         M::NAME
+    );
+}
+
+/// A kernel of the residues' arithmetic computes what the reference kernel
+/// computes: `K`'s multiplication, addition and subtraction of the
+/// Montgomery forms of `x` and `y`, residues of one modulus, equal
+/// [`PortableResidue`]'s. Every kernel other than the reference runs this on
+/// random residues and on the boundaries $0$, $1$ and $n - 1$, so that the
+/// ring laws, checked on the reference, hold for it too.
+pub fn residue_kernel<K>(x: &Residue<'_, K>, y: &Residue<'_, K>)
+where
+    K: ResidueKernel,
+{
+    let (x_limbs, n, n_prime) = x.kernel_inputs();
+    let (y_limbs, n_y, _) = y.kernel_inputs();
+    assert_eq!(n, n_y, "residues of one modulus");
+    assert_eq!(
+        K::mul(n, n_prime, x_limbs, y_limbs),
+        PortableResidue::mul(n, n_prime, x_limbs, y_limbs),
+        "residues: mul"
+    );
+    assert_eq!(
+        K::add(n, x_limbs, y_limbs),
+        PortableResidue::add(n, x_limbs, y_limbs),
+        "residues: add"
+    );
+    assert_eq!(
+        K::sub(n, x_limbs, y_limbs),
+        PortableResidue::sub(n, x_limbs, y_limbs),
+        "residues: sub"
     );
 }
