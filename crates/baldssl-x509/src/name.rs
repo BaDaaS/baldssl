@@ -14,12 +14,19 @@
 //!   2253 special character (`,+<>;`, or a leading `#` or space, or a
 //!   trailing space, [RFC 2253 section 2.4]) wrapped in double quotes.
 //!
+//! The extension printers also print a name in `X509_NAME_oneline`'s form
+//! ([`NameStyle::Slashed`]): each RDN after a `/`, a multi-valued RDN's
+//! entries joined by `+`, `CN=x` without spaces, for plain-ASCII strings.
+//!
+//! A name has one text form, its [`Text`] impl, whose layout is the style.
+//!
 //! [RFC 2253 section 2.4]: https://www.rfc-editor.org/rfc/rfc2253#section-2.4
 
 use crate::error::{Error, Result};
 use baldssl_core::{
     der::{Oid, Reader, Tlv, syntax::RawTlv, tag},
     num::low_u8,
+    text::Text,
 };
 
 use crate::objects;
@@ -31,6 +38,10 @@ pub enum NameStyle {
     Utf8,
     /// OpenSSL 3.0 (`XN_FLAG_ONELINE`): `CN = x`, escaped and quoted.
     Oneline,
+    /// `X509_NAME_oneline` (`crypto/x509/x509_obj.c`), as
+    /// `i2v_GENERAL_NAME` prints a directory name: `/C=BE/CN=x`, for the
+    /// plain-ASCII string values baldssl supports so far.
+    Slashed,
 }
 
 /// `AttributeTypeAndValue`.
@@ -144,43 +155,77 @@ impl<'a> Name<'a> {
             .collect::<Result<_>>()
             .map(CanonicalName)
     }
+}
 
-    /// The OpenSSL default (`-nameopt` unset) one-line rendering.
-    ///
-    /// # Errors
-    ///
-    /// [`baldssl_core::Error::Unsupported`] for value types OpenSSL would not print as
-    /// text, and, in the [`NameStyle::Oneline`] style, for values containing
-    /// `"` or `\\`, whose escaping baldssl does not reproduce.
-    pub fn to_openssl(&self, style: NameStyle) -> Result<Vec<u8>> {
+/// The text of a name in a style (see the module documentation).
+///
+/// # Errors
+///
+/// [`baldssl_core::Error::Unsupported`] for value types OpenSSL would not
+/// print as text; in the [`NameStyle::Oneline`] style, for values
+/// containing `"` or `\\`, whose escaping baldssl does not reproduce; and
+/// in the [`NameStyle::Slashed`] style, for values that are not
+/// plain-ASCII strings.
+impl Text for Name<'_> {
+    type Layout = NameStyle;
+    type Error = Error;
+
+    fn to_text(&self, style: NameStyle) -> Result<Vec<u8>> {
+        let (rdn_separator, entry_separator) = match style {
+            NameStyle::Utf8 | NameStyle::Oneline => (&b", "[..], &b" + "[..]),
+            NameStyle::Slashed => (&b"/"[..], &b"+"[..]),
+        };
         let mut out = Vec::new();
         for (i, rdn) in self.rdns.iter().enumerate() {
-            if i > 0 {
-                out.extend_from_slice(b", ");
+            match style {
+                NameStyle::Utf8 | NameStyle::Oneline if i == 0 => {}
+                NameStyle::Utf8 | NameStyle::Oneline | NameStyle::Slashed => {
+                    out.extend_from_slice(rdn_separator);
+                }
             }
             for (j, atv) in rdn.iter().enumerate() {
                 if j > 0 {
-                    out.extend_from_slice(b" + ");
+                    out.extend_from_slice(entry_separator);
                 }
                 out.extend_from_slice(
                     objects::short_name(&atv.oid)?.as_bytes(),
                 );
-                let mut value = Vec::new();
-                string_to_utf8(&atv.value, &mut value)?;
                 match style {
                     NameStyle::Utf8 => {
                         out.push(b'=');
-                        out.extend_from_slice(&value);
+                        string_to_utf8(&atv.value, &mut out)?;
                     }
                     NameStyle::Oneline => {
                         out.extend_from_slice(b" = ");
+                        let mut value = Vec::new();
+                        string_to_utf8(&atv.value, &mut value)?;
                         oneline_value(&value, &mut out)?;
+                    }
+                    NameStyle::Slashed => {
+                        out.push(b'=');
+                        slashed_value(&atv.value, &mut out)?;
                     }
                 }
             }
         }
         Ok(out)
     }
+}
+
+/// A value as `X509_NAME_oneline` copies it, for the cases baldssl
+/// supports: a PrintableString, IA5String or UTF8String of printable ASCII.
+fn slashed_value(value: &Tlv<'_>, out: &mut Vec<u8>) -> Result<()> {
+    let string = matches!(
+        value.octet_opt(),
+        Some(tag::PRINTABLE_STRING | tag::IA5_STRING | tag::UTF8_STRING)
+    );
+    if !string || !value.value().iter().all(|&b| (b' '..=b'~').contains(&b)) {
+        return Err(Error::unsupported(
+            "DirName with non-ASCII or non-string values",
+        ));
+    }
+    out.extend_from_slice(value.value());
+    Ok(())
 }
 
 /// Escapes a value as `XN_FLAG_ONELINE` does (`do_buf` and `do_esc_char`
@@ -437,6 +482,48 @@ mod tests {
 
     /// Names compare as OpenSSL compares them: string types, case and
     /// spaces aside, and the entries of an RDN as a set.
+    /// `C=BE, O="BaDaaS, SRL", CN=CRL Issuer`, a name with an RFC 2253
+    /// special character in a value.
+    const BADAAS_NAME: &str = concat!(
+        "3038310b300906035504061302424531143012060355040a0c0b4261446161",
+        "532c2053524c3113301106035504030c0a43524c20497373756572",
+    );
+
+    /// The name's text in each style: OpenSSL 3.2's, OpenSSL 3.0's quoted
+    /// `XN_FLAG_ONELINE`, and `X509_NAME_oneline`'s.
+    const NAME_TEXTS: [(NameStyle, &str); 3] = [
+        (NameStyle::Utf8, "C=BE, O=BaDaaS, SRL, CN=CRL Issuer"),
+        (
+            NameStyle::Oneline,
+            "C = BE, O = \"BaDaaS, SRL\", CN = CRL Issuer",
+        ),
+        (NameStyle::Slashed, "/C=BE/O=BaDaaS, SRL/CN=CRL Issuer"),
+    ];
+
+    #[test]
+    fn name_texts() {
+        let der: Vec<u8> = BADAAS_NAME
+            .as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16)
+                    .unwrap()
+            })
+            .collect();
+        let mut r = Reader::new(&der);
+        let name = Name::read(&mut r).unwrap();
+        r.finish().unwrap();
+        for (style, text) in NAME_TEXTS {
+            assert_eq!(
+                name.to_text(style).unwrap(),
+                text.as_bytes(),
+                "{style:?}"
+            );
+        }
+    }
+
     #[test]
     fn canonical_names() {
         // SEQUENCE { SET { SEQUENCE { OID cn, <value> } } ... }

@@ -679,9 +679,8 @@ where
     }
     out.diagnostic(message::REQUEST_OK);
     let mut subject = message::SUBJECT.as_bytes().to_vec();
-    subject.extend_from_slice(
-        &request.subject_name()?.to_openssl(Line::NAME_STYLE)?,
-    );
+    subject
+        .extend_from_slice(&request.subject_name()?.to_text(Line::NAME_STYLE)?);
     out.diagnostic(subject);
     let ca_path = s
         .ca
@@ -787,16 +786,12 @@ where
         match p {
             Print::Issuer => {
                 out.extend_from_slice(message::ISSUER.as_bytes());
-                out.extend_from_slice(
-                    &cert.issuer.to_openssl(Line::NAME_STYLE)?,
-                );
+                out.extend_from_slice(&cert.issuer.to_text(Line::NAME_STYLE)?);
                 out.push(b'\n');
             }
             Print::Subject => {
                 out.extend_from_slice(message::SUBJECT.as_bytes());
-                out.extend_from_slice(
-                    &cert.subject.to_openssl(Line::NAME_STYLE)?,
-                );
+                out.extend_from_slice(&cert.subject.to_text(Line::NAME_STYLE)?);
                 out.push(b'\n');
             }
             Print::Serial => {
