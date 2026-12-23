@@ -52,26 +52,26 @@
               field and the curve group, which are modular"
 )]
 
-use crate::ct::CtOptionVartime;
 use core::marker::PhantomData;
 
-use super::{DigitalSignature, SignatureScheme, Signer, Verifier};
-use crate::{
-    Digest, Sha512,
+use baldssl_math::{
     algebra::{
         curve::{Curve, TwistedEdwards},
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::PrimeField,
         model::{CurveModel, ProjectiveModel},
     },
+    ct::CtOptionVartime,
     instances::Edwards25519,
-    keys::EdDsaKeyPair,
     models::edwards::{
         affine::{Affine, DecodingRules},
         extended::Extended,
     },
     secret::{SecretBytes, SecretScalar},
 };
+
+use super::{DigitalSignature, SignatureScheme, Signer, Verifier};
+use crate::{Digest, Sha512, keys::EdDsaKeyPair};
 
 /// The parameters of an EdDSA instance ([RFC 8032, section 5][rfc8032-5]).
 ///

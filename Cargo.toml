@@ -7,6 +7,7 @@ members = [
   "crates/baldssl-cli",
   "crates/baldssl-core",
   "crates/baldssl-crypto",
+  "crates/baldssl-math",
   "crates/baldssl-os",
   "crates/baldssl-pkey",
   "crates/baldssl-test-utils",
@@ -43,6 +44,7 @@ baldssl-cmd-enc = { path = "crates/cmd/enc", version = "0.1.0", default-features
 baldssl-cmd-rand = { path = "crates/cmd/rand", version = "0.1.0", default-features = false }
 baldssl-core = { path = "crates/baldssl-core", version = "0.1.0" }
 baldssl-crypto = { path = "crates/baldssl-crypto", version = "0.1.0" }
+baldssl-math = { path = "crates/baldssl-math", version = "0.1.0" }
 baldssl-os = { path = "crates/baldssl-os", version = "0.1.0" }
 baldssl-pkey = { path = "crates/baldssl-pkey", version = "0.1.0" }
 baldssl-test-utils = { path = "crates/baldssl-test-utils" }
@@ -103,5 +105,8 @@ codegen-units = 1
 # 0.5 to 6 s optimized, and a slower CI runner, running the interop cases in
 # parallel, went past the harness's 120 s timeout. opt-level leaves debug
 # assertions and overflow checks on.
+[profile.dev.package.baldssl-math]
+opt-level = 3
+
 [profile.dev.package.baldssl-crypto]
 opt-level = 3

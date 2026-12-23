@@ -3,13 +3,7 @@
 
 use core::convert::Infallible;
 
-use proptest::prelude::*;
-
-use super::{
-    Derivation, ExponentModulus, FactorPrimalityVartime, Generation,
-    RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
-};
-use crate::{
+use baldssl_math::{
     algebra::{
         natural::{NaturalVartime, SemiringVartime},
         neutral::{One, Zero},
@@ -20,12 +14,20 @@ use crate::{
         prime::{
             Primality, PrimalityVartime, PrimeGenerationVartime, PrimeKind,
             fips186::{MIN_KEY_BITS, RsaPrimesError},
-            tests::{bases, counter_seed},
         },
     },
-    keys::KeyPair,
     numeral::FromHex,
     secret::Wipe,
+};
+use proptest::prelude::*;
+
+use super::{
+    Derivation, ExponentModulus, FactorPrimalityVartime, Generation,
+    RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
+};
+use crate::{
+    keys::KeyPair,
+    test_bases::{bases, counter_seed},
 };
 
 fn from_hex(h: &str) -> BigUint {

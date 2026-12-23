@@ -1,0 +1,23 @@
+[package]
+name = "baldssl-math"
+description = "The mathematics of baldssl: numerals, big numbers, fields, groups and elliptic curves"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+baldssl-core.workspace = true
+
+[features]
+# For other crates' tests: the laws of the algebra traits as checks
+# (`algebra::laws`), and `CtOption::into_parts`.
+testing = []
+
+[dev-dependencies]
+baldssl-test-utils.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -25,7 +25,7 @@ use baldssl_core::{
     },
     encoding::{Decodable, Encodable},
 };
-use baldssl_crypto::secret::SecretBytes;
+use baldssl_math::secret::SecretBytes;
 
 /// `PrivateKeyInfo`'s version, `v1(0)` ([RFC 5958] section 2), the one
 /// OpenSSL writes.

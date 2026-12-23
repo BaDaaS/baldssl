@@ -18,7 +18,8 @@ def test_a_library_on_another_library_is_fine() -> None:
     metadata = {
         "packages": [
             package("baldssl-core"),
-            package("baldssl-crypto", "baldssl-core"),
+            package("baldssl-math", "baldssl-core"),
+            package("baldssl-crypto", "baldssl-math", "baldssl-core"),
             package("baldssl-os", "baldssl-crypto"),
         ]
     }
@@ -53,6 +54,35 @@ def test_command_crates_and_the_cli_are_edges() -> None:
     assert check_layers.violations(graph) == [
         "baldssl-x509 depends on baldssl-cli",
         "baldssl-x509 depends on baldssl-cmd-x509",
+    ]
+
+
+def test_a_library_on_a_later_layer_is_caught() -> None:
+    metadata = {
+        "packages": [
+            package("baldssl-core"),
+            package("baldssl-crypto", "baldssl-core"),
+            package("baldssl-math", "baldssl-crypto"),
+        ]
+    }
+    graph = check_layers.dependencies(metadata)
+    assert check_layers.violations(graph) == [
+        "baldssl-math depends on baldssl-crypto"
+    ]
+
+
+def test_a_cycle_between_libraries_is_caught() -> None:
+    metadata = {
+        "packages": [
+            package("baldssl-math", "baldssl-crypto"),
+            package("baldssl-crypto", "baldssl-math"),
+        ]
+    }
+    graph = check_layers.dependencies(metadata)
+    assert check_layers.violations(graph) == [
+        "baldssl-crypto depends on baldssl-crypto",
+        "baldssl-math depends on baldssl-crypto",
+        "baldssl-math depends on baldssl-math",
     ]
 
 

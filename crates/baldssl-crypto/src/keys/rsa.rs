@@ -39,7 +39,7 @@
 //! [sp800-56b]: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Br2.pdf
 //! [rfc8017-3.2]: https://www.rfc-editor.org/rfc/rfc8017#section-3.2
 
-use crate::{
+use baldssl_math::{
     algebra::{
         natural::{NaturalVartime, SemiringVartime},
         neutral::{One, Zero},
@@ -54,9 +54,10 @@ use crate::{
         },
     },
     ct::{ChoiceVartime, Vartime},
-    keys::KeyPair,
     secret::Wipe,
 };
+
+use crate::keys::KeyPair;
 
 /// The base of the pairwise test, `k = 2`
 /// (`ossl_rsa_sp800_56b_pairwise_test`).
@@ -143,6 +144,8 @@ pub struct RsaKeyParameters {
 }
 
 impl crate::sealed::Sealed for RsaKeyPair {}
+
+impl baldssl_math::sealed::Sealed for RsaKeyPair {}
 
 /// The size from which OpenSSL generates a key of two primes by FIPS 186-5
 /// (`rsa_keygen`, `crypto/rsa/rsa_gen.c`).

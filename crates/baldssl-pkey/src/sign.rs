@@ -22,13 +22,15 @@ use baldssl_core::{
     num::{BITS_PER_BYTE, u32_to_usize},
 };
 use baldssl_crypto::{
-    algebra::{curve::Curve, encoding::Decodable, field::PrimeField as _},
     hash::Algorithm as Hash,
     signature::{
         SignEncoded, SignatureAlgorithm, VerifyEncoded,
         ecdsa::{SigValue, sign_with_hash, verify_with_hash},
         eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
     },
+};
+use baldssl_math::algebra::{
+    curve::Curve, encoding::Decodable, field::PrimeField as _,
 };
 
 use crate::{

@@ -29,7 +29,7 @@
 //! without `unsafe` (volatile writes) the compiler may elide the writes, and
 //! copies made earlier (by moves, or in registers) are not reached.
 
-use crate::{
+use baldssl_math::{
     algebra::{
         curve::{Curve, ShortWeierstrass},
         field::PrimeField,
@@ -39,11 +39,12 @@ use crate::{
     ct::ChoiceVartime,
     models::edwards::{affine::Affine as EdwardsAffine, extended::Extended},
     secret::{SecretScalar, Wipe},
-    signature::{
-        DigitalSignature,
-        ecdsa::PublicKey as EcdsaPublicKey,
-        eddsa::{EdDSA, EddsaParameters, PublicKey as EddsaPublicKey},
-    },
+};
+
+use crate::signature::{
+    DigitalSignature,
+    ecdsa::PublicKey as EcdsaPublicKey,
+    eddsa::{EdDSA, EddsaParameters, PublicKey as EddsaPublicKey},
 };
 
 /// A key pair: a secret, and the public key it determines, built only by

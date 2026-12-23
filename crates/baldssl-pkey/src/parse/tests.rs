@@ -14,7 +14,7 @@ use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
-use baldssl_crypto::models::weierstrass::COMPRESSED_EVEN;
+use baldssl_math::models::weierstrass::COMPRESSED_EVEN;
 
 use crate::{
     Algorithm, AnyPrivateKey, PublicKey, PublicKeyField,

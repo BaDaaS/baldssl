@@ -10,18 +10,15 @@
 //! [RFC 2202 sections 2 and 3]: https://www.rfc-editor.org/rfc/rfc2202#section-2
 //! [RFC 2286 section 2]: https://www.rfc-editor.org/rfc/rfc2286#section-2
 
-use crate::ct::ChoiceVartime;
+use baldssl_math::ct::{ChoiceVartime, CtEq};
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
 use super::{Hmac, Mac, Tag};
-use crate::{
-    ct::CtEq,
-    hash::{
-        Algorithm, Blake2b512, Blake2s256, Digest, Md5, Ripemd160, Sha1,
-        Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512,
-        Sha512_224, Sha512_256, Sm3,
-    },
+use crate::hash::{
+    Algorithm, Blake2b512, Blake2s256, Digest, Md5, Ripemd160, Sha1, Sha3_224,
+    Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512_224,
+    Sha512_256, Sm3,
 };
 
 /// One test case: key, data, and the expected tag in hexadecimal. A

@@ -19,8 +19,7 @@
 //!    pairwise test (the default provider passes `pairwise_test = 0`), then
 //!    the CRT parts.
 
-use super::{ExponentModulus, RsaKeyError, RsaKeyPair};
-use crate::{
+use baldssl_math::{
     algebra::{
         natural::{NaturalVartime, SemiringVartime},
         neutral::One,
@@ -33,6 +32,8 @@ use crate::{
         },
     },
 };
+
+use super::{ExponentModulus, RsaKeyError, RsaKeyPair};
 
 /// The smallest key, `RSA_MIN_MODULUS_BITS` (`include/openssl/rsa.h`).
 pub(crate) const MIN_BITS: usize = 512;

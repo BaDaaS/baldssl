@@ -10,10 +10,8 @@ use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
-use baldssl_crypto::{
-    instances::{P256, P384, P521},
-    signature::eddsa::Ed25519,
-};
+use baldssl_crypto::signature::eddsa::Ed25519;
+use baldssl_math::instances::{P256, P384, P521};
 
 use super::{
     Algorithm, AnyPrivateKey, ED25519_KEY_LEN, KeyAlgorithm, PrivateKey,

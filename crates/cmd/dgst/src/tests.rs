@@ -7,12 +7,12 @@ use std::ffi::OsString;
 use baldssl_cli::{error::Error, world::Fixture};
 use baldssl_crypto::{
     hash::Algorithm,
-    secret::SecretBytes,
     signature::{
         SignatureAlgorithm,
         rsa::pss::{PssParameters, SaltLength},
     },
 };
+use baldssl_math::secret::SecretBytes;
 use baldssl_x509::{Compat, DigestWithRsa, Profile as _};
 
 use baldssl_pkey::{Algorithm as KeyAlgorithm, AnyPrivateKey, Pkey};

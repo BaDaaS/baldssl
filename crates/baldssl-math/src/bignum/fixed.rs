@@ -52,7 +52,7 @@ const NEWTON_STEPS_WORD: usize = 6;
 
 /// A natural number of `w` limbs; see the module documentation.
 #[derive(Clone)]
-pub(crate) struct Fixed {
+pub struct Fixed {
     /// Little-endian limbs, exactly the width.
     limbs: Vec<u64>,
 }
@@ -83,7 +83,8 @@ impl Fixed {
     /// `x` on `width` limbs, or `None` when it does not fit. The limbs are
     /// allocated once, at the width: growing a copy of `x` would free its
     /// first allocation without wiping it.
-    pub(crate) fn from_biguint_opt(x: &BigUint, width: usize) -> Option<Self> {
+    #[must_use]
+    pub fn from_biguint_opt(x: &BigUint, width: usize) -> Option<Self> {
         if x.limbs.len() > width {
             return None;
         }
@@ -94,7 +95,8 @@ impl Fixed {
     }
 
     /// The number, as a `BigUint` (whose length then shows its size).
-    pub(crate) fn to_biguint(&self) -> BigUint {
+    #[must_use]
+    pub fn to_biguint(&self) -> BigUint {
         BigUint::from_limbs(self.limbs.clone())
     }
 
@@ -236,7 +238,8 @@ impl Fixed {
     /// remainder doubled and the bit added, then `m` subtracted when it is
     /// reached, by a mask (`r < m` before, so `2 r + 1 < 2 m` after, which
     /// the spare limb holds).
-    pub(crate) fn rem_ct(&self, m: &Self) -> Self {
+    #[must_use]
+    pub fn rem_ct(&self, m: &Self) -> Self {
         let bits = self.width() * LIMB_BITS;
         let mut r = Fixed::word(self.width(), 0);
         for i in (0..bits).rev() {
@@ -255,7 +258,7 @@ impl Fixed {
     /// not to exist whatever the steps give. Invariants, with
     /// `u, v` the remainders: `A a - B n = u` and `D n - C a = v`, with `A, C
     /// < n` and `B, D < a`.
-    pub(crate) fn inverse_ct(a: &Self, n: &Self) -> (Self, Choice) {
+    pub fn inverse_ct(a: &Self, n: &Self) -> (Self, Choice) {
         let w = a.width();
         let one = Fixed::word(w, 1);
         let either_odd = a.is_odd() | n.is_odd();
@@ -305,7 +308,8 @@ impl Fixed {
     /// `gcd(a, b)` for `a, b > 0`: the common power of two counted and
     /// removed with masks, the odd part's gcd by [`Fixed::inverse_ct`]'s
     /// steps, and the power of two restored.
-    pub(crate) fn gcd_ct(a: &Self, b: &Self) -> Self {
+    #[must_use]
+    pub fn gcd_ct(a: &Self, b: &Self) -> Self {
         let bits = a.width() * LIMB_BITS;
         let (mut x, mut y) = (a.clone(), b.clone());
         let mut shift_done = Choice::from_bit(0);
@@ -351,7 +355,8 @@ impl Fixed {
     /// shifted right by `s` (masked, bit by bit), then multiplied by `b'^-1
     /// mod 2^(64 w)`, which Newton's iteration `x -> x (2 - b' x)` gives,
     /// doubling the correct bits each step from the one bit of `x = 1`.
-    pub(crate) fn div_exact_ct(&self, b: &Self) -> Self {
+    #[must_use]
+    pub fn div_exact_ct(&self, b: &Self) -> Self {
         let bits = self.width() * LIMB_BITS;
         let (mut x, mut y) = (self.clone(), b.clone());
         let mut done = Choice::from_bit(0);

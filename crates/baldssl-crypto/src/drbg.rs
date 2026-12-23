@@ -16,6 +16,7 @@
 //! [NIST SP 800-90A Rev. 1]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
 
 use baldssl_core::num::u32_to_usize;
+use baldssl_math::secret::SecretBytes;
 
 use crate::{
     hash::{
@@ -24,7 +25,6 @@ use crate::{
         Sha512_224, Sha512_256, Sm3,
     },
     mac::{Hmac, Mac},
-    secret::SecretBytes,
 };
 
 /// The most bits one request may return: $2^{19}$ (table 2).

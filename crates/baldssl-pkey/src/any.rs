@@ -16,9 +16,8 @@ use baldssl_core::{
     pem::{self, Pem, PemBlock},
     text::Text,
 };
-use baldssl_crypto::{
-    numeral::BigEndianBytes, secret::SecretBytes, signature::SignatureAlgorithm,
-};
+use baldssl_crypto::signature::SignatureAlgorithm;
+use baldssl_math::{numeral::BigEndianBytes, secret::SecretBytes};
 
 use crate::{
     Algorithm, AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey,

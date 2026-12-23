@@ -4,6 +4,8 @@
 //! `openssl prime -generate` reaches, and its sizes, primality and safety
 //! as properties.
 
+use core::convert::Infallible;
+
 use proptest::prelude::*;
 
 use super::{
@@ -19,34 +21,94 @@ use crate::{
     },
     bignum::BigUint,
     ct::ChoiceVartime,
-    drbg::{
-        AdditionalInput, Drbg, DrbgError, Entropy, HmacDrbg, Nonce,
-        Personalization,
-    },
-    hash::Sha256,
 };
 
-/// The nonce of the generator of bases: fixed, as the seed alone varies the
-/// bases from one case to the next.
-const BASES_NONCE: [u8; 16] = [0; 16];
+/// SplitMix64's increment, the golden ratio's fractional part times 2^64,
+/// from its reference implementation, <https://prng.di.unimi.it/splitmix64.c>.
+const SPLITMIX_GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
 
-/// A source of bases for the tests: HMAC_DRBG over SHA-256 seeded with
-/// `seed`, so that a case is reproducible from its seed.
+/// SplitMix64's first finalizing multiplier, from the same source.
+const SPLITMIX_MUL_1: u64 = 0xbf58_476d_1ce4_e5b9;
+
+/// SplitMix64's second finalizing multiplier, from the same source.
+const SPLITMIX_MUL_2: u64 = 0x94d0_49bb_1331_11eb;
+
+/// SplitMix64's finalizer, a bijection of the 64-bit words that mixes every
+/// input bit into every output bit, as its reference implementation
+/// computes it.
+fn splitmix64_mix(z: u64) -> u64 {
+    let z = (z ^ (z >> 30)).wrapping_mul(SPLITMIX_MUL_1);
+    let z = (z ^ (z >> 27)).wrapping_mul(SPLITMIX_MUL_2);
+    z ^ (z >> 31)
+}
+
+/// The rotation of xoshiro256**'s output (`rotl(s[1] * 5, 7) * 9`), from
+/// its reference implementation, <https://prng.di.unimi.it/xoshiro256starstar.c>.
+const XOSHIRO_OUTPUT_ROTATION: u32 = 7;
+
+/// The first multiplier of xoshiro256**'s output, from the same source.
+const XOSHIRO_OUTPUT_MUL_1: u64 = 5;
+
+/// The second multiplier of xoshiro256**'s output, from the same source.
+const XOSHIRO_OUTPUT_MUL_2: u64 = 9;
+
+/// The shift of xoshiro256**'s state update (`t = s[1] << 17`), from the
+/// same source.
+const XOSHIRO_STATE_SHIFT: u32 = 17;
+
+/// The rotation of xoshiro256**'s state update (`s[3] = rotl(s[3], 45)`),
+/// from the same source.
+const XOSHIRO_STATE_ROTATION: u32 = 45;
+
+/// A source of bases for the tests: xoshiro256** (Blackman and Vigna,
+/// [*Scrambled linear pseudorandom number generators*][xoshiro], 2021),
+/// seeded with SplitMix64 as the authors recommend: the state's words are
+/// SplitMix64's successive outputs, each also mixing in the next of the
+/// seed's four little-endian words, so that every word of the state depends
+/// on the seed's first word (a counter seed, mostly zeros, would otherwise
+/// give every seed the same first output). Each step is a bijection of the
+/// word mixed in, so distinct seeds give distinct states, and a case is
+/// reproducible from its seed. Its output is statistically uniform, which
+/// is all the tests ask of their bases; it is not a cryptographic generator,
+/// and no code outside the tests uses it. A state of zero, which the
+/// generator never leaves, starts from one instead.
+///
+/// [xoshiro]: https://doi.org/10.1145/3460772
 pub(crate) fn bases(
     seed: [u8; 32],
-) -> impl FnMut(&mut [u8]) -> Result<(), DrbgError> {
-    let mut drbg = {
-        let personalization: &[u8] = &[];
-        HmacDrbg::<Sha256>::new(
-            Entropy(&seed),
-            Nonce(&BASES_NONCE),
-            Personalization(personalization),
-        )
-        .unwrap()
-    };
+) -> impl FnMut(&mut [u8]) -> Result<(), Infallible> {
+    let mut state = [0u64; 4];
+    let mut acc = 0u64;
+    state
+        .iter_mut()
+        .zip(seed.as_chunks::<8>().0)
+        .for_each(|(word, bytes)| {
+            let raw = u64::from_le_bytes(*bytes);
+            acc = splitmix64_mix(acc.wrapping_add(SPLITMIX_GAMMA) ^ raw);
+            *word = acc;
+        });
+    if state == [0; 4] {
+        state[0] = 1;
+    }
     move |buf: &mut [u8]| {
-        let additional: &[u8] = &[];
-        drbg.generate(buf, AdditionalInput(additional))
+        for chunk in buf.chunks_mut(8) {
+            let output = state[1]
+                .wrapping_mul(XOSHIRO_OUTPUT_MUL_1)
+                .rotate_left(XOSHIRO_OUTPUT_ROTATION)
+                .wrapping_mul(XOSHIRO_OUTPUT_MUL_2);
+            let t = state[1] << XOSHIRO_STATE_SHIFT;
+            state[2] ^= state[0];
+            state[3] ^= state[1];
+            state[1] ^= state[2];
+            state[0] ^= state[3];
+            state[2] ^= t;
+            state[3] = state[3].rotate_left(XOSHIRO_STATE_ROTATION);
+            chunk
+                .iter_mut()
+                .zip(output.to_le_bytes())
+                .for_each(|(b, o)| *b = o);
+        }
+        Ok(())
     }
 }
 
@@ -346,7 +408,7 @@ fn generation_errors() {
         let exp_result = Err(GenerateError::BitsTooSmall);
         assert_eq!(result, exp_result, "{bits} {kind:?}");
     }
-    let message = GenerateError::<DrbgError>::BitsTooSmall.to_string();
+    let message = GenerateError::<Infallible>::BitsTooSmall.to_string();
     assert_eq!(message, "bits too small");
     let result = {
         let bits = 64;

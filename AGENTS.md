@@ -22,14 +22,23 @@ practices" says what the project does; this file says how to work in it.
   against the release lines its changes touch.
 - Decide the crate of a new item before writing it, and say which: the lowest
   crate whose dependencies already give every type the item needs
-  (`baldssl-core`, then `baldssl-crypto`, `baldssl-pkey`, `baldssl-x509`,
-  `baldssl-cli`, which holds what the commands share, and one crate per command,
-  `baldssl-cmd-<name>`; `baldssl-os` beside them on `baldssl-core`). An item
+  (`baldssl-core`, then `baldssl-math`, `baldssl-crypto`, `baldssl-pkey`,
+  `baldssl-x509`, `baldssl-cli`, which holds what the commands share, and one
+  crate per command, `baldssl-cmd-<name>`; `baldssl-os` beside them). An item
   placed higher than it must be is out of reach of the crates below, which then
   copy it. A value is interpreted only in the crate that defines its type; a
   crate that carries a key or a DER element calls that crate's decoder and
   checks. A new dependency between baldssl's crates, or an item no crate's scope
   covers, is the maintainers' decision.
+- `baldssl-math` holds mathematical structures, their laws and their instances
+  (numerals, natural numbers and residues, fields, groups, curves and their
+  models), never a scheme, a hash or a source of randomness: a structure a new
+  scheme needs (a polynomial ring) goes there, and the scheme into
+  `baldssl-crypto`. The library crates are layered in the order above, each
+  depending only on those before it (`make check-layers`). The seal of the
+  math's traits is shared by the library crates, which implement it for their
+  own types where they implement those traits, and by no other crate
+  (`make check-seal`).
 - Search before defining a constant, a type, a function or an algorithm: by the
   name you would give it, by the literal value, by the standard and section, and
   by the name OpenSSL's source uses. A near copy is a copy (the same fields, an
@@ -282,10 +291,10 @@ compiler checks it.
 - What a command writes (standard output, standard error, files, random output)
   is not an effect it performs: it records it in `Outputs`, a list of `Effect`
   values, and only the binary's `finish` performs them, in order.
-- The library crates (`baldssl-core`, `baldssl-crypto`, `baldssl-pkey`,
-  `baldssl-x509`) perform no effect: everything they compute is a function of
-  their arguments, so that they can be exported as they are, to C or elsewhere.
-  What they would read is a parameter of their type (a `RawTlv`, a
+- The library crates (`baldssl-core`, `baldssl-math`, `baldssl-crypto`,
+  `baldssl-pkey`, `baldssl-x509`) perform no effect: everything they compute is
+  a function of their arguments, so that they can be exported as they are, to C
+  or elsewhere. What they would read is a parameter of their type (a `RawTlv`, a
   `Certificate`), the time is a value, and randomness is a `Randomness`
   (`baldssl_crypto::randomness`) given by the caller. No library function draws
   for itself.

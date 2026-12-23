@@ -31,6 +31,7 @@ version = "0.1.0"
 dependencies = [
  "baldssl-core",
  "baldssl-crypto",
+ "baldssl-math",
  "baldssl-os",
  "baldssl-pkey",
  "baldssl-test-utils",
@@ -45,6 +46,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
+ "baldssl-math",
  "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
@@ -67,6 +69,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
+ "baldssl-math",
  "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
@@ -79,6 +82,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
+ "baldssl-math",
  "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
@@ -141,6 +145,16 @@ name = "baldssl-crypto"
 version = "0.1.0"
 dependencies = [
  "baldssl-core",
+ "baldssl-math",
+ "baldssl-test-utils",
+ "proptest",
+]
+
+[[package]]
+name = "baldssl-math"
+version = "0.1.0"
+dependencies = [
+ "baldssl-core",
  "baldssl-test-utils",
  "proptest",
 ]
@@ -159,6 +173,7 @@ version = "0.1.0"
 dependencies = [
  "baldssl-core",
  "baldssl-crypto",
+ "baldssl-math",
  "baldssl-test-utils",
  "proptest",
 ]
@@ -176,6 +191,7 @@ version = "0.1.0"
 dependencies = [
  "baldssl-core",
  "baldssl-crypto",
+ "baldssl-math",
  "baldssl-pkey",
  "baldssl-test-utils",
  "proptest",

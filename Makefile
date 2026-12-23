@@ -51,14 +51,14 @@ check: ## Check for compilation errors
 .PHONY: build-wasm
 build-wasm: ## Build the libraries (browser) and the CLI (WASI) for WebAssembly
 	cargo build --target wasm32-unknown-unknown \
-		-p baldssl-core -p baldssl-crypto -p baldssl-x509
+		-p baldssl-core -p baldssl-math -p baldssl-crypto -p baldssl-x509
 	cargo build --release --target wasm32-wasip1 -p baldssl
 
 .PHONY: test-wasm
 test-wasm: build-wasm fixtures ## Run the library tests and the golden suite as WebAssembly (needs wasmtime)
 	CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime run --dir /" \
 		cargo test --release --target wasm32-wasip1 \
-		-p baldssl-core -p baldssl-crypto -p baldssl-x509
+		-p baldssl-core -p baldssl-math -p baldssl-crypto -p baldssl-x509
 	BALDSSL_BIN=$(CURDIR)/scripts/platforms/wasmtime-baldssl.sh \
 		cargo test -p baldssl --test golden --test commands
 
@@ -73,7 +73,8 @@ test-wasi-js: build-wasm fixtures ## Test the website's WASI host, and run the g
 
 .PHONY: check-aeneas
 check-aeneas: ## Check the Lean-extraction subset builds with --cfg aeneas
-	RUSTFLAGS="--cfg aeneas" cargo check -p baldssl-core -p baldssl-crypto \
+	RUSTFLAGS="--cfg aeneas" cargo check -p baldssl-core -p baldssl-math \
+		-p baldssl-crypto \
 		--target-dir target/aeneas
 
 .PHONY: doc
@@ -181,9 +182,15 @@ check-use-at-top: ## Fail on a `use` inside a function or block
 
 .PHONY: check-library-apps
 check-library-apps: ## Fail when a library crate cites OpenSSL's apps/
-	find crates/baldssl-core/src crates/baldssl-crypto/src \
-		crates/baldssl-pkey/src crates/baldssl-x509/src -name '*.rs' \
+	find crates/baldssl-core/src crates/baldssl-math/src \
+		crates/baldssl-crypto/src crates/baldssl-pkey/src \
+		crates/baldssl-x509/src -name '*.rs' \
 		-print0 | xargs -0 uv run python scripts/checks/library_apps.py
+
+.PHONY: check-seal
+check-seal: ## Fail when a crate outside the libraries names baldssl-math's seal
+	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
+		-print0 | xargs -0 uv run python scripts/checks/seal.py
 
 .PHONY: check-opt-suffix
 check-opt-suffix: ## Fail on a function returning an Option without _opt
@@ -470,7 +477,7 @@ lean: ## Build the Lean 4 skeleton in proofs/ (Aeneas library, Mathlib cache)
 .PHONY: ci
 ci: check-format lint check-profiles test doc doc-private check-no-deps \
 	check-unsafe check-aeneas check-where-clauses check-use-at-top \
-	check-library-apps check-opt-suffix \
+	check-library-apps check-seal check-opt-suffix \
 	check-drop-wipes check-layers \
 	check-practices lint-shell check-py ## Run the CI checks locally
 

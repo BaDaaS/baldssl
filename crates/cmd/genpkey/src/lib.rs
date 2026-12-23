@@ -367,7 +367,7 @@ mod tests {
             baldssl_core::pem::decode_first(&pem, &["PRIVATE KEY"]).unwrap();
         let key = RsaPrivateKey::try_from(&block).unwrap();
         assert_eq!(
-            baldssl_crypto::algebra::natural::NaturalVartime::bits(
+            baldssl_math::algebra::natural::NaturalVartime::bits(
                 key.key_pair().n()
             ),
             2048
@@ -408,7 +408,7 @@ mod tests {
                 .unwrap();
             let key = RsaPrivateKey::try_from(&block).unwrap();
             assert_eq!(
-                baldssl_crypto::algebra::natural::NaturalVartime::bits(
+                baldssl_math::algebra::natural::NaturalVartime::bits(
                     key.key_pair().n()
                 ),
                 bits

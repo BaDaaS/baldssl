@@ -149,9 +149,9 @@ pub trait ConstantTime: crate::sealed::Sealed {}
 /// [`crate::algebra::natural::SemiringVartime`],
 /// [`crate::algebra::natural::NaturalVartime`],
 /// [`crate::bignum::modular::ModulusVartime`],
-/// [`crate::bignum::modular::ResidueVartime`],
-/// [`crate::keys::rsa::FactorPrimalityVartime`]) has it as a supertrait, so
-/// that its implementors are the crate's whole variable-time surface. A type
+/// [`crate::bignum::modular::ResidueVartime`], and the variable-time traits
+/// of the schemes built on this crate) has it as a supertrait, so that its
+/// implementors are the whole variable-time surface. A type
 /// may implement both markers: a residue has constant-time and
 /// variable-time operations.
 pub trait Vartime: crate::sealed::Sealed {}
@@ -169,7 +169,7 @@ pub trait CtSelect: Sized + crate::sealed::Sealed + ConstantTime {
 /// values and exchanges them on each secret bit. Its laws: under
 /// [`Choice::FALSE`] it changes nothing, under [`Choice::TRUE`] it exchanges
 /// the two, and twice under one choice it is the identity (an involution).
-pub(crate) trait CtSwap: crate::sealed::Sealed {
+pub trait CtSwap: crate::sealed::Sealed {
     /// Exchanges `self` and `other` when `choice` is set.
     fn swap_ct(&mut self, other: &mut Self, choice: Choice);
 }
@@ -237,8 +237,8 @@ impl<T> CtOption<T> {
     }
 
     /// The value and whether it is present, for tests that look at both.
-    #[cfg(test)]
-    pub(crate) fn into_parts(self) -> (T, Choice) {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn into_parts(self) -> (T, Choice) {
         (self.value, self.is_some)
     }
 }

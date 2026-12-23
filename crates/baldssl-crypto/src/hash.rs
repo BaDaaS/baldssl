@@ -4,7 +4,7 @@
 //! The state of a hash that has absorbed a key (HMAC's inner and outer
 //! hashes) is as secret as the key, so each engine overwrites its chaining
 //! value and its buffer when dropped, and each compression its message
-//! schedule, best effort as for [`crate::secret::SecretBytes`].
+//! schedule, best effort as for [`baldssl_math::secret::SecretBytes`].
 //!
 //! Every hash here is a Merkle-Damgard iteration: a compression function
 //! `f : State x Block -> State` folded over the padded message. Updating is

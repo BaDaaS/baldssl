@@ -39,8 +39,8 @@ pub mod encoding;
 pub mod field;
 pub mod fp;
 pub mod group;
-#[cfg(test)]
-pub(crate) mod laws;
+#[cfg(any(test, feature = "testing"))]
+pub mod laws;
 pub mod model;
 pub mod natural;
 pub mod neutral;

@@ -3,14 +3,14 @@
 //!
 //! [RFC 7748]: https://www.rfc-editor.org/rfc/rfc7748
 
+use baldssl_math::algebra::{
+    encoding::{Decodable, Encodable},
+    field::PrimeField,
+};
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
 use super::{Montgomery, MontgomeryKeyPair, UCoordinate, X448, X25519, x_opt};
-use crate::algebra::{
-    encoding::{Decodable, Encodable},
-    field::PrimeField,
-};
 
 /// `X25519(k, u)`, hexadecimal in.
 fn x(k: &str, u: &str) -> Vec<u8> {

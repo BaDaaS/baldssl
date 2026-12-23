@@ -2,6 +2,8 @@
 //! Validation Protocol) vector, OpenSSL's errors, and the laws of the
 //! module documentation.
 
+use core::convert::Infallible;
+
 use proptest::prelude::*;
 
 use super::{
@@ -21,7 +23,6 @@ use crate::{
         },
     },
     ct::ChoiceVartime,
-    drbg::DrbgError,
     numeral::{BigEndianBytes, FromHex},
 };
 
@@ -139,7 +140,7 @@ fn seeded_pair(
     sp: &Seeds,
     sq: &Seeds,
     counter: u64,
-) -> Result<(Derived, Derived), RsaPrimesError<DrbgError>> {
+) -> Result<(Derived, Derived), RsaPrimesError<Infallible>> {
     let generation = Generation::new(NBITS, e)?;
     let mut fill = bases(counter_seed(counter));
     generation.prime_pair(sp, sq, &mut fill)
@@ -177,7 +178,7 @@ fn inverse_square_root_of_two() {
 #[test]
 fn distance_boundary() {
     let e = e();
-    let generation = Generation::new::<DrbgError>(NBITS, &e).unwrap();
+    let generation = Generation::new::<Infallible>(NBITS, &e).unwrap();
     let a = BigUint::one().shl_vartime(1000);
     let at = a.add_vartime(&BigUint::one().shl_vartime(924));
     let beyond = at.add_vartime(&BigUint::one());
@@ -219,7 +220,7 @@ fn errors() {
     // A draw of X that never falls in the range: drawn as all ones.
     let result = {
         let mut rest = bases(counter_seed(5));
-        let mut ones = move |buf: &mut [u8]| -> Result<(), DrbgError> {
+        let mut ones = move |buf: &mut [u8]| -> Result<(), Infallible> {
             if buf.len() == X_DRAW_BYTES {
                 buf.fill(u8::MAX);
                 Ok(())
@@ -231,7 +232,7 @@ fn errors() {
             x: None,
             ..seeds(ACVP.xp, ACVP.xp1, ACVP.xp2)
         };
-        let generation = Generation::new::<DrbgError>(NBITS, &e).unwrap();
+        let generation = Generation::new::<Infallible>(NBITS, &e).unwrap();
         generation
             .prime_pair(&unseeded_x, &sq, &mut ones)
             .map(|_| ())
@@ -282,7 +283,7 @@ fn generated_pair() {
         let minus_one = prime.sub_vartime_opt(&one).unwrap();
         assert_eq!(minus_one.gcd_vartime(&e), one);
     }
-    let generation = Generation::new::<DrbgError>(NBITS, &e).unwrap();
+    let generation = Generation::new::<Infallible>(NBITS, &e).unwrap();
     assert!(generation.far_apart(&p, &q));
     assert_eq!(p.mul_vartime(&q).bits(), NBITS);
 }
