@@ -19,10 +19,14 @@ use crate::{
 use baldssl_core::num::{low_u64, u32_to_usize};
 use proptest::prelude::*;
 
-use super::{Exponent, Fp, Modulus};
+use super::{
+    Exponent, Fp, Modulus,
+    kernel::{MontgomeryKernel, MontgomeryParams, Portable},
+};
 use crate::{
     algebra::{
         field::{Field, PrimeField},
+        laws,
         neutral::{One, Zero},
     },
     ct::{CtEq, CtSelect, CtSwap},
@@ -516,12 +520,93 @@ fn digits_edges() {
     );
 }
 
+/// The kernel of `M` agrees with the reference kernel on the elements
+/// `bytes_a` and `bytes_b` (reduced modulo `p`), and on every pair of the
+/// boundaries $0$, $1$ and $p - 1$.
+fn kernel_agrees<M, const N: usize>(bytes_a: &[u8], bytes_b: &[u8])
+where
+    M: Modulus<N>,
+{
+    type F<M, const N: usize> = Fp<M, N>;
+    let a = F::<M, N>::from_le_bytes_mod_order(bytes_a);
+    let b = F::<M, N>::from_le_bytes_mod_order(bytes_b);
+    laws::montgomery_kernel::<M::Kernel, M, N>(a, b);
+    let edges = [F::<M, N>::ZERO, F::<M, N>::ONE, -F::<M, N>::ONE, a];
+    for x in edges {
+        for y in edges {
+            laws::montgomery_kernel::<M::Kernel, M, N>(x, y);
+        }
+    }
+}
+
+/// A kernel that is wrong in one place: its addition flips the low bit of
+/// the reference's. It is what a faulty assembly kernel looks like to
+/// [`laws::montgomery_kernel`], which must refuse it.
+struct WrongAdd;
+
+impl crate::sealed::Sealed for WrongAdd {}
+
+impl crate::ct::ConstantTime for WrongAdd {}
+
+impl<const N: usize> MontgomeryKernel<N> for WrongAdd {
+    fn mul(
+        params: &MontgomeryParams<N>,
+        a: &[u64; N],
+        b: &[u64; N],
+    ) -> [u64; N] {
+        <Portable as MontgomeryKernel<N>>::mul(params, a, b)
+    }
+
+    fn add(
+        params: &MontgomeryParams<N>,
+        a: &[u64; N],
+        b: &[u64; N],
+    ) -> [u64; N] {
+        let mut out = <Portable as MontgomeryKernel<N>>::add(params, a, b);
+        out[0] ^= 1;
+        out
+    }
+
+    fn sub(
+        params: &MontgomeryParams<N>,
+        a: &[u64; N],
+        b: &[u64; N],
+    ) -> [u64; N] {
+        <Portable as MontgomeryKernel<N>>::sub(params, a, b)
+    }
+}
+
+/// The check of a kernel refuses one that differs from the reference.
+#[test]
+#[should_panic(expected = "P-256 base: add")]
+fn a_wrong_kernel_is_refused() {
+    type F = Fp<P256Base, 4>;
+    laws::montgomery_kernel::<WrongAdd, P256Base, 4>(F::ONE, F::ONE);
+}
+
 fn bytes(len: usize) -> impl Strategy<Value = Vec<u8>> {
     prop::collection::vec(any::<u8>(), len)
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Every modulus's kernel agrees with the reference kernel.
+    #[test]
+    fn kernels_agree(a in bytes(72), b in bytes(72)) {
+        kernel_agrees::<P256Base, 4>(&a, &b);
+        kernel_agrees::<P256Scalar, 4>(&a, &b);
+        kernel_agrees::<P384Base, 6>(&a, &b);
+        kernel_agrees::<P384Scalar, 6>(&a, &b);
+        kernel_agrees::<P521Base, 9>(&a, &b);
+        kernel_agrees::<P521Scalar, 9>(&a, &b);
+        kernel_agrees::<Curve25519Base, 4>(&a, &b);
+        kernel_agrees::<Ed25519Scalar, 4>(&a, &b);
+        kernel_agrees::<Secp256k1Base, 4>(&a, &b);
+        kernel_agrees::<Secp256k1Scalar, 4>(&a, &b);
+        kernel_agrees::<Curve448Base, 7>(&a, &b);
+        kernel_agrees::<Ed448Scalar, 7>(&a, &b);
+    }
 
     /// Digits round-trip, for every modulus.
     #[test]

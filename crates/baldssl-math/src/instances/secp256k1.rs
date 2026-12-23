@@ -16,7 +16,7 @@ use crate::{
     algebra::{
         curve::{Curve, ShortWeierstrass},
         field::Sqrt,
-        fp::{Fp, Modulus},
+        fp::{Fp, Modulus, kernel::Portable},
         model::ProjectiveModel,
     },
     ct::{Choice, CtOption},
@@ -30,6 +30,7 @@ impl Modulus<4> for Secp256k1Base {
     const HEX: &'static str =
         "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f";
     const NAME: &'static str = "secp256k1 base";
+    type Kernel = Portable;
 }
 /// An element of the secp256k1 base field.
 pub type FieldSecp256k1 = Fp<Secp256k1Base, 4>;
@@ -41,6 +42,7 @@ impl Modulus<4> for Secp256k1Scalar {
     const HEX: &'static str =
         "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141";
     const NAME: &'static str = "secp256k1 scalar";
+    type Kernel = Portable;
 }
 /// A secp256k1 scalar.
 pub type ScalarSecp256k1 = Fp<Secp256k1Scalar, 4>;

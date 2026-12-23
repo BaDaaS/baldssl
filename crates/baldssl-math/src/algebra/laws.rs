@@ -30,6 +30,10 @@ use crate::algebra::{
     curve::Curve,
     encoding::{Decodable, Encodable},
     field::Field,
+    fp::{
+        Fp, Modulus,
+        kernel::{MontgomeryKernel, MontgomeryParams, Portable},
+    },
     group::{Group, GroupVartime},
     model::{CurveModel, JacobianModel, ProjectiveModel},
     natural::{DivisionByZero, NaturalVartime, SemiringVartime},
@@ -337,4 +341,37 @@ where
             assert!(*b == zero || !coprime, "an inverse exists when coprime");
         }
     }
+}
+
+/// A kernel of a prime field's arithmetic computes what the reference
+/// kernel computes: `K`'s multiplication, addition and subtraction of the
+/// Montgomery forms of `a` and `b` equal [`Portable`]'s, for the modulus
+/// `M`. Every kernel other than [`Portable`] runs this on random elements and
+/// on the boundaries $0$, $1$ and $p - 1$, so that the field's laws, checked
+/// on [`Portable`], hold for it too.
+pub fn montgomery_kernel<K, M, const N: usize>(a: Fp<M, N>, b: Fp<M, N>)
+where
+    K: MontgomeryKernel<N>,
+    M: Modulus<N>,
+{
+    let params = MontgomeryParams::of::<M>();
+    let (x, y) = (a.mont(), b.mont());
+    assert_eq!(
+        K::mul(&params, x, y),
+        <Portable as MontgomeryKernel<N>>::mul(&params, x, y),
+        "{}: mul",
+        M::NAME
+    );
+    assert_eq!(
+        K::add(&params, x, y),
+        <Portable as MontgomeryKernel<N>>::add(&params, x, y),
+        "{}: add",
+        M::NAME
+    );
+    assert_eq!(
+        K::sub(&params, x, y),
+        <Portable as MontgomeryKernel<N>>::sub(&params, x, y),
+        "{}: sub",
+        M::NAME
+    );
 }

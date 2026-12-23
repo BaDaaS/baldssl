@@ -17,7 +17,7 @@ use crate::{
     algebra::{
         curve::{Curve, ShortWeierstrass},
         field::Sqrt,
-        fp::{Fp, Modulus},
+        fp::{Fp, Modulus, kernel::Portable},
         model::ProjectiveModel,
     },
     ct::{Choice, CtOption},
@@ -32,6 +32,7 @@ impl Modulus<9> for P521Base {
         ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\
         ffffffffffffffff";
     const NAME: &'static str = "P-521 base";
+    type Kernel = Portable;
 }
 /// An element of the P-521 base field.
 pub type FieldP521 = Fp<P521Base, 9>;
@@ -44,6 +45,7 @@ impl Modulus<9> for P521Scalar {
         fffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47ae\
         bb6fb71e91386409";
     const NAME: &'static str = "P-521 scalar";
+    type Kernel = Portable;
 }
 /// A P-521 scalar.
 pub type ScalarP521 = Fp<P521Scalar, 9>;
