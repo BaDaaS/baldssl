@@ -105,6 +105,10 @@ mod tests {
     use super::{array, fixture_path, hex};
 
     #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "test support: the fixtures are a directory on disk"
+    )]
     fn decodes() {
         assert_eq!(hex(""), Vec::<u8>::new());
         assert_eq!(hex("00ffA5"), vec![0x00, 0xff, 0xa5]);
