@@ -281,11 +281,11 @@ pub struct IssuedExtensions {
 /// release line decides).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelfSignedAuthorityKeyId {
-    /// It does, its own key identifier: the `v3_ca` section of
-    /// `apps/openssl.cnf` says `keyid:always,issuer` (OpenSSL 3).
+    /// It does, its own key identifier: `keyid:always,issuer` in `v3_ca`
+    /// (OpenSSL 3's default configuration).
     Written,
-    /// It does not: `v3_ca` says `keyid:nonss,issuer:nonss`
-    /// ("non-self-signed", OpenSSL 4).
+    /// It does not: `keyid:nonss,issuer:nonss` ("non-self-signed", OpenSSL
+    /// 4's).
     Omitted,
 }
 
@@ -294,17 +294,16 @@ pub enum SelfSignedAuthorityKeyId {
 /// decides).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefaultKeyIdentifiers {
-    /// When signing (`do_X509_sign` in `apps/lib/apps.c`), each one
-    /// missing, the authority's left out when the request's key is the
-    /// CA's (OpenSSL 3.2 to 3.6).
+    /// When signing, each one missing, the authority's left out when the
+    /// request's key is the CA's (OpenSSL 3.2 to 3.6).
     AtSigning,
     /// As [`DefaultKeyIdentifiers::AtSigning`], and only to a certificate
     /// that has extensions already, so that without any it is version 1
     /// (OpenSSL 3.0).
     AtSigningWithExtensions,
-    /// From the `default_skid_akid` section of `apps/openssl.cnf`
-    /// (`extensions = default_skid_akid`), after the copied extensions,
-    /// and only without an extension file (OpenSSL 4).
+    /// From the default configuration (`extensions = default_skid_akid`),
+    /// after the copied extensions, and only without an extension file
+    /// (OpenSSL 4).
     FromConfiguration,
 }
 
