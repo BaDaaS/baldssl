@@ -26,12 +26,10 @@
 //! [rfc8017-a.2.4]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.2.4
 //! [rfc4055-3.1]: https://www.rfc-editor.org/rfc/rfc4055#section-3.1
 
-use baldssl_core::{
-    Error, Result,
-    der::syntax::{
-        Any, Explicit, Map, Null, ObjectId, ObjectIdentifier, Optional,
-        OptionalLast, RawTlv, Sequence, Small, decode,
-    },
+use crate::error::{Error, Result};
+use baldssl_core::der::syntax::{
+    Any, Explicit, Map, Null, ObjectId, ObjectIdentifier, Optional,
+    OptionalLast, RawTlv, Sequence, Small, decode,
 };
 use baldssl_crypto::{
     hash::Algorithm as Hash,
@@ -193,7 +191,7 @@ fn pss_params() -> PssParams {
 ///
 /// # Errors
 ///
-/// [`Error::Invalid`] for other parameters, and [`Error::Unsupported`] for
+/// [`baldssl_core::Error::Invalid`] for other parameters, and [`baldssl_core::Error::Unsupported`] for
 /// an identifier that is not one of baldssl's hashes'.
 impl TryFrom<&AlgorithmIdentifier> for Hash {
     type Error = Error;
@@ -431,7 +429,7 @@ where
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] for an algorithm without one ([`oid_opt`]), and
+/// [`baldssl_core::Error::Unsupported`] for an algorithm without one ([`oid_opt`]), and
 /// for RSASSA-PSS, whose parameters are read and not written.
 impl TryFrom<SignatureAlgorithm> for AlgorithmIdentifier {
     type Error = Error;
@@ -466,7 +464,7 @@ impl TryFrom<SignatureAlgorithm> for AlgorithmIdentifier {
 ///
 /// # Errors
 ///
-/// [`Error::Invalid`] for other parameters, [`Error::Unsupported`] for any
+/// [`baldssl_core::Error::Invalid`] for other parameters, [`baldssl_core::Error::Unsupported`] for any
 /// other algorithm.
 impl TryFrom<&AlgorithmIdentifier> for SignatureAlgorithm {
     type Error = Error;
@@ -584,7 +582,13 @@ mod tests {
                     );
                 }
                 Err(e) => {
-                    assert!(matches!(e, Error::Unsupported(_)), "{a:?}");
+                    assert!(
+                        matches!(
+                            e,
+                            Error::Core(baldssl_core::Error::Unsupported(_))
+                        ),
+                        "{a:?}"
+                    );
                     assert!(
                         matches!(
                             a,
@@ -741,15 +745,24 @@ mod tests {
         // Trailer field 2.
         let trailer =
             [&[0x30, 0x05][..], &[0xa3, 0x03, 0x02, 0x01, 0x02]].concat();
-        assert!(matches!(pss(Some(&trailer)), Err(Error::Invalid(_))));
+        assert!(matches!(
+            pss(Some(&trailer)),
+            Err(Error::Core(baldssl_core::Error::Invalid(_)))
+        ));
         // A mask generation function other than MGF1 (the hash's OID).
         let not_mgf1 = [&[0x30, 0x11, 0xa1, 0x0f][..], &sha256].concat();
-        assert!(matches!(pss(Some(&not_mgf1)), Err(Error::Unsupported(_))));
+        assert!(matches!(
+            pss(Some(&not_mgf1)),
+            Err(Error::Core(baldssl_core::Error::Unsupported(_)))
+        ));
         // A hash baldssl does not have (1.2.3.4).
         let unknown = [
             0x30, 0x09, 0xa0, 0x07, 0x30, 0x05, 0x06, 0x03, 0x2a, 0x03, 0x04,
         ];
-        assert!(matches!(pss(Some(&unknown)), Err(Error::Unsupported(_))));
+        assert!(matches!(
+            pss(Some(&unknown)),
+            Err(Error::Core(baldssl_core::Error::Unsupported(_)))
+        ));
         // A negative salt length, -1.
         let negative = [0x30, 0x05, 0xa2, 0x03, 0x02, 0x01, 0xff];
         assert!(pss(Some(&negative)).is_err());
@@ -757,7 +770,10 @@ mod tests {
         let mut parameter = sha256;
         parameter[13] = 0x30;
         let parameter = [&[0x30, 0x11, 0xa0, 0x0f][..], &parameter].concat();
-        assert!(matches!(pss(Some(&parameter)), Err(Error::Invalid(_))));
+        assert!(matches!(
+            pss(Some(&parameter)),
+            Err(Error::Core(baldssl_core::Error::Invalid(_)))
+        ));
         assert!(pss(None).is_err());
     }
 

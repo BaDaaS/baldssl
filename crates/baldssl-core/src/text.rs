@@ -15,17 +15,19 @@
 //! [`Pem`](crate::pem::Pem)), a text form does no I/O; `baldssl-os` writes
 //! it to a writer.
 
-use crate::Result;
-
 /// A value with a text form.
 pub trait Text {
     /// What selects among the layouts the form has.
     type Layout: Copy;
+
+    /// What printing fails with: the error of the crate the type belongs
+    /// to.
+    type Error;
 
     /// The text form of `self` under `layout`.
     ///
     /// # Errors
     ///
     /// When the value has no text form under `layout`, or is malformed.
-    fn to_text(&self, layout: Self::Layout) -> Result<Vec<u8>>;
+    fn to_text(&self, layout: Self::Layout) -> Result<Vec<u8>, Self::Error>;
 }

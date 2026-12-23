@@ -59,6 +59,7 @@ mod cert;
 mod conf;
 mod csr;
 mod dn;
+pub mod error;
 mod ext;
 mod extension;
 mod issue;
@@ -107,8 +108,10 @@ pub use verify::{
     VerifyError,
 };
 
-use baldssl_core::{Error, Result, der::syntax::RawTlv, pem};
+use baldssl_core::{der::syntax::RawTlv, pem};
+
 use baldssl_crypto::Algorithm;
+pub use error::{ConfigError, Error, ExtensionError, ParseError, Result};
 
 /// Every certificate of a file: the certificate blocks of PEM, in
 /// order, or the one certificate of a DER file, as OpenSSL loads a file of

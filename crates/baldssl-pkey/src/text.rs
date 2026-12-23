@@ -433,6 +433,7 @@ fn print_key(
 /// contents.
 impl Text for SubjectPublicKeyView<'_> {
     type Layout = KeyLayout;
+    type Error = baldssl_core::Error;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
         let mut out = Vec::new();
@@ -449,6 +450,7 @@ impl Text for SubjectPublicKeyView<'_> {
 /// As for a [`SubjectPublicKeyView`].
 impl Text for PublicKey {
     type Layout = KeyLayout;
+    type Error = baldssl_core::Error;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
         let spki = SubjectPublicKeyInfo::from(self);
@@ -464,6 +466,7 @@ impl Text for PublicKey {
 /// As for a [`SubjectPublicKeyView`].
 impl Text for RsaPublicKey {
     type Layout = KeyLayout;
+    type Error = baldssl_core::Error;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
         let spki = SubjectPublicKeyInfo::from(self);
@@ -486,6 +489,7 @@ const RSA_TWO_PRIMES: usize = 2;
 /// None: every key prints.
 impl Text for RsaPrivateKey {
     type Layout = KeyLayout;
+    type Error = baldssl_core::Error;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
         let k = self.key_pair();
@@ -524,6 +528,7 @@ impl Text for RsaPrivateKey {
 /// [`Error::Unsupported`].
 impl Text for AnyPrivateKey {
     type Layout = KeyLayout;
+    type Error = baldssl_core::Error;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
         // The printer reads the view of the public key's record, so that

@@ -233,7 +233,9 @@ where
 {
     let der = match certificate_der(&read(input, path)?, None) {
         Ok(der) => der,
-        Err(e @ baldssl_core::Error::Unsupported(_)) => {
+        Err(
+            e @ baldssl_x509::Error::Core(baldssl_core::Error::Unsupported(_)),
+        ) => {
             return Err(Unloaded::Error(e.into()));
         }
         Err(_) => return Err(Unloaded::Reported(LoadFailure::Undecoded)),
@@ -310,7 +312,7 @@ fn parse_all(ders: &[RawTlv]) -> Result<Vec<Certificate<'_>>> {
     Ok(ders
         .iter()
         .map(|d| Certificate::from_der(d.as_bytes()))
-        .collect::<baldssl_core::Result<_>>()?)
+        .collect::<baldssl_x509::Result<_>>()?)
 }
 
 /// Verifies each certificate named, and records what `verify` writes.

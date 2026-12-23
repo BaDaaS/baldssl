@@ -8,8 +8,8 @@
 
 use std::slice;
 
+use crate::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     der::{
         BitString, DerError, Integer, Oid, Reader, Time, TimeKind, Tlv,
         parse_bool, tag,
@@ -307,7 +307,7 @@ impl<'a> Certificate<'a> {
     ///
     /// # Errors
     ///
-    /// On malformed DER, and [`Error::Unsupported`] for the v2 unique
+    /// On malformed DER, and [`baldssl_core::Error::Unsupported`] for the v2 unique
     /// identifiers.
     pub fn from_der(der: &'a [u8]) -> Result<Self> {
         let mut top = Reader::new(der);

@@ -56,8 +56,11 @@ pub trait WritePem: Pem {
 impl<T> WritePem for T where T: Pem {}
 
 /// Writing the text form of a value to any [`io::Write`]. Every [`Text`]
-/// type has it.
-pub trait WriteText: Text {
+/// type whose error converts into [`Error`] has it.
+pub trait WriteText: Text
+where
+    Error: From<Self::Error>,
+{
     /// Writes the text form of `self` under `layout` ([`Text::to_text`]) to
     /// `out`, then flushes it.
     ///
@@ -78,7 +81,12 @@ pub trait WriteText: Text {
     }
 }
 
-impl<T> WriteText for T where T: Text {}
+impl<T> WriteText for T
+where
+    T: Text,
+    Error: From<T::Error>,
+{
+}
 
 /// `path`, created (or truncated) for writing, readable and writable by its
 /// owner only (mode 0600 where files have modes), as OpenSSL opens key

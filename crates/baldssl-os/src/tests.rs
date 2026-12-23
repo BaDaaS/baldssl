@@ -28,6 +28,7 @@ impl Pem for Fixed {
 
 impl Text for Fixed {
     type Layout = u8;
+    type Error = baldssl_core::Error;
 
     /// The encoding, followed by the layout.
     fn to_text(&self, layout: u8) -> Result<Vec<u8>> {

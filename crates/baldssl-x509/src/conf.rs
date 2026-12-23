@@ -14,7 +14,7 @@
 
 use std::str::FromStr;
 
-use baldssl_core::{Error, Result};
+use crate::error::{ConfigError, Error, Result};
 
 use crate::{
     Profile,
@@ -75,8 +75,8 @@ pub struct Config {
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] for a line with no `=` or a malformed header, as
-/// OpenSSL's "missing equal sign"; [`Error::Unsupported`] for the syntax
+/// [`ConfigError`] for a line with no `=` or a malformed header, as
+/// OpenSSL's "missing equal sign"; [`baldssl_core::Error::Unsupported`] for the syntax
 /// baldssl does not read (see the module).
 impl FromStr for Config {
     type Err = Error;
@@ -102,11 +102,8 @@ impl FromStr for Config {
                     .strip_suffix(']')
                     .map(str::trim)
                     .filter(|n| !n.is_empty())
-                    .ok_or_else(|| {
-                        Error::Usage(format!(
-                            "configuration line {line_number}: bad section \
-                             header"
-                        ))
+                    .ok_or(ConfigError::BadSectionHeader {
+                        line: line_number,
                     })?;
                 // A section opened twice gathers both parts, as in OpenSSL.
                 let next = match others.iter().position(|s| s.name == name) {
@@ -116,11 +113,9 @@ impl FromStr for Config {
                 others.push(core::mem::replace(&mut current, next));
                 continue;
             }
-            let (name, value) = line.split_once('=').ok_or_else(|| {
-                Error::Usage(format!(
-                    "configuration line {line_number}: missing equal sign"
-                ))
-            })?;
+            let (name, value) = line
+                .split_once('=')
+                .ok_or(ConfigError::MissingEquals { line: line_number })?;
             replace_push(
                 &mut current.values,
                 ConfValue {
@@ -146,15 +141,15 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// As [`Extension::from_line`] for each line; [`Error::Usage`] when
+    /// As [`Extension::from_line`] for each line; [`ConfigError::NoExtensionSection`] when
     /// there is no such section.
     pub fn extensions<P>(&self, section: &str) -> Result<Extensions>
     where
         P: Profile,
     {
         self.section_opt(section)
-            .ok_or_else(|| {
-                Error::Usage(format!("no extension section {section:?}"))
+            .ok_or_else(|| ConfigError::NoExtensionSection {
+                section: section.to_owned(),
             })?
             .iter()
             .map(|v| {

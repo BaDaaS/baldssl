@@ -81,16 +81,13 @@ const UNABLE_TO_LOAD_NUMBER: &str = "unable to load number";
 /// unsupported when the successor is longer than 20 octets.
 fn following_serial_file(text: &str) -> Result<SerialNumber> {
     SerialNumber::following_hex(text.trim()).map_err(|e| match e {
-        baldssl_core::Error::Invalid(_) => {
+        baldssl_x509::Error::Core(baldssl_core::Error::Invalid(_)) => {
             Error::Usage(UNABLE_TO_LOAD_NUMBER.into())
         }
-        e @ (baldssl_core::Error::Usage(_)
-        | baldssl_core::Error::Unsupported(_)
-        | baldssl_core::Error::NotFound { .. }
-        | baldssl_core::Error::Io { .. }
-        | baldssl_core::Error::Base64(_)
-        | baldssl_core::Error::Pem(_)
-        | baldssl_core::Error::Der(_)) => e.into(),
+        e @ (baldssl_x509::Error::Core(_)
+        | baldssl_x509::Error::Config(_)
+        | baldssl_x509::Error::Extension(_)
+        | baldssl_x509::Error::Parse(_)) => e.into(),
     })
 }
 

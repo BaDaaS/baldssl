@@ -22,15 +22,13 @@
 
 use std::{net::IpAddr, slice, str::FromStr};
 
-use baldssl_core::{
-    Error, Result,
-    der::{
-        Oid,
-        syntax::{
-            Any, Boolean, Implicit, NamedBits, ObjectId, ObjectIdentifier,
-            OctetString, Optional, RawTlv, Sequence, SequenceOf, Small,
-            WithDefault, decode,
-        },
+use crate::error::{ConfigError, Error, ExtensionError, Result};
+use baldssl_core::der::{
+    Oid,
+    syntax::{
+        Any, Boolean, Implicit, NamedBits, ObjectId, ObjectIdentifier,
+        OctetString, Optional, RawTlv, Sequence, SequenceOf, Small,
+        WithDefault, decode,
     },
 };
 
@@ -191,7 +189,7 @@ impl KeyUsage {
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] for any other name.
+/// [`ExtensionError::UnknownKeyUsage`] for any other name.
 impl FromStr for KeyUsage {
     type Err = Error;
 
@@ -202,7 +200,9 @@ impl FromStr for KeyUsage {
             .and_then(|i| u32::try_from(i).ok())
             .map(|i| KeyUsage(1 << i))
             .ok_or_else(|| {
-                Error::Usage(format!("keyUsage: unknown usage {name:?}"))
+                Error::from(ExtensionError::UnknownKeyUsage {
+                    name: name.to_owned(),
+                })
             })
     }
 }
@@ -218,7 +218,7 @@ pub struct Ia5String(String);
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] for text that is not ASCII.
+/// [`ExtensionError::NotAscii`] for text that is not ASCII.
 impl FromStr for Ia5String {
     type Err = Error;
 
@@ -226,7 +226,10 @@ impl FromStr for Ia5String {
         if text.is_ascii() {
             Ok(Ia5String(text.to_string()))
         } else {
-            Err(Error::Usage(format!("{text:?} is not ASCII")))
+            Err(ExtensionError::NotAscii {
+                text: text.to_owned(),
+            }
+            .into())
         }
     }
 }
@@ -287,8 +290,8 @@ impl GeneralName {
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] for an item without a value, a value that is not
-/// ASCII or a bad IP address; [`Error::Unsupported`] for another kind, and
+/// [`ExtensionError`] for an item without a value, a value that is not
+/// ASCII or a bad IP address; [`baldssl_core::Error::Unsupported`] for another kind, and
 /// for `email:copy` and `email:move`.
 impl TryFrom<&ConfItem> for GeneralName {
     type Error = Error;
@@ -301,11 +304,15 @@ impl TryFrom<&ConfItem> for GeneralName {
             .split_once('.')
             .map_or(item.name.as_str(), |(k, _)| k);
         let value = item.value.as_deref().ok_or_else(|| {
-            Error::Usage(format!("subjectAltName: {kind} without a value"))
+            Error::from(ExtensionError::AltNameWithoutValue {
+                kind: kind.to_owned(),
+            })
         })?;
         let ia5 = || {
             value.parse::<Ia5String>().map_err(|_| {
-                Error::Usage(format!("subjectAltName: {value:?} is not ASCII"))
+                Error::from(ExtensionError::AltNameNotAscii {
+                    value: value.to_owned(),
+                })
             })
         };
         match kind {
@@ -316,9 +323,9 @@ impl TryFrom<&ConfItem> for GeneralName {
             "email" => Ok(GeneralName::Email(ia5()?)),
             "URI" => Ok(GeneralName::Uri(ia5()?)),
             "IP" => value.parse().map(GeneralName::Ip).map_err(|_| {
-                Error::Usage(format!(
-                    "subjectAltName: bad IP address {value:?}"
-                ))
+                Error::from(ExtensionError::AltNameBadIp {
+                    value: value.to_owned(),
+                })
             }),
             other => {
                 Err(Error::unsupported(format!("subjectAltName {other}:")))
@@ -442,16 +449,17 @@ impl ExtensionValue {
         let mut path_length = None;
         for item in items {
             let bad = || {
-                Error::Usage(format!(
-                    "basicConstraints: bad item {}:{:?}",
-                    item.name, item.value
-                ))
+                Error::from(ExtensionError::BadBasicConstraint {
+                    name: item.name.clone(),
+                    value: item.value.clone(),
+                })
             };
             let repeated = |seen: bool| match P::REPEATED_FIELDS {
-                RepeatedFields::Refused if seen => Err(Error::Usage(format!(
-                    "basicConstraints: field {} given twice",
-                    item.name
-                ))),
+                RepeatedFields::Refused if seen => {
+                    Err(Error::from(ExtensionError::RepeatedBasicConstraint {
+                        name: item.name.clone(),
+                    }))
+                }
                 RepeatedFields::Refused | RepeatedFields::LastWins => Ok(()),
             };
             match (item.name.as_str(), item.value.as_deref()) {
@@ -525,7 +533,7 @@ impl Extension {
     ///
     /// # Errors
     ///
-    /// As [`Extension::from_line`], and [`Error::Usage`] for an `@section`
+    /// As [`Extension::from_line`], and [`ConfigError::NoValueSection`] for an `@section`
     /// without a configuration or with no such section.
     pub(crate) fn from_name_value<P>(
         name: &str,
@@ -544,7 +552,10 @@ impl Extension {
             Some(section) => config
                 .and_then(|c| c.section_opt(section))
                 .ok_or_else(|| {
-                    Error::Usage(format!("{name}: no section {section:?}"))
+                    Error::from(ConfigError::NoValueSection {
+                        extension: name.to_owned(),
+                        section: section.to_owned(),
+                    })
                 })?
                 .iter()
                 .map(|v| ConfItem {
@@ -557,7 +568,9 @@ impl Extension {
         let names = || items.iter().map(|item| item.name.as_str());
         // OpenSSL looks the name up with OBJ_sn2nid: short names only.
         let oid = objects::find_by_short_name_opt(name).ok_or_else(|| {
-            Error::Usage(format!("unknown extension name {name:?}"))
+            Error::from(ExtensionError::UnknownName {
+                name: name.to_owned(),
+            })
         })?;
         let unsupported = || Error::unsupported(format!("extension {name}"));
         let kind = ExtensionKind::from_oid_opt(&oid.as_oid())
@@ -579,9 +592,9 @@ impl Extension {
                     names()
                         .map(|i| {
                             objects::find_by_name_opt(i).ok_or_else(|| {
-                                Error::Usage(format!(
-                                    "extendedKeyUsage: unknown purpose {i:?}"
-                                ))
+                                Error::from(ExtensionError::UnknownPurpose {
+                                    name: i.to_owned(),
+                                })
                             })
                         })
                         .collect::<Result<_>>()?,
@@ -691,14 +704,16 @@ impl Extension {
     ///
     /// # Errors
     ///
-    /// [`Error::Usage`] for a malformed line, [`Error::Unsupported`] for
+    /// [`ExtensionError::NotNameValue`] for a malformed line, [`baldssl_core::Error::Unsupported`] for
     /// another extension or value kind.
     pub fn from_line<P>(line: &str) -> Result<Self>
     where
         P: Profile,
     {
         let (name, value) = line.split_once('=').ok_or_else(|| {
-            Error::Usage(format!("extension {line:?}: expected name=value"))
+            Error::from(ExtensionError::NotNameValue {
+                line: line.to_owned(),
+            })
         })?;
         Self::from_name_value::<P>(name.trim(), value.trim(), None)
     }
@@ -729,14 +744,14 @@ impl Extensions {
     ///
     /// # Errors
     ///
-    /// [`Error::Usage`] when one of that kind is there already.
+    /// [`ExtensionError::Duplicate`] when one of that kind is there already.
     pub fn push_new(&mut self, extension: Extension) -> Result<()> {
         let oid = extension.value.oid();
         if self.0.iter().any(|e| e.value.oid() == oid) {
-            return Err(Error::Usage(format!(
-                "duplicate extension {}",
-                oid.to_dotted()?
-            )));
+            return Err(ExtensionError::Duplicate {
+                oid: oid.to_dotted()?,
+            }
+            .into());
         }
         self.0.push(extension);
         Ok(())
@@ -842,14 +857,17 @@ pub(crate) struct ConfList(pub(crate) Vec<ConfItem>);
 
 /// # Errors
 ///
-/// [`Error::Usage`] for an empty name or value, as OpenSSL refuses them.
+/// [`ExtensionError::EmptyItem`] for an empty name or value, as OpenSSL refuses them.
 impl FromStr for ConfList {
     type Err = Error;
 
     fn from_str(value: &str) -> Result<Self> {
         let line = value.split_once(['\r', '\n']).map_or(value, |(l, _)| l);
-        let empty =
-            || Error::Usage(format!("extension value {value:?}: empty item"));
+        let empty = || {
+            Error::from(ExtensionError::EmptyItem {
+                value: value.to_owned(),
+            })
+        };
         let item = |text: &str| {
             strip_spaces_opt(text).map(str::to_string).ok_or_else(empty)
         };

@@ -51,8 +51,8 @@
 //!
 //! [RFC 5280 section 6]: https://www.rfc-editor.org/rfc/rfc5280#section-6
 
+use crate::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     der::{Reader, syntax::ObjectId, tag},
     encoding::Decodable,
 };

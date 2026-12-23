@@ -32,8 +32,6 @@ pub enum Error {
     /// A valid input outside what baldssl handles. The message names the
     /// feature; the website lists what every command supports.
     Unsupported(String),
-    /// Bad command-line usage.
-    Usage(String),
 }
 
 impl Error {
@@ -86,7 +84,6 @@ impl core::fmt::Display for Error {
                      https://badaas.be/baldssl/#commands)"
                 )
             }
-            Error::Usage(m) => write!(f, "{m}"),
         }
     }
 }

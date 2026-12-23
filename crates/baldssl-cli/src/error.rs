@@ -73,12 +73,11 @@ impl Error {
     }
 }
 
-/// A library's error, as the command line reports it. The variants of the
-/// command line that the libraries still carry are taken as they are.
+/// A library's error, as the command line reports it. The input and output
+/// errors the libraries still carry are taken as they are.
 impl From<baldssl_core::Error> for Error {
     fn from(e: baldssl_core::Error) -> Self {
         match e {
-            baldssl_core::Error::Usage(m) => Error::Usage(m),
             baldssl_core::Error::NotFound { path } => Error::NotFound { path },
             baldssl_core::Error::Io { context, message } => {
                 Error::Io { context, message }
@@ -88,6 +87,21 @@ impl From<baldssl_core::Error> for Error {
             | baldssl_core::Error::Der(_)
             | baldssl_core::Error::Invalid(_)
             | baldssl_core::Error::Unsupported(_)) => Error::Library(e),
+        }
+    }
+}
+
+/// `baldssl-x509`'s error, as the command line reports it: what the other
+/// libraries refuse as they do, and a configuration, an extension or a
+/// value that does not read as a usage error, with the library's
+/// description.
+impl From<baldssl_x509::Error> for Error {
+    fn from(e: baldssl_x509::Error) -> Self {
+        match e {
+            baldssl_x509::Error::Core(e) => e.into(),
+            e @ (baldssl_x509::Error::Config(_)
+            | baldssl_x509::Error::Extension(_)
+            | baldssl_x509::Error::Parse(_)) => Error::Usage(e.to_string()),
         }
     }
 }

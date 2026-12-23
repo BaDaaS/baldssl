@@ -32,7 +32,6 @@ fn from_library_keeps_message_and_code() {
         baldssl_core::Error::Der(DerError::UnexpectedEnd),
         baldssl_core::Error::invalid("i"),
         baldssl_core::Error::unsupported("u"),
-        baldssl_core::Error::Usage("usage".into()),
     ] {
         let converted = Error::from(e.clone());
         assert_eq!(converted.to_string(), e.to_string(), "{e:?}");
@@ -43,9 +42,24 @@ fn from_library_keeps_message_and_code() {
             | baldssl_core::Error::Pem(_)
             | baldssl_core::Error::Der(_)
             | baldssl_core::Error::Invalid(_)
-            | baldssl_core::Error::Unsupported(_)
-            | baldssl_core::Error::Usage(_) => 1,
+            | baldssl_core::Error::Unsupported(_) => 1,
         };
         assert_eq!(converted.exit_code(), code, "{e:?}");
     }
+}
+
+/// `baldssl-x509`'s typed errors become usage errors with the library's
+/// description; what the other libraries refuse keeps its own variant.
+#[test]
+fn from_x509() {
+    let config =
+        baldssl_x509::Error::from(baldssl_x509::ConfigError::MissingEquals {
+            line: 3,
+        });
+    assert_eq!(
+        Error::from(config),
+        Error::Usage("configuration line 3: missing equal sign".into())
+    );
+    let unsupported = baldssl_x509::Error::unsupported("x");
+    assert_eq!(Error::from(unsupported), Error::unsupported("x"));
 }

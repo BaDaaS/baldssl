@@ -48,8 +48,8 @@
 
 use std::str::FromStr;
 
+use crate::error::{Error, ParseError, Result};
 use baldssl_core::{
-    Error, Result,
     der::{
         Time,
         syntax::{
@@ -150,8 +150,8 @@ impl SerialNumber {
     ///
     /// # Errors
     ///
-    /// [`Error::Invalid`] when `digits` is empty or holds a character that
-    /// is not a hexadecimal digit, and [`Error::Unsupported`] when the
+    /// [`baldssl_core::Error::Invalid`] when `digits` is empty or holds a character that
+    /// is not a hexadecimal digit, and [`baldssl_core::Error::Unsupported`] when the
     /// successor is longer than 20 octets.
     pub fn following_hex(digits: &str) -> Result<Self> {
         let held = (!digits.is_empty())
@@ -218,13 +218,17 @@ fn increment(bytes: &[u8]) -> Vec<u8> {
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] on anything else; [`Error::Unsupported`] for zero,
+/// [`ParseError::SerialNumber`] on anything else; [`baldssl_core::Error::Unsupported`] for zero,
 /// negative numbers and serials longer than 20 octets.
 impl FromStr for SerialNumber {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self> {
-        let invalid = || Error::Usage(format!("invalid serial number {text}"));
+        let invalid = || {
+            Error::from(ParseError::SerialNumber {
+                text: text.to_owned(),
+            })
+        };
         let (digits, radix) = HEX_PREFIXES
             .iter()
             .find_map(|p| text.strip_prefix(p))
@@ -326,7 +330,7 @@ pub enum CopyExtensions {
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] for any other name.
+/// [`ParseError::CopyMode`] for any other name.
 impl FromStr for CopyExtensions {
     type Err = Error;
 
@@ -340,7 +344,9 @@ impl FromStr for CopyExtensions {
         .find(|(n, _)| n.eq_ignore_ascii_case(name))
         .map(|(_, mode)| mode)
         .ok_or_else(|| {
-            Error::Usage(format!("unknown extension copy mode {name:?}"))
+            Error::from(ParseError::CopyMode {
+                name: name.to_owned(),
+            })
         })
     }
 }

@@ -28,8 +28,8 @@
 //! [RFC 2986]: https://www.rfc-editor.org/rfc/rfc2986#section-4
 //! [RFC 6979]: https://www.rfc-editor.org/rfc/rfc6979
 
+use crate::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     der::{
         Reader, parse_tlv,
         syntax::{
@@ -138,7 +138,7 @@ impl CertificationRequest {
     ///
     /// # Errors
     ///
-    /// [`Error::Invalid`] when `algorithm` does not match the key.
+    /// [`baldssl_core::Error::Invalid`] when `algorithm` does not match the key.
     pub fn sign(
         subject: &DistinguishedName,
         key: &AnyPrivateKey,
@@ -238,7 +238,7 @@ impl CertificationRequest {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for any other attribute; [`Error::Invalid`]
+    /// [`baldssl_core::Error::Unsupported`] for any other attribute; [`baldssl_core::Error::Invalid`]
     /// for an extensionRequest without exactly one value, and on malformed
     /// DER.
     ///
