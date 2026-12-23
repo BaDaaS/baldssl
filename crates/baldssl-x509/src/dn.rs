@@ -1,6 +1,7 @@
 //! Writing distinguished names: the `Name` of [RFC 5280 section
-//! 4.1.2.4][rfc5280-4.1.2.4], built from the `-subj` argument of `openssl
-//! req` and encoded as OpenSSL encodes it.
+//! 4.1.2.4][rfc5280-4.1.2.4], built from attributes and their values and
+//! encoded as OpenSSL encodes it. Reading a name from the command line
+//! (`-subj`) is `baldssl-cli`'s.
 //!
 //! A name is a sequence of relative distinguished names (RDNs), each a SET
 //! OF attribute type and value pairs, so a multi-valued RDN (`/CN=a+O=b`)
@@ -19,11 +20,8 @@
 //! characters, `emailAddress` an IA5String, and `commonName` a UTF8String.
 //! [`RULES`] is that table.
 //!
-//! # Input encodings
-//!
-//! `req` reads `-subj` as Latin-1 unless given `-utf8` (OpenSSL's
-//! `MBSTRING_ASC` and `MBSTRING_UTF8`): each byte is then one character, and
-//! UTF-8 input is encoded twice. [`InputEncoding`] says which.
+//! A value is given as characters: how bytes become characters (OpenSSL's
+//! `MBSTRING_ASC` or `MBSTRING_UTF8`) is the caller's choice.
 //!
 //! [rfc5280-4.1.2.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.4
 //! [X.690]: https://www.itu.int/rec/T-REC-X.690
@@ -41,18 +39,10 @@ use baldssl_core::{
 
 use crate::objects::{self, find_by_name_opt};
 
+use core::fmt;
+
 use MaskRule::{Fixed, Narrowed};
 use StringType::{Bmp, Ia5, Numeric, Printable, Utf8};
-
-/// How the bytes of `-subj` are read: `req`'s default (Latin-1, one byte
-/// per character) or `-utf8`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InputEncoding {
-    /// One character per byte (OpenSSL's `MBSTRING_ASC`).
-    Latin1,
-    /// UTF-8 (OpenSSL's `MBSTRING_UTF8`, `req -utf8`).
-    Utf8,
-}
 
 /// An ASN.1 character string type, in the order OpenSSL tries them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -368,290 +358,135 @@ pub struct RelativeDistinguishedName(pub Vec<AttributeTypeAndValue>);
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DistinguishedName(pub Vec<RelativeDistinguishedName>);
 
-/// Whether an unescaped `+` in `-subj` starts a further member of the same
-/// RDN (`req -multivalue-rdn`, which OpenSSL 3 always applies) or is part
-/// of the value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RdnMode {
-    /// A `+` is part of the value: every RDN has one member.
-    SingleValued,
-    /// A `+` starts a further member of the RDN.
-    MultiValued,
+/// What OpenSSL's object table makes of an attribute's name, as
+/// `OBJ_txt2nid` (`crypto/objects/obj_dat.c`) looks up a short name, a long
+/// name or a dotted identifier, case-sensitively.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttributeName {
+    /// A name in the table, with an encoding.
+    Known(ObjectId),
+    /// A name in the table without an encoding: the roots of the object
+    /// identifier tree (`ISO`), which have one arc.
+    Unencodable,
+    /// A name not in the table.
+    Unknown,
 }
 
-impl RdnMode {
-    /// Whether an unescaped `+` starts a further member of the RDN.
-    fn plus_starts_member(self) -> bool {
-        match self {
-            RdnMode::SingleValued => false,
-            RdnMode::MultiValued => true,
+impl AttributeName {
+    /// What the table makes of `text`.
+    #[must_use]
+    pub fn lookup(text: &str) -> Self {
+        match find_by_name_opt(text) {
+            Some(oid) => AttributeName::Known(oid),
+            None if objects::is_name(text) => AttributeName::Unencodable,
+            None => AttributeName::Unknown,
         }
     }
 }
 
-/// Where an attribute of `-subj` stands in its RDN.
+/// Why a value cannot be one of its attribute's, as OpenSSL's
+/// `ASN1_mbstring_ncopy` (`crypto/asn1/a_mbstr.c`) refuses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RdnPosition {
-    /// The first member, after a `/`.
-    First,
-    /// A further member of a multi-valued RDN, after a `+`.
-    Further,
-}
-
-/// What `-subj` parsing skips, as OpenSSL warns about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SubjWarning {
-    /// An attribute OpenSSL does not know; OpenSSL adds a hint about `+`
-    /// when it was a further member of an RDN.
-    UnknownAttribute {
-        /// The attribute as written.
-        name: String,
-        /// Where it stood in its RDN.
-        position: RdnPosition,
-    },
-    /// An attribute with an empty value.
-    EmptyValue {
-        /// The attribute as written.
-        name: String,
-    },
-}
-
-/// Why `-subj` could not be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SubjError {
-    /// Not starting with `/`.
-    NotAName(String),
-    /// An attribute type with no `=` after it.
-    MissingEquals(String),
-    /// A `\` at the end.
-    TrailingEscape,
-    /// Input that is not UTF-8 under [`InputEncoding::Utf8`].
-    InvalidUtf8,
-    /// A value with fewer characters than its attribute allows.
+pub enum ValueError {
+    /// Fewer characters than the attribute allows.
     TooShort {
-        /// The attribute as written.
-        name: String,
         /// The fewest characters allowed.
         min: usize,
     },
-    /// A value with more characters than its attribute allows.
+    /// More characters than the attribute allows.
     TooLong {
-        /// The attribute as written.
-        name: String,
         /// The most characters allowed.
         max: usize,
     },
-    /// A value with a character no allowed string type can hold.
-    IllegalCharacters {
-        /// The attribute as written.
-        name: String,
-    },
-    /// An attribute OpenSSL knows but cannot encode: the roots of the
-    /// object identifier tree (`ISO`), which have one arc.
-    NotEncodable {
-        /// The attribute as written.
-        name: String,
-        /// Its value, as written.
-        value: String,
-    },
+    /// A character no string type the attribute allows can hold.
+    IllegalCharacters,
 }
 
-impl core::fmt::Display for SubjError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+/// OpenSSL's reason strings (`ASN1_R_STRING_TOO_SHORT`,
+/// `ASN1_R_STRING_TOO_LONG`, `ASN1_R_ILLEGAL_CHARACTERS` in
+/// `crypto/asn1/asn1_err.c`), with the bound `ERR_raise_data` adds.
+impl fmt::Display for ValueError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SubjError::NotAName(text) => write!(
-                f,
-                "subject name is expected to be in the format \
-                 /type0=value0/type1=value1/type2=... where characters may \
-                 be escaped by \\. This name is not in that format: '{text}'"
-            ),
-            SubjError::MissingEquals(t) => write!(
-                f,
-                "Missing '=' after RDN type string '{t}' in subject name \
-                 string"
-            ),
-            SubjError::TrailingEscape => {
-                write!(f, "Escape character at end of subject name string")
+            ValueError::TooShort { min } => {
+                write!(f, "string too short (minsize={min})")
             }
-            SubjError::InvalidUtf8 => write!(f, "invalid UTF8 string"),
-            SubjError::TooShort { name, min } => {
-                write!(f, "string too short (minsize={min}) for {name}")
+            ValueError::TooLong { max } => {
+                write!(f, "string too long (maxsize={max})")
             }
-            SubjError::TooLong { name, max } => {
-                write!(f, "string too long (maxsize={max}) for {name}")
-            }
-            SubjError::IllegalCharacters { name } => {
-                write!(f, "illegal characters in {name}")
-            }
-            SubjError::NotEncodable { name, value } => write!(
-                f,
-                "Error adding subject name attribute \"/{name}={value}\""
-            ),
+            ValueError::IllegalCharacters => write!(f, "illegal characters"),
         }
     }
 }
 
-/// The name `-subj` gives, and the attributes it skipped.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedSubject {
-    /// The name.
-    pub name: DistinguishedName,
-    /// What was skipped, in order, as OpenSSL warns about it.
-    pub warnings: Vec<SubjWarning>,
-}
-
-/// The characters of `bytes` under `encoding`: under Latin-1 each byte is
-/// the code point of its value.
-fn characters(
-    bytes: &[u8],
-    encoding: InputEncoding,
-) -> Result<Vec<char>, SubjError> {
-    match encoding {
-        InputEncoding::Latin1 => {
-            Ok(bytes.iter().map(|&b| char::from(b)).collect())
-        }
-        InputEncoding::Utf8 => core::str::from_utf8(bytes)
-            .map(|s| s.chars().collect())
-            .map_err(|_| SubjError::InvalidUtf8),
-    }
-}
-
-/// The value of attribute `name` (as written) with the bytes `value`, as
-/// OpenSSL's `ASN1_STRING_set_by_NID` makes it under the global mask
-/// `mask`.
-fn attribute_value(
-    name: &str,
-    attribute: ObjectId,
-    value: &[u8],
-    encoding: InputEncoding,
-    mask: StringTypes,
-) -> Result<AttributeTypeAndValue, SubjError> {
-    let rule = RULES.iter().find(|r| {
-        find_by_name_opt(r.short_name).is_some_and(|id| id == attribute)
-    });
-    let (types, min, max) = match rule {
-        Some(r) => match r.mask {
-            MaskRule::Fixed => (r.types, r.min, r.max),
-            MaskRule::Narrowed => (r.types.and(mask), r.min, r.max),
-        },
-        None => (StringTypes::DIRECTORY.and(mask), None, None),
-    };
-    let chars = characters(value, encoding)?;
-    if let Some(min) = min.filter(|&m| chars.len() < m) {
-        return Err(SubjError::TooShort {
-            name: name.to_owned(),
-            min,
-        });
-    }
-    if let Some(max) = max.filter(|&m| chars.len() > m) {
-        return Err(SubjError::TooLong {
-            name: name.to_owned(),
-            max,
-        });
-    }
-    let string_type = StringType::ALL
-        .into_iter()
-        .filter(|&t| types.contains(t))
-        .find(|t| chars.iter().all(|&c| t.holds(c)))
-        .ok_or_else(|| SubjError::IllegalCharacters {
-            name: name.to_owned(),
-        })?;
-    Ok(AttributeTypeAndValue {
-        attribute,
-        string_type,
-        contents: string_type.encode(&chars),
-    })
-}
-
-impl DistinguishedName {
-    /// The name `-subj` gives, as OpenSSL's `parse_name` reads it
-    /// (`apps/lib/apps.c`): `/type=value` pairs, `\` escaping the next
-    /// character, an unescaped `+` starting a further member of the same
-    /// RDN under [`RdnMode::MultiValued`]. Unknown attributes and empty values are
-    /// skipped with a warning, as OpenSSL does. Values are typed as in the
-    /// module documentation, under the global mask `mask` (usually
-    /// [`UTF8_ONLY`]).
+impl AttributeTypeAndValue {
+    /// The value of `attribute` with the characters `value`, as OpenSSL's
+    /// `ASN1_STRING_set_by_NID` (`crypto/asn1/a_strnid.c`) makes it under
+    /// the global mask `mask` (usually [`UTF8_ONLY`]): typed as in the
+    /// module documentation.
     ///
     /// # Errors
     ///
-    /// [`SubjError`]: a malformed argument, or a value its attribute does
-    /// not allow.
-    pub fn from_subj(
-        text: &[u8],
-        encoding: InputEncoding,
-        rdn_mode: RdnMode,
+    /// [`ValueError`] when the attribute does not allow the value.
+    pub fn new(
+        attribute: ObjectId,
+        value: &[char],
         mask: StringTypes,
-    ) -> Result<ParsedSubject, SubjError> {
-        let Some(mut rest) = text.strip_prefix(b"/") else {
-            return Err(SubjError::NotAName(
-                String::from_utf8_lossy(text).into_owned(),
-            ));
+    ) -> Result<Self, ValueError> {
+        let rule = RULES.iter().find(|r| {
+            find_by_name_opt(r.short_name).is_some_and(|id| id == attribute)
+        });
+        let (types, min, max) = match rule {
+            Some(r) => match r.mask {
+                MaskRule::Fixed => (r.types, r.min, r.max),
+                MaskRule::Narrowed => (r.types.and(mask), r.min, r.max),
+            },
+            None => (StringTypes::DIRECTORY.and(mask), None, None),
         };
-        let mut name = DistinguishedName::default();
-        let mut warnings = Vec::new();
-        let mut next_position = RdnPosition::First;
-        while !rest.is_empty() {
-            let position = next_position;
-            next_position = RdnPosition::First;
-            let mut parts = rest.splitn(2, |&b| b == b'=');
-            let (Some(type_bytes), Some(after)) = (parts.next(), parts.next())
-            else {
-                return Err(SubjError::MissingEquals(
-                    String::from_utf8_lossy(rest).into_owned(),
-                ));
-            };
-            let typestr = String::from_utf8_lossy(type_bytes).into_owned();
-            rest = after;
-            let mut value = Vec::new();
-            while let Some((&b, after)) = rest.split_first() {
-                if b == b'/' {
-                    rest = after;
-                    break;
-                }
-                if b == b'+' && rdn_mode.plus_starts_member() {
-                    next_position = RdnPosition::Further;
-                    rest = after;
-                    break;
-                }
-                if b == b'\\' {
-                    let Some((&escaped, after_escape)) = after.split_first()
-                    else {
-                        return Err(SubjError::TrailingEscape);
-                    };
-                    value.push(escaped);
-                    rest = after_escape;
-                } else {
-                    value.push(b);
-                    rest = after;
-                }
-            }
-            if !objects::is_name(&typestr) {
-                warnings.push(SubjWarning::UnknownAttribute {
-                    name: typestr,
-                    position,
-                });
-                continue;
-            }
-            if value.is_empty() {
-                warnings.push(SubjWarning::EmptyValue { name: typestr });
-                continue;
-            }
-            let Some(attribute) = find_by_name_opt(&typestr) else {
-                return Err(SubjError::NotEncodable {
-                    value: String::from_utf8_lossy(&value).into_owned(),
-                    name: typestr,
-                });
-            };
-            let atv =
-                attribute_value(&typestr, attribute, &value, encoding, mask)?;
-            match (position, name.0.last_mut()) {
-                (RdnPosition::Further, Some(last)) => last.0.push(atv),
-                (RdnPosition::First, _) | (RdnPosition::Further, None) => {
-                    name.0.push(RelativeDistinguishedName(vec![atv]));
-                }
-            }
+        if let Some(min) = min.filter(|&m| value.len() < m) {
+            return Err(ValueError::TooShort { min });
         }
-        Ok(ParsedSubject { name, warnings })
+        if let Some(max) = max.filter(|&m| value.len() > m) {
+            return Err(ValueError::TooLong { max });
+        }
+        let string_type = StringType::ALL
+            .into_iter()
+            .filter(|&t| types.contains(t))
+            .find(|t| value.iter().all(|&c| t.holds(c)))
+            .ok_or(ValueError::IllegalCharacters)?;
+        Ok(AttributeTypeAndValue {
+            attribute,
+            string_type,
+            contents: string_type.encode(value),
+        })
+    }
+}
+
+#[cfg(test)]
+impl DistinguishedName {
+    /// A name written `/type=value/...`, with `+` before a further member
+    /// of an RDN: the names the library's tests give, without escapes.
+    /// Reading `-subj` is `baldssl-cli`'s, which the library's tests cannot
+    /// depend on; this reader takes only what those tests write.
+    pub(crate) fn from_test_text(text: &str) -> Self {
+        let mut name = DistinguishedName::default();
+        for rdn in text.split('/').skip(1) {
+            let members = rdn
+                .split('+')
+                .map(|pair| {
+                    let (attribute, value) = pair.split_once('=').unwrap();
+                    let AttributeName::Known(oid) =
+                        AttributeName::lookup(attribute)
+                    else {
+                        panic!("{attribute} is not an attribute");
+                    };
+                    let chars: Vec<char> = value.chars().collect();
+                    AttributeTypeAndValue::new(oid, &chars, UTF8_ONLY).unwrap()
+                })
+                .collect();
+            name.0.push(RelativeDistinguishedName(members));
+        }
+        name
     }
 }
 

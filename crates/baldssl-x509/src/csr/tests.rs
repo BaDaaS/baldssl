@@ -16,10 +16,7 @@ use baldssl_pkey::{Algorithm, AnyPrivateKey};
 use baldssl_test_utils::{fixture, hex};
 
 use super::{CertificationRequest, SignatureAlgorithm};
-use crate::{
-    dn::{DistinguishedName, InputEncoding, RdnMode, UTF8_ONLY},
-    extension::Extensions,
-};
+use crate::{dn::DistinguishedName, extension::Extensions};
 
 /// One fixture line: the key, the subject argument, OpenSSL's request.
 struct Case {
@@ -53,14 +50,7 @@ fn cases() -> Vec<Case> {
 }
 
 fn subject(arg: &[u8]) -> DistinguishedName {
-    DistinguishedName::from_subj(
-        arg,
-        InputEncoding::Latin1,
-        RdnMode::MultiValued,
-        UTF8_ONLY,
-    )
-    .unwrap()
-    .name
+    DistinguishedName::from_test_text(core::str::from_utf8(arg).unwrap())
 }
 
 /// baldssl's request against OpenSSL's, for every key and subject.

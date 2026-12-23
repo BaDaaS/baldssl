@@ -33,7 +33,7 @@ use crate::OpenSsl41;
 use crate::{
     Certificate, CertificationRequest, Profile, SignatureAlgorithm,
     cert::Validity,
-    dn::{DistinguishedName, InputEncoding, RdnMode, UTF8_ONLY},
+    dn::DistinguishedName,
     extension::{ExtensionValue, Extensions},
     profile::AnyProfile,
 };
@@ -62,14 +62,9 @@ fn matches_openssl() {
             _ => Algorithm::Ed25519,
         };
         let key = AnyPrivateKey::from_secret(algorithm, &hex(f[1])).unwrap();
-        let subject = DistinguishedName::from_subj(
-            &hex(f[2]),
-            InputEncoding::Latin1,
-            RdnMode::MultiValued,
-            UTF8_ONLY,
-        )
-        .unwrap()
-        .name;
+        let subject = DistinguishedName::from_test_text(
+            core::str::from_utf8(&hex(f[2])).unwrap(),
+        );
         let serial = SerialNumber::new_opt(&hex(f[3])).unwrap();
         let validity = Validity::from_unix_seconds(
             f[4].parse().unwrap(),
@@ -111,14 +106,7 @@ fn matches_openssl() {
 fn authority_key_identifier_by_release() {
     let key = AnyPrivateKey::from_secret(Algorithm::Ed25519, &[7; 32]).unwrap();
     let public = PublicKey::from(&key);
-    let subject = DistinguishedName::from_subj(
-        b"/CN=x",
-        InputEncoding::Latin1,
-        RdnMode::MultiValued,
-        UTF8_ONLY,
-    )
-    .unwrap()
-    .name;
+    let subject = DistinguishedName::from_test_text("/CN=x");
     let has_authority = |template: CertificateTemplate| {
         template.extensions.as_slice().iter().any(|e| {
             matches!(e.value, ExtensionValue::AuthorityKeyIdentifier(_))
@@ -286,14 +274,7 @@ fn issued_needs_a_ca_key_identifier() {
     let ca_key =
         AnyPrivateKey::from_secret(Algorithm::Ed25519, &[5; 32]).unwrap();
     let name = |subj: &[u8]| {
-        DistinguishedName::from_subj(
-            subj,
-            InputEncoding::Latin1,
-            RdnMode::MultiValued,
-            UTF8_ONLY,
-        )
-        .unwrap()
-        .name
+        DistinguishedName::from_test_text(core::str::from_utf8(subj).unwrap())
     };
     let mut ca = CertificateTemplate::self_signed::<AnyProfile>(
         &name(b"/CN=CA"),

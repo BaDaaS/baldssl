@@ -18,9 +18,7 @@ use crate::{
     Certificate, CertificateTemplate, CertificateTimes, CertificationRequest,
     Compat, Extension, ExtensionFile, ExtensionValue, Extensions,
     IssuedExtensions, Profile, SerialNumber, SignatureAlgorithm, Validity,
-    WithProfile,
-    dn::{DistinguishedName, InputEncoding, RdnMode, UTF8_ONLY},
-    profile::AnyProfile,
+    WithProfile, dn::DistinguishedName, profile::AnyProfile,
 };
 
 /// What a profile says: how it compares times, and its message for a
@@ -61,14 +59,7 @@ fn key(seed: u8) -> AnyPrivateKey {
 }
 
 fn name(subj: &str) -> DistinguishedName {
-    DistinguishedName::from_subj(
-        subj.as_bytes(),
-        InputEncoding::Latin1,
-        RdnMode::MultiValued,
-        UTF8_ONLY,
-    )
-    .unwrap()
-    .name
+    DistinguishedName::from_test_text(subj)
 }
 
 /// A root valid over `[from, to]`.

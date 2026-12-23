@@ -76,8 +76,8 @@ pub use cert::{Certificate, Validity};
 pub use conf::{ConfValue, Config};
 pub use csr::CertificationRequest;
 pub use dn::{
-    DistinguishedName, InputEncoding, ParsedSubject, RdnMode, RdnPosition,
-    StringTypes, SubjError, SubjWarning, UTF8_ONLY,
+    AttributeName, AttributeTypeAndValue, DistinguishedName,
+    RelativeDistinguishedName, StringTypes, UTF8_ONLY, ValueError,
 };
 pub use extension::{
     Extension, ExtensionValue, Extensions, GeneralName, Ia5String, KeyUsage,
