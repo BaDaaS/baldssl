@@ -33,10 +33,12 @@
 //! OpenSSL 4 compares any time, includes notAfter, and never expires a
 //! certificate whose notAfter is 99991231235959Z.
 //!
-//! As `openssl verify` reports them, some errors let verification go on
-//! (its callback accepts them: 10, 18, 25, 34, 79), and the others end
-//! it; a failure is the sequence of errors up to the first that ends it,
-//! or all of them ([`VerifyError::continues`]).
+//! Whether an error ends verification is the caller's [`Callback`], as
+//! in OpenSSL, where `X509_verify_cert` calls the store's verify callback
+//! after each error and goes on when it accepts it. Without one, OpenSSL's
+//! `null_callback` accepts none, and neither does [`StopAtFirst`]. A
+//! failure is the sequence of errors up to the first the callback does
+//! not accept, or all of them.
 //!
 //! A [`TrustStore`] holds the trust anchors and the intermediates, with
 //! the canonical form of every name computed once; [`TrustStore::verify`]
@@ -199,28 +201,6 @@ impl VerifyError {
             }
         }
     }
-
-    /// Whether `openssl verify` goes on after reporting this error (its
-    /// callback in `apps/verify.c` accepts it), so that later errors are
-    /// reported too.
-    #[must_use]
-    pub fn continues(self) -> bool {
-        match self {
-            VerifyError::CertHasExpired
-            | VerifyError::DepthZeroSelfSignedCert
-            | VerifyError::InvalidCa
-            | VerifyError::PathLengthExceeded
-            | VerifyError::UnhandledCriticalExtension => true,
-            VerifyError::UnableToGetIssuerCert
-            | VerifyError::CertSignatureFailure
-            | VerifyError::CertNotYetValid
-            | VerifyError::ErrorInCertNotBeforeField
-            | VerifyError::SelfSignedCertInChain
-            | VerifyError::UnableToGetIssuerCertLocally
-            | VerifyError::KeyUsageNoCertSign
-            | VerifyError::DuplicateExtension => false,
-        }
-    }
 }
 
 /// One error found, and the depth of the certificate it is about (0 for
@@ -231,6 +211,33 @@ pub struct Reported {
     pub error: VerifyError,
     /// Where: the certificate's place in the chain.
     pub depth: usize,
+}
+
+/// What decides, after each error, whether verification goes on: the
+/// verify callback of OpenSSL's store (`X509_STORE_CTX_set_verify_cb`),
+/// which `X509_verify_cert` calls with `ok` 0 after recording an error
+/// (`verify_cb_cert` in `crypto/x509/x509_vfy.c`), and which goes on when
+/// it returns 1.
+///
+/// It is not sealed: it is the caller's policy, as OpenSSL's applications
+/// set their own, and verification is sound whatever it answers, since
+/// every error found is reported.
+pub trait Callback {
+    /// Whether verification goes on after `reported`, so that later
+    /// errors are reported too.
+    fn accepts(&self, reported: Reported) -> bool;
+}
+
+/// The callback OpenSSL uses when the caller sets none (`null_callback`
+/// in `crypto/x509/x509_vfy.c` returns `ok`, 0 after an error): it accepts
+/// no error, so verification ends at the first.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StopAtFirst;
+
+impl Callback for StopAtFirst {
+    fn accepts(&self, _reported: Reported) -> bool {
+        false
+    }
 }
 
 /// A verification that failed: its errors in the order found, and the
@@ -253,8 +260,8 @@ pub enum Verification<'c, 'a> {
     Failed(Failure<'c, 'a>),
 }
 
-/// Why the checks stopped before their end: an error that ends
-/// verification ([`VerifyError::continues`] false), or a certificate
+/// Why the checks stopped before their end: an error the [`Callback`] does
+/// not accept, or a certificate
 /// baldssl cannot check. One type for both, so that `?` stops either way.
 enum Halt {
     /// Verification ends; the errors are recorded.
@@ -269,18 +276,28 @@ impl From<Error> for Halt {
     }
 }
 
-/// The errors found so far.
-struct Report(Vec<Reported>);
+/// The errors found so far, and the callback that decides whether each
+/// ends verification.
+struct Report<'k, C> {
+    /// The errors, in the order found.
+    errors: Vec<Reported>,
+    /// The caller's callback.
+    callback: &'k C,
+}
 
-impl Report {
-    /// Records an error, and stops when verification ends with it.
+impl<C> Report<'_, C>
+where
+    C: Callback,
+{
+    /// Records an error, and stops unless the callback accepts it.
     fn record(
         &mut self,
         error: VerifyError,
         depth: usize,
     ) -> core::result::Result<(), Halt> {
-        self.0.push(Reported { error, depth });
-        if error.continues() {
+        let reported = Reported { error, depth };
+        self.errors.push(reported);
+        if self.callback.accepts(reported) {
             Ok(())
         } else {
             Err(Halt::Stop)
@@ -599,39 +616,45 @@ impl<'c, 'a> TrustStore<'c, 'a> {
     }
 
     /// Verifies `target` at `now`, seconds after the Unix epoch, as the
-    /// release line `P` compares times (see the module).
+    /// release line `P` compares times (see the module), going on after
+    /// the errors `callback` accepts.
     ///
     /// # Errors
     ///
     /// What baldssl cannot check (see the module).
-    pub fn verify<P>(
+    pub fn verify<P, C>(
         &self,
         target: &'c Certificate<'a>,
         now: i64,
+        callback: &C,
     ) -> Result<Verification<'c, 'a>>
     where
         P: Profile,
+        C: Callback,
     {
         let at = VerificationTime {
             seconds: now,
             times: P::CERTIFICATE_TIMES,
         };
         let target = Node::new(target)?;
-        let mut report = Report(Vec::new());
+        let mut report = Report {
+            errors: Vec::new(),
+            callback,
+        };
         let mut chain = vec![&target];
         let outcome = self
-            .build::<P>(&mut chain, at, &mut report)
-            .and_then(|()| check::<P>(&chain, at, &mut report));
+            .build::<P, C>(&mut chain, at, &mut report)
+            .and_then(|()| check::<P, C>(&chain, at, &mut report));
         if let Err(Halt::Error(error)) = outcome {
             return Err(error);
         }
         let chain: Vec<&'c Certificate<'a>> =
             chain.iter().map(|n| n.cert).collect();
-        Ok(if report.0.is_empty() {
+        Ok(if report.errors.is_empty() {
             Verification::Verified(chain)
         } else {
             Verification::Failed(Failure {
-                errors: report.0,
+                errors: report.errors,
                 chain,
             })
         })
@@ -639,14 +662,15 @@ impl<'c, 'a> TrustStore<'c, 'a> {
 
     /// Extends `chain` from its target, trusted certificates first, then
     /// the untrusted ones, recording the error of an untrusted end.
-    fn build<'n, P>(
+    fn build<'n, P, C>(
         &'n self,
         chain: &mut Vec<&'n Node<'c, 'a>>,
         at: VerificationTime,
-        report: &mut Report,
+        report: &mut Report<'_, C>,
     ) -> core::result::Result<(), Halt>
     where
         P: Profile,
+        C: Callback,
     {
         let mut trusted_count = 0usize;
         let anchored = loop {
@@ -692,13 +716,14 @@ impl<'c, 'a> TrustStore<'c, 'a> {
 }
 
 /// The checks of a built chain, recording errors.
-fn check<P>(
+fn check<P, C>(
     chain: &[&Node<'_, '_>],
     at: VerificationTime,
-    report: &mut Report,
+    report: &mut Report<'_, C>,
 ) -> core::result::Result<(), Halt>
 where
     P: Profile,
+    C: Callback,
 {
     let top = chain.len().saturating_sub(1);
     // Extensions, from the target up.
