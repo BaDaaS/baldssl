@@ -2,8 +2,8 @@
 
 use std::ffi::OsString;
 
-use baldssl_cli::{outputs::Outputs, world::Fixture};
-use baldssl_core::{Error, encoding::Decodable, pem::Pem as _};
+use baldssl_cli::{error::Error, outputs::Outputs, world::Fixture};
+use baldssl_core::{encoding::Decodable, pem::Pem as _};
 use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_os::Access;
 use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey};
@@ -149,7 +149,13 @@ fn checked() {
         (&rsa_public, Check::Key),
     ] {
         let refused = key.checked(check, &mut SeededRandomness::numbered(3));
-        assert!(matches!(refused, Err(Error::Unsupported(_))), "{check:?}");
+        assert!(
+            matches!(
+                refused,
+                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
+            ),
+            "{check:?}"
+        );
     }
 }
 
@@ -185,7 +191,10 @@ fn option_orders() {
 fn refused() {
     for option in [&["-passin", "pass:x"][..], &["-traditional"]] {
         assert!(
-            matches!(parse_options(&os(option)), Err(Error::Unsupported(_))),
+            matches!(
+                parse_options(&os(option)),
+                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
+            ),
             "{option:?}"
         );
     }

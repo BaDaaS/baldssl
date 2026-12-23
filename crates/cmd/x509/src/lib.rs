@@ -52,7 +52,8 @@
 
 use std::ffi::{OsStr, OsString};
 
-use baldssl_core::{Error, Result, pem, text::Text as _};
+use baldssl_cli::error::{Error, Result};
+use baldssl_core::{pem, text::Text as _};
 use baldssl_crypto::Algorithm;
 use baldssl_os::Access;
 use baldssl_x509::{
@@ -633,9 +634,9 @@ where
         .as_deref()
         .or_else(|| config.value_opt("default", "extensions"))
         .unwrap_or("default");
-    config.extensions::<Line>(section).inspect_err(|_| {
+    Ok(config.extensions::<Line>(section).inspect_err(|_| {
         out.diagnostic(format!("{} {section}", message::EXTENSION_SECTION));
-    })
+    })?)
 }
 
 /// The certificate `-req` signs: the request of the input, checked, then
@@ -703,7 +704,7 @@ where
             )));
         }
     };
-    CertificateTemplate::issued(
+    Ok(CertificateTemplate::issued(
         &request,
         &ca,
         &ca_key,
@@ -721,7 +722,7 @@ where
             key_identifiers: Line::DEFAULT_KEY_IDENTIFIERS,
         },
     )?
-    .sign(&ca_key, signature_algorithm(&ca_key, digest))
+    .sign(&ca_key, signature_algorithm(&ca_key, digest))?)
 }
 
 /// The error that the release line's check of the certificate finds
@@ -996,7 +997,7 @@ mod tests {
         );
         assert!(matches!(
             parse_options(&os(&["-md5-sha1"])),
-            Err(Error::Unsupported(_))
+            Err(Error::Library(baldssl_core::Error::Unsupported(_)))
         ));
         assert!(matches!(
             parse_options(&os(&["-inform", "XML"])),
@@ -1067,7 +1068,7 @@ mod tests {
             assert!(
                 matches!(
                     parse_options(&os(refused)),
-                    Err(Error::Unsupported(_))
+                    Err(Error::Library(baldssl_core::Error::Unsupported(_)))
                 ),
                 "{refused:?}"
             );

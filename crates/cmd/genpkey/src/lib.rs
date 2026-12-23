@@ -38,7 +38,8 @@
 
 use std::ffi::OsString;
 
-use baldssl_core::{Result, pem::Pem, text::Text as _};
+use baldssl_cli::error::Result;
+use baldssl_core::{pem::Pem, text::Text as _};
 use baldssl_crypto::randomness::Randomness;
 use baldssl_os::Access;
 use baldssl_pkey::{
@@ -179,8 +180,8 @@ impl Generated {
     fn text(&self) -> Result<Vec<u8>> {
         let layout = TextLayout::of::<Line>().key_layout();
         match self {
-            Generated::Typed(key) => key.to_text(layout),
-            Generated::Rsa(key) => key.to_text(layout),
+            Generated::Typed(key) => Ok(key.to_text(layout)?),
+            Generated::Rsa(key) => Ok(key.to_text(layout)?),
         }
     }
 }
@@ -261,8 +262,8 @@ impl baldssl_cli::command::Command for Genpkey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use baldssl_cli::world::Fixture;
-    use baldssl_core::{Error, der::parse_tlv, encoding::Decodable as _};
+    use baldssl_cli::{error::Error, world::Fixture};
+    use baldssl_core::{der::parse_tlv, encoding::Decodable as _};
 
     fn os(v: &[&str]) -> Vec<OsString> {
         v.iter().map(OsString::from).collect()
@@ -468,7 +469,10 @@ mod tests {
             "rsa_keygen_primes:3",
         ])
         .unwrap_err();
-        assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
+        assert!(
+            matches!(err, Error::Library(baldssl_core::Error::Unsupported(_))),
+            "{err:?}"
+        );
     }
 
     #[test]

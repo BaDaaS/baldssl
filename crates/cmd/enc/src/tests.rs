@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 
-use baldssl_core::Error;
+use baldssl_cli::error::Error;
 use proptest::prelude::*;
 
 use baldssl_cli::{outputs::Outputs, world::Fixture};
@@ -105,7 +105,10 @@ fn errors() {
         &["-list"],
     ] {
         let err = run_to_outputs(Name::Enc, args).unwrap_err();
-        assert!(matches!(err, Error::Unsupported(_)), "{args:?}: {err:?}");
+        assert!(
+            matches!(err, Error::Library(baldssl_core::Error::Unsupported(_))),
+            "{args:?}: {err:?}"
+        );
     }
     for args in [&["-aes-128-cbc"][..], &["extra"]] {
         let err = run_to_outputs(Name::Base64, args).unwrap_err();

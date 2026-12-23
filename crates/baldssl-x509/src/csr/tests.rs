@@ -7,10 +7,8 @@
 //! are random in OpenSSL, so an ECDSA request matches everywhere but in the
 //! signature, and OpenSSL's verifies under baldssl.
 
-use baldssl_core::{
-    Error,
-    encoding::{Decodable, Encodable},
-};
+use crate::error::Error;
+use baldssl_core::encoding::{Decodable, Encodable};
 use baldssl_crypto::hash::Algorithm as Hash;
 use baldssl_pkey::{Algorithm, AnyPrivateKey};
 use baldssl_test_utils::{fixture, hex};

@@ -221,6 +221,7 @@ impl Decodable for Pkey {
 /// As the key's `Text`.
 impl Text for Pkey {
     type Layout = KeyLayout;
+    type Error = baldssl_core::Error;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
         match self {
@@ -369,6 +370,7 @@ impl Decodable for PkeyPublic {
 /// As the key's `Text`.
 impl Text for PkeyPublic {
     type Layout = KeyLayout;
+    type Error = baldssl_core::Error;
 
     fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
         match self {

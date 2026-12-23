@@ -16,8 +16,8 @@
 //!
 //! [RFC 2253 section 2.4]: https://www.rfc-editor.org/rfc/rfc2253#section-2.4
 
+use crate::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     der::{Oid, Reader, Tlv, syntax::RawTlv, tag},
     num::low_u8,
 };
@@ -149,7 +149,7 @@ impl<'a> Name<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for value types OpenSSL would not print as
+    /// [`baldssl_core::Error::Unsupported`] for value types OpenSSL would not print as
     /// text, and, in the [`NameStyle::Oneline`] style, for values containing
     /// `"` or `\\`, whose escaping baldssl does not reproduce.
     pub fn to_openssl(&self, style: NameStyle) -> Result<Vec<u8>> {
@@ -318,7 +318,7 @@ fn canonical_text(text: &[u8]) -> Vec<u8> {
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] for non-string types, [`Error::Invalid`] for a
+/// [`baldssl_core::Error::Unsupported`] for non-string types, [`baldssl_core::Error::Invalid`] for a
 /// BMPString or UniversalString of bad length.
 pub(crate) fn string_to_utf8(value: &Tlv<'_>, out: &mut Vec<u8>) -> Result<()> {
     match value.octet_opt() {

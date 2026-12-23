@@ -40,7 +40,8 @@
 
 use std::ffi::{OsStr, OsString};
 
-use baldssl_core::{Error, Result, der::syntax::RawTlv};
+use baldssl_cli::error::{Error, Result};
+use baldssl_core::der::syntax::RawTlv;
 use baldssl_x509::{
     Callback, Certificate, Profile, Reported, TrustStore, Verification,
     VerifyError, certificate_der, certificates_der,
@@ -232,7 +233,11 @@ where
 {
     let der = match certificate_der(&read(input, path)?, None) {
         Ok(der) => der,
-        Err(e @ Error::Unsupported(_)) => return Err(Unloaded::Error(e)),
+        Err(
+            e @ baldssl_x509::Error::Core(baldssl_core::Error::Unsupported(_)),
+        ) => {
+            return Err(Unloaded::Error(e.into()));
+        }
         Err(_) => return Err(Unloaded::Reported(LoadFailure::Undecoded)),
     };
     decodes(&der)?;
@@ -304,9 +309,10 @@ fn target_report(file: &str, failure: LoadFailure) -> String {
 
 /// Parses DER certificates.
 fn parse_all(ders: &[RawTlv]) -> Result<Vec<Certificate<'_>>> {
-    ders.iter()
+    Ok(ders
+        .iter()
         .map(|d| Certificate::from_der(d.as_bytes()))
-        .collect()
+        .collect::<baldssl_x509::Result<_>>()?)
 }
 
 /// Verifies each certificate named, and records what `verify` writes.

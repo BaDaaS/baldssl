@@ -3,11 +3,8 @@
 //! The table is generated from OpenSSL's `obj_mac.h` by
 //! `scripts/gen/objects.py` (see `make objects`).
 
-use crate::objects_table::OBJECTS;
-use baldssl_core::{
-    Result,
-    der::{Oid, syntax::ObjectId},
-};
+use crate::{error::Result, objects_table::OBJECTS};
+use baldssl_core::der::{Oid, syntax::ObjectId};
 
 /// Compares two dotted object identifiers arc by arc, as numbers (an arc has
 /// no leading zero, so the longer is the larger): the order of [`OBJECTS`].

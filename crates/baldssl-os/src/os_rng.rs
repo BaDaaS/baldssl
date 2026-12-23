@@ -76,14 +76,14 @@ impl std::error::Error for RngError {}
 
 /// What a caller drawing randomness reports: no source on this target is
 /// [`Unsupported`](baldssl_core::Error::Unsupported), a failing source an
-/// [`Io`](baldssl_core::Error::Io) error with this error's message.
-impl From<RngError> for baldssl_core::Error {
+/// [`Io`](crate::error::Error::Io) error with this error's message.
+impl From<RngError> for crate::error::Error {
     fn from(e: RngError) -> Self {
         match e {
-            RngError::Unsupported => {
-                baldssl_core::Error::unsupported("no source of randomness")
-            }
-            RngError::Os(_) | RngError::Unexpected => baldssl_core::Error::Io {
+            RngError::Unsupported => crate::error::Error::Library(
+                baldssl_core::Error::unsupported("no source of randomness"),
+            ),
+            RngError::Os(_) | RngError::Unexpected => crate::error::Error::Io {
                 context: "reading randomness".into(),
                 message: e.to_string(),
             },

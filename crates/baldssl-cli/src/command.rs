@@ -4,7 +4,7 @@
 
 use std::{ffi::OsString, process::ExitCode};
 
-use baldssl_core::Result;
+use crate::error::Result;
 
 use crate::{
     finish,
@@ -36,7 +36,7 @@ pub trait Command {
     /// # Errors
     ///
     /// The command's: usage errors, unreadable inputs, and
-    /// [`baldssl_core::Error::Reported`] for what it reports itself.
+    /// [`Error::Reported`](crate::error::Error::Reported) for what it reports itself.
     fn run<W>(
         args: &[OsString],
         world: &mut W,

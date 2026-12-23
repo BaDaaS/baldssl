@@ -3,7 +3,7 @@
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
-use baldssl_core::{Result, encoding::Encodable, pem::Pem, text::Text};
+use baldssl_core::{encoding::Encodable, pem::Pem, text::Text};
 use baldssl_crypto::randomness::Randomness as _;
 
 use super::{
@@ -28,9 +28,10 @@ impl Pem for Fixed {
 
 impl Text for Fixed {
     type Layout = u8;
+    type Error = baldssl_core::Error;
 
     /// The encoding, followed by the layout.
-    fn to_text(&self, layout: u8) -> Result<Vec<u8>> {
+    fn to_text(&self, layout: u8) -> baldssl_core::Result<Vec<u8>> {
         let mut out = self.0.to_vec();
         out.push(layout);
         Ok(out)
@@ -87,7 +88,7 @@ fn files_round_trip() {
     assert_eq!(read_if_present(&path).unwrap(), None);
     assert!(matches!(
         read_input(Some(&path)),
-        Err(baldssl_core::Error::NotFound { .. })
+        Err(crate::error::Error::NotFound { .. })
     ));
     for access in [Access::Default, Access::OwnerOnly] {
         std::fs::remove_file(&path).ok();
@@ -108,7 +109,7 @@ fn files_round_trip() {
     assert_eq!(opened_kind(&dir).unwrap(), FileKind::Other);
     assert!(matches!(
         opened_kind(&path),
-        Err(baldssl_core::Error::NotFound { .. })
+        Err(crate::error::Error::NotFound { .. })
     ));
     std::fs::remove_dir(&dir).unwrap();
 }

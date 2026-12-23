@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use baldssl_core::Result;
+use crate::error::Result;
 use baldssl_crypto::randomness::Randomness;
 #[cfg(any(test, feature = "testing"))]
 use baldssl_crypto::randomness::SeededRandomness;
@@ -195,7 +195,7 @@ impl Outputs {
     /// Carries the effects out: standard error and the files in order, as
     /// they come, and standard output, which OpenSSL buffers when it is
     /// not a terminal, at the end. `extra` is what goes to standard output
-    /// after the rest (the output of [`baldssl_core::Error::Reported`]).
+    /// after the rest (the output of [`Error::Reported`](crate::error::Error::Reported)).
     ///
     /// Random output is drawn from `randomness`.
     ///
@@ -249,6 +249,6 @@ impl Outputs {
         if stdout.is_empty() {
             return Ok(());
         }
-        write_stdout(&stdout)
+        Ok(write_stdout(&stdout)?)
     }
 }

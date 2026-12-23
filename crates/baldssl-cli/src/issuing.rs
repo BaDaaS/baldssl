@@ -9,8 +9,8 @@ use std::{
     str::FromStr,
 };
 
+use crate::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     der::{Time, TimeKind},
     hex::{self, Case},
     num::atoi,
@@ -78,18 +78,16 @@ const UNABLE_TO_LOAD_NUMBER: &str = "unable to load number";
 /// # Errors
 ///
 /// [`Error::Usage`] when the file holds no hexadecimal number, and
-/// [`Error::Unsupported`] when the successor is longer than 20 octets.
+/// unsupported when the successor is longer than 20 octets.
 fn following_serial_file(text: &str) -> Result<SerialNumber> {
     SerialNumber::following_hex(text.trim()).map_err(|e| match e {
-        Error::Invalid(_) => Error::Usage(UNABLE_TO_LOAD_NUMBER.into()),
-        e @ (Error::Usage(_)
-        | Error::Unsupported(_)
-        | Error::Reported { .. }
-        | Error::NotFound { .. }
-        | Error::Io { .. }
-        | Error::Base64(_)
-        | Error::Pem(_)
-        | Error::Der(_)) => e,
+        baldssl_x509::Error::Core(baldssl_core::Error::Invalid(_)) => {
+            Error::Usage(UNABLE_TO_LOAD_NUMBER.into())
+        }
+        e @ (baldssl_x509::Error::Core(_)
+        | baldssl_x509::Error::Config(_)
+        | baldssl_x509::Error::Extension(_)
+        | baldssl_x509::Error::Parse(_)) => e.into(),
     })
 }
 
@@ -107,14 +105,16 @@ fn serial_file(serial: &SerialNumber) -> String {
 fn prefixed(prefix: &str, error: Error) -> Error {
     match error {
         Error::Usage(m) => Error::Usage(format!("{prefix}: {m}")),
-        Error::Unsupported(m) => Error::Unsupported(format!("{prefix}: {m}")),
-        Error::Invalid(m) => Error::Invalid(format!("{prefix}: {m}")),
+        Error::Library(baldssl_core::Error::Unsupported(m)) => {
+            Error::unsupported(format!("{prefix}: {m}"))
+        }
+        Error::Library(baldssl_core::Error::Invalid(m)) => {
+            Error::invalid(format!("{prefix}: {m}"))
+        }
         e @ (Error::Reported { .. }
         | Error::NotFound { .. }
         | Error::Io { .. }
-        | Error::Base64(_)
-        | Error::Pem(_)
-        | Error::Der(_)) => e,
+        | Error::Library(_)) => e,
     }
 }
 
@@ -132,6 +132,7 @@ pub fn set_serial(value: &OsStr) -> Result<SerialNumber> {
             Error::Usage(format!("invalid serial number {}", value.display()))
         })?
         .parse()
+        .map_err(Error::from)
 }
 
 /// A `-not_before` or `-not_after` time: now, or a given time.
@@ -353,7 +354,9 @@ impl SerialSource {
         W: DrawRandomness + ReadInput,
     {
         match self {
-            SerialSource::Random => SerialNumber::random(world.randomness()),
+            SerialSource::Random => {
+                Ok(SerialNumber::random(world.randomness())?)
+            }
             SerialSource::Given(s) => Ok(s.clone()),
             SerialSource::File { path, missing } => {
                 let shown = path.display().to_string();

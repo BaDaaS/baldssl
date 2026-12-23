@@ -24,11 +24,12 @@ use std::ffi::OsString;
 
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
+    error::{Error, Result},
     outputs::Outputs,
     world::ReadInput,
     wrapped_base64,
 };
-use baldssl_core::{Error, Result, base64};
+use baldssl_core::base64;
 use baldssl_os::Access;
 
 pub(crate) use decode::Layout;

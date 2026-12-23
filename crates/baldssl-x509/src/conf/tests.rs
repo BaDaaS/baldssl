@@ -3,7 +3,7 @@
 
 use std::str::FromStr as _;
 
-use baldssl_core::Error;
+use crate::error::{ConfigError, Error};
 
 use proptest::prelude::*;
 
@@ -60,7 +60,7 @@ fn sections_and_values() {
     );
     assert!(matches!(
         config.extensions::<AnyProfile>("missing"),
-        Err(Error::Usage(_))
+        Err(Error::Config(ConfigError::NoExtensionSection { .. }))
     ));
 }
 
@@ -91,15 +91,24 @@ fn repeated_names() {
 fn refusals() {
     assert!(matches!(
         Config::from_str("no equal sign\n"),
-        Err(Error::Usage(_))
+        Err(Error::Config(ConfigError::MissingEquals { line: 1 }))
     ));
-    assert!(matches!(Config::from_str("[ open\n"), Err(Error::Usage(_))));
-    assert!(matches!(Config::from_str("[ ]\n"), Err(Error::Usage(_))));
+    assert!(matches!(
+        Config::from_str("[ open\n"),
+        Err(Error::Config(ConfigError::BadSectionHeader { line: 1 }))
+    ));
+    assert!(matches!(
+        Config::from_str("[ ]\n"),
+        Err(Error::Config(ConfigError::BadSectionHeader { line: 1 }))
+    ));
     for unsupported in
         ["a = \"quoted\"\n", "a = $b\n", "a = x\\\n", ".include x\n"]
     {
         assert!(
-            matches!(Config::from_str(unsupported), Err(Error::Unsupported(_))),
+            matches!(
+                Config::from_str(unsupported),
+                Err(Error::Core(baldssl_core::Error::Unsupported(_)))
+            ),
             "{unsupported:?}"
         );
     }

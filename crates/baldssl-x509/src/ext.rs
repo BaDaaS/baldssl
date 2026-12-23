@@ -7,7 +7,7 @@
 //!   unknown extensions: its dotted OID and the raw contents through
 //!   `ASN1_STRING_print`.
 //! * An extension OpenSSL knows and baldssl does not print returns
-//!   [`Error::Unsupported`], because OpenSSL would decode it and any output
+//!   [`baldssl_core::Error::Unsupported`], because OpenSSL would decode it and any output
 //!   of ours would differ.
 //!
 //! The printer reads subject key identifiers and extended key usages
@@ -18,8 +18,8 @@
 //! zero bits, the name kinds of `GeneralName` baldssl does not write, an IP
 //! address of any length).
 
+use crate::error::{Error, Result};
 use baldssl_core::{
-    Error, Result,
     der::{BitString, Integer, Oid, Reader, Tlv, parse_bool, tag},
     hex::{self, Case},
 };
@@ -500,7 +500,7 @@ impl ExtensionViews<'_> {
     ///
     /// # Errors
     ///
-    /// On a malformed extension, or [`Error::Unsupported`] (see the module
+    /// On a malformed extension, or [`baldssl_core::Error::Unsupported`] (see the module
     /// documentation).
     pub(crate) fn print_certificate_block(
         &self,

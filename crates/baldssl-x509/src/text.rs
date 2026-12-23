@@ -10,8 +10,8 @@
 
 use std::str::FromStr;
 
+use crate::error::{Error, ParseError, Result};
 use baldssl_core::{
-    Error, Result,
     der::{BitString, Integer, Reader, Time, TimeKind},
     encoding::Encodable,
     hex::{self, Case},
@@ -132,7 +132,7 @@ impl Compat {
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] naming the accepted profiles, for any other text.
+/// [`ParseError::Compat`] naming the accepted profiles, for any other text.
 impl FromStr for Compat {
     type Err = Error;
 
@@ -143,12 +143,7 @@ impl FromStr for Compat {
             .filter(|c| c.covers(version))
             .max_by_key(|c| c.name().len())
             .ok_or_else(|| {
-                let names: Vec<&str> =
-                    Compat::ALL.iter().map(|c| c.name()).collect();
-                Error::Usage(format!(
-                    "expected one of {}, or an OpenSSL version, got {s:?}",
-                    names.join(", ")
-                ))
+                Error::from(ParseError::Compat { text: s.to_owned() })
             })
     }
 }
@@ -208,7 +203,7 @@ impl TextLayout {
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] when the line is not compiled in.
+/// [`baldssl_core::Error::Unsupported`] when the line is not compiled in.
 impl TryFrom<Compat> for TextLayout {
     type Error = Error;
 
@@ -332,12 +327,13 @@ fn version_line(version: &Version) -> String {
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] for what baldssl does not print exactly as
+/// [`baldssl_core::Error::Unsupported`] for what baldssl does not print exactly as
 /// OpenSSL does (see the module of the extensions printer, RSASSA-PSS and
 /// SM2 signatures, keys other than RSA, EC on a named curve and Ed25519);
-/// [`Error::Invalid`] for malformed contents.
+/// [`baldssl_core::Error::Invalid`] for malformed contents.
 impl Text for Certificate<'_> {
     type Layout = TextLayout;
+    type Error = Error;
 
     fn to_text(&self, layout: TextLayout) -> Result<Vec<u8>> {
         print_certificate(self, layout)
@@ -446,11 +442,12 @@ fn print_signed(
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] for attributes other than the requested
+/// [`baldssl_core::Error::Unsupported`] for attributes other than the requested
 /// extensions, and as for a [`Certificate`] for the key, the extensions
 /// and the signature.
 impl Text for CertificationRequest {
     type Layout = TextLayout;
+    type Error = Error;
 
     fn to_text(&self, layout: TextLayout) -> Result<Vec<u8>> {
         let mut out = Vec::new();
@@ -599,9 +596,10 @@ mod tests {
         for compat in Compat::ALL {
             assert_eq!(parse(compat.name()), Some(compat));
         }
-        let Err(Error::Usage(message)) = "2".parse::<Compat>() else {
+        let Err(error) = "2".parse::<Compat>() else {
             panic!("2 is no profile")
         };
+        let message = error.to_string();
         assert!(message.contains("3.0, 3, 3.6, 4.0, 4"), "{message}");
     }
 

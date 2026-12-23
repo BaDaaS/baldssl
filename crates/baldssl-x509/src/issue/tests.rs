@@ -8,8 +8,8 @@
 //! random in OpenSSL, so an ECDSA certificate matches in its
 //! `TBSCertificate`, and each side's signature verifies.
 
+use crate::error::{Error, ParseError};
 use baldssl_core::{
-    Error,
     der::syntax::{Any, BitString, RawTlv, Sequence, decode},
     encoding::Decodable,
 };
@@ -256,7 +256,10 @@ fn issued_needs_a_ca_key_identifier() {
     )
     .unwrap();
     let refused = |issued: Result<CertificateTemplate, Error>| {
-        matches!(issued, Err(Error::Unsupported(_)))
+        matches!(
+            issued,
+            Err(Error::Core(baldssl_core::Error::Unsupported(_)))
+        )
     };
     let serial = || SerialNumber::new_opt(&[2]).unwrap();
     let validity = || Validity::from_unix_seconds(0, 1);
@@ -329,7 +332,7 @@ fn copy_extension_modes() {
     }
     assert!(matches!(
         "all".parse::<CopyExtensions>(),
-        Err(baldssl_core::Error::Usage(_))
+        Err(Error::Parse(ParseError::CopyMode { .. }))
     ));
 }
 
@@ -342,12 +345,21 @@ fn set_serial_values() {
     assert_eq!(s("0x0102").unwrap().as_be_bytes(), [1, 2]);
     assert_eq!(s("0XfF").unwrap().as_be_bytes(), [0xff]);
     for bad in ["", "0x", "12a", "0xg", "-1"] {
-        assert!(matches!(s(bad), Err(Error::Usage(_))), "{bad}");
+        assert!(
+            matches!(
+                s(bad),
+                Err(Error::Parse(ParseError::SerialNumber { .. }))
+            ),
+            "{bad}"
+        );
     }
     // Zero, and 20 bytes with the top bit set: 21 octets once encoded.
     for refused in ["0", "0x00", "0x8000000000000000000000000000000000000000"] {
         assert!(
-            matches!(s(refused), Err(Error::Unsupported(_))),
+            matches!(
+                s(refused),
+                Err(Error::Core(baldssl_core::Error::Unsupported(_)))
+            ),
             "{refused}"
         );
     }
@@ -364,7 +376,10 @@ fn following_hex() {
     }
     for bad in ["", " 0A", "xyz", "0x10"] {
         assert!(
-            matches!(SerialNumber::following_hex(bad), Err(Error::Invalid(_))),
+            matches!(
+                SerialNumber::following_hex(bad),
+                Err(Error::Core(baldssl_core::Error::Invalid(_)))
+            ),
             "{bad:?}"
         );
     }
@@ -373,7 +388,7 @@ fn following_hex() {
     let carries = "FF".repeat(20);
     assert!(matches!(
         SerialNumber::following_hex(&carries),
-        Err(Error::Unsupported(_))
+        Err(Error::Core(baldssl_core::Error::Unsupported(_)))
     ));
     let below_largest = format!("7F{}FE", "FF".repeat(18));
     let largest = SerialNumber::following_hex(&below_largest).unwrap();

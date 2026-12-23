@@ -19,7 +19,7 @@
 
 use std::{ffi::OsStr, path::Path};
 
-use baldssl_core::Result;
+use crate::error::Result;
 use baldssl_crypto::randomness::Randomness;
 use baldssl_os::FileKind;
 #[allow(
@@ -41,8 +41,8 @@ pub trait ReadInput {
     ///
     /// # Errors
     ///
-    /// [`Error::NotFound`](baldssl_core::Error::NotFound) for a missing file,
-    /// with the path as given; [`Error::Io`](baldssl_core::Error::Io)
+    /// [`Error::NotFound`](crate::error::Error::NotFound) for a missing file,
+    /// with the path as given; [`Error::Io`](crate::error::Error::Io)
     /// otherwise.
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>>;
 
@@ -94,7 +94,7 @@ impl ReadInput for Os {
         reason = "Os is the operating system: it reads the files"
     )]
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>> {
-        baldssl_os::read_input(path.map(Path::new))
+        Ok(baldssl_os::read_input(path.map(Path::new))?)
     }
 
     #[allow(
@@ -102,7 +102,7 @@ impl ReadInput for Os {
         reason = "Os is the operating system: it opens the files"
     )]
     fn opened_kind(&mut self, path: &OsStr) -> Result<FileKind> {
-        baldssl_os::opened_kind(Path::new(path))
+        Ok(baldssl_os::opened_kind(Path::new(path))?)
     }
 }
 
@@ -112,7 +112,7 @@ impl Clock for Os {
         reason = "Os is the operating system: it reads its clock"
     )]
     fn unix_now(&self) -> Result<u64> {
-        baldssl_os::unix_now()
+        Ok(baldssl_os::unix_now()?)
     }
 }
 

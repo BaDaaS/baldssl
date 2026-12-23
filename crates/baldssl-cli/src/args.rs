@@ -18,7 +18,8 @@ use std::{
     fmt::Write as _,
 };
 
-use baldssl_core::{Error, Result, num::C_SPACE};
+use crate::error::{Error, Result};
+use baldssl_core::num::C_SPACE;
 
 use crate::{
     line::{Apps, ExtraOperands, Line, UndeclaredOptions},

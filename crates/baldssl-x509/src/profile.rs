@@ -49,7 +49,7 @@ compile_error!(
 #[cfg(test)]
 mod tests;
 
-use baldssl_core::{Error, Result};
+use crate::error::{Error, Result};
 use baldssl_crypto::signature::rsa::pss::SaltLengthSyntax;
 
 use crate::{Compat, NameStyle};
@@ -372,7 +372,7 @@ impl Compat {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] when the line is not compiled in (its Cargo
+    /// [`baldssl_core::Error::Unsupported`] when the line is not compiled in (its Cargo
     /// feature is off).
     pub fn run<F>(self, f: F) -> Result<F::Output>
     where

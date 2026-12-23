@@ -2,8 +2,8 @@
 
 use std::{ffi::OsStr, path::PathBuf};
 
-use crate::world::Fixture;
-use baldssl_core::{Error, der::TimeKind};
+use crate::{error::Error, world::Fixture};
+use baldssl_core::der::TimeKind;
 use baldssl_crypto::Algorithm as Digest;
 use baldssl_os::Access;
 
@@ -99,7 +99,10 @@ fn serials() {
         s("12a").err(),
         Some(Error::Usage("invalid serial number 12a".into()))
     );
-    assert!(matches!(s("0"), Err(Error::Unsupported(_))));
+    assert!(matches!(
+        s("0"),
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
+    ));
 }
 
 #[test]

@@ -2,8 +2,7 @@
 
 use std::ffi::OsStr;
 
-use crate::world::Fixture;
-use baldssl_core::Error;
+use crate::{error::Error, world::Fixture};
 use baldssl_crypto::bignum::BigUint;
 use baldssl_pkey::Algorithm;
 
@@ -42,23 +41,23 @@ fn newkey_values() {
     // Ed25519 is an algorithm, not a curve EC parameters name.
     assert!(matches!(
         newkey("ec", &["ec_paramgen_curve:ed25519"]),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
     assert!(matches!(
         newkey("ec", &["ec_paramgen_curve:secp256r1"]),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
     assert!(matches!(
         newkey("rsa:2048", &[]),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
     assert!(matches!(
         newkey("ed25519:f", &[]),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
     assert!(matches!(
         newkey("ec", &["rsa_keygen_bits:2048"]),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
 }
 
@@ -155,7 +154,9 @@ fn rsa_sizes() {
     assert_eq!(bits_of(rsa(&[e3])), 2048);
     assert!(matches!(
         rsa(&["rsa_keygen_primes:3"]),
-        Err(KeygenError::Error(Error::Unsupported(_)))
+        Err(KeygenError::Error(Error::Library(
+            baldssl_core::Error::Unsupported(_)
+        )))
     ));
     assert_eq!(RsaOptions::default().primes, 2);
 }
@@ -167,6 +168,6 @@ fn rsa_in_req() {
     p.set_newkey(OsStr::new("rsa")).unwrap();
     assert!(matches!(
         p.algorithm(&mut Fixture::default()),
-        Err(Error::Unsupported(_))
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
 }

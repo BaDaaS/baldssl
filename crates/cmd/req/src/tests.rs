@@ -2,8 +2,7 @@
 
 use std::ffi::OsString;
 
-use baldssl_cli::{subj::InputEncoding, world::Fixture};
-use baldssl_core::Error;
+use baldssl_cli::{error::Error, subj::InputEncoding, world::Fixture};
 use baldssl_crypto::{Algorithm as Digest, randomness::SeededRandomness};
 
 use baldssl_core::der::TimeKind;
@@ -163,7 +162,7 @@ fn certificate_rejections() {
         assert!(
             matches!(
                 parse_options(&os(&["-x509", "-set_serial", serial])),
-                Err(Error::Unsupported(_))
+                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
             ),
             "{serial}"
         );
@@ -227,7 +226,7 @@ fn added_extensions() {
     ));
 }
 
-fn run_to_outputs(v: &[&str]) -> (Outputs, baldssl_core::Result<()>) {
+fn run_to_outputs(v: &[&str]) -> (Outputs, baldssl_cli::error::Result<()>) {
     let mut out = Outputs::default();
     let result = run(&os(v), &mut Fixture::default(), &mut out);
     (out, result)

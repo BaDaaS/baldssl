@@ -24,6 +24,7 @@
 pub mod args;
 pub mod command;
 pub mod digest;
+pub mod error;
 pub mod input;
 pub mod issuing;
 pub mod keygen;
@@ -37,7 +38,7 @@ pub mod wrapped_base64;
 
 use std::process::ExitCode;
 
-use baldssl_core::{Error, Result};
+use crate::error::{Error, Result};
 use baldssl_crypto::randomness::Randomness;
 
 use crate::outputs::Outputs;

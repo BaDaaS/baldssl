@@ -3,7 +3,7 @@
 
 use std::net::IpAddr;
 
-use baldssl_core::Error;
+use crate::error::{Error, ExtensionError};
 
 use proptest::prelude::*;
 
@@ -53,7 +53,10 @@ fn lists() {
     );
     for empty in ["DNS:a,,DNS:b", "DNS:", ",", " "] {
         assert!(
-            matches!(empty.parse::<ConfList>(), Err(Error::Usage(_))),
+            matches!(
+                empty.parse::<ConfList>(),
+                Err(Error::Extension(ExtensionError::EmptyItem { .. }))
+            ),
             "{empty:?}"
         );
     }
@@ -98,7 +101,11 @@ fn lines() {
         ("no equals sign", true),
     ] {
         let err = Extension::from_line::<AnyProfile>(line).unwrap_err();
-        assert_eq!(matches!(err, Error::Usage(_)), usage, "{line}: {err:?}");
+        assert_eq!(
+            matches!(err, Error::Extension(_) | Error::Config(_)),
+            usage,
+            "{line}: {err:?}"
+        );
     }
 }
 
@@ -180,7 +187,10 @@ fn duplicates() {
     let mut set = Extensions::new();
     set.push_new(pooled(0, 0)).unwrap();
     set.push_new(pooled(1, 0)).unwrap();
-    assert!(matches!(set.push_new(pooled(0, 1)), Err(Error::Usage(_))));
+    assert!(matches!(
+        set.push_new(pooled(0, 1)),
+        Err(Error::Extension(ExtensionError::Duplicate { .. }))
+    ));
     assert_eq!(set.as_slice().len(), 2);
 }
 
