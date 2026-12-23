@@ -9,8 +9,8 @@ use baldssl_os::Access;
 
 use super::{
     DAYS_TOO_SMALL, END_BEFORE_START, Lifetime, MissingSerialFile,
-    SerialSource, ValidityTime, default_serial_file, set_serial,
-    signing_digest_opt, validity_time,
+    SerialSource, ValidityTime, default_serial_file, following_serial_file,
+    serial_file, set_serial, signing_digest_opt, validity_time,
 };
 use baldssl_x509::Compat;
 
@@ -201,11 +201,31 @@ fn serial_files() {
         [Effect::File {
             path: path.clone(),
             access: Access::Default,
-            bytes: created.to_serial_file().into_bytes(),
+            bytes: serial_file(&created).into_bytes(),
         }]
     );
     let again = file(MissingSerialFile::Created)
         .next(&mut Fixture::default(), &mut Outputs::default())
         .unwrap();
     assert_eq!(again, created);
+}
+
+/// A serial file's number is read, incremented, and written back as
+/// `save_serial` writes it: `0A` gives `0B`, `ff` gives `0100`; a file
+/// without a hexadecimal number is OpenSSL's usage error.
+#[test]
+fn serial_file_format() {
+    for (held, written) in
+        [("0A\n", "0B\n"), ("ff", "0100\n"), (" 1f \n", "20\n")]
+    {
+        let next = following_serial_file(held).unwrap();
+        assert_eq!(serial_file(&next), written);
+    }
+    for bad in ["", "\n", "xyz"] {
+        assert_eq!(
+            following_serial_file(bad).err(),
+            Some(Error::Usage("unable to load number".into())),
+            "{bad:?}"
+        );
+    }
 }
