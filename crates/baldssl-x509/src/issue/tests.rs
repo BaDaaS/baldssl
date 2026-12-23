@@ -19,6 +19,7 @@ use baldssl_core::{
 use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use baldssl_test_utils::{fixture, hex};
+use proptest::prelude::*;
 
 use super::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
@@ -387,31 +388,97 @@ fn set_serial_values() {
     }
 }
 
-/// The successor of a serial file's number, of any length: OpenSSL writes
-/// past 20 octets as well.
+/// The line limit `load_serial` (`apps/lib/apps.c`) gives
+/// `a2i_ASN1_INTEGER`: a buffer of 1024, less the NUL.
+const LINE: usize = 1023;
+
+/// A serial file's number is read as `a2i_ASN1_INTEGER` reads it,
+/// incremented, and written back as `i2a_ASN1_INTEGER` writes it. Every
+/// answer is what `openssl x509 -req -CAserial` left in the file (less
+/// `save_serial`'s newline), in 3.5.10 and 4.1.1 alike.
 #[test]
-fn following_hex() {
-    let positive =
-        |m: &[u8]| SerialNumber::from(Integer::from_sign_magnitude(false, m));
-    for (held, next) in [("0A", &[0x0b][..]), ("ff", &[1, 0]), ("0", &[1])] {
-        let serial = SerialNumber::following_hex(held).unwrap();
-        assert_eq!(serial, positive(next), "{held}");
+fn a2i_and_i2a() {
+    let ff20 = format!("{}\n", "FF".repeat(20));
+    let carried = format!("01{}", "00".repeat(20));
+    for (held, written) in [
+        ("0A\n", "0B"),
+        ("ff", "0100"),
+        ("0A", "0B"),
+        ("0a\n", "0B"),
+        ("0A\r\n", "0B"),
+        ("0A\r\r\n", "0B"),
+        ("0A\n0B\n", "0B"),
+        ("0A\n\n", "0B"),
+        ("0A zz\n", "0B"),
+        ("000A\n", "0B"),
+        ("00\n", "01"),
+        ("0A0\\\n0C\n", "0A0D"),
+        (ff20.as_str(), carried.as_str()),
+    ] {
+        let next = SerialNumber::following_a2i_opt(held.as_bytes(), LINE);
+        assert_eq!(
+            next.map(|n| n.to_i2a()).as_deref(),
+            Some(written),
+            "{held:?}"
+        );
     }
-    for bad in ["", " 0A", "xyz", "0x10"] {
-        assert!(
-            matches!(
-                SerialNumber::following_hex(bad),
-                Err(Error::Core(baldssl_core::Error::Invalid(_)))
-            ),
+    for bad in [
+        "",
+        "\n",
+        "xyz\n",
+        "ABC\n",
+        " 0A \n",
+        "-05\n",
+        "0\n",
+        "0A0B\\\n0C\n",
+    ] {
+        assert_eq!(
+            SerialNumber::following_a2i_opt(bad.as_bytes(), LINE),
+            None,
             "{bad:?}"
         );
     }
-    // The successor of 20 octets of ones carries into a 21st octet.
-    let carries = "FF".repeat(20);
-    let mut expected = vec![1u8];
-    expected.extend([0u8; 20]);
-    assert_eq!(
-        SerialNumber::following_hex(&carries).unwrap(),
-        positive(&expected)
-    );
+}
+
+/// Zero and negative numbers, as `i2a_ASN1_INTEGER` writes them.
+#[test]
+fn i2a_signs() {
+    let n = |negative, m: &[u8]| {
+        SerialNumber::from(Integer::from_sign_magnitude(negative, m))
+    };
+    assert_eq!(n(false, &[]).to_i2a(), "00");
+    assert_eq!(n(true, &[5]).to_i2a(), "-05");
+}
+
+proptest! {
+    /// A line longer than the limit is cut there: an even number of
+    /// digits up to the limit reads whole.
+    #[test]
+    fn a2i_lines_up_to_the_limit(pairs in 1usize..=511) {
+        let held = format!("{}\n", "AB".repeat(pairs));
+        prop_assert!(SerialNumber::following_a2i_opt(held.as_bytes(), LINE).is_some());
+    }
+}
+
+/// 1024 digits read as 1023 at the limit of `load_serial`, an odd count,
+/// which fails; with a smaller limit, the cut comes earlier.
+#[test]
+fn a2i_line_limit() {
+    let long = format!("{}\n", "AB".repeat(512));
+    assert_eq!(SerialNumber::following_a2i_opt(long.as_bytes(), LINE), None);
+    assert_eq!(SerialNumber::following_a2i_opt(b"ABCD\n", 3), None);
+    assert!(SerialNumber::following_a2i_opt(b"ABCD\n", 4).is_some());
+}
+
+/// Past 35 bytes, `i2a_ASN1_INTEGER` continues the number on the next
+/// line, as OpenSSL 3.5.10 and 4.1.1 wrote it from `AB` 36 times; and the
+/// text cannot be read back, as in OpenSSL.
+#[test]
+fn long_i2a() {
+    let held = format!("{}\n", "AB".repeat(36));
+    let next = SerialNumber::following_a2i_opt(held.as_bytes(), LINE).unwrap();
+    let written = next.to_i2a();
+    assert_eq!(written, format!("{}\\\nAC", "AB".repeat(35)));
+    let file = format!("{written}\n");
+    assert_eq!(SerialNumber::following_a2i_opt(file.as_bytes(), LINE), None);
 }

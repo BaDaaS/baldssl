@@ -9,7 +9,7 @@ use baldssl_os::Access;
 
 use super::{
     DAYS_TOO_SMALL, END_BEFORE_START, Lifetime, MissingSerialFile,
-    SerialSource, ValidityTime, default_serial_file, following_serial_file,
+    SerialSource, ValidityTime, default_serial_file, following_serial_file_opt,
     serial_file, set_serial, signing_digest_opt, validity_time,
 };
 use baldssl_x509::{Compat, SerialNumber};
@@ -223,13 +223,29 @@ fn serial_files() {
             bytes: b"0B\n".to_vec(),
         }]
     );
+    // `perror(serialfile)`, unprefixed, as `load_serial` reports it.
     let mut out = Outputs::default();
     assert!(matches!(
         file(MissingSerialFile::Refused)
             .next(&mut Fixture::default(), &mut out),
-        Err(Error::Io { .. })
+        Err(Error::Reported { code: 1, .. })
     ));
-    assert_eq!(out.effects(), []);
+    assert_eq!(
+        out.stderr_bytes(),
+        format!("{}: No such file or directory\n", path.display()).into_bytes()
+    );
+    // A file with no number: `load_serial`'s line, unprefixed.
+    let mut world = Fixture::default().with_file(&path, b"zz\n".to_vec());
+    let mut out = Outputs::default();
+    assert!(matches!(
+        file(MissingSerialFile::Refused).next(&mut world, &mut out),
+        Err(Error::Reported { code: 1, .. })
+    ));
+    assert_eq!(
+        out.stderr_bytes(),
+        format!("Unable to load number from {}\n", path.display()).into_bytes()
+    );
+    let mut out = Outputs::default();
     let created = file(MissingSerialFile::Created)
         .next(&mut Fixture::default(), &mut out)
         .unwrap();
@@ -258,12 +274,13 @@ fn serial_files() {
 #[test]
 fn serial_file_format() {
     for (held, written) in
-        [("0A\n", "0B\n"), ("ff", "0100\n"), (" 1f \n", "20\n")]
+        [("0A\n", "0B\n"), ("ff", "0100\n"), ("0A\n0B\n", "0B\n")]
     {
-        let next = following_serial_file(held).unwrap();
+        let next = following_serial_file_opt(held.as_bytes()).unwrap();
         assert_eq!(serial_file(&next), written);
     }
-    // Zero, negative and long serials, as `i2a_ASN1_INTEGER` writes them.
+    // Zero, negative and long serials, as `i2a_ASN1_INTEGER` writes them,
+    // with `save_serial`'s newline.
     let serial = |negative, m: &[u8]| {
         SerialNumber::from(Integer::from_sign_magnitude(negative, m))
     };
@@ -273,11 +290,11 @@ fn serial_file_format() {
         serial_file(&serial(false, &[1; 21])),
         format!("{}\n", "01".repeat(21))
     );
-    for bad in ["", "\n", "xyz"] {
-        assert_eq!(
-            following_serial_file(bad).err(),
-            Some(Error::Usage("unable to load number".into())),
-            "{bad:?}"
-        );
+    assert_eq!(
+        serial_file(&serial(false, &[1; 36])),
+        format!("{}\\\n01\n", "01".repeat(35))
+    );
+    for bad in ["", "\n", "xyz", " 1f \n"] {
+        assert_eq!(following_serial_file_opt(bad.as_bytes()), None, "{bad:?}");
     }
 }

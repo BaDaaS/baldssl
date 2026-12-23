@@ -32,7 +32,9 @@
 //! (see [`baldssl_x509::CertificateTemplate::issued`]). The serial
 //! number is
 //! `-set_serial` (any INTEGER, as `req -x509` reads it; refused when given
-//! twice), or the next one of the serial file (`-CAserial`, or with
+//! twice), or the next one of the serial file (read and written as OpenSSL
+//! reads and writes it, see
+//! [`baldssl_x509::SerialNumber::following_a2i_opt`]; `-CAserial`, or with
 //! `-CAcreateserial` the `-CA` file name with `.srl`), or 159 random bits;
 //! the validity is `-days` (30 by default, `DEFAULT_DAYS` in `apps/x509.c`),
 //! `-not_before` and `-not_after`.
