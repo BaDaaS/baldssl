@@ -256,6 +256,129 @@ fn dispatch_is_the_typed_path() {
     );
 }
 
+/// The four kinds of Wycheproof file for ML-KEM.
+#[derive(Clone, Copy, Debug)]
+enum Wycheproof {
+    /// `mlkem_*_test.json`: keys from a seed, then decapsulation.
+    Decapsulation,
+    /// `mlkem_*_encaps_test.json`: encapsulation, with the modulus check.
+    Encapsulation,
+    /// `mlkem_*_keygen_seed_test.json`: keys from a seed.
+    KeyGeneration,
+    /// `mlkem_*_semi_expanded_decaps_test.json`: decapsulation with a
+    /// decapsulation key in its encoding of FIPS 203.
+    ExpandedDecapsulation,
+}
+
+impl Wycheproof {
+    /// Every kind, with its file's suffix.
+    const ALL: [(Wycheproof, &'static str); 4] = [
+        (Wycheproof::Decapsulation, "test"),
+        (Wycheproof::Encapsulation, "encaps_test"),
+        (Wycheproof::KeyGeneration, "keygen_seed_test"),
+        (
+            Wycheproof::ExpandedDecapsulation,
+            "semi_expanded_decaps_test",
+        ),
+    ];
+}
+
+/// A Wycheproof case and its file's kind, run on the parameter set its
+/// group names: `Ok` when every input decodes, after checking every
+/// output; the error of the first input that does not.
+struct WycheproofCase<'a> {
+    /// The file's kind.
+    kind: Wycheproof,
+    /// The case.
+    case: &'a Value,
+}
+
+impl WithMlKem for WycheproofCase<'_> {
+    type Output = Result<(), MlKemError>;
+
+    fn run<
+        const K: usize,
+        const ETA1: usize,
+        const ETA1_BYTES: usize,
+        const DU: u32,
+        const DV: u32,
+    >(
+        self,
+    ) -> Result<(), MlKemError> {
+        let t = self.case;
+        let field = |name: &str| hex(t.get(name).str());
+        let id = t.get("tcId").u64();
+        match self.kind {
+            Wycheproof::Decapsulation | Wycheproof::KeyGeneration => {
+                let seed = Seed::try_from(field("seed").as_slice())?;
+                let (ek, dk) =
+                    MlKem::<K, ETA1, ETA1_BYTES, DU, DV>::key_pair(&seed);
+                assert_eq!(ek.encode(), field("ek"), "tcId {id}: ek");
+                if let Some(expected) = t.get_opt("dk") {
+                    assert_eq!(dk.expose(), hex(expected.str()), "tcId {id}");
+                }
+                if t.get_opt("c").is_some() {
+                    let c = Ciphertext::decode(&field("c"))?;
+                    let key = dk.decapsulate(&c);
+                    assert_eq!(key.expose(), field("K"), "tcId {id}: K");
+                }
+            }
+            Wycheproof::Encapsulation => {
+                let ek =
+                    EncapsulationKey::<K, ETA1, ETA1_BYTES, DU, DV>::decode(
+                        &field("ek"),
+                    )?;
+                let (key, c) = ek.encapsulate_with(&array(t.get("m").str()));
+                assert_eq!(c.encode(), field("c"), "tcId {id}: c");
+                assert_eq!(key.expose(), field("K"), "tcId {id}: K");
+            }
+            Wycheproof::ExpandedDecapsulation => {
+                let dk =
+                    DecapsulationKey::<K, ETA1, ETA1_BYTES, DU, DV>::decode(
+                        &field("dk"),
+                    )?;
+                let c = Ciphertext::decode(&field("c"))?;
+                assert_eq!(dk.encapsulation_key().encode(), field("ek"));
+                let key = dk.decapsulate(&c);
+                assert_eq!(key.expose(), field("K"), "tcId {id}: K");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Every ML-KEM case of C2SP's Wycheproof: a case is valid exactly when
+/// every input decodes, and then every output is the expected one.
+#[test]
+fn wycheproof() {
+    let mut cases = 0;
+    for (kind, suffix) in Wycheproof::ALL {
+        for size in ["512", "768", "1024"] {
+            let path = format!("wycheproof/ml-kem/mlkem_{size}_{suffix}.json");
+            let file = json::parse(&fixture(&path));
+            for group in file.get("testGroups").array() {
+                let set = parameter_set(group);
+                for case in group.get("tests").array() {
+                    let valid = match case.get("result").str() {
+                        "valid" => true,
+                        "invalid" => false,
+                        other => panic!("{path}: result {other}"),
+                    };
+                    let outcome = set.with(WycheproofCase { kind, case });
+                    assert_eq!(
+                        outcome.is_ok(),
+                        valid,
+                        "{path} tcId {}: {outcome:?}",
+                        case.get("tcId").u64()
+                    );
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 1725);
+}
+
 /// `n` bytes of the stream.
 fn take(stream: &mut XofStream, n: usize) -> Vec<u8> {
     (0..n).map(|_| stream.next_byte()).collect()
