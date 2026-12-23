@@ -10,6 +10,32 @@
 //!   [`baldssl_core::Error::Unsupported`], because OpenSSL would decode it and any output
 //!   of ours would differ.
 //!
+//! Printed here: subject and authority key identifiers, basic
+//! constraints, key usage, extended key usage, subject and issuer
+//! alternative names, Authority and Subject Information Access
+//! ([RFC 5280 section 4.2.2.1], [section 4.2.2.2]) and CRL Distribution
+//! Points ([RFC 5280 section 4.2.1.13]). OpenSSL prints the last with
+//! `GENERAL_NAME_print`, the others with `i2v_GENERAL_NAME`, which differ
+//! in their directory names (`XN_FLAG_ONELINE` against
+//! `X509_NAME_oneline`) and in a name with a NUL byte (a `.` against a
+//! refusal): the two styles of a [`GeneralName`]'s one text form.
+//!
+//! Each object has one text form, its [`Text`] impl, whose layout carries
+//! what OpenSSL varies: an extension and a list of extensions
+//! ([`ExtensionLayout`]: the indentation and the release line), a
+//! `GeneralName` ([`GeneralNameStyle`]) and a name ([`NameStyle`]). An
+//! extension's text is its name line and the text of its value, which one
+//! function per kind gives.
+//!
+//! [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
+//! [section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
+//! [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+//!
+//! Where OpenSSL cannot decode an extension it knows, it prints the
+//! contents raw; baldssl refuses instead ([`baldssl_core::Error::Unsupported`]) where
+//! its lenient reading would otherwise print a decoded value, as for an
+//! `ediPartyName` without its `partyName`.
+//!
 //! The printer reads subject key identifiers and extended key usages
 //! through [`ExtensionValue`], whose decoding is the one baldssl verifies
 //! with; it reads the other kinds itself, leniently, because OpenSSL
@@ -20,11 +46,15 @@
 
 use crate::error::{Error, Result};
 use baldssl_core::{
-    der::{BitString, Integer, Oid, Reader, Tlv, parse_bool, tag},
+    der::{
+        BitString, Integer, Oid, Reader, Tlv, parse_bool, syntax::RawTlv, tag,
+    },
     hex::{self, Case},
+    text::Text,
 };
 
 use crate::{
+    FullNameEnd, TextLayout,
     cert::{Extension, ExtensionViews},
     extension::{
         ExtensionKind, ExtensionValue, KEY_USAGE_BITS,
@@ -33,12 +63,12 @@ use crate::{
             REGISTERED_ID, RFC822_NAME, URI, X400_ADDRESS,
         },
     },
-    name::Name,
+    name::{Name, NameStyle},
     objects,
 };
 
-/// Where a list of extensions is printed: `X509V3_extensions_print`
-/// writes each name at this indentation and its value four further in.
+/// Where a list of extensions stands: `X509V3_extensions_print` writes
+/// each name at this indentation and its value four further in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExtensionIndent {
     /// Under a certificate's `X509v3 extensions:`, at 12 spaces.
@@ -57,8 +87,18 @@ impl ExtensionIndent {
     }
 }
 
-/// How much further in than its name an extension's value is printed.
+/// How much further in than its name an extension's value stands.
 const VALUE_STEP: usize = 4;
+
+/// The layout of the text of an extension, or of a list of extensions:
+/// where the list stands, and the release line's layout.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ExtensionLayout {
+    /// Where the list stands.
+    pub(crate) indent: ExtensionIndent,
+    /// The release line's layout.
+    pub(crate) text: TextLayout,
+}
 
 /// What `i2v_GENERAL_NAME` prints for the name kinds it does not decode
 /// (`x400Address`, `ediPartyName`).
@@ -112,37 +152,39 @@ enum ValueLayout {
     MultiLine,
 }
 
-/// `CONF_VALUE`: what an `i2v` method returns.
+/// `CONF_VALUE`: what an `i2v` method returns. Its value is bytes, as a
+/// `GeneralName`'s text is.
 struct Value {
-    /// The name, printed before a `:` when there is a value.
+    /// The name, written before a `:` when there is a value.
     name: Option<String>,
-    /// The value, printed alone when there is no name.
-    value: Option<String>,
+    /// The value, written alone when there is no name.
+    value: Option<Vec<u8>>,
 }
 
-/// A value with a name, printed `name:value`.
-fn named(name: &str, value: String) -> Value {
+/// A value with a name, written `name:value`.
+fn named(name: &str, value: impl Into<Vec<u8>>) -> Value {
     Value {
         name: Some(name.to_string()),
-        value: Some(value),
+        value: Some(value.into()),
     }
 }
 
-/// A value printed alone.
-fn bare(value: String) -> Value {
+/// A value written alone.
+fn bare(value: impl Into<Vec<u8>>) -> Value {
     Value {
         name: None,
-        value: Some(value),
+        value: Some(value.into()),
     }
 }
 
-/// `X509V3_EXT_val_prn`.
-fn val_prn(
-    out: &mut Vec<u8>,
+/// The text of a value list at `indent`, as `X509V3_EXT_val_prn` lays it
+/// out.
+fn value_list_text(
     values: &[Value],
     indent: usize,
     layout: ValueLayout,
-) {
+) -> Vec<u8> {
+    let mut out = Vec::new();
     let pad = " ".repeat(indent);
     let pad_first = match layout {
         ValueLayout::OneLine => true,
@@ -166,27 +208,39 @@ fn val_prn(
             ValueLayout::OneLine => {}
         }
         match (&v.name, &v.value) {
-            (None, Some(val)) => out.extend_from_slice(val.as_bytes()),
+            (None, Some(val)) => out.extend_from_slice(val),
             (Some(n), None) => out.extend_from_slice(n.as_bytes()),
             (Some(n), Some(val)) => {
                 out.extend_from_slice(n.as_bytes());
                 out.push(b':');
-                out.extend_from_slice(val.as_bytes());
+                out.extend_from_slice(val);
             }
             (None, None) => {}
         }
     }
+    out
 }
 
-/// `ASN1_STRING_print`: printable ASCII, CR and LF as is, the rest as `.`.
-fn asn1_string_print(out: &mut Vec<u8>, bytes: &[u8]) {
-    out.extend(bytes.iter().map(|&b| {
-        if b > b'~' || (b < b' ' && b != b'\n' && b != b'\r') {
-            b'.'
-        } else {
-            b
-        }
-    }));
+/// The text of a string's contents as `ASN1_STRING_print` writes them:
+/// printable ASCII, CR and LF as they are, the rest as `.`.
+fn asn1_string_text(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .iter()
+        .map(|&b| {
+            if b > b'~' || (b < b' ' && b != b'\n' && b != b'\r') {
+                b'.'
+            } else {
+                b
+            }
+        })
+        .collect()
+}
+
+/// A line at `indent`, as an `i2s` method's string is written.
+fn line_text(indent: usize, line: &str) -> Vec<u8> {
+    let mut out = " ".repeat(indent).into_bytes();
+    out.extend_from_slice(line.as_bytes());
+    out
 }
 
 /// `bignum_to_string`, as used by `i2s_ASN1_INTEGER`: decimal below 128
@@ -232,83 +286,96 @@ fn ip_to_string(bytes: &[u8]) -> String {
     }
 }
 
-/// `X509_NAME_oneline` for the plain-ASCII names baldssl supports so far.
-fn name_oneline(name: &Name<'_>) -> Result<String> {
-    let mut out = String::new();
-    for rdn in &name.rdns {
-        for (i, atv) in rdn.iter().enumerate() {
-            out.push(if i == 0 { '/' } else { '+' });
-            out.push_str(&objects::short_name(&atv.oid)?);
-            out.push('=');
-            let printable = matches!(
-                atv.value.octet_opt(),
-                Some(
-                    tag::PRINTABLE_STRING | tag::IA5_STRING | tag::UTF8_STRING
-                )
-            ) && atv
-                .value
-                .value()
-                .iter()
-                .all(|&b| (b' '..=b'~').contains(&b));
-            if !printable {
-                return Err(Error::unsupported(
-                    "DirName with non-ASCII or non-string values",
+/// A `GeneralName` ([RFC 5280 section 4.2.1.6]), as the extension
+/// printers read it: the view of its TLV.
+///
+/// [RFC 5280 section 4.2.1.6]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6
+struct GeneralName<'a>(Tlv<'a>);
+
+/// OpenSSL's two printers of a `GeneralName`, which give the same
+/// `kind:value` but differ in some values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GeneralNameStyle {
+    /// `i2v_GENERAL_NAME` (`crypto/x509/v3_san.c`), the `CONF_VALUE` most
+    /// extensions print: a string with a NUL byte refused
+    /// (`x509v3_add_len_value`), a directory name in `X509_NAME_oneline`'s
+    /// form.
+    ConfValue,
+    /// `GENERAL_NAME_print` (`crypto/x509/v3_san.c`), which the CRL
+    /// Distribution Points printer uses: the strings through
+    /// `ASN1_STRING_print` (so a NUL is a `.`), a directory name in
+    /// `XN_FLAG_ONELINE`.
+    Print,
+}
+
+/// The text of a `GeneralName`: its kind, a `:`, and its value in the
+/// style's form; `<unsupported>` for the kinds OpenSSL does not decode
+/// (`x400Address`, `ediPartyName`).
+impl Text for GeneralName<'_> {
+    type Layout = GeneralNameStyle;
+    type Error = Error;
+
+    fn to_text(&self, style: GeneralNameStyle) -> Result<Vec<u8>> {
+        let gn = &self.0;
+        let string = |bytes: &[u8]| match style {
+            GeneralNameStyle::ConfValue => {
+                ia5_value(bytes).map(String::into_bytes)
+            }
+            GeneralNameStyle::Print => Ok(asn1_string_text(bytes)),
+        };
+        let (kind, value) = match gn.octet_opt() {
+            Some(GN_OTHER_NAME) => {
+                return Err(Error::unsupported("GeneralName otherName"));
+            }
+            Some(GN_RFC822_NAME) => ("email", string(gn.value())?),
+            Some(GN_DNS_NAME) => ("DNS", string(gn.value())?),
+            Some(GN_X400_ADDRESS) => ("X400Name", UNSUPPORTED_NAME.into()),
+            Some(GN_DIRECTORY_NAME) => {
+                let mut r = Reader::new(gn.value());
+                let name = Name::read(&mut r)?;
+                r.finish()?;
+                let name_style = match style {
+                    GeneralNameStyle::ConfValue => NameStyle::Slashed,
+                    GeneralNameStyle::Print => NameStyle::Oneline,
+                };
+                ("DirName", name.to_text(name_style)?)
+            }
+            Some(GN_EDI_PARTY_NAME) => {
+                edi_party_name(gn.value())?;
+                ("EdiPartyName", UNSUPPORTED_NAME.into())
+            }
+            Some(GN_URI) => ("URI", string(gn.value())?),
+            Some(GN_IP_ADDRESS) => {
+                ("IP Address", ip_to_string(gn.value()).into_bytes())
+            }
+            Some(GN_REGISTERED_ID) => {
+                let oid = Oid::parse(gn.value())?;
+                ("Registered ID", objects::long_name(&oid)?.into_bytes())
+            }
+            Some(other) => {
+                return Err(Error::invalid(format!(
+                    "GeneralName with tag 0x{other:02x}"
+                )));
+            }
+            None => {
+                return Err(Error::invalid(
+                    "GeneralName with a high tag number",
                 ));
             }
-            out.push_str(&String::from_utf8_lossy(atv.value.value()));
-        }
+        };
+        let mut out = kind.as_bytes().to_vec();
+        out.push(b':');
+        out.extend_from_slice(&value);
+        Ok(out)
     }
-    Ok(out)
 }
 
-/// `i2v_GENERAL_NAME` for one `GeneralName`.
-fn general_name(gn: &Tlv<'_>, out: &mut Vec<Value>) -> Result<()> {
-    match gn.octet_opt() {
-        Some(GN_OTHER_NAME) => {
-            return Err(Error::unsupported("GeneralName otherName"));
-        }
-        Some(GN_RFC822_NAME) => {
-            out.push(named("email", ia5_value(gn.value())?));
-        }
-        Some(GN_DNS_NAME) => out.push(named("DNS", ia5_value(gn.value())?)),
-        Some(GN_X400_ADDRESS) => {
-            out.push(named("X400Name", UNSUPPORTED_NAME.into()));
-        }
-        Some(GN_DIRECTORY_NAME) => {
-            let mut r = Reader::new(gn.value());
-            let name = Name::read(&mut r)?;
-            r.finish()?;
-            out.push(named("DirName", name_oneline(&name)?));
-        }
-        Some(GN_EDI_PARTY_NAME) => {
-            out.push(named("EdiPartyName", UNSUPPORTED_NAME.into()));
-        }
-        Some(GN_URI) => out.push(named("URI", ia5_value(gn.value())?)),
-        Some(GN_IP_ADDRESS) => {
-            out.push(named("IP Address", ip_to_string(gn.value())));
-        }
-        Some(GN_REGISTERED_ID) => {
-            let oid = Oid::parse(gn.value())?;
-            out.push(named("Registered ID", objects::long_name(&oid)?));
-        }
-        Some(other) => {
-            return Err(Error::invalid(format!(
-                "GeneralName with tag 0x{other:02x}"
-            )));
-        }
-        None => {
-            return Err(Error::invalid("GeneralName with a high tag number"));
-        }
-    }
-    Ok(())
-}
-
-/// Appends each `GeneralName` of `contents`, the contents of a
-/// `GeneralNames`.
-fn general_names(contents: &[u8], out: &mut Vec<Value>) -> Result<()> {
-    let mut r = Reader::new(contents);
+/// Appends the `i2v_GENERAL_NAME` value of each `GeneralName` a reader
+/// holds: the names of a `GeneralNames`.
+fn general_names(mut r: Reader<'_>, out: &mut Vec<Value>) -> Result<()> {
     while !r.is_empty() {
-        general_name(&r.read()?, out)?;
+        let name = GeneralName(r.read()?);
+        out.push(bare(name.to_text(GeneralNameStyle::ConfValue)?));
     }
     Ok(())
 }
@@ -321,28 +388,14 @@ fn single_sequence(value: &[u8]) -> Result<Reader<'_>> {
     Ok(seq)
 }
 
-/// What to print for one extension: either an `i2s` string or an `i2v`
-/// value list.
-enum Printed {
-    /// An `i2s` string.
-    Line(String),
-    /// An `i2v` value list, laid out.
-    Values {
-        /// The values.
-        values: Vec<Value>,
-        /// Their layout.
-        layout: ValueLayout,
-    },
-    /// The contents, through `ASN1_STRING_print`: an extension OpenSSL
-    /// does not know.
-    Raw,
-}
-
 /// Subject Key Identifier: `i2s_ASN1_OCTET_STRING`.
-fn subject_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
+fn subject_key_identifier(
+    ext: &Extension<'_>,
+    indent: usize,
+) -> Result<Vec<u8>> {
     match ExtensionValue::try_from(ext)? {
         ExtensionValue::SubjectKeyIdentifier(id) => {
-            Ok(Printed::Line(hex::colon(&id, Case::Upper)))
+            Ok(line_text(indent, &hex::colon(&id, Case::Upper)))
         }
         // The decoding of a subjectKeyIdentifier value gives no other kind.
         ExtensionValue::AuthorityKeyIdentifier(_)
@@ -357,7 +410,10 @@ fn subject_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
 }
 
 /// Authority Key Identifier (multi-line).
-fn authority_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
+fn authority_key_identifier(
+    ext: &Extension<'_>,
+    indent: usize,
+) -> Result<Vec<u8>> {
     let mut seq = single_sequence(ext.value)?;
     let keyid = seq.optional(AKI_KEY_IDENTIFIER)?;
     let issuer = seq.optional(AKI_CERT_ISSUER)?;
@@ -374,7 +430,7 @@ fn authority_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
         });
     }
     if let Some(i) = issuer {
-        general_names(i.value(), &mut values)?;
+        general_names(Reader::new(i.value()), &mut values)?;
     }
     if let Some(s) = serial {
         let int = Integer::parse(s.value())?;
@@ -383,14 +439,11 @@ fn authority_key_identifier(ext: &Extension<'_>) -> Result<Printed> {
         }
         values.push(named("serial", hex::colon(int.magnitude(), Case::Upper)));
     }
-    Ok(Printed::Values {
-        values,
-        layout: ValueLayout::MultiLine,
-    })
+    Ok(value_list_text(&values, indent, ValueLayout::MultiLine))
 }
 
 /// Basic Constraints.
-fn basic_constraints(ext: &Extension<'_>) -> Result<Printed> {
+fn basic_constraints(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
     let mut seq = single_sequence(ext.value)?;
     let ca = match seq.optional(tag::BOOLEAN)? {
         Some(b) => parse_bool(b.value())?,
@@ -398,22 +451,18 @@ fn basic_constraints(ext: &Extension<'_>) -> Result<Printed> {
     };
     let pathlen = seq.optional(tag::INTEGER)?;
     seq.finish()?;
-    let mut values =
-        vec![named("CA", if ca { "TRUE" } else { "FALSE" }.into())];
+    let mut values = vec![named("CA", if ca { "TRUE" } else { "FALSE" })];
     if let Some(p) = pathlen {
         values.push(named(
             "pathlen",
             integer_to_string(&Integer::parse(p.value())?),
         ));
     }
-    Ok(Printed::Values {
-        values,
-        layout: ValueLayout::OneLine,
-    })
+    Ok(value_list_text(&values, indent, ValueLayout::OneLine))
 }
 
 /// Key Usage: `i2v_ASN1_BIT_STRING` over the named bits.
-fn key_usage(ext: &Extension<'_>) -> Result<Printed> {
+fn key_usage(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
     let mut r = Reader::new(ext.value);
     let bits = BitString::parse(r.expect(tag::BIT_STRING)?.value())?;
     r.finish()?;
@@ -425,15 +474,12 @@ fn key_usage(ext: &Extension<'_>) -> Result<Printed> {
             name: Some((*long).to_string()),
             value: None,
         })
-        .collect();
-    Ok(Printed::Values {
-        values,
-        layout: ValueLayout::OneLine,
-    })
+        .collect::<Vec<_>>();
+    Ok(value_list_text(&values, indent, ValueLayout::OneLine))
 }
 
 /// Extended Key Usage: one long name per purpose.
-fn extended_key_usage(ext: &Extension<'_>) -> Result<Printed> {
+fn extended_key_usage(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
     let purposes = match ExtensionValue::try_from(ext)? {
         ExtensionValue::ExtendedKeyUsage(purposes) => purposes,
         // The decoding of an extKeyUsage value gives no other kind.
@@ -450,28 +496,263 @@ fn extended_key_usage(ext: &Extension<'_>) -> Result<Printed> {
         .iter()
         .map(|oid| Ok(bare(objects::long_name(&oid.as_oid())?)))
         .collect::<Result<Vec<_>>>()?;
-    Ok(Printed::Values {
-        values,
-        layout: ValueLayout::OneLine,
-    })
+    Ok(value_list_text(&values, indent, ValueLayout::OneLine))
 }
 
 /// Subject / Issuer Alternative Name.
-fn alternative_name(ext: &Extension<'_>) -> Result<Printed> {
-    let seq = single_sequence(ext.value)?;
-    let mut r = seq;
+fn alternative_name(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
     let mut values = Vec::new();
-    while !r.is_empty() {
-        general_name(&r.read()?, &mut values)?;
-    }
-    Ok(Printed::Values {
-        values,
-        layout: ValueLayout::OneLine,
-    })
+    general_names(single_sequence(ext.value)?, &mut values)?;
+    Ok(value_list_text(&values, indent, ValueLayout::OneLine))
 }
 
-/// What to print for one extension, by its kind.
-fn printed(ext: &Extension<'_>) -> Result<Printed> {
+/// The size of the buffer `i2v_AUTHORITY_INFO_ACCESS` gives
+/// `i2t_ASN1_OBJECT` for the access method (`char objtmp[80]`,
+/// `crypto/x509/v3_info.c`): the method's text is cut to one byte less,
+/// for the NUL.
+const ACCESS_METHOD_BUFFER: usize = 80;
+
+/// Authority and Subject Information Access ([RFC 5280 section 4.2.2.1]):
+/// `i2v_AUTHORITY_INFO_ACCESS` (`crypto/x509/v3_info.c`), one value a
+/// line, each an `AccessDescription`'s location as `i2v_GENERAL_NAME`
+/// gives it, its name prefixed by the access method's long name (or its
+/// dotted form) and `" - "`.
+///
+/// [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
+fn information_access(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
+    let mut r = single_sequence(ext.value)?;
+    let mut values = Vec::new();
+    while !r.is_empty() {
+        let mut description = r.sequence()?;
+        let method = Oid::parse(description.expect(tag::OID)?.value())?;
+        let location = GeneralName(description.read()?);
+        description.finish()?;
+        let mut method = objects::long_name(&method)?;
+        method.truncate(ACCESS_METHOD_BUFFER.saturating_sub(1));
+        let mut value = format!("{method} - ").into_bytes();
+        value.extend(location.to_text(GeneralNameStyle::ConfValue)?);
+        values.push(bare(value));
+    }
+    Ok(value_list_text(&values, indent, ValueLayout::MultiLine))
+}
+
+/// `DistributionPoint`'s fields ([RFC 5280 section 4.2.1.13]), all
+/// IMPLICIT but the first: `distributionPoint [0]` (EXPLICIT, as its type
+/// is a CHOICE), `reasons [1]` (a BIT STRING), `cRLIssuer [2]` (a
+/// `GeneralNames`).
+///
+/// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+const DP_NAME: u8 = tag::context_constructed(0);
+/// `reasons [1]`.
+const DP_REASONS: u8 = tag::context(1);
+/// `cRLIssuer [2]`.
+const DP_CRL_ISSUER: u8 = tag::context_constructed(2);
+/// `DistributionPointName`'s alternatives, IMPLICIT: `fullName [0]` (a
+/// `GeneralNames`).
+const DPN_FULL_NAME: u8 = tag::context_constructed(0);
+/// `nameRelativeToCRLIssuer [1]` (a `RelativeDistinguishedName`).
+const DPN_RELATIVE_NAME: u8 = tag::context_constructed(1);
+
+/// `reason_flags` (`crypto/x509/v3_crld.c`): the long name of each bit of
+/// `ReasonFlags`, by bit number ([RFC 5280 section 4.2.1.13]).
+///
+/// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+const REASON_FLAGS: [&str; 9] = [
+    "Unused",
+    "Key Compromise",
+    "CA Compromise",
+    "Affiliation Changed",
+    "Superseded",
+    "Cessation Of Operation",
+    "Certificate Hold",
+    "Privilege Withdrawn",
+    "AA Compromise",
+];
+
+/// `EDIPartyName`'s fields ([RFC 5280 section 4.2.1.6]), EXPLICIT since
+/// `DirectoryString` is a CHOICE: `nameAssigner [0]` OPTIONAL, and
+/// `partyName [1]`.
+///
+/// [RFC 5280 section 4.2.1.6]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6
+const EDI_NAME_ASSIGNER: u8 = tag::context_constructed(0);
+/// `partyName [1]`.
+const EDI_PARTY: u8 = tag::context_constructed(1);
+
+/// The alternatives of `DirectoryString` ([RFC 5280 section 4.1.2.4]),
+/// as OpenSSL's `DIRECTORYSTRING` template takes them
+/// (`crypto/asn1/tasn_typ.c`).
+///
+/// [RFC 5280 section 4.1.2.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.4
+const DIRECTORY_STRINGS: [u8; 5] = [
+    tag::T61_STRING,
+    tag::PRINTABLE_STRING,
+    tag::UNIVERSAL_STRING,
+    tag::UTF8_STRING,
+    tag::BMP_STRING,
+];
+
+/// The octets of a BMPString character (UCS-2, big-endian).
+const BMP_CHAR_OCTETS: usize = 2;
+/// The octets of a UniversalString character (UCS-4, big-endian).
+const UNIVERSAL_CHAR_OCTETS: usize = 4;
+
+/// Checks the contents of an `ediPartyName` as OpenSSL's `EDIPARTYNAME`
+/// template decodes it (`crypto/x509/v3_genn.c`), with the lengths
+/// `ossl_asn1_ex_c2i` requires of a BMPString (even) and a
+/// UniversalString (a multiple of four, `crypto/asn1/tasn_dec.c`): both
+/// printers show the
+/// name as `<unsupported>`, but OpenSSL decodes it first, and where that
+/// fails it prints the whole extension raw, which baldssl does not
+/// reproduce.
+///
+/// # Errors
+///
+/// [`baldssl_core::Error::Unsupported`] where OpenSSL's decoding fails.
+fn edi_party_name(contents: &[u8]) -> Result<()> {
+    let malformed = || Error::unsupported("malformed EDIPartyName");
+    let mut r = Reader::new(contents);
+    let assigner = r.optional(EDI_NAME_ASSIGNER).map_err(|_| malformed())?;
+    let party = r.optional(EDI_PARTY).map_err(|_| malformed())?;
+    r.finish().map_err(|_| malformed())?;
+    let party = party.ok_or_else(malformed)?;
+    for field in assigner.iter().chain(Some(&party)) {
+        let mut inner = Reader::new(field.value());
+        let string = inner.read().map_err(|_| malformed())?;
+        inner.finish().map_err(|_| malformed())?;
+        let width = match string.octet_opt() {
+            Some(tag::BMP_STRING) => BMP_CHAR_OCTETS,
+            Some(tag::UNIVERSAL_STRING) => UNIVERSAL_CHAR_OCTETS,
+            Some(octet) if DIRECTORY_STRINGS.contains(&octet) => 1,
+            Some(_) | None => return Err(malformed()),
+        };
+        if !string.value().len().is_multiple_of(width) {
+            return Err(malformed());
+        }
+    }
+    Ok(())
+}
+
+/// The text of a `GeneralNames`, from its contents, as
+/// `OSSL_GENERAL_NAMES_print` (`crypto/x509/v3_utl.c`) writes it: each
+/// name in the [`GeneralNameStyle::Print`] style, two spaces further in
+/// than `indent`, the names separated by newlines, none after the last.
+fn general_names_text(contents: &[u8], indent: usize) -> Result<Vec<u8>> {
+    let pad = " ".repeat(indent.saturating_add(2));
+    let mut out = Vec::new();
+    let mut r = Reader::new(contents);
+    let mut first = true;
+    while !r.is_empty() {
+        if !first {
+            out.push(b'\n');
+        }
+        first = false;
+        out.extend_from_slice(pad.as_bytes());
+        out.extend(GeneralName(r.read()?).to_text(GeneralNameStyle::Print)?);
+    }
+    Ok(out)
+}
+
+/// CRL Distribution Points ([RFC 5280 section 4.2.1.13]): `i2r_crldp`
+/// (`crypto/x509/v3_crld.c`), which writes the value itself: for each
+/// point, separated by a newline, its name (`Full Name:` and the names,
+/// then a newline; or `Relative Name:` and the RDN in `XN_FLAG_ONELINE`,
+/// then a newline), its reasons (`Reasons:` and the names of the bits
+/// set, or `<EMPTY>`, then a newline) and its CRL issuer (`CRL Issuer:`
+/// and the names, without a newline after them).
+///
+/// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
+fn crl_distribution_points(
+    ext: &Extension<'_>,
+    indent: usize,
+    full_name_end: FullNameEnd,
+) -> Result<Vec<u8>> {
+    let pad = " ".repeat(indent);
+    let inner = " ".repeat(indent.saturating_add(2));
+    let mut points = single_sequence(ext.value)?;
+    let mut out = Vec::new();
+    let mut first = true;
+    while !points.is_empty() {
+        if !first {
+            out.push(b'\n');
+        }
+        first = false;
+        let mut point = points.sequence()?;
+        let name = point.optional(DP_NAME)?;
+        let reasons = point.optional(DP_REASONS)?;
+        let issuer = point.optional(DP_CRL_ISSUER)?;
+        point.finish()?;
+        if let Some(name) = name {
+            let mut r = Reader::new(name.value());
+            let choice = r.read()?;
+            r.finish()?;
+            out.extend_from_slice(pad.as_bytes());
+            match choice.octet_opt() {
+                Some(DPN_FULL_NAME) => {
+                    out.extend_from_slice(b"Full Name:\n");
+                    out.extend(general_names_text(choice.value(), indent)?);
+                    match full_name_end {
+                        FullNameEnd::Newline => out.push(b'\n'),
+                        FullNameEnd::Unterminated => {}
+                    }
+                }
+                Some(DPN_RELATIVE_NAME) => {
+                    out.extend_from_slice(b"Relative Name:\n");
+                    out.extend_from_slice(inner.as_bytes());
+                    out.extend_from_slice(&relative_name(choice.value())?);
+                    out.push(b'\n');
+                }
+                Some(_) | None => {
+                    return Err(Error::invalid("DistributionPointName"));
+                }
+            }
+        }
+        if let Some(reasons) = reasons {
+            let bits = BitString::parse(reasons.value())?;
+            out.extend_from_slice(pad.as_bytes());
+            out.extend_from_slice(b"Reasons:\n");
+            out.extend_from_slice(inner.as_bytes());
+            let set = REASON_FLAGS
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| bits.bit(*i))
+                .map(|(_, name)| *name)
+                .collect::<Vec<_>>();
+            if set.is_empty() {
+                out.extend_from_slice(b"<EMPTY>");
+            } else {
+                out.extend_from_slice(set.join(", ").as_bytes());
+            }
+            out.push(b'\n');
+        }
+        if let Some(issuer) = issuer {
+            out.extend_from_slice(pad.as_bytes());
+            out.extend_from_slice(b"CRL Issuer:\n");
+            out.extend(general_names_text(issuer.value(), indent)?);
+        }
+    }
+    Ok(out)
+}
+
+/// A `RelativeDistinguishedName`, from the contents of its SET, as
+/// `X509_NAME_print_ex` prints a name made of its entries with
+/// `XN_FLAG_ONELINE`: the attributes joined by `" + "`, nothing for none.
+fn relative_name(contents: &[u8]) -> Result<Vec<u8>> {
+    if contents.is_empty() {
+        return Ok(Vec::new());
+    }
+    let set = RawTlv::from_tag_and_contents(tag::SET, contents);
+    let name = Name::from_contents(set.as_bytes())?;
+    name.to_text(NameStyle::Oneline)
+}
+
+/// The text of an extension's value at `indent`, by its kind: what its
+/// `i2s`, `i2v` or `i2r` method gives, or its contents through
+/// `ASN1_STRING_print` for an extension OpenSSL does not know.
+fn value_text(
+    ext: &Extension<'_>,
+    indent: usize,
+    layout: TextLayout,
+) -> Result<Vec<u8>> {
     let Some(kind) = ExtensionKind::from_oid_opt(&ext.oid) else {
         if objects::is_known(&ext.oid) {
             return Err(Error::unsupported(format!(
@@ -480,126 +761,482 @@ fn printed(ext: &Extension<'_>) -> Result<Printed> {
                 objects::long_name(&ext.oid)?
             )));
         }
-        return Ok(Printed::Raw);
+        let mut out = " ".repeat(indent).into_bytes();
+        out.extend(asn1_string_text(ext.value));
+        return Ok(out);
     };
     match kind {
-        ExtensionKind::SubjectKeyIdentifier => subject_key_identifier(ext),
-        ExtensionKind::AuthorityKeyIdentifier => authority_key_identifier(ext),
-        ExtensionKind::BasicConstraints => basic_constraints(ext),
-        ExtensionKind::KeyUsage => key_usage(ext),
-        ExtensionKind::ExtendedKeyUsage => extended_key_usage(ext),
+        ExtensionKind::SubjectKeyIdentifier => {
+            subject_key_identifier(ext, indent)
+        }
+        ExtensionKind::AuthorityKeyIdentifier => {
+            authority_key_identifier(ext, indent)
+        }
+        ExtensionKind::BasicConstraints => basic_constraints(ext, indent),
+        ExtensionKind::KeyUsage => key_usage(ext, indent),
+        ExtensionKind::ExtendedKeyUsage => extended_key_usage(ext, indent),
         ExtensionKind::SubjectAltName | ExtensionKind::IssuerAltName => {
-            alternative_name(ext)
+            alternative_name(ext, indent)
+        }
+        ExtensionKind::AuthorityInfoAccess
+        | ExtensionKind::SubjectInfoAccess => information_access(ext, indent),
+        ExtensionKind::CrlDistributionPoints => {
+            crl_distribution_points(ext, indent, layout.full_name_end)
         }
     }
 }
 
-impl ExtensionViews<'_> {
-    /// `X509V3_extensions_print(bp, "X509v3 extensions", exts, 0, 8)`: a
-    /// certificate's extensions under their header, nothing without any.
-    ///
-    /// # Errors
-    ///
-    /// On a malformed extension, or [`baldssl_core::Error::Unsupported`] (see the module
-    /// documentation).
-    pub(crate) fn print_certificate_block(
-        &self,
-        out: &mut Vec<u8>,
-    ) -> Result<()> {
-        if self.is_empty() {
-            return Ok(());
-        }
-        out.extend_from_slice(b"        X509v3 extensions:\n");
-        self.print_list(out, ExtensionIndent::Certificate)
-    }
+/// The text of one extension as `X509V3_extensions_print` writes it: its
+/// name and criticality at the list's indentation, then its value four
+/// further in, then a newline.
+///
+/// # Errors
+///
+/// On a malformed extension, or [`baldssl_core::Error::Unsupported`] (see
+/// the module documentation).
+impl Text for Extension<'_> {
+    type Layout = ExtensionLayout;
+    type Error = Error;
 
-    /// Each extension as `X509V3_extensions_print` writes it: its name at
-    /// the indentation of `indent`, its value four further in.
-    ///
-    /// # Errors
-    ///
-    /// As [`ExtensionViews::print_certificate_block`].
-    pub(crate) fn print_list(
-        &self,
-        out: &mut Vec<u8>,
-        indent: ExtensionIndent,
-    ) -> Result<()> {
-        let name_pad = " ".repeat(indent.spaces());
-        let value_indent = indent.spaces().saturating_add(VALUE_STEP);
-        let value_pad = " ".repeat(value_indent);
-        for ext in self {
-            out.extend_from_slice(name_pad.as_bytes());
-            out.extend_from_slice(objects::long_name(&ext.oid)?.as_bytes());
-            out.extend_from_slice(b": ");
-            if ext.critical {
-                out.extend_from_slice(b"critical");
-            }
-            out.push(b'\n');
-            match printed(ext)? {
-                Printed::Line(s) => {
-                    out.extend_from_slice(value_pad.as_bytes());
-                    out.extend_from_slice(s.as_bytes());
-                }
-                Printed::Values { values, layout } => {
-                    val_prn(out, &values, value_indent, layout);
-                }
-                Printed::Raw => {
-                    out.extend_from_slice(value_pad.as_bytes());
-                    asn1_string_print(out, ext.value);
-                }
-            }
-            out.push(b'\n');
+    fn to_text(&self, layout: ExtensionLayout) -> Result<Vec<u8>> {
+        let value_indent = layout.indent.spaces().saturating_add(VALUE_STEP);
+        let mut out = " ".repeat(layout.indent.spaces()).into_bytes();
+        out.extend_from_slice(objects::long_name(&self.oid)?.as_bytes());
+        out.extend_from_slice(b": ");
+        if self.critical {
+            out.extend_from_slice(b"critical");
         }
-        Ok(())
+        out.push(b'\n');
+        out.extend(value_text(self, value_indent, layout.text)?);
+        out.push(b'\n');
+        Ok(out)
+    }
+}
+
+/// The text of a list of extensions: each extension's, in order.
+///
+/// # Errors
+///
+/// As an [`Extension`]'s.
+impl Text for ExtensionViews<'_> {
+    type Layout = ExtensionLayout;
+    type Error = Error;
+
+    fn to_text(&self, layout: ExtensionLayout) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        for ext in self {
+            out.extend(ext.to_text(layout)?);
+        }
+        Ok(out)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use baldssl_core::der::syntax::ObjectId;
+
     use super::*;
+    use crate::{
+        Compat,
+        oid::{
+            ID_CE_CRL_DISTRIBUTION_POINTS, ID_CE_SUBJECT_ALT_NAME,
+            ID_PE_AUTHORITY_INFO_ACCESS, ID_PE_SUBJECT_INFO_ACCESS,
+        },
+        profile::AnyProfile,
+    };
+
+    /// `ossl_ipaddr_to_asc`: an address and its text.
+    const IP_ADDRESSES: [(&[u8], &str); 3] = [
+        (&[127, 0, 0, 1], "127.0.0.1"),
+        (
+            &[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            "2001:DB8:0:0:0:0:0:1",
+        ),
+        (&[1, 2], "<invalid length=2>"),
+    ];
 
     #[test]
-    fn ip_formats() {
-        assert_eq!(ip_to_string(&[127, 0, 0, 1]), "127.0.0.1");
-        let mut v6 = [0u8; 16];
-        v6[0] = 0x20;
-        v6[1] = 0x01;
-        v6[2] = 0x0d;
-        v6[3] = 0xb8;
-        v6[15] = 1;
-        assert_eq!(ip_to_string(&v6), "2001:DB8:0:0:0:0:0:1");
-        assert_eq!(ip_to_string(&[1, 2]), "<invalid length=2>");
+    fn ip_addresses() {
+        for (address, text) in IP_ADDRESSES {
+            assert_eq!(ip_to_string(address), text);
+        }
     }
 
-    #[test]
-    fn val_prn_shapes() {
-        let vals = [named("CA", "TRUE".into()), named("pathlen", "3".into())];
-        let mut out = Vec::new();
-        val_prn(&mut out, &vals, 4, ValueLayout::OneLine);
-        assert_eq!(out, b"    CA:TRUE, pathlen:3");
-        let mut out = Vec::new();
-        val_prn(&mut out, &vals, 2, ValueLayout::MultiLine);
-        assert_eq!(out, b"  CA:TRUE\n  pathlen:3");
-        let mut out = Vec::new();
-        val_prn(&mut out, &[], 2, ValueLayout::MultiLine);
-        assert_eq!(out, b"  <EMPTY>\n");
+    /// A value list, as `X509V3_EXT_val_prn` lays it out.
+    struct ValueList {
+        /// The values, name and value.
+        values: &'static [(&'static str, &'static str)],
+        /// The indentation.
+        indent: usize,
+        /// The layout.
+        layout: ValueLayout,
+        /// The text.
+        text: &'static [u8],
     }
 
+    /// The value lists: on one line, one value a line, and empty.
+    const VALUE_LISTS: [ValueList; 3] = [
+        ValueList {
+            values: &[("CA", "TRUE"), ("pathlen", "3")],
+            indent: 4,
+            layout: ValueLayout::OneLine,
+            text: b"    CA:TRUE, pathlen:3",
+        },
+        ValueList {
+            values: &[("CA", "TRUE"), ("pathlen", "3")],
+            indent: 2,
+            layout: ValueLayout::MultiLine,
+            text: b"  CA:TRUE\n  pathlen:3",
+        },
+        ValueList {
+            values: &[],
+            indent: 2,
+            layout: ValueLayout::MultiLine,
+            text: b"  <EMPTY>\n",
+        },
+    ];
+
     #[test]
-    fn integers_and_raw() {
-        let small = Integer::parse(&[0x03]).unwrap();
-        assert_eq!(integer_to_string(&small), "3");
-        let mut big = vec![0x01];
-        big.extend([0u8; 16]);
-        let big = Integer::parse(&big).unwrap();
-        assert_eq!(
-            integer_to_string(&big),
-            "0x0100000000000000000000000000000000"
-        );
-        let neg = Integer::parse(&[0xfd]).unwrap();
-        assert_eq!(integer_to_string(&neg), "-3");
-        let mut out = Vec::new();
-        asn1_string_print(&mut out, &[0x0c, b'h', 0x7f, 0x80, b'\n']);
-        assert_eq!(out, b".h..\n");
+    fn value_lists() {
+        for list in &VALUE_LISTS {
+            let values = list
+                .values
+                .iter()
+                .map(|(name, value)| named(name, *value))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                value_list_text(&values, list.indent, list.layout),
+                list.text
+            );
+        }
+    }
+
+    /// `bignum_to_string`: an INTEGER's contents and their text, decimal
+    /// below 128 bits and hexadecimal from there.
+    const INTEGERS: [(&[u8], &str); 3] = [
+        (&[0x03], "3"),
+        (
+            &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            "0x0100000000000000000000000000000000",
+        ),
+        (&[0xfd], "-3"),
+    ];
+
+    #[test]
+    fn integers() {
+        for (contents, text) in INTEGERS {
+            assert_eq!(
+                integer_to_string(&Integer::parse(contents).unwrap()),
+                text
+            );
+        }
+    }
+
+    /// `ASN1_STRING_print`: contents and their text.
+    const STRINGS: [(&[u8], &[u8]); 2] = [
+        (&[0x0c, b'h', 0x7f, 0x80, b'\n'], b".h..\n"),
+        (b"a\rb\0", b"a\rb."),
+    ];
+
+    #[test]
+    fn strings() {
+        for (contents, text) in STRINGS {
+            assert_eq!(asn1_string_text(contents), text);
+        }
+    }
+
+    /// The release lines an extension text holds for.
+    #[derive(Clone, Copy)]
+    enum Lines {
+        /// Every line ([`AnyProfile`]).
+        All,
+        /// The lines whose full names end so.
+        FullNameEnding(FullNameEnd),
+    }
+
+    impl Lines {
+        /// The layout of the oldest line compiled in among these, `None`
+        /// when none is.
+        fn layout_opt(self) -> Option<TextLayout> {
+            match self {
+                Lines::All => Some(TextLayout::of::<AnyProfile>()),
+                Lines::FullNameEnding(end) => Compat::ALL
+                    .into_iter()
+                    .filter_map(|compat| TextLayout::try_from(compat).ok())
+                    .find(|layout| layout.full_name_end == end),
+            }
+        }
+    }
+
+    /// An extension, not critical, and its text under a certificate.
+    struct ExtensionText {
+        /// The lines the text holds for.
+        lines: Lines,
+        /// `extnID`.
+        oid: ObjectId,
+        /// The contents of `extnValue`, in hexadecimal.
+        value: &'static str,
+        /// The text.
+        text: &'static str,
+    }
+
+    /// The text of `value` under `oid`, as an extension under a
+    /// certificate in `layout`.
+    fn extension_text(
+        layout: TextLayout,
+        oid: &ObjectId,
+        value: &[u8],
+    ) -> Result<Vec<u8>> {
+        let ext = Extension {
+            oid: oid.as_oid(),
+            critical: false,
+            value,
+        };
+        ext.to_text(ExtensionLayout {
+            indent: ExtensionIndent::Certificate,
+            text: layout,
+        })
+    }
+
+    fn unhex(text: &str) -> Vec<u8> {
+        text.as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16)
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    /// A CRL Distribution Points value with every field: a full name of
+    /// four names and all reasons, a relative name with empty reasons, and
+    /// a CRL issuer alone.
+    const CRLDP_EVERY_FIELD: &str = concat!(
+        "3081f23081aca067a0658618687474703a2f2f63726c2e6578616d706c652f",
+        "312e63726c86326c6461703a2f2f63726c2e6578616d706c652f636e3d4341",
+        "3f63657274696669636174655265766f636174696f6e4c6973748710000000",
+        "000000000000000000000000018203610062810307ff80a23ca43a3038310b",
+        "300906035504061302424531143012060355040a0c0b4261446161532c2053",
+        "524c3113301106035504030c0a43524c204973737565723020a01ba119300a",
+        "06035504030c0363726c300b060355040b0c04556e6974810100301fa21d86",
+        "16687474703a2f2f6973737565722e6578616d706c652f88032a0304",
+    );
+
+    /// The access descriptions of `scripts/gen/certs.sh`'s `p256-access`.
+    const ACCESS_DESCRIPTIONS: &str = concat!(
+        "3081db301f06082b060105050730018613687474703a2f2f6f6373702e6578",
+        "616d706c65302406082b060105050730028618687474703a2f2f63612e6578",
+        "616d706c652f63612e637274301706042a030405820f756e6b6e6f776e2e65",
+        "78616d706c65304606082b06010505073002a43a3038310b30090603550406",
+        "1302424531143012060355040a0c0b4261446161532c2053524c3113301106",
+        "035504030c0a43524c20497373756572303106292b06010401baef9a15baef",
+        "9a16baef9a17baef9a18baef9a19baef9a1abaef9a1bbaef9a1cbaef9a1d87",
+        "040a000001",
+    );
+
+    /// The extension texts, as OpenSSL 3.0.22, 3.5.10 and 4.1.1 print
+    /// them:
+    ///
+    /// - every field of the CRL Distribution Points: OpenSSL 3.0's
+    ///   `print_gens` ends a full name without a newline, so the reasons
+    ///   continue on the line of its last name (`print_distpoint` in
+    ///   `crypto/x509/v3_crld.c` of 3.0.22); the later lines end it, and
+    ///   none ends a CRL issuer;
+    /// - a single full name, the form of public web certificates, which a
+    ///   blank line follows;
+    /// - the access descriptions: a directory name in `X509_NAME_oneline`'s
+    ///   form (where the CRL printer uses `XN_FLAG_ONELINE`), and a dotted
+    ///   method cut to 79 characters, under either name;
+    /// - empty lists: `<EMPTY>` for the access descriptions, nothing at all
+    ///   for the distribution points.
+    const EXTENSION_TEXTS: [ExtensionText; 7] = [
+        ExtensionText {
+            lines: Lines::FullNameEnding(FullNameEnd::Unterminated),
+            oid: ID_CE_CRL_DISTRIBUTION_POINTS,
+            value: CRLDP_EVERY_FIELD,
+            text: concat!(
+                "            X509v3 CRL Distribution Points: \n",
+                "                Full Name:\n",
+                "                  URI:http://crl.example/1.crl\n",
+                "                  URI:ldap://crl.example/cn=CA?certificateRevocationList\n",
+                "                  IP Address:0:0:0:0:0:0:0:1\n",
+                "                  DNS:a.b                Reasons:\n",
+                "                  Unused, Key Compromise, CA Compromise, ",
+                "Affiliation Changed, Superseded, Cessation Of Operation, ",
+                "Certificate Hold, Privilege Withdrawn, AA Compromise\n",
+                "                CRL Issuer:\n",
+                "                  DirName:C = BE, O = \"BaDaaS, SRL\", CN = CRL Issuer\n",
+                "                Relative Name:\n",
+                "                  CN = crl + OU = Unit\n",
+                "                Reasons:\n",
+                "                  <EMPTY>\n",
+                "\n",
+                "                CRL Issuer:\n",
+                "                  URI:http://issuer.example/\n",
+                "                  Registered ID:1.2.3.4\n",
+            ),
+        },
+        ExtensionText {
+            lines: Lines::FullNameEnding(FullNameEnd::Newline),
+            oid: ID_CE_CRL_DISTRIBUTION_POINTS,
+            value: CRLDP_EVERY_FIELD,
+            text: concat!(
+                "            X509v3 CRL Distribution Points: \n",
+                "                Full Name:\n",
+                "                  URI:http://crl.example/1.crl\n",
+                "                  URI:ldap://crl.example/cn=CA?certificateRevocationList\n",
+                "                  IP Address:0:0:0:0:0:0:0:1\n",
+                "                  DNS:a.b\n",
+                "                Reasons:\n",
+                "                  Unused, Key Compromise, CA Compromise, ",
+                "Affiliation Changed, Superseded, Cessation Of Operation, ",
+                "Certificate Hold, Privilege Withdrawn, AA Compromise\n",
+                "                CRL Issuer:\n",
+                "                  DirName:C = BE, O = \"BaDaaS, SRL\", CN = CRL Issuer\n",
+                "                Relative Name:\n",
+                "                  CN = crl + OU = Unit\n",
+                "                Reasons:\n",
+                "                  <EMPTY>\n",
+                "\n",
+                "                CRL Issuer:\n",
+                "                  URI:http://issuer.example/\n",
+                "                  Registered ID:1.2.3.4\n",
+            ),
+        },
+        ExtensionText {
+            lines: Lines::FullNameEnding(FullNameEnd::Newline),
+            oid: ID_CE_CRL_DISTRIBUTION_POINTS,
+            value: concat!(
+                "3021301fa01da01b8619",
+                "687474703a2f2f63726c2e6578616d706c652f63612e63726c"
+            ),
+            text: concat!(
+                "            X509v3 CRL Distribution Points: \n",
+                "                Full Name:\n",
+                "                  URI:http://crl.example/ca.crl\n",
+                "\n",
+            ),
+        },
+        ExtensionText {
+            lines: Lines::All,
+            oid: ID_PE_AUTHORITY_INFO_ACCESS,
+            value: ACCESS_DESCRIPTIONS,
+            text: concat!(
+                "            Authority Information Access: \n",
+                "                OCSP - URI:http://ocsp.example\n",
+                "                CA Issuers - URI:http://ca.example/ca.crt\n",
+                "                1.2.3.4.5 - DNS:unknown.example\n",
+                "                CA Issuers - DirName:/C=BE/O=BaDaaS, SRL/CN=CRL Issuer\n",
+                "                1.3.6.1.4.1.123456789.123456790.123456791.123456792.",
+                "123456793.123456794.1234567 - IP Address:10.0.0.1\n",
+            ),
+        },
+        ExtensionText {
+            lines: Lines::All,
+            oid: ID_PE_SUBJECT_INFO_ACCESS,
+            value: ACCESS_DESCRIPTIONS,
+            text: concat!(
+                "            Subject Information Access: \n",
+                "                OCSP - URI:http://ocsp.example\n",
+                "                CA Issuers - URI:http://ca.example/ca.crt\n",
+                "                1.2.3.4.5 - DNS:unknown.example\n",
+                "                CA Issuers - DirName:/C=BE/O=BaDaaS, SRL/CN=CRL Issuer\n",
+                "                1.3.6.1.4.1.123456789.123456790.123456791.123456792.",
+                "123456793.123456794.1234567 - IP Address:10.0.0.1\n",
+            ),
+        },
+        ExtensionText {
+            lines: Lines::All,
+            oid: ID_PE_AUTHORITY_INFO_ACCESS,
+            value: "3000",
+            text: "            Authority Information Access: \n                <EMPTY>\n\n",
+        },
+        ExtensionText {
+            lines: Lines::All,
+            oid: ID_CE_CRL_DISTRIBUTION_POINTS,
+            value: "3000",
+            text: "            X509v3 CRL Distribution Points: \n\n",
+        },
+    ];
+
+    #[test]
+    fn extension_texts() {
+        for vector in &EXTENSION_TEXTS {
+            let Some(layout) = vector.lines.layout_opt() else {
+                continue;
+            };
+            let text =
+                extension_text(layout, &vector.oid, &unhex(vector.value));
+            assert_eq!(
+                String::from_utf8_lossy(&text.unwrap()),
+                vector.text,
+                "{}",
+                vector.value
+            );
+        }
+    }
+
+    /// What OpenSSL does with an `ediPartyName`.
+    #[derive(Debug)]
+    enum Edi {
+        /// Shows it as `<unsupported>`: it decodes.
+        Shown,
+        /// Prints the extension raw, which baldssl refuses: its decoding
+        /// fails.
+        Refused,
+    }
+
+    /// `ediPartyName` contents in a subject alternative name, and what
+    /// OpenSSL does with them: a `partyName`; a `nameAssigner` and a
+    /// BMPString `partyName`; none; no `partyName`; a string type
+    /// `DirectoryString` does not have; a BMPString of odd length; a
+    /// UniversalString of a length not a multiple of four.
+    const EDI_PARTY_NAMES: [(&[u8], Edi); 7] = [
+        (&[0xa1, 0x03, 0x0c, 0x01, b'p'], Edi::Shown),
+        (
+            &[
+                0xa0, 0x03, 0x13, 0x01, b'a', 0xa1, 0x04, 0x1e, 0x02, 0, b'p',
+            ],
+            Edi::Shown,
+        ),
+        (&[], Edi::Refused),
+        (&[0xa0, 0x03, 0x13, 0x01, b'a'], Edi::Refused),
+        (&[0xa1, 0x03, 0x16, 0x01, b'p'], Edi::Refused),
+        (&[0xa1, 0x03, 0x1e, 0x01, b'p'], Edi::Refused),
+        (&[0xa1, 0x05, 0x1c, 0x03, 0, 0, b'p'], Edi::Refused),
+    ];
+
+    /// The text of a subject alternative name whose one name is an
+    /// `ediPartyName` OpenSSL decodes.
+    const EDI_SHOWN: &str = concat!(
+        "            X509v3 Subject Alternative Name: \n",
+        "                EdiPartyName:<unsupported>\n",
+    );
+
+    #[test]
+    fn edi_party_names() {
+        for (edi, expected) in EDI_PARTY_NAMES {
+            let mut der =
+                vec![0x30, u8::try_from(edi.len() + 2).unwrap(), 0xa5];
+            der.push(u8::try_from(edi.len()).unwrap());
+            der.extend_from_slice(edi);
+            let text = extension_text(
+                TextLayout::of::<AnyProfile>(),
+                &ID_CE_SUBJECT_ALT_NAME,
+                &der,
+            );
+            match expected {
+                Edi::Shown => assert_eq!(text.unwrap(), EDI_SHOWN.as_bytes()),
+                Edi::Refused => assert!(
+                    matches!(
+                        text,
+                        Err(Error::Core(baldssl_core::Error::Unsupported(_)))
+                    ),
+                    "{edi:02x?}"
+                ),
+            }
+        }
     }
 }

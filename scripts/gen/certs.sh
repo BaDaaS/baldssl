@@ -71,6 +71,38 @@ gen p256-utf8 "${P256[@]}" -- -utf8 \
 gen p256-unknown-ext "${P256[@]}" -- -subj "/CN=unknown-ext" \
     -addext "1.2.3.4.5.6=ASN1:UTF8String:hello" \
     -addext "basicConstraints=CA:FALSE"
+# The extensions of public web certificates, as OpenSSL writes them from
+# its configuration syntax.
+AIA_WEB="OCSP;URI:http://ocsp.example.com"
+AIA_WEB="$AIA_WEB,caIssuers;URI:http://ca.example.com/ca.crt"
+gen p256-web "${P256[@]}" -- -subj "/CN=web.example" \
+    -addext "authorityInfoAccess=$AIA_WEB" \
+    -addext "crlDistributionPoints=URI:http://crl.example.com/ca.crl" \
+    -addext "subjectInfoAccess=caRepository;URI:rsync://r.example.com/"
+# CRL distribution points with every field: full names of several kinds (a
+# NUL in a name), all nine reasons, a directory name as CRL issuer; a
+# multi-valued relative name with no reason set; an issuer alone.
+CRLDP=3081f23081aca067a0658618687474703a2f2f63726c2e6578616d706c652f31
+CRLDP="${CRLDP}2e63726c86326c6461703a2f2f63726c2e6578616d706c652f636e3d43413f63"
+CRLDP="${CRLDP}657274696669636174655265766f636174696f6e4c6973748710000000000000"
+CRLDP="${CRLDP}000000000000000000018203610062810307ff80a23ca43a3038310b30090603"
+CRLDP="${CRLDP}5504061302424531143012060355040a0c0b4261446161532c2053524c311330"
+CRLDP="${CRLDP}1106035504030c0a43524c204973737565723020a01ba119300a06035504030c"
+CRLDP="${CRLDP}0363726c300b060355040b0c04556e6974810100301fa21d8616687474703a2f"
+CRLDP="${CRLDP}2f6973737565722e6578616d706c652f88032a0304"
+gen p256-crldp "${P256[@]}" -- -subj "/CN=crldp" \
+    -addext "crlDistributionPoints=DER:$CRLDP"
+# Access descriptions with a directory name, an unknown method, and a
+# method whose dotted form OpenSSL cuts to 79 characters.
+AIA=3081db301f06082b060105050730018613687474703a2f2f6f6373702e657861
+AIA="${AIA}6d706c65302406082b060105050730028618687474703a2f2f63612e6578616d"
+AIA="${AIA}706c652f63612e637274301706042a030405820f756e6b6e6f776e2e6578616d"
+AIA="${AIA}706c65304606082b06010505073002a43a3038310b3009060355040613024245"
+AIA="${AIA}31143012060355040a0c0b4261446161532c2053524c3113301106035504030c"
+AIA="${AIA}0a43524c20497373756572303106292b06010401baef9a15baef9a16baef9a17"
+AIA="${AIA}baef9a18baef9a19baef9a1abaef9a1bbaef9a1cbaef9a1d87040a000001"
+gen p256-access "${P256[@]}" -- -subj "/CN=access" \
+    -addext "authorityInfoAccess=DER:$AIA"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \

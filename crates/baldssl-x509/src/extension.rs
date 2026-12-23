@@ -39,8 +39,10 @@ use crate::{
     objects,
     oid::{
         ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS,
-        ID_CE_EXT_KEY_USAGE, ID_CE_ISSUER_ALT_NAME, ID_CE_KEY_USAGE,
-        ID_CE_SUBJECT_ALT_NAME, ID_CE_SUBJECT_KEY_IDENTIFIER,
+        ID_CE_CRL_DISTRIBUTION_POINTS, ID_CE_EXT_KEY_USAGE,
+        ID_CE_ISSUER_ALT_NAME, ID_CE_KEY_USAGE, ID_CE_SUBJECT_ALT_NAME,
+        ID_CE_SUBJECT_KEY_IDENTIFIER, ID_PE_AUTHORITY_INFO_ACCESS,
+        ID_PE_SUBJECT_INFO_ACCESS,
     },
 };
 use general_name_tag::{DNS_NAME, IP_ADDRESS, RFC822_NAME, URI};
@@ -63,11 +65,17 @@ pub(crate) enum ExtensionKind {
     BasicConstraints,
     /// `extKeyUsage`.
     ExtendedKeyUsage,
+    /// `cRLDistributionPoints`.
+    CrlDistributionPoints,
+    /// `authorityInfoAccess`.
+    AuthorityInfoAccess,
+    /// `subjectInfoAccess`.
+    SubjectInfoAccess,
 }
 
 impl ExtensionKind {
     /// Every kind.
-    const ALL: [ExtensionKind; 7] = [
+    const ALL: [ExtensionKind; 10] = [
         ExtensionKind::SubjectKeyIdentifier,
         ExtensionKind::AuthorityKeyIdentifier,
         ExtensionKind::KeyUsage,
@@ -75,6 +83,9 @@ impl ExtensionKind {
         ExtensionKind::IssuerAltName,
         ExtensionKind::BasicConstraints,
         ExtensionKind::ExtendedKeyUsage,
+        ExtensionKind::CrlDistributionPoints,
+        ExtensionKind::AuthorityInfoAccess,
+        ExtensionKind::SubjectInfoAccess,
     ];
 
     /// The kind's object identifier.
@@ -89,6 +100,11 @@ impl ExtensionKind {
             ExtensionKind::IssuerAltName => ID_CE_ISSUER_ALT_NAME,
             ExtensionKind::BasicConstraints => ID_CE_BASIC_CONSTRAINTS,
             ExtensionKind::ExtendedKeyUsage => ID_CE_EXT_KEY_USAGE,
+            ExtensionKind::CrlDistributionPoints => {
+                ID_CE_CRL_DISTRIBUTION_POINTS
+            }
+            ExtensionKind::AuthorityInfoAccess => ID_PE_AUTHORITY_INFO_ACCESS,
+            ExtensionKind::SubjectInfoAccess => ID_PE_SUBJECT_INFO_ACCESS,
         }
     }
 
@@ -605,7 +621,10 @@ impl Extension {
             }
             ExtensionKind::SubjectKeyIdentifier
             | ExtensionKind::AuthorityKeyIdentifier
-            | ExtensionKind::IssuerAltName => return Err(unsupported()),
+            | ExtensionKind::IssuerAltName
+            | ExtensionKind::CrlDistributionPoints
+            | ExtensionKind::AuthorityInfoAccess
+            | ExtensionKind::SubjectInfoAccess => return Err(unsupported()),
         };
         Ok(Extension { critical, value })
     }

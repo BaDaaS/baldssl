@@ -20,10 +20,10 @@ use baldssl_core::{
 use baldssl_pkey::{KeyLayout, PKEY_INDENT, SubjectPublicKeyView, hex_dump};
 
 use crate::{
-    BnSignByte, CertificationRequest, EcKeySize,
+    BnSignByte, CertificationRequest, EcKeySize, FullNameEnd,
     algorithm::AlgorithmIdentifier,
     cert::{Certificate, SubjectPublicKeyInfo},
-    ext::ExtensionIndent,
+    ext::{ExtensionIndent, ExtensionLayout},
     name::NameStyle,
     objects,
     oid::{ID_RSASSA_PSS, SM2_WITH_SM3},
@@ -165,6 +165,8 @@ pub struct TextLayout {
     ec_key_size: EcKeySize,
     /// [`Profile::NAME_STYLE`](crate::Profile::NAME_STYLE).
     name_style: NameStyle,
+    /// [`Profile::FULL_NAME_END`](crate::Profile::FULL_NAME_END).
+    pub(crate) full_name_end: FullNameEnd,
 }
 
 impl TextLayout {
@@ -180,6 +182,7 @@ impl TextLayout {
             bn_sign_byte: P::BN_SIGN_BYTE,
             ec_key_size: P::EC_KEY_SIZE,
             name_style: P::NAME_STYLE,
+            full_name_end: P::FULL_NAME_END,
         }
     }
 }
@@ -259,9 +262,9 @@ pub fn time_rfc822(t: &Time) -> String {
     )
 }
 
-/// The serial number lines of `X509_print_ex`.
-fn print_serial(out: &mut Vec<u8>, serial: &Integer) {
-    out.extend_from_slice(b"        Serial Number:");
+/// The text of the serial number lines of `X509_print_ex`.
+fn serial_text(serial: &Integer) -> Vec<u8> {
+    let mut out = b"        Serial Number:".to_vec();
     // ASN1_INTEGER_get succeeds when the value fits a 64-bit long; it
     // returns -1 on failure, so a serial of exactly -1 also takes the long
     // form.
@@ -290,6 +293,7 @@ fn print_serial(out: &mut Vec<u8>, serial: &Integer) {
         );
         out.push(b'\n');
     }
+    out
 }
 
 /// The name of a signature algorithm, refusing those whose OpenSSL
@@ -336,45 +340,50 @@ impl Text for Certificate<'_> {
     type Error = Error;
 
     fn to_text(&self, layout: TextLayout) -> Result<Vec<u8>> {
-        print_certificate(self, layout)
+        let mut out = b"Certificate:\n    Data:\n".to_vec();
+        out.extend_from_slice(version_line(&self.version).as_bytes());
+        out.extend(serial_text(&self.serial));
+        out.extend_from_slice(b"        Signature Algorithm: ");
+        out.extend_from_slice(signature_name(&self.tbs_signature)?.as_bytes());
+        out.extend_from_slice(b"\n        Issuer: ");
+        out.extend(self.issuer.to_text(layout.name_style)?);
+        out.extend_from_slice(b"\n        Validity\n            Not Before: ");
+        out.extend_from_slice(
+            time_rfc822(&self.validity.not_before).as_bytes(),
+        );
+        out.extend_from_slice(b"\n            Not After : ");
+        out.extend_from_slice(time_rfc822(&self.validity.not_after).as_bytes());
+        out.extend_from_slice(b"\n        Subject: ");
+        out.extend(self.subject.to_text(layout.name_style)?);
+        out.push(b'\n');
+        out.extend(subject_public_key_info_text(&self.spki, layout)?);
+        // X509V3_extensions_print(bp, "X509v3 extensions", exts, 0, 8):
+        // the header only when there is an extension.
+        if !self.extensions.is_empty() {
+            out.extend_from_slice(b"        X509v3 extensions:\n");
+            out.extend(self.extensions.to_text(ExtensionLayout {
+                indent: ExtensionIndent::Certificate,
+                text: layout,
+            })?);
+        }
+        out.extend(signed_text(
+            &self.signature_algorithm,
+            &self.signature,
+            layout,
+        )?);
+        Ok(out)
     }
 }
 
-/// The text form of a certificate, for its [`Text`] impl.
-fn print_certificate(
-    cert: &Certificate<'_>,
-    layout: TextLayout,
-) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    out.extend_from_slice(b"Certificate:\n    Data:\n");
-    out.extend_from_slice(version_line(&cert.version).as_bytes());
-    print_serial(&mut out, &cert.serial);
-    out.extend_from_slice(b"        Signature Algorithm: ");
-    out.extend_from_slice(signature_name(&cert.tbs_signature)?.as_bytes());
-    out.extend_from_slice(b"\n        Issuer: ");
-    out.extend_from_slice(&cert.issuer.to_openssl(layout.name_style)?);
-    out.extend_from_slice(b"\n        Validity\n            Not Before: ");
-    out.extend_from_slice(time_rfc822(&cert.validity.not_before).as_bytes());
-    out.extend_from_slice(b"\n            Not After : ");
-    out.extend_from_slice(time_rfc822(&cert.validity.not_after).as_bytes());
-    out.extend_from_slice(b"\n        Subject: ");
-    out.extend_from_slice(&cert.subject.to_openssl(layout.name_style)?);
-    out.push(b'\n');
-    print_subject_public_key_info(&mut out, &cert.spki, layout)?;
-    cert.extensions.print_certificate_block(&mut out)?;
-    print_signed(&mut out, &cert.signature_algorithm, &cert.signature, layout)?;
-    Ok(out)
-}
-
-/// The `Subject Public Key Info:` block of a certificate or a request.
-fn print_subject_public_key_info(
-    out: &mut Vec<u8>,
+/// The text of the `Subject Public Key Info:` block of a certificate or a
+/// request.
+fn subject_public_key_info_text(
     spki: &SubjectPublicKeyInfo<'_>,
     layout: TextLayout,
-) -> Result<()> {
-    out.extend_from_slice(
-        b"        Subject Public Key Info:\n            Public Key Algorithm: ",
-    );
+) -> Result<Vec<u8>> {
+    let mut out =
+        b"        Subject Public Key Info:\n            Public Key Algorithm: "
+            .to_vec();
     out.extend_from_slice(
         objects::long_name(&spki.algorithm.oid.as_oid())?.as_bytes(),
     );
@@ -391,7 +400,7 @@ fn print_subject_public_key_info(
         indent: SPKI_KEY_INDENT,
         ..layout.key_layout()
     })?);
-    Ok(())
+    Ok(out)
 }
 
 /// The view of a key's `SubjectPublicKeyInfo` encoding. The key printer
@@ -406,18 +415,17 @@ fn spki_view(der: &[u8]) -> Result<SubjectPublicKeyInfo<'_>> {
     Ok(spki)
 }
 
-/// The outer part of X.509's `SIGNED{ToBeSigned}` ([X.509] section 6.2),
-/// which certificates and requests share: the signature algorithm and the
-/// signature, as `X509_signature_print` writes them.
+/// The text of the outer part of X.509's `SIGNED{ToBeSigned}` ([X.509]
+/// section 6.2), which certificates and requests share: the signature
+/// algorithm and the signature, as `X509_signature_print` writes them.
 ///
 /// [X.509]: https://www.itu.int/rec/T-REC-X.509
-fn print_signed(
-    out: &mut Vec<u8>,
+fn signed_text(
     algorithm: &AlgorithmIdentifier,
     signature: &BitString<'_>,
     layout: TextLayout,
-) -> Result<()> {
-    out.extend_from_slice(b"    Signature Algorithm: ");
+) -> Result<Vec<u8>> {
+    let mut out = b"    Signature Algorithm: ".to_vec();
     out.extend_from_slice(signature_name(algorithm)?.as_bytes());
     out.extend_from_slice(b"\n    Signature Value:\n");
     if signature.unused() != 0 {
@@ -426,12 +434,12 @@ fn print_signed(
         ));
     }
     hex_dump(
-        out,
+        &mut out,
         signature.bytes(),
         SIGNATURE_INDENT,
         layout.signature_bytes_per_line,
     );
-    Ok(())
+    Ok(out)
 }
 
 /// The `openssl req -text` block of a request, in the layout of the release
@@ -454,12 +462,10 @@ impl Text for CertificationRequest {
         out.extend_from_slice(
             b"Certificate Request:\n    Data:\n        Version: 1 (0x0)\n        Subject: ",
         );
-        out.extend_from_slice(
-            &self.subject_name()?.to_openssl(layout.name_style)?,
-        );
+        out.extend(self.subject_name()?.to_text(layout.name_style)?);
         out.push(b'\n');
         let key = self.public_key().encode();
-        print_subject_public_key_info(&mut out, &spki_view(&key)?, layout)?;
+        out.extend(subject_public_key_info_text(&spki_view(&key)?, layout)?);
         let requested = self.requested_extensions()?;
         let extensions = requested.views()?;
         out.extend_from_slice(b"        Attributes:\n");
@@ -467,13 +473,15 @@ impl Text for CertificationRequest {
             out.extend_from_slice(b"            (none)\n");
         }
         out.extend_from_slice(b"            Requested Extensions:\n");
-        extensions.print_list(&mut out, ExtensionIndent::Request)?;
-        print_signed(
-            &mut out,
+        out.extend(extensions.to_text(ExtensionLayout {
+            indent: ExtensionIndent::Request,
+            text: layout,
+        })?);
+        out.extend(signed_text(
             self.algorithm_id(),
             &BitString::from_bytes(self.signature()),
             layout,
-        )?;
+        )?);
         Ok(out)
     }
 }
@@ -511,44 +519,57 @@ mod tests {
     }
 
     fn serial(bytes: &[u8]) -> String {
-        let mut out = Vec::new();
-        print_serial(&mut out, &int(bytes));
-        String::from_utf8(out).unwrap()
+        String::from_utf8(serial_text(&int(bytes))).unwrap()
     }
 
+    /// A serial number's contents and the text of its lines: the short
+    /// form while the value fits a 64-bit `long` (but -1, which
+    /// `ASN1_INTEGER_get` cannot tell from failure), the long form beyond.
+    const SERIALS: [(&[u8], &str); 8] = [
+        (&[0x12, 0x34], "        Serial Number: 4660 (0x1234)\n"),
+        (&[0x00], "        Serial Number: 0 (0x0)\n"),
+        (&[0xfe], "        Serial Number: -2 (-0x2)\n"),
+        (
+            &[0xff],
+            "        Serial Number:\n             (Negative)01\n",
+        ),
+        (
+            &[0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            "        Serial Number: 9223372036854775807 (0x7fffffffffffffff)\n",
+        ),
+        (
+            &[0x00, 0x80, 0, 0, 0, 0, 0, 0, 0],
+            "        Serial Number:\n            80:00:00:00:00:00:00:00\n",
+        ),
+        (
+            &[0x80, 0, 0, 0, 0, 0, 0, 0],
+            "        Serial Number: -9223372036854775808 (-0x8000000000000000)\n",
+        ),
+        (
+            &[0xff, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            "        Serial Number:\n             (Negative)80:00:00:00:00:00:00:01\n",
+        ),
+    ];
+
     #[test]
-    fn serial_forms() {
-        assert_eq!(
-            serial(&[0x12, 0x34]),
-            "        Serial Number: 4660 (0x1234)\n"
-        );
-        assert_eq!(serial(&[0x00]), "        Serial Number: 0 (0x0)\n");
-        assert_eq!(serial(&[0xfe]), "        Serial Number: -2 (-0x2)\n");
-        assert_eq!(
-            serial(&[0xff]),
-            "        Serial Number:\n             (Negative)01\n"
-        );
-        let max = [0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
-        assert!(
-            serial(&max).contains("9223372036854775807 (0x7fffffffffffffff)")
-        );
-        let over = [0x00, 0x80, 0, 0, 0, 0, 0, 0, 0];
-        assert_eq!(
-            serial(&over),
-            "        Serial Number:\n            80:00:00:00:00:00:00:00\n"
-        );
-        let min = [0x80, 0, 0, 0, 0, 0, 0, 0];
-        assert!(
-            serial(&min)
-                .contains(" -9223372036854775808 (-0x8000000000000000)")
-        );
+    fn serial_texts() {
+        for (contents, text) in SERIALS {
+            assert_eq!(serial(contents), text, "{contents:02x?}");
+        }
     }
+
+    /// A serial number's contents and its `-serial` line.
+    const SERIAL_LINES: [(&[u8], &str); 3] = [
+        (&[0x12, 0x34], "serial=1234\n"),
+        (&[0x00], "serial=00\n"),
+        (&[0xfe], "serial=-02\n"),
+    ];
 
     #[test]
     fn serial_lines() {
-        assert_eq!(serial_line(&int(&[0x12, 0x34])), "serial=1234\n");
-        assert_eq!(serial_line(&int(&[0x00])), "serial=00\n");
-        assert_eq!(serial_line(&int(&[0xfe])), "serial=-02\n");
+        for (contents, line) in SERIAL_LINES {
+            assert_eq!(serial_line(&int(contents)), line);
+        }
     }
 
     #[test]

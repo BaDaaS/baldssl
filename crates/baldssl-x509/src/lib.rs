@@ -100,7 +100,8 @@ pub use profile::OpenSsl36;
 pub use profile::OpenSsl41;
 pub use profile::{
     AlgorithmPair, BnSignByte, CertificateTimes, DigestWithRsa,
-    DuplicateExtensions, EcKeySize, Profile, RepeatedFields, WithProfile,
+    DuplicateExtensions, EcKeySize, FullNameEnd, Profile, RepeatedFields,
+    WithProfile,
 };
 pub use text::{Compat, TextLayout, serial_line, time_rfc822};
 pub use verify::{

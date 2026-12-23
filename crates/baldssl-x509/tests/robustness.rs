@@ -82,7 +82,7 @@ proptest! {
             for layout in layouts() {
                 let _ = cert.to_text(layout);
             }
-            let _ = cert.subject.to_openssl(baldssl_x509::NameStyle::Utf8);
+            let _ = cert.subject.to_text(baldssl_x509::NameStyle::Utf8);
         }
         let _ = certificate_der(&der, Some(Format::Pem));
     }
