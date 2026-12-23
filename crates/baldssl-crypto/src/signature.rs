@@ -31,6 +31,7 @@
 
 pub mod ecdsa;
 pub mod eddsa;
+pub mod mldsa;
 pub mod rsa;
 use baldssl_math::{
     algebra::{
