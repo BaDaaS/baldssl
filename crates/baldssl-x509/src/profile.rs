@@ -82,37 +82,6 @@ pub enum CertificateTimes {
     PosixCompared,
 }
 
-/// Whether `req -x509` with the default configuration writes an authority
-/// key identifier in a self-signed certificate
-/// ([`Profile::SELF_SIGNED_AUTHORITY_KEY_ID`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelfSignedAuthorityKeyId {
-    /// It does, its own key identifier: the `v3_ca` section of
-    /// `apps/openssl.cnf` says `keyid:always,issuer` (OpenSSL 3).
-    Written,
-    /// It does not: `v3_ca` says `keyid:nonss,issuer:nonss`
-    /// ("non-self-signed", OpenSSL 4).
-    Omitted,
-}
-
-/// When `x509 -req -CA` adds a subject and an authority key identifier
-/// ([`Profile::DEFAULT_KEY_IDENTIFIERS`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DefaultKeyIdentifiers {
-    /// When signing (`do_X509_sign` in `apps/lib/apps.c`), each one
-    /// missing, the authority's left out when the request's key is the
-    /// CA's (OpenSSL 3.2 to 3.6).
-    AtSigning,
-    /// As [`DefaultKeyIdentifiers::AtSigning`], and only to a certificate
-    /// that has extensions already, so that without any it is version 1
-    /// (OpenSSL 3.0).
-    AtSigningWithExtensions,
-    /// From the `default_skid_akid` section of `apps/openssl.cnf`
-    /// (`extensions = default_skid_akid`), after the copied extensions,
-    /// and only without an extension file (OpenSSL 4).
-    FromConfiguration,
-}
-
 /// Whether path validation refuses a certificate with two extensions of one
 /// type ([`Profile::DUPLICATE_EXTENSIONS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,15 +164,6 @@ pub trait Profile: sealed::Sealed + 'static {
     /// How validity times compare with the verification time.
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::Asn1Compared;
 
-    /// Whether `req -x509` puts an authority key identifier on the
-    /// self-signed certificate it writes with the default configuration.
-    const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
-        SelfSignedAuthorityKeyId::Written;
-
-    /// Where `x509 -req -CA` takes the key identifiers it adds from.
-    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
-        DefaultKeyIdentifiers::AtSigning;
-
     /// Bytes per line in `ASN1_buf_print` (keys, modulus): 15 in OpenSSL
     /// 3, 16 in 4.
     const KEY_BYTES_PER_LINE: usize = 15;
@@ -275,8 +235,6 @@ impl Profile for OpenSsl30 {
     const COMPAT: Compat = Compat::V30;
     const NAME: &'static str = "OpenSSL 3.0";
     const FEATURE: &'static str = "openssl-3-0";
-    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
-        DefaultKeyIdentifiers::AtSigningWithExtensions;
     const NAME_STYLE: NameStyle = NameStyle::Oneline;
     const ECDSA_WITH_SHA3: AlgorithmPair = AlgorithmPair::Missing;
     const PSS_SALT_LENGTH: SaltLengthSyntax =
@@ -330,10 +288,6 @@ impl Profile for OpenSsl4 {
     const FEATURE: &'static str = "openssl-4";
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
-    const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
-        SelfSignedAuthorityKeyId::Omitted;
-    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
-        DefaultKeyIdentifiers::FromConfiguration;
     const KEY_BYTES_PER_LINE: usize = 16;
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
@@ -355,10 +309,6 @@ impl Profile for OpenSsl41 {
     const FEATURE: &'static str = "openssl-4-1";
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
-    const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
-        SelfSignedAuthorityKeyId::Omitted;
-    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
-        DefaultKeyIdentifiers::FromConfiguration;
     const KEY_BYTES_PER_LINE: usize = 16;
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;

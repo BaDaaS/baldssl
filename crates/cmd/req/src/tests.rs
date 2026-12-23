@@ -2,10 +2,9 @@
 
 use std::ffi::OsString;
 
-use baldssl_cli::world::Fixture;
+use baldssl_cli::{subj::InputEncoding, world::Fixture};
 use baldssl_core::Error;
 use baldssl_crypto::{Algorithm as Digest, randomness::SeededRandomness};
-use baldssl_x509::InputEncoding;
 
 use baldssl_core::der::TimeKind;
 

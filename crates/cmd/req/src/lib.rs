@@ -71,8 +71,7 @@ use baldssl_os::Access;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{
     Certificate, CertificateTemplate, CertificationRequest, DistinguishedName,
-    Extension, Extensions, Format, InputEncoding, ParsedSubject, RdnMode,
-    RdnPosition, SubjWarning, TextLayout, UTF8_ONLY,
+    Extension, Extensions, Format, TextLayout, UTF8_ONLY,
 };
 
 use baldssl_cli::{
@@ -85,6 +84,7 @@ use baldssl_cli::{
     keygen::{KeyParameters, KeygenError},
     line::{Apps as _, Line, Stream},
     outputs::Outputs,
+    subj::{self, InputEncoding, ParsedSubject, RdnMode},
     world::{Clock, DrawRandomness, ReadInput},
 };
 
@@ -111,22 +111,6 @@ const VERIFY_FAILURE: &str =
 const DUPLICATE_EXTENSION: &str = "Duplicate extension name";
 
 /// The warnings of `parse_name` in OpenSSL's `apps/lib/apps.c`, after
-/// `req `, for an attribute `-subj` skips.
-mod subj {
-    /// An attribute name OpenSSL does not know.
-    pub(super) const UNKNOWN_ATTRIBUTE: &str =
-        "warning: Skipping unknown subject name attribute";
-    /// After an unknown attribute that follows a `+`.
-    pub(super) const PLUS_HINT: &str = "hint: a '+' in a value string needs \
-        be escaped using '\\' else a new member of a multi-valued RDN is \
-        expected";
-    /// An attribute without a value: before and after its name.
-    pub(super) const EMPTY_VALUE: (&str, &str) = (
-        "warning: No value provided for subject name attribute",
-        "skipped",
-    );
-}
-
 /// An option of `baldssl req`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Opt {
@@ -455,28 +439,6 @@ impl Default for Options {
     }
 }
 
-/// Records OpenSSL's warning for an attribute `-subj` skipped.
-fn warn(warning: &SubjWarning, out: &mut Outputs) {
-    match warning {
-        SubjWarning::UnknownAttribute { name, position } => {
-            out.diagnostic(format!(
-                "{COMMAND} {} \"{name}\"",
-                subj::UNKNOWN_ATTRIBUTE
-            ));
-            match position {
-                RdnPosition::Further => {
-                    out.diagnostic(format!("{COMMAND} {}", subj::PLUS_HINT));
-                }
-                RdnPosition::First => {}
-            }
-        }
-        SubjWarning::EmptyValue { name } => {
-            let (before, after) = subj::EMPTY_VALUE;
-            out.diagnostic(format!("{COMMAND} {before} \"{name}\", {after}"));
-        }
-    }
-}
-
 /// The subject of `-subj`, its warnings recorded.
 fn subject(o: &Options, out: &mut Outputs) -> Result<DistinguishedName> {
     let subj = o.subj.as_deref().ok_or_else(|| {
@@ -485,7 +447,7 @@ fn subject(o: &Options, out: &mut Outputs) -> Result<DistinguishedName> {
     let ParsedSubject {
         name: subject,
         warnings,
-    } = DistinguishedName::from_subj(
+    } = subj::parse(
         subj.as_encoded_bytes(),
         o.encoding,
         RdnMode::MultiValued,
@@ -493,7 +455,7 @@ fn subject(o: &Options, out: &mut Outputs) -> Result<DistinguishedName> {
     )
     .map_err(|e| Error::Usage(e.to_string()))?;
     for w in &warnings {
-        warn(w, out);
+        w.record(COMMAND, out);
     }
     Ok(subject)
 }
@@ -555,11 +517,12 @@ where
 {
     let key = key(o, world, out)?;
     let subject = subject(o, out)?;
-    let mut template = CertificateTemplate::self_signed::<Line>(
+    let mut template = CertificateTemplate::self_signed(
         &subject,
         &(&key).into(),
         o.serial.next(world, out)?,
         o.lifetime.validity(now, out)?,
+        Line::SELF_SIGNED_AUTHORITY_KEY_ID,
     );
     // -addext replaces v3_ca's extension of the same kind (which moves to
     // the end) and adds the others, as OpenSSL's replace mode does.

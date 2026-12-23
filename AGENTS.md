@@ -149,6 +149,13 @@ practices" says what the project does; this file says how to work in it.
   they never compare lines (`compat != Compat::V4`), which silently puts a new
   line on one side. `Compat` is the line as a value, for `Compat::run` and for
   tests that pick a known answer by line.
+- A library crate (`baldssl-core`, `-crypto`, `-pkey`, `-x509`) implements what
+  OpenSSL's `libcrypto` does. What OpenSSL's applications do, in `apps/` (option
+  names, file formats such as `-CAserial`'s, the defaults of `apps/openssl.cnf`,
+  which errors a command goes on after), is `baldssl-cli`'s or the command's,
+  built on library functions that take typed values (`baldssl_cli::subj` reads
+  `-subj` into attributes the library types). `make check-library-apps` fails
+  when a library source cites `apps/`.
 - Before an OpenSSL release joins CI, diff the sources baldssl reproduces
   (`apps/*.c`, the message tables such as `crypto/x509/x509_txt.c`) against the
   release line it would share a profile with; any difference that reaches

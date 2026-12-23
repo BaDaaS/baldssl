@@ -53,7 +53,7 @@ compile_error!(
 );
 
 use baldssl_pkey::PrivateKeyDer;
-use baldssl_x509::Profile;
+use baldssl_x509::{DefaultKeyIdentifiers, Profile, SelfSignedAuthorityKeyId};
 
 use crate::args::IntKind;
 
@@ -247,10 +247,27 @@ pub trait Apps: Profile {
     /// neither in 4.0 (4.0.4, which removed engines), and `-n`, which drops
     /// the newline after `-hex`, from 4.1 (4.1.0).
     const RAND_OPTIONS: RandOptions = RandOptions::Engine;
+
+    /// Whether `req -x509` puts an authority key identifier on the
+    /// self-signed certificate it writes with the default configuration:
+    /// the `v3_ca` section of `apps/openssl.cnf` says `keyid:always,issuer`
+    /// in the 3.x lines, so it does, and `keyid:nonss,issuer:nonss` from
+    /// 4.0, so it does not.
+    const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
+        SelfSignedAuthorityKeyId::Written;
+
+    /// When `x509 -req -CA` adds a subject and an authority key identifier:
+    /// when signing (`do_X509_sign` in `apps/lib/apps.c`) from 3.2, and in
+    /// 3.0 only to a certificate with extensions already; from 4.0, from
+    /// the `default_skid_akid` section of `apps/openssl.cnf`.
+    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
+        DefaultKeyIdentifiers::AtSigning;
 }
 
 #[cfg(feature = "openssl-3-0")]
 impl Apps for baldssl_x509::OpenSsl30 {
+    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
+        DefaultKeyIdentifiers::AtSigningWithExtensions;
     const UNDECLARED_OPTIONS: UndeclaredOptions = UndeclaredOptions::LastKept;
     const EXTRA_OPERANDS: ExtraOperands = ExtraOperands::HintOnly;
     const UNKNOWN_CIPHER_MESSAGE: &'static str = UNKNOWN_CIPHER;
@@ -275,6 +292,10 @@ impl Apps for baldssl_x509::OpenSsl36 {
 
 #[cfg(feature = "openssl-4")]
 impl Apps for baldssl_x509::OpenSsl4 {
+    const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
+        SelfSignedAuthorityKeyId::Omitted;
+    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
+        DefaultKeyIdentifiers::FromConfiguration;
     const RAND_OPTIONS: RandOptions = RandOptions::Neither;
     const PRIVATE_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
     const GENERATED_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
@@ -285,6 +306,10 @@ impl Apps for baldssl_x509::OpenSsl4 {
 
 #[cfg(feature = "openssl-4-1")]
 impl Apps for baldssl_x509::OpenSsl41 {
+    const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
+        SelfSignedAuthorityKeyId::Omitted;
+    const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
+        DefaultKeyIdentifiers::FromConfiguration;
     const PRIVATE_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
     const GENERATED_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
     const EXTENSIONS_WITHOUT_FILE: ExtensionsWithoutFile =

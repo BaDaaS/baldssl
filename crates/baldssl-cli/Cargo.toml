@@ -27,6 +27,7 @@ testing = ["baldssl-crypto/testing"]
 
 [dev-dependencies]
 baldssl-crypto = { workspace = true, features = ["testing"] }
+baldssl-test-utils.workspace = true
 proptest.workspace = true
 
 [lints]

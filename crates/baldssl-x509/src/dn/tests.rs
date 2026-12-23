@@ -1,13 +1,8 @@
-//! Names from `-subj`, against what OpenSSL makes of the same arguments.
-//!
-//! Known answers: `req/subj-names.txt` of the fixtures
-//! (`scripts/gen/subj_names.py`): for a corpus of `-subj` arguments, with
-//! and without `-utf8`, the subject Name OpenSSL wrote, or that it failed,
-//! and how many attributes it skipped with a warning. OpenSSL 3.5 and 4.1
-//! give the same answers.
+//! Distinguished names: the string type of each value, the lookup of
+//! attribute names, and the canonical encoding. Reading `-subj` is tested
+//! in `baldssl-cli`, against OpenSSL's answers.
 
 use baldssl_core::encoding::Encodable;
-use baldssl_test_utils::{fixture, hex};
 
 use baldssl_core::der::{
     DerError,
@@ -15,51 +10,10 @@ use baldssl_core::der::{
 };
 
 use super::{
-    DistinguishedName, InputEncoding, NAME, ParsedSubject, RdnMode,
-    RdnPosition, StringType, StringTypes, SubjError, SubjWarning, UTF8_ONLY,
+    AttributeName, AttributeTypeAndValue, DistinguishedName, NAME, StringType,
+    StringTypes, UTF8_ONLY, ValueError,
 };
 use crate::{Name, objects::find_by_name_opt};
-
-/// Every line of the fixture: same name, same failure, same warnings.
-#[test]
-fn matches_openssl() {
-    let text = fixture("req/subj-names.txt");
-    let mut seen = 0;
-    for line in text.lines().filter(|l| !l.starts_with('#')) {
-        let f: Vec<&str> = line.split(' ').collect();
-        let encoding = if f[0] == "1" {
-            InputEncoding::Utf8
-        } else {
-            InputEncoding::Latin1
-        };
-        let arg = hex(f[1]);
-        let shown = String::from_utf8_lossy(&arg).into_owned();
-        let result = DistinguishedName::from_subj(
-            &arg,
-            encoding,
-            RdnMode::MultiValued,
-            UTF8_ONLY,
-        );
-        match (f[2], result) {
-            ("ok", Ok(ParsedSubject { name, warnings })) => {
-                assert_eq!(name.encode(), hex(f[3]), "{shown} ({encoding:?})");
-                assert_eq!(
-                    warnings.len().to_string(),
-                    f[4],
-                    "{shown}: warnings"
-                );
-            }
-            ("error", Err(_)) => {}
-            (expected, got) => {
-                panic!(
-                    "{shown} ({encoding:?}): OpenSSL {expected}, baldssl {got:?}"
-                )
-            }
-        }
-        seen += 1;
-    }
-    assert_eq!(seen, 80);
-}
 
 /// Every attribute of the string-type table is an object OpenSSL knows.
 #[test]
@@ -73,135 +27,53 @@ fn rules_name_known_attributes() {
     }
 }
 
-/// The errors, each for its own reason.
-#[test]
-fn errors() {
-    let parse = |s: &[u8]| {
-        DistinguishedName::from_subj(
-            s,
-            InputEncoding::Latin1,
-            RdnMode::MultiValued,
-            UTF8_ONLY,
-        )
-        .err()
-    };
-    assert!(matches!(parse(b"CN=x"), Some(SubjError::NotAName(_))));
-    assert_eq!(parse(b"/CN"), Some(SubjError::MissingEquals("CN".into())));
-    assert_eq!(parse(b"/CN=a\\"), Some(SubjError::TrailingEscape));
-    assert_eq!(
-        parse(b"/C=BEL"),
-        Some(SubjError::TooLong {
-            name: "C".into(),
-            max: 2
-        })
-    );
-    assert_eq!(
-        parse(b"/C=B"),
-        Some(SubjError::TooShort {
-            name: "C".into(),
-            min: 2
-        })
-    );
-    assert_eq!(
-        parse(b"/C=B@"),
-        Some(SubjError::IllegalCharacters { name: "C".into() })
-    );
-    // OpenSSL: req: Error adding subject name attribute "/ISO=x".
-    assert_eq!(
-        parse(b"/ISO=x"),
-        Some(SubjError::NotEncodable {
-            name: "ISO".into(),
-            value: "x".into()
-        })
-    );
-    assert_eq!(
-        DistinguishedName::from_subj(
-            b"/CN=\xff",
-            InputEncoding::Utf8,
-            RdnMode::MultiValued,
-            UTF8_ONLY
-        )
-        .err(),
-        Some(SubjError::InvalidUtf8)
-    );
-}
-
-/// Without multi-valued RDNs, `+` is part of the value.
-#[test]
-fn plus_without_multi() {
-    let name = DistinguishedName::from_subj(
-        b"/CN=a+b",
-        InputEncoding::Latin1,
-        RdnMode::SingleValued,
-        UTF8_ONLY,
-    )
-    .unwrap()
-    .name;
-    assert_eq!(name.0.len(), 1);
-    assert_eq!(name.0[0].0[0].contents, b"a+b");
-}
-
 /// The minimal type: digits are a NumericString where allowed, Latin-1 a
 /// T61String, and the global mask narrows the attributes that are not
 /// fixed.
 #[test]
 fn string_types() {
+    let typed = |name: &str, value: &str, mask: StringTypes| {
+        let AttributeName::Known(oid) = AttributeName::lookup(name) else {
+            panic!("{name}");
+        };
+        let chars: Vec<char> = value.chars().collect();
+        AttributeTypeAndValue::new(oid, &chars, mask).map(|a| a.string_type)
+    };
     let all = StringTypes::DIRECTORY;
-    let name = DistinguishedName::from_subj(
-        b"/CN=abc/O=caf\xe9/INN=123",
-        InputEncoding::Latin1,
-        RdnMode::MultiValued,
-        all,
-    )
-    .unwrap()
-    .name;
-    let types: Vec<StringType> =
-        name.0.iter().map(|rdn| rdn.0[0].string_type).collect();
-    assert_eq!(
-        types,
-        [StringType::Printable, StringType::T61, StringType::Numeric]
-    );
+    assert_eq!(typed("CN", "abc", all), Ok(StringType::Printable));
+    assert_eq!(typed("O", "caf\u{e9}", all), Ok(StringType::T61));
+    assert_eq!(typed("INN", "123", all), Ok(StringType::Numeric));
+    assert_eq!(typed("CN", "abc", UTF8_ONLY), Ok(StringType::Utf8));
+    assert_eq!(typed("C", "BE", UTF8_ONLY), Ok(StringType::Printable));
+    assert_eq!(typed("C", "BEL", all), Err(ValueError::TooLong { max: 2 }));
+    assert_eq!(typed("C", "B", all), Err(ValueError::TooShort { min: 2 }));
+    assert_eq!(typed("C", "B@", all), Err(ValueError::IllegalCharacters));
 }
 
-/// An unknown attribute after a `+` is reported as a further member, so
-/// that OpenSSL's hint about escaping `+` follows it.
+/// `OBJ_txt2nid`'s three answers: a short name, a long name or a dotted
+/// identifier in the table; a root of the tree, in it without an encoding;
+/// anything else, case-sensitively.
 #[test]
-fn unknown_attribute_positions() {
-    let parsed = DistinguishedName::from_subj(
-        b"/XX=a/CN=b+YY=c",
-        InputEncoding::Latin1,
-        RdnMode::MultiValued,
-        UTF8_ONLY,
-    )
-    .unwrap();
-    assert_eq!(
-        parsed.warnings,
-        [
-            SubjWarning::UnknownAttribute {
-                name: "XX".into(),
-                position: RdnPosition::First,
-            },
-            SubjWarning::UnknownAttribute {
-                name: "YY".into(),
-                position: RdnPosition::Further,
-            },
-        ]
-    );
+fn attribute_names() {
+    let cn = find_by_name_opt("CN").unwrap();
+    for text in ["CN", "commonName", "2.5.4.3"] {
+        assert_eq!(
+            AttributeName::lookup(text),
+            AttributeName::Known(cn.clone())
+        );
+    }
+    assert_eq!(AttributeName::lookup("ISO"), AttributeName::Unencodable);
+    for text in ["cn", "XX", ""] {
+        assert_eq!(AttributeName::lookup(text), AttributeName::Unknown);
+    }
 }
 
-/// `NAME` is canonical on the names `-subj` writes: decoding what it
+/// `NAME` is canonical on the names written: decoding what it
 /// writes and encoding again gives the same bytes; and the lenient reader
 /// of names ([`Name`]) agrees with it on them.
 #[test]
 fn name_description_canonical() {
-    let name = DistinguishedName::from_subj(
-        b"/C=BE/CN=b+O=a/OU=x",
-        InputEncoding::Latin1,
-        RdnMode::MultiValued,
-        UTF8_ONLY,
-    )
-    .unwrap()
-    .name;
+    let name = DistinguishedName::from_test_text("/C=BE/CN=b+O=a/OU=x");
     let der = name.encode();
     canonical(&NAME, &der);
     let value = decode(&NAME, &der).unwrap();

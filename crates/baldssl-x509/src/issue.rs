@@ -24,8 +24,8 @@
 //! req -x509` uses: a subject key identifier (the SHA-1 of the key's bits,
 //! [RFC 5280 section 4.2.1.2], method 1), an authority key identifier, and
 //! basic constraints, critical, `CA:TRUE`. The authority key identifier
-//! depends on the release line
-//! ([`Profile::SELF_SIGNED_AUTHORITY_KEY_ID`]): OpenSSL 3's file says
+//! depends on the release line ([`SelfSignedAuthorityKeyId`], which the
+//! caller passes): OpenSSL 3's file says
 //! `keyid:always,issuer`, so a self-signed certificate carries its own key
 //! identifier there too; OpenSSL 4's says `keyid:nonss,issuer:nonss`
 //! ("non-self-signed"), so it carries none. baldssl reads no configuration
@@ -65,8 +65,7 @@ use baldssl_crypto::{
 use baldssl_pkey::{AnyPrivateKey, PublicKey};
 
 use crate::{
-    Certificate, CertificationRequest, DefaultKeyIdentifiers, Profile,
-    SelfSignedAuthorityKeyId,
+    Certificate, CertificationRequest,
     algorithm::{AlgorithmIdentifier, algorithm_identifier},
     cert::Validity,
     dn::DistinguishedName,
@@ -266,12 +265,46 @@ pub enum ExtensionFile {
 /// copied from the request ([`CopyExtensions`]), then an extension file's
 /// section ([`crate::Config::extensions`]). Whether there was a file decides
 /// whether OpenSSL 4 adds its default key identifiers.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssuedExtensions {
     /// The extensions, in order.
     pub extensions: Extensions,
     /// Whether an extension file gave some of them.
     pub extension_file: ExtensionFile,
+    /// When the subject and authority key identifiers are added.
+    pub key_identifiers: DefaultKeyIdentifiers,
+}
+
+/// Whether `req -x509` with the default configuration writes an authority
+/// key identifier in a self-signed certificate
+/// (a parameter of [`CertificateTemplate::self_signed`], which the
+/// release line decides).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelfSignedAuthorityKeyId {
+    /// It does, its own key identifier: `keyid:always,issuer` in `v3_ca`
+    /// (OpenSSL 3's default configuration).
+    Written,
+    /// It does not: `keyid:nonss,issuer:nonss` ("non-self-signed", OpenSSL
+    /// 4's).
+    Omitted,
+}
+
+/// When `x509 -req -CA` adds a subject and an authority key identifier
+/// ([`IssuedExtensions::key_identifiers`], which the release line
+/// decides).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefaultKeyIdentifiers {
+    /// When signing, each one missing, the authority's left out when the
+    /// request's key is the CA's (OpenSSL 3.2 to 3.6).
+    AtSigning,
+    /// As [`DefaultKeyIdentifiers::AtSigning`], and only to a certificate
+    /// that has extensions already, so that without any it is version 1
+    /// (OpenSSL 3.0).
+    AtSigningWithExtensions,
+    /// From the default configuration (`extensions = default_skid_akid`),
+    /// after the copied extensions, and only without an extension file
+    /// (OpenSSL 4).
+    FromConfiguration,
 }
 
 /// Which of a request's extensions a CA copies into the certificate
@@ -371,26 +404,24 @@ pub struct CertificateTemplate {
 }
 
 impl CertificateTemplate {
-    /// The self-signed CA certificate `openssl req -x509` of the release
-    /// line `P` writes with its default configuration: issuer and
-    /// subject the same name, and the extensions of `v3_ca` (see the module
-    /// documentation).
+    /// The self-signed CA certificate `openssl req -x509` writes with its
+    /// default configuration: issuer and subject the same name, and the
+    /// extensions of `v3_ca`, with an authority key identifier as
+    /// `authority_key_id` says (see the module documentation).
     #[must_use]
-    pub fn self_signed<P>(
+    pub fn self_signed(
         subject: &DistinguishedName,
         key: &PublicKey,
         serial: SerialNumber,
         validity: Validity,
-    ) -> Self
-    where
-        P: Profile,
-    {
+        authority_key_id: SelfSignedAuthorityKeyId,
+    ) -> Self {
         let name = subject.to_raw();
         let id = key_identifier(key);
         let mut extensions = vec![Extension::new(
             ExtensionValue::SubjectKeyIdentifier(id.clone()),
         )];
-        match P::SELF_SIGNED_AUTHORITY_KEY_ID {
+        match authority_key_id {
             SelfSignedAuthorityKeyId::Written => extensions.push(
                 Extension::new(ExtensionValue::AuthorityKeyIdentifier(id)),
             ),
@@ -413,14 +444,15 @@ impl CertificateTemplate {
     }
 
     /// The certificate a CA issues for `request`, as `openssl x509 -req -CA`
-    /// of the release line `P` writes it: the request's subject and
+    /// writes it: the request's subject and
     /// key, the CA's subject as issuer, and `extensions` (see
     /// [`IssuedExtensions`]) with the key identifiers OpenSSL adds. The
     /// request's signature is not checked here.
     ///
     /// The key identifiers are a subject key identifier (the hash of the
     /// request's key) and an authority key identifier (the CA's own key
-    /// identifier). OpenSSL 3 adds each one missing when it signs
+    /// identifier), added as [`IssuedExtensions::key_identifiers`] says.
+    /// OpenSSL 3 adds each one missing when it signs
     /// (`do_X509_sign`), leaving the authority key identifier out when the
     /// request's key is the CA's; OpenSSL 3.0 only to a certificate that
     /// has extensions already, so with none it writes version 1. OpenSSL 4
@@ -434,17 +466,14 @@ impl CertificateTemplate {
     /// certificate and CA private key do not match"; unsupported when the
     /// CA certificate has no subject key identifier, where OpenSSL names
     /// the issuer and serial instead.
-    pub fn issued<P>(
+    pub fn issued(
         request: &CertificationRequest,
         ca: &Certificate<'_>,
         ca_key: &AnyPrivateKey,
         serial: SerialNumber,
         validity: Validity,
         extensions: &IssuedExtensions,
-    ) -> Result<Self>
-    where
-        P: Profile,
-    {
+    ) -> Result<Self> {
         if !ca.matches_private_key(ca_key) {
             return Err(Error::invalid(
                 "CA certificate and CA private key do not match",
@@ -478,7 +507,7 @@ impl CertificateTemplate {
             }
             Ok(given.as_slice().iter().cloned().chain(defaults).collect())
         };
-        let all = match P::DEFAULT_KEY_IDENTIFIERS {
+        let all = match extensions.key_identifiers {
             DefaultKeyIdentifiers::FromConfiguration => {
                 match extensions.extension_file {
                     ExtensionFile::Given => given.clone(),
