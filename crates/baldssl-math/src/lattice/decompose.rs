@@ -97,7 +97,7 @@ where
 }
 
 /// All ones when `a == b`, else zero, without a branch.
-fn eq_mask(a: u64, b: u64) -> u64 {
+pub(super) fn eq_mask(a: u64, b: u64) -> u64 {
     let x = a ^ b;
     // (x | -x) has its top bit set exactly when x != 0.
     ((x | x.wrapping_neg()) >> 63).wrapping_sub(1)
@@ -105,7 +105,7 @@ fn eq_mask(a: u64, b: u64) -> u64 {
 
 /// All ones when `a > b`, else zero, for `a` and `b` below $2^{63}$,
 /// without a branch.
-fn gt_mask(a: u64, b: u64) -> u64 {
+pub(super) fn gt_mask(a: u64, b: u64) -> u64 {
     // b - a borrows, setting the top bit, exactly when a > b.
     (b.wrapping_sub(a) >> 63).wrapping_neg()
 }

@@ -3,7 +3,7 @@
 
 use proptest::prelude::*;
 
-use super::SampleUniformVartime;
+use super::{SampleInBallVartime, SampleUniformVartime, Weight};
 use crate::{
     algebra::{field::PrimeField, fp::Fp},
     lattice::{
@@ -94,5 +94,27 @@ proptest! {
         for c in a.coefficients() {
             prop_assert!(u64::from(c) < 12289);
         }
+    }
+}
+
+proptest! {
+    /// A polynomial of weight $\tau$ has exactly $\tau$ nonzero
+    /// coefficients, each $\pm 1$.
+    #[test]
+    fn ball_has_its_weight(
+        signs in any::<[u8; 8]>(),
+        positions in prop::collection::vec(0u8..16, 1..32),
+    ) {
+        // Every position is below N = 16, so each draw is kept or retried
+        // within the cycle, and the sampler ends.
+        let bytes: Vec<u8> = signs.into_iter().chain(positions.iter().copied().cycle().take(4096)).collect();
+        let mut stream = bytes.into_iter();
+        let c = Poly::<Fp<Q17, 1>, 16>::sample_in_ball_vartime::<Weight<5>, _>(
+            || stream.next().unwrap_or(0),
+        );
+        let one = Fp::<Q17, 1>::from_u64(1);
+        let nonzero = c.coefficients().iter().filter(|&&x| x != Fp::from_u64(0)).count();
+        prop_assert_eq!(nonzero, 5);
+        prop_assert!(c.coefficients().iter().all(|&x| x == Fp::from_u64(0) || x == one || x == -one));
     }
 }

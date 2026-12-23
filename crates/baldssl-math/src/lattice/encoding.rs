@@ -46,11 +46,11 @@ const BYTE_BITS: usize = 8;
 
 /// The widest value the packing takes: a value and a partial byte must fit
 /// a word.
-const MAX_PACKED_BITS: u32 = 32;
+pub(super) const MAX_PACKED_BITS: u32 = 32;
 
 /// The bytes of $N$ values of `bits` bits, $N \cdot \mathrm{bits} / 8$,
 /// checked to be whole.
-const fn encoded_len(n: usize, bits: u32) -> usize {
+pub(super) const fn encoded_len(n: usize, bits: u32) -> usize {
     let total = n * u32_to_usize(bits);
     assert!(
         total.is_multiple_of(BYTE_BITS),
@@ -61,7 +61,11 @@ const fn encoded_len(n: usize, bits: u32) -> usize {
 
 /// The values, each below $2^{\mathrm{bits}}$ and `bits` at most 32, least
 /// significant bit first, packed into bytes least significant bit first.
-fn pack(values: impl Iterator<Item = u64>, bits: u32, len: usize) -> Vec<u8> {
+pub(super) fn pack(
+    values: impl Iterator<Item = u64>,
+    bits: u32,
+    len: usize,
+) -> Vec<u8> {
     let mut out = vec![0u8; len];
     let mut acc: u64 = 0;
     let mut held: u32 = 0;
@@ -81,7 +85,7 @@ fn pack(values: impl Iterator<Item = u64>, bits: u32, len: usize) -> Vec<u8> {
 
 /// The $N$ values of `bits` bits of `bytes`, which holds exactly
 /// $N \cdot \mathrm{bits} / 8$.
-fn unpack<const N: usize>(bytes: &[u8], bits: u32) -> [u64; N] {
+pub(super) fn unpack<const N: usize>(bytes: &[u8], bits: u32) -> [u64; N] {
     let mask = (1u64 << bits) - 1;
     let mut out = [0u64; N];
     let mut acc: u64 = 0;
@@ -112,8 +116,12 @@ pub enum EncodingError {
         /// The bytes given.
         actual: usize,
     },
-    /// A coefficient is $q$ or more: its encoding is not canonical.
+    /// A value is outside its range ($q$ or more for a coefficient, above
+    /// $a + b$ for a signed range): its encoding is not canonical.
     OutOfRange,
+    /// The structure of the encoding is not one its encoder writes: hints
+    /// out of order, a count above its bound, or padding that is not zero.
+    Malformed,
 }
 
 impl core::fmt::Display for EncodingError {
@@ -122,7 +130,8 @@ impl core::fmt::Display for EncodingError {
             EncodingError::Length { expected, actual } => {
                 write!(f, "{actual} bytes where {expected} are expected")
             }
-            EncodingError::OutOfRange => f.write_str("coefficient not below q"),
+            EncodingError::OutOfRange => f.write_str("value out of range"),
+            EncodingError::Malformed => f.write_str("malformed encoding"),
         }
     }
 }
