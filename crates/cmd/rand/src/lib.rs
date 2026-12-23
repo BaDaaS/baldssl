@@ -25,7 +25,7 @@ use baldssl_core::{Error, Result};
 use baldssl_os::Access;
 
 use baldssl_cli::{
-    args::{self, Kind, Spec, Unknown},
+    args::{self, BinarySuffix, Kind, Spec, Unknown},
     line::{Apps as _, Line, RandOptions},
     outputs::Outputs,
     random::{Form, Newline, RandomOutput},
@@ -150,30 +150,6 @@ fn specs() -> Vec<Spec<Opt>> {
     specs
 }
 
-/// The multiplier a suffix names, as a shift: `K`, `M`, `G` and `T`,
-/// powers of 1024, in upper case only.
-fn suffix_shift_opt(suffix: u8) -> Option<u32> {
-    match suffix {
-        b'K' => Some(10),
-        b'M' => Some(20),
-        b'G' => Some(30),
-        b'T' => Some(40),
-        _ => None,
-    }
-}
-
-/// A usage error whose first line OpenSSL prints without the command's
-/// name (`BIO_printf(bio_err, ...)` before `goto opthelp`): the lines go to
-/// standard error here, and the failure carries nothing more.
-fn bare_usage(out: &mut Outputs, line: &[u8]) -> Error {
-    out.diagnostic(line);
-    out.diagnostic(format!("{COMMAND}: Use -help for summary."));
-    Error::Reported {
-        code: 1,
-        output: Vec::new(),
-    }
-}
-
 /// The count `operand` asks for, as `apps/rand.c` reads it: `max`, or
 /// digits with an optional suffix of one character, read by `opt_long`,
 /// positive, and with a suffix at most [`MAX_BYTES`].
@@ -193,14 +169,15 @@ fn count(operand: &OsString, out: &mut Outputs) -> Result<u64> {
         .position(|b| !b.is_ascii_digit())
         .unwrap_or(bytes.len());
     let (digits, suffix) = bytes.split_at(digits_end);
-    let shift = match suffix {
-        [] => 0,
+    let suffix = match suffix {
+        [] => None,
         [first, rest @ ..] => {
-            let (Some(shift), []) = (suffix_shift_opt(*first), rest) else {
+            let (Ok(suffix), []) = (BinarySuffix::try_from(*first), rest)
+            else {
                 let line = [INVALID_SUFFIX.as_bytes(), b" ", suffix].concat();
-                return Err(bare_usage(out, &line));
+                return Err(args::opthelp_after(COMMAND, out, &line));
             };
-            shift
+            Some(suffix)
         }
     };
     let digits = OsString::from(String::from_utf8_lossy(digits).into_owned());
@@ -211,16 +188,15 @@ fn count(operand: &OsString, out: &mut Outputs) -> Result<u64> {
     if num == 0 {
         return Err(args::opthelp(COMMAND, None));
     }
-    if shift == 0 {
+    let Some(suffix) = suffix else {
         return Ok(num);
-    }
-    if u64::MAX >> shift < num {
+    };
+    let Some(scaled) = suffix.scale_opt(num) else {
         let line = format!("{num} {SUFFIX_OVERFLOWS}");
-        return Err(bare_usage(out, line.as_bytes()));
-    }
-    let scaled = num << shift;
+        return Err(args::opthelp_after(COMMAND, out, line.as_bytes()));
+    };
     if scaled > MAX_BYTES {
-        return Err(bare_usage(out, EXCEEDS_MAX.as_bytes()));
+        return Err(args::opthelp_after(COMMAND, out, EXCEEDS_MAX.as_bytes()));
     }
     Ok(scaled)
 }
