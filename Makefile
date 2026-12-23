@@ -291,8 +291,10 @@ test-os-rng-system-rust: ## os_rng with the OS's packaged Rust (BSD VMs)
 # The timeout is how long a test binary may go without a response. The
 # instrumented debug build of the curve arithmetic is slow: its
 # scalar-multiplication and key-generation tests can stay silent for more
-# than tarpaulin's default of 60 seconds.
-COVERAGE_TIMEOUT = 600
+# than tarpaulin's default of 60 seconds, and the ECDSA property tests over
+# every hash and curve (signature_laws_for_every_hash_and_curve,
+# run_time_hashes) for more than 10 minutes on CI's runner.
+COVERAGE_TIMEOUT = 1800
 
 .PHONY: coverage
 coverage: fixtures ## Coverage report (Cobertura XML + HTML) in target/coverage
