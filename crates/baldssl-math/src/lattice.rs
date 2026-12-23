@@ -12,6 +12,8 @@
 //! - [`ntt`]: the number-theoretic transform, the ring isomorphism of the
 //!   Chinese remainder theorem from $R_q$ onto a product of smaller rings,
 //!   in which multiplication costs $O(N)$ instead of $O(N^2)$.
+//! - [`module`]: vectors and matrices over a ring, of ranks fixed by their
+//!   types: $R_q^K$ and $R_q^{K \times L}$.
 //!
 //! Every operation on coefficients is constant time, apart from the
 //! uniform sampler, whose running time depends on its bytes and is behind
@@ -28,6 +30,7 @@
 //! [FIPS 203]: https://csrc.nist.gov/pubs/fips/203/final
 //! [FIPS 204]: https://csrc.nist.gov/pubs/fips/204/final
 
+pub mod module;
 pub mod ntt;
 pub mod poly;
 
