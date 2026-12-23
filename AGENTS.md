@@ -251,6 +251,12 @@ practices" says what the project does; this file says how to work in it.
   `GroupVartime`, `AffineModel`: the point `O`), never an inherent `zero()`,
   `one()` or `identity()`. A `const` form (`Field::ZERO`) is allowed for `const`
   code, with the law `zero() == ZERO` tested.
+- A library's error says what went wrong in its domain, typed: an enum of its
+  cases (`baldssl_x509::ConfigError`, `ExtensionError`), never a usage message,
+  an exit code or a path. Exit codes, usage errors and what a command has
+  reported are `baldssl_cli::error::Error`'s, a missing file and an input or
+  output failure `baldssl_os::error::Error`'s, and `baldssl-cli` converts every
+  library's error with `From`, choosing how it is reported.
 - A function or method that can fail returns a `Result` with the reason under
   its plain name (`decode`, `from_secret`); one that returns an `Option` instead
   carries the `_opt` suffix (`decode_opt`, `from_dotted_opt`).
