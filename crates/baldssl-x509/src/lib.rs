@@ -83,8 +83,8 @@ pub use extension::{
     Extension, ExtensionValue, Extensions, GeneralName, Ia5String, KeyUsage,
 };
 pub use issue::{
-    CertificateTemplate, CopyExtensions, ExtensionFile, IssuedExtensions,
-    SerialNumber,
+    CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
+    IssuedExtensions, SelfSignedAuthorityKeyId, SerialNumber,
 };
 pub use name::{Name, NameStyle};
 #[cfg(feature = "openssl-4")]
@@ -98,9 +98,8 @@ pub use profile::OpenSsl36;
 #[cfg(feature = "openssl-4-1")]
 pub use profile::OpenSsl41;
 pub use profile::{
-    AlgorithmPair, BnSignByte, CertificateTimes, DefaultKeyIdentifiers,
-    DigestWithRsa, DuplicateExtensions, EcKeySize, Profile, RepeatedFields,
-    SelfSignedAuthorityKeyId, WithProfile,
+    AlgorithmPair, BnSignByte, CertificateTimes, DigestWithRsa,
+    DuplicateExtensions, EcKeySize, Profile, RepeatedFields, WithProfile,
 };
 pub use text::{Compat, TextLayout, serial_line, time_rfc822};
 pub use verify::{

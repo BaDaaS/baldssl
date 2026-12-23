@@ -18,24 +18,14 @@ use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use baldssl_test_utils::{fixture, hex};
 
 use super::{
-    CertificateTemplate, CopyExtensions, IssuedExtensions, SerialNumber,
+    CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
+    IssuedExtensions, SelfSignedAuthorityKeyId, SerialNumber,
 };
-#[cfg(feature = "openssl-4")]
-use crate::OpenSsl4;
-#[cfg(feature = "openssl-3-0")]
-use crate::OpenSsl30;
-#[cfg(feature = "openssl-3-5")]
-use crate::OpenSsl35;
-#[cfg(feature = "openssl-3-6")]
-use crate::OpenSsl36;
-#[cfg(feature = "openssl-4-1")]
-use crate::OpenSsl41;
 use crate::{
-    Certificate, CertificationRequest, Profile, SignatureAlgorithm,
+    Certificate, CertificationRequest, SignatureAlgorithm,
     cert::Validity,
     dn::DistinguishedName,
     extension::{ExtensionValue, Extensions},
-    profile::AnyProfile,
 };
 
 /// The parts of a DER certificate: what is signed, and the signature.
@@ -46,7 +36,6 @@ fn split(der: &[u8]) -> (RawTlv, Vec<u8>) {
 }
 
 /// baldssl's certificate against OpenSSL 3.5's, for every fixture line.
-#[cfg(feature = "openssl-3-5")]
 #[test]
 fn matches_openssl() {
     let mut count = 0;
@@ -73,8 +62,12 @@ fn matches_openssl() {
         let theirs = hex(f[6]);
         let public = PublicKey::from(&key);
         let signature_algorithm = key.default_signature_algorithm();
-        let ours = CertificateTemplate::self_signed::<OpenSsl35>(
-            &subject, &public, serial, validity,
+        let ours = CertificateTemplate::self_signed(
+            &subject,
+            &public,
+            serial,
+            validity,
+            SelfSignedAuthorityKeyId::Written,
         )
         .sign(&key, signature_algorithm)
         .unwrap();
@@ -100,65 +93,38 @@ fn matches_openssl() {
     assert_eq!(count, 144);
 }
 
-/// OpenSSL 4's default `v3_ca` leaves the authority key identifier out of
-/// a self-signed certificate; OpenSSL 3's (and 3.0's) puts it in.
+/// Without an authority key identifier, as OpenSSL 4's default `v3_ca`
+/// writes a self-signed certificate, and with one, as OpenSSL 3's does.
 #[test]
-fn authority_key_identifier_by_release() {
+fn self_signed_authority_key_identifier() {
     let key = AnyPrivateKey::from_secret(Algorithm::Ed25519, &[7; 32]).unwrap();
     let public = PublicKey::from(&key);
     let subject = DistinguishedName::from_test_text("/CN=x");
-    let has_authority = |template: CertificateTemplate| {
-        template.extensions.as_slice().iter().any(|e| {
-            matches!(e.value, ExtensionValue::AuthorityKeyIdentifier(_))
-        })
+    let has_authority = |authority_key_id| {
+        CertificateTemplate::self_signed(
+            &subject,
+            &public,
+            SerialNumber::new_opt(&[1]).unwrap(),
+            Validity::from_unix_seconds(0, 1),
+            authority_key_id,
+        )
+        .extensions
+        .as_slice()
+        .iter()
+        .any(|e| matches!(e.value, ExtensionValue::AuthorityKeyIdentifier(_)))
     };
-    let serial = || SerialNumber::new_opt(&[1]).unwrap();
-    let validity = || Validity::from_unix_seconds(0, 1);
-    #[cfg(feature = "openssl-3-0")]
-    assert!(has_authority(
-        CertificateTemplate::self_signed::<OpenSsl30>(
-            &subject,
-            &public,
-            serial(),
-            validity(),
-        )
-    ));
-    #[cfg(feature = "openssl-3-5")]
-    assert!(has_authority(
-        CertificateTemplate::self_signed::<OpenSsl35>(
-            &subject,
-            &public,
-            serial(),
-            validity(),
-        )
-    ));
-    #[cfg(feature = "openssl-3-6")]
-    assert!(has_authority(
-        CertificateTemplate::self_signed::<OpenSsl36>(
-            &subject,
-            &public,
-            serial(),
-            validity(),
-        )
-    ));
-    #[cfg(feature = "openssl-4")]
-    assert!(!has_authority(
-        CertificateTemplate::self_signed::<OpenSsl4>(
-            &subject,
-            &public,
-            serial(),
-            validity(),
-        )
-    ));
-    #[cfg(feature = "openssl-4-1")]
-    assert!(!has_authority(
-        CertificateTemplate::self_signed::<OpenSsl41>(
-            &subject,
-            &public,
-            serial(),
-            validity(),
-        )
-    ));
+    assert!(has_authority(SelfSignedAuthorityKeyId::Written));
+    assert!(!has_authority(SelfSignedAuthorityKeyId::Omitted));
+}
+
+/// No extension given, the key identifiers added as `key_identifiers`
+/// says.
+fn no_extensions(key_identifiers: DefaultKeyIdentifiers) -> IssuedExtensions {
+    IssuedExtensions {
+        extensions: Extensions::new(),
+        extension_file: ExtensionFile::Absent,
+        key_identifiers,
+    }
 }
 
 /// baldssl's certificate for a request against the one `openssl x509 -req`
@@ -167,26 +133,20 @@ fn authority_key_identifier_by_release() {
 /// key as the subject, the CA's own key included.
 #[test]
 fn issued_matches_openssl() {
-    #[cfg(feature = "openssl-3-0")]
-    issued_matches::<OpenSsl30>("x509-req/issued-v30.txt");
-    #[cfg(feature = "openssl-3-5")]
-    issued_matches::<OpenSsl35>("x509-req/issued-v3.txt");
-    #[cfg(feature = "openssl-4")]
-    issued_matches::<OpenSsl4>("x509-req/issued-v4.txt");
-    #[cfg(feature = "openssl-4-1")]
-    issued_matches::<OpenSsl41>("x509-req/issued-v4.txt");
+    issued_matches(
+        "x509-req/issued-v30.txt",
+        DefaultKeyIdentifiers::AtSigningWithExtensions,
+    );
+    issued_matches("x509-req/issued-v3.txt", DefaultKeyIdentifiers::AtSigning);
+    issued_matches(
+        "x509-req/issued-v4.txt",
+        DefaultKeyIdentifiers::FromConfiguration,
+    );
 }
 
-/// The certificates of the fixture `file`, recorded from the release line
-/// `P`, against baldssl's.
-#[allow(
-    dead_code,
-    reason = "unused when none of the lines with a fixture is compiled in"
-)]
-fn issued_matches<P>(file: &str)
-where
-    P: Profile,
-{
+/// The certificates of the fixture `file`, recorded from a release line
+/// that adds key identifiers as `key_identifiers` says, against baldssl's.
+fn issued_matches(file: &str, key_identifiers: DefaultKeyIdentifiers) {
     {
         let mut count = 0;
         for line in fixture(file).lines().filter(|l| !l.starts_with('#')) {
@@ -205,13 +165,13 @@ where
             let theirs = hex(f[4]);
             let validity = Certificate::from_der(&theirs).unwrap().validity;
             let signature_algorithm = ca_key.default_signature_algorithm();
-            let ours = CertificateTemplate::issued::<P>(
+            let ours = CertificateTemplate::issued(
                 &request,
                 &ca,
                 &ca_key,
                 SerialNumber::new_opt(&[1, 2]).unwrap(),
                 validity,
-                &IssuedExtensions::default(),
+                &no_extensions(key_identifiers),
             )
             .unwrap()
             .sign(&ca_key, signature_algorithm)
@@ -255,13 +215,13 @@ fn issued_needs_the_ca_key() {
     let other =
         AnyPrivateKey::from_secret(Algorithm::Ed25519, &[9; 32]).unwrap();
     assert!(
-        CertificateTemplate::issued::<AnyProfile>(
+        CertificateTemplate::issued(
             &request,
             &ca,
             &other,
             SerialNumber::new_opt(&[1]).unwrap(),
             Validity::from_unix_seconds(0, 1),
-            &IssuedExtensions::default(),
+            &no_extensions(DefaultKeyIdentifiers::AtSigning),
         )
         .is_err()
     );
@@ -276,11 +236,12 @@ fn issued_needs_a_ca_key_identifier() {
     let name = |subj: &[u8]| {
         DistinguishedName::from_test_text(core::str::from_utf8(subj).unwrap())
     };
-    let mut ca = CertificateTemplate::self_signed::<AnyProfile>(
+    let mut ca = CertificateTemplate::self_signed(
         &name(b"/CN=CA"),
         &PublicKey::from(&ca_key),
         SerialNumber::new_opt(&[1]).unwrap(),
         Validity::from_unix_seconds(0, 1),
+        SelfSignedAuthorityKeyId::Written,
     );
     ca.extensions = crate::extension::Extensions::new();
     let ca_der = ca.sign(&ca_key, SignatureAlgorithm::Ed25519).unwrap();
@@ -299,55 +260,24 @@ fn issued_needs_a_ca_key_identifier() {
     };
     let serial = || SerialNumber::new_opt(&[2]).unwrap();
     let validity = || Validity::from_unix_seconds(0, 1);
-    let extensions = IssuedExtensions::default();
+    let issued = |key_identifiers| {
+        CertificateTemplate::issued(
+            &request,
+            &ca,
+            &ca_key,
+            serial(),
+            validity(),
+            &no_extensions(key_identifiers),
+        )
+    };
     // At signing (3.2 to 3.6) and from the configuration (4) alike. 3.0
     // adds no key identifier to a certificate without extensions, so it
     // has none to look for.
-    #[cfg(feature = "openssl-3-0")]
-    assert!(!refused(CertificateTemplate::issued::<OpenSsl30>(
-        &request,
-        &ca,
-        &ca_key,
-        serial(),
-        validity(),
-        &extensions,
+    assert!(!refused(issued(
+        DefaultKeyIdentifiers::AtSigningWithExtensions
     )));
-    #[cfg(feature = "openssl-3-5")]
-    assert!(refused(CertificateTemplate::issued::<OpenSsl35>(
-        &request,
-        &ca,
-        &ca_key,
-        serial(),
-        validity(),
-        &extensions,
-    )));
-    #[cfg(feature = "openssl-3-6")]
-    assert!(refused(CertificateTemplate::issued::<OpenSsl36>(
-        &request,
-        &ca,
-        &ca_key,
-        serial(),
-        validity(),
-        &extensions,
-    )));
-    #[cfg(feature = "openssl-4")]
-    assert!(refused(CertificateTemplate::issued::<OpenSsl4>(
-        &request,
-        &ca,
-        &ca_key,
-        serial(),
-        validity(),
-        &extensions,
-    )));
-    #[cfg(feature = "openssl-4-1")]
-    assert!(refused(CertificateTemplate::issued::<OpenSsl41>(
-        &request,
-        &ca,
-        &ca_key,
-        serial(),
-        validity(),
-        &extensions,
-    )));
+    assert!(refused(issued(DefaultKeyIdentifiers::AtSigning)));
+    assert!(refused(issued(DefaultKeyIdentifiers::FromConfiguration)));
 }
 
 #[test]

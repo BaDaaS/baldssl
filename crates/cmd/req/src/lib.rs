@@ -517,11 +517,12 @@ where
 {
     let key = key(o, world, out)?;
     let subject = subject(o, out)?;
-    let mut template = CertificateTemplate::self_signed::<Line>(
+    let mut template = CertificateTemplate::self_signed(
         &subject,
         &(&key).into(),
         o.serial.next(world, out)?,
         o.lifetime.validity(now, out)?,
+        Line::SELF_SIGNED_AUTHORITY_KEY_ID,
     );
     // -addext replaces v3_ca's extension of the same kind (which moves to
     // the end) and adds the others, as OpenSSL's replace mode does.

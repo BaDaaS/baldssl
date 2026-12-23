@@ -16,9 +16,10 @@ use super::{
 };
 use crate::{
     Certificate, CertificateTemplate, CertificateTimes, CertificationRequest,
-    Compat, Extension, ExtensionFile, ExtensionValue, Extensions,
-    IssuedExtensions, Profile, SerialNumber, SignatureAlgorithm, Validity,
-    WithProfile, dn::DistinguishedName, profile::AnyProfile,
+    Compat, DefaultKeyIdentifiers, Extension, ExtensionFile, ExtensionValue,
+    Extensions, IssuedExtensions, Profile, SelfSignedAuthorityKeyId,
+    SerialNumber, SignatureAlgorithm, Validity, WithProfile,
+    dn::DistinguishedName, profile::AnyProfile,
 };
 
 /// What a profile says: how it compares times, and its message for a
@@ -64,11 +65,12 @@ fn name(subj: &str) -> DistinguishedName {
 
 /// A root valid over `[from, to]`.
 fn root(k: &AnyPrivateKey, from: u64, to: u64) -> Vec<u8> {
-    CertificateTemplate::self_signed::<AnyProfile>(
+    CertificateTemplate::self_signed(
         &name("/CN=Root"),
         &PublicKey::from(k),
         SerialNumber::new_opt(&[1]).unwrap(),
         Validity::from_unix_seconds(from, to),
+        SelfSignedAuthorityKeyId::Written,
     )
     .sign(k, SignatureAlgorithm::Ed25519)
     .unwrap()
@@ -98,7 +100,7 @@ fn issue(
         })]
         .into_iter()
         .collect();
-    CertificateTemplate::issued::<AnyProfile>(
+    CertificateTemplate::issued(
         &request,
         &Certificate::from_der(ca).unwrap(),
         ca_key,
@@ -107,6 +109,7 @@ fn issue(
         &IssuedExtensions {
             extensions,
             extension_file: ExtensionFile::Given,
+            key_identifiers: DefaultKeyIdentifiers::AtSigning,
         },
     )
     .unwrap()
@@ -477,11 +480,12 @@ fn duplicate_extensions() {
             der: RawTlv::from_tag_and_contents(tag::IA5_STRING, b"a"),
         })
     };
-    let mut template = CertificateTemplate::self_signed::<AnyProfile>(
+    let mut template = CertificateTemplate::self_signed(
         &name("/CN=Root"),
         &PublicKey::from(&rk),
         SerialNumber::new_opt(&[1]).unwrap(),
         Validity::from_unix_seconds(span.0, span.1),
+        SelfSignedAuthorityKeyId::Written,
     );
     template.extensions = template.extensions.override_with(
         &[other("1.2.3.4"), other("1.2.3.5")].into_iter().collect(),
@@ -531,11 +535,12 @@ fn issuer_key_type() {
     let (ed, span) = (key(1), (DAY, 100 * DAY));
     let ec = AnyPrivateKey::from_secret(Algorithm::P256, &[1; 32]).unwrap();
     let edwards_root = root(&ed, span.0, span.1);
-    let p256_root = CertificateTemplate::self_signed::<AnyProfile>(
+    let p256_root = CertificateTemplate::self_signed(
         &name("/CN=Root"),
         &PublicKey::from(&ec),
         SerialNumber::new_opt(&[1]).unwrap(),
         Validity::from_unix_seconds(span.0, span.1),
+        SelfSignedAuthorityKeyId::Written,
     )
     .sign(
         &ec,

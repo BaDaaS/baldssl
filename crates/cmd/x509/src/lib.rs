@@ -703,7 +703,7 @@ where
             )));
         }
     };
-    CertificateTemplate::issued::<Line>(
+    CertificateTemplate::issued(
         &request,
         &ca,
         &ca_key,
@@ -718,6 +718,7 @@ where
                 Some(_) => ExtensionFile::Given,
                 None => ExtensionFile::Absent,
             },
+            key_identifiers: Line::DEFAULT_KEY_IDENTIFIERS,
         },
     )?
     .sign(&ca_key, signature_algorithm(&ca_key, digest))
@@ -907,11 +908,12 @@ mod tests {
                 der: RawTlv::from_tag_and_contents(tag::NULL, b""),
             })
         };
-        let mut template = CertificateTemplate::self_signed::<Line>(
+        let mut template = CertificateTemplate::self_signed(
             &name,
             &(&key).into(),
             SerialNumber::new_opt(&[1]).unwrap(),
             Validity::from_unix_seconds(0, 1),
+            Line::SELF_SIGNED_AUTHORITY_KEY_ID,
         );
         template.extensions = template.extensions.override_with(
             &[other("1.2.3.4"), other("1.2.3.5")].into_iter().collect(),
