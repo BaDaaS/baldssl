@@ -20,8 +20,21 @@ const BAD_FORMAT: &str = "Bad format";
 /// before a format value it does not know.
 const INVALID_FORMAT: &str = "Invalid format";
 
+/// The names of the formats, as OpenSSL's `opt_format` (`apps/lib/opt.c`)
+/// reads them for [`format_value`], in any case.
+const FORMAT_NAMES: [(&str, Format); 2] =
+    [("PEM", Format::Pem), ("DER", Format::Der)];
+
+/// The format `name` names, in any case, as `opt_format` reads it.
+fn format_named_opt(name: &str) -> Option<Format> {
+    FORMAT_NAMES
+        .into_iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, format)| format)
+}
+
 /// The value of `-inform`, `-outform` or another format option of
-/// `command` (see the `FromStr` of [`Format`]).
+/// `command`: `PEM` or `DER`, in any case, as OpenSSL's `opt_format` reads it.
 ///
 /// # Errors
 ///
@@ -33,7 +46,7 @@ pub fn format_value(
     command: &str,
     option: &str,
 ) -> Result<Format> {
-    value.to_str().and_then(|v| v.parse().ok()).ok_or_else(|| {
+    value.to_str().and_then(format_named_opt).ok_or_else(|| {
         // OpenSSL's two lines; the command name in front of the first is
         // the one every usage error gets.
         let value = value.to_string_lossy();
@@ -148,6 +161,8 @@ mod tests {
         let value = |v: &str| format_value(OsStr::new(v), "x509", "inform");
         assert_eq!(value("der").unwrap(), Format::Der);
         assert_eq!(value("Pem").unwrap(), Format::Pem);
+        assert_eq!(value("dEr").unwrap(), Format::Der);
+        assert_eq!(value("pem ").ok(), None);
         assert_eq!(
             value("xyz").err(),
             Some(Error::Usage(
