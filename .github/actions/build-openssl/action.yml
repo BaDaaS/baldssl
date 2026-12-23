@@ -1,13 +1,11 @@
 name: Build OpenSSL
 description: >
-  Builds a pinned OpenSSL release from source (checksum-verified, cached) and
+  Builds an OpenSSL release from source with scripts/setup/build-openssl.sh
+  (checksum-verified against scripts/setup/openssl-releases, cached) and
   exposes its binary as the `openssl` output.
 inputs:
   version:
-    description: OpenSSL version, e.g. 3.5.9
-    required: true
-  sha256:
-    description: SHA-256 of openssl-<version>.tar.gz
+    description: OpenSSL version, listed in scripts/setup/openssl-releases
     required: true
 outputs:
   openssl:
@@ -21,34 +19,24 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
       run: |
+        set -euo pipefail
         prefix="$HOME/openssl-$VERSION"
+        sha256="$(awk -v v="$VERSION" '!/^#/ && $1 == v { print $2 }' \
+          scripts/setup/openssl-releases)"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "openssl=$prefix/bin/openssl" >> "$GITHUB_OUTPUT"
+        echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
     - id: cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.paths.outputs.prefix }}
-        key: openssl-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.sha256 }}-ssldirs
+        key: openssl-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.sha256 }}-ssldirs
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-        SHA256: ${{ inputs.sha256 }}
         PREFIX: ${{ steps.paths.outputs.prefix }}
-      run: |
-        set -euo pipefail
-        tarball="openssl-$VERSION.tar.gz"
-        curl -sSfLO "https://github.com/openssl/openssl/releases/download/openssl-$VERSION/$tarball"
-        echo "$SHA256  $tarball" | sha256sum -c -
-        tar xzf "$tarball"
-        cd "openssl-$VERSION"
-        # The rpath lets several versions coexist in one job without
-        # LD_LIBRARY_PATH: each binary loads its own libcrypto.
-        ./Configure --prefix="$PREFIX" --openssldir="$PREFIX/ssl" \
-          --libdir=lib no-tests "-Wl,-rpath,$PREFIX/lib"
-        make -j"$(nproc)"
-        # install_ssldirs adds the default openssl.cnf, which `req` reads.
-        make install_sw install_ssldirs
+      run: scripts/setup/build-openssl.sh "$VERSION" "$PREFIX"
     - shell: bash
       env:
         OPENSSL: ${{ steps.paths.outputs.openssl }}

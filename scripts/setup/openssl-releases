@@ -1,0 +1,10 @@
+# The OpenSSL releases baldssl is tested against, and the SHA-256 of each
+# source tarball (openssl-<version>.tar.gz, as OpenSSL publishes it on its
+# GitHub releases page): one per line, the version then the checksum.
+# scripts/setup/build-openssl.sh builds only what is listed here, for CI,
+# `make openssl` and the virtual machines alike.
+3.0.22 67ebca7e50d17383028045486653492195b83db95f8558709701bb47b5c1ef81
+3.5.9 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+3.6.5 a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98
+4.0.3 325b5c806167c13b40b1ffeadfe0248197c00eccc4cf123ec1e28d2d2fd216d9
+4.1.0 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd

@@ -41,7 +41,11 @@ RUST = (
 )
 
 # The OpenSSL builds the interop, website and golden jobs use.
-OPENSSL_BUILD = (".github/actions/build-openssl/*",)
+OPENSSL_BUILD = (
+    ".github/actions/build-openssl/*",
+    "scripts/setup/build-openssl.sh",
+    "scripts/setup/openssl-releases",
+)
 
 GROUPS: dict[str, tuple[str, ...]] = {
     # test, cross, wasm, coverage and profiles: build and test the workspace,

@@ -192,6 +192,11 @@ check-seal: ## Fail when a crate outside the libraries names baldssl-math's seal
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
 		-print0 | xargs -0 uv run python scripts/checks/seal.py
 
+.PHONY: check-openssl-releases
+check-openssl-releases: ## Fail when CI and the OpenSSL release list differ
+	uv run python scripts/checks/openssl_releases.py \
+		scripts/setup/openssl-releases .github/workflows/ci.yml
+
 .PHONY: check-opt-suffix
 check-opt-suffix: ## Fail on a function returning an Option without _opt
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
@@ -371,8 +376,8 @@ interop: build-for-openssl fixtures ## Diff baldssl against $(OPENSSL) (VERBOSE=
 	@echo "interop: every suite passed against $$($(OPENSSL) version)."
 	@echo "Another release: make interop OPENSSL=/path/to/openssl, which"
 	@echo "builds baldssl for its line (3.0, 3.5, 3.6, 4.0 or 4.1). The"
-	@echo "releases CI tests are in .github/workflows/ci.yml; make"
-	@echo "interop-list lists the cases and their skips."
+	@echo "releases tested are in $(OPENSSL_RELEASES_FILE) (make"
+	@echo "interop-release VERSION=...); make interop-list lists the cases."
 
 # The WASI build (wasm32-wasip1), what the website's try page runs, through
 # wasmtime, built for the line of $(OPENSSL). The cases the runtime cannot
@@ -393,6 +398,31 @@ interop-list: ## List the interop harness's cases and their skips by release lin
 
 interop-%: build-for-openssl fixtures
 	$(INTEROP) $*
+
+# The OpenSSL releases baldssl is tested against, one source for CI, these
+# targets and the virtual machines: scripts/setup/openssl-releases. Each is
+# built from its checksum-verified source tarball into target/openssl/.
+OPENSSL_RELEASES_FILE := scripts/setup/openssl-releases
+OPENSSL_RELEASES := $(shell awk '!/^\#/ && NF { print $$1 }' \
+	$(OPENSSL_RELEASES_FILE))
+OPENSSL_BUILDS := $(CURDIR)/target/openssl
+
+.PHONY: openssl
+openssl: ## Build a listed OpenSSL release (VERSION=3.0.22)
+	@test -n "$(VERSION)" || \
+		{ echo "usage: make openssl VERSION=<one of: $(OPENSSL_RELEASES)>"; \
+		exit 2; }
+	scripts/setup/build-openssl.sh $(VERSION) $(OPENSSL_BUILDS)/$(VERSION)
+
+.PHONY: interop-release
+interop-release: openssl ## Interop against a listed release (VERSION=)
+	$(MAKE) interop OPENSSL=$(OPENSSL_BUILDS)/$(VERSION)/bin/openssl
+
+.PHONY: interop-releases
+interop-releases: ## Interop against every listed OpenSSL release
+	set -e; for v in $(OPENSSL_RELEASES); do \
+		$(MAKE) interop-release VERSION=$$v; \
+	done
 
 .PHONY: golden
 golden: fixtures ## Regenerate golden files from OpenSSL 3.0, 3.5 and 4.1
@@ -520,8 +550,8 @@ lean: ## Build the Lean 4 skeleton in proofs/ (Aeneas library, Mathlib cache)
 .PHONY: check-hygiene
 check-hygiene: check-no-deps check-unsafe check-where-clauses \
 	check-use-at-top check-library-apps check-seal check-opt-suffix \
-	check-drop-wipes check-layers check-practices doc doc-private \
-	check-aeneas check-fuzz ## The source checks, the docs, aeneas, fuzz
+	check-drop-wipes check-layers check-practices check-openssl-releases \
+	doc doc-private check-aeneas check-fuzz ## Source checks, docs, fuzz
 
 # Every check CI runs that needs nothing outside the repository but the
 # tools of `make setup`, Node and wasmtime: run it before pushing. What it
