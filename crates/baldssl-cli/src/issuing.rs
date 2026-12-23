@@ -12,6 +12,7 @@ use std::{
 use baldssl_core::{
     Error, Result,
     der::{Time, TimeKind},
+    hex::{self, Case},
     num::atoi,
 };
 use baldssl_crypto::Algorithm as Digest;
@@ -65,6 +66,41 @@ const UTC_TIME_LEN: usize = 13;
 ///
 /// [RFC 5280 section 4.1.2.5.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5.2
 const GENERALIZED_TIME_LEN: usize = 15;
+
+/// What `load_serial` (`apps/lib/apps.c`) prints when a serial file holds
+/// no hexadecimal number.
+const UNABLE_TO_LOAD_NUMBER: &str = "unable to load number";
+
+/// The serial number following the one a serial file holds, as OpenSSL's
+/// `x509` takes it (`load_serial` in `apps/lib/apps.c`): the file's
+/// hexadecimal digits, around white space, plus one.
+///
+/// # Errors
+///
+/// [`Error::Usage`] when the file holds no hexadecimal number, and
+/// [`Error::Unsupported`] when the successor is longer than 20 octets.
+fn following_serial_file(text: &str) -> Result<SerialNumber> {
+    SerialNumber::following_hex(text.trim()).map_err(|e| match e {
+        Error::Invalid(_) => Error::Usage(UNABLE_TO_LOAD_NUMBER.into()),
+        e @ (Error::Usage(_)
+        | Error::Unsupported(_)
+        | Error::Reported { .. }
+        | Error::NotFound { .. }
+        | Error::Io { .. }
+        | Error::Base64(_)
+        | Error::Pem(_)
+        | Error::Der(_)) => e,
+    })
+}
+
+/// The contents of a serial file holding `serial`, as `save_serial` in
+/// `apps/lib/apps.c` writes it: upper-case hexadecimal digits, an even
+/// number of them, and a newline.
+fn serial_file(serial: &SerialNumber) -> String {
+    let mut text = hex::plain(serial.as_be_bytes(), Case::Upper);
+    text.push('\n');
+    text
+}
 
 /// `error` with `prefix` before its message, for the errors of the
 /// `FromStr` impls, which do not know the command or the option.
@@ -334,7 +370,7 @@ impl SerialSource {
                                     "{shown}: unable to load number"
                                 ))
                             })?;
-                        SerialNumber::following_file(text)
+                        following_serial_file(text)
                             .map_err(|e| prefixed(&shown, e))?
                     }
                     (None, MissingSerialFile::Created) => {
@@ -347,7 +383,7 @@ impl SerialSource {
                         });
                     }
                 };
-                out.file(path, Access::Default, serial.to_serial_file());
+                out.file(path, Access::Default, serial_file(&serial));
                 Ok(serial)
             }
         }

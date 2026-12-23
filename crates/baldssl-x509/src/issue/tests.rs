@@ -442,18 +442,29 @@ fn set_serial_values() {
     }
 }
 
-/// A serial file's number is read, incremented, and written back as
-/// `save_serial` writes it: `0A` gives `0B`, `ff` gives `0100`.
+/// The serial after a hexadecimal number, in either case: `0A` gives
+/// `0B`, `ff` gives `0100`, `0` gives `01`; empty digits and other
+/// characters are refused, and so is a successor of 21 octets.
 #[test]
-fn serial_files() {
-    for (held, written) in [("0A\n", "0B\n"), ("ff", "0100\n")] {
-        let next = SerialNumber::following_file(held).unwrap();
-        assert_eq!(next.to_serial_file(), written);
+fn following_hex() {
+    for (held, next) in [("0A", &[0x0b][..]), ("ff", &[1, 0]), ("0", &[1])] {
+        let serial = SerialNumber::following_hex(held).unwrap();
+        assert_eq!(serial.as_be_bytes(), next, "{held}");
     }
-    for bad in ["", "\n", "xyz"] {
+    for bad in ["", " 0A", "xyz", "0x10"] {
         assert!(
-            matches!(SerialNumber::following_file(bad), Err(Error::Usage(_))),
+            matches!(SerialNumber::following_hex(bad), Err(Error::Invalid(_))),
             "{bad:?}"
         );
     }
+    // The successor of 20 octets of ones carries into a 21st octet; the
+    // largest 20-octet positive serial is reached from the number below it.
+    let carries = "FF".repeat(20);
+    assert!(matches!(
+        SerialNumber::following_hex(&carries),
+        Err(Error::Unsupported(_))
+    ));
+    let below_largest = format!("7F{}FE", "FF".repeat(18));
+    let largest = SerialNumber::following_hex(&below_largest).unwrap();
+    assert_eq!(largest.as_be_bytes().len(), 20);
 }

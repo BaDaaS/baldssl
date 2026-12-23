@@ -58,7 +58,6 @@ use baldssl_core::{
         },
     },
     encoding::Encodable,
-    hex::{self, Case},
 };
 use baldssl_crypto::{
     Digest, hash::Sha1, randomness::Randomness, signature::SignatureAlgorithm,
@@ -145,32 +144,22 @@ impl SerialNumber {
         self.0.as_be_bytes()
     }
 
-    /// The serial number following the one a serial file holds, as
-    /// OpenSSL's `x509` takes it (`load_serial` in `apps/lib/apps.c`): the
-    /// file's hexadecimal digits, upper or lower case, as
-    /// `a2i_ASN1_INTEGER` reads them, plus one.
+    /// The serial number following the non-negative integer written with
+    /// the hexadecimal `digits`, upper or lower case, as OpenSSL's
+    /// `a2i_ASN1_INTEGER` (`crypto/asn1/f_int.c`) reads them: the integer
+    /// plus one.
     ///
     /// # Errors
     ///
-    /// [`Error::Usage`] when the file holds no hexadecimal number, and
-    /// [`Error::Unsupported`] when the successor is longer than 20 octets.
-    pub fn following_file(text: &str) -> Result<Self> {
-        let digits = text.trim();
+    /// [`Error::Invalid`] when `digits` is empty or holds a character that
+    /// is not a hexadecimal digit, and [`Error::Unsupported`] when the
+    /// successor is longer than 20 octets.
+    pub fn following_hex(digits: &str) -> Result<Self> {
         let held = (!digits.is_empty())
             .then(|| digits_be_opt(digits, HEX))
             .flatten()
-            .ok_or_else(|| Error::Usage("unable to load number".into()))?;
+            .ok_or_else(|| Error::invalid("not hexadecimal digits"))?;
         Self::checked(digits, &increment(&held))
-    }
-
-    /// The contents of a serial file holding this number, as `save_serial`
-    /// in `apps/lib/apps.c` writes it: upper-case hexadecimal digits, an
-    /// even number of them, and a newline.
-    #[must_use]
-    pub fn to_serial_file(&self) -> String {
-        let mut text = hex::plain(self.as_be_bytes(), Case::Upper);
-        text.push('\n');
-        text
     }
 
     /// The serial number of `bytes`, written `text`, or the error saying
