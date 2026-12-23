@@ -21,7 +21,7 @@ use baldssl_core::{
     num::BITS_PER_BYTE,
     text::Text,
 };
-use baldssl_crypto::{
+use baldssl_math::{
     algebra::natural::NaturalVartime,
     models::weierstrass::{COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED},
 };
@@ -545,9 +545,8 @@ impl Text for AnyPrivateKey {
 
 #[cfg(test)]
 mod tests {
-    use baldssl_crypto::{
-        bignum::BigUint, numeral::BigEndianBytes, randomness::SeededRandomness,
-    };
+    use baldssl_crypto::randomness::SeededRandomness;
+    use baldssl_math::{bignum::BigUint, numeral::BigEndianBytes};
     use baldssl_test_utils::strategies::{bytes, sign_magnitude};
     use proptest::prelude::*;
 

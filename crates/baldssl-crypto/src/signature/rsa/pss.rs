@@ -23,10 +23,10 @@
 use core::marker::PhantomData;
 
 use baldssl_core::num::{BITS_PER_BYTE, atoi, strtol};
+use baldssl_math::algebra::natural::NaturalVartime;
 
 use super::{PublicKey, Signature};
 use crate::{
-    algebra::natural::NaturalVartime,
     hash::{Algorithm, Digest},
     keys::rsa::RsaKeyPair,
     signature::{SignatureScheme, Verifier},

@@ -29,12 +29,10 @@
 )]
 
 use baldssl_core::num::usize_to_u64;
+use baldssl_math::secret::{Wipe, wipe};
 
 use super::PADDING_START;
-use crate::{
-    Digest,
-    secret::{Wipe, wipe},
-};
+use crate::Digest;
 
 /// The initial value `IV` (section 4.1), as big-endian words.
 const IV: [u32; 8] = [

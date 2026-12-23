@@ -1,6 +1,7 @@
 //! RSASSA-PSS verification against OpenSSL's signatures at every salt
 //! length, the encodings it refuses, and MGF1's definition.
 
+use baldssl_math::{bignum::BigUint, numeral::BigEndianBytes};
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
@@ -11,9 +12,7 @@ use super::{
 // signing.
 use super::super::tests::{N, sign_raw};
 use crate::{
-    bignum::BigUint,
     hash::{Algorithm, Digest, Sha1, Sha256, Sha512},
-    numeral::BigEndianBytes,
     signature::{
         SignatureAlgorithm, Verifier,
         rsa::{PublicKey, Signature},

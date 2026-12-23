@@ -1,6 +1,27 @@
 //! The laws of the algebra traits, as generic checks the tests of every model
 //! and instance call: each trait is a theory, each implementation a structure
 //! that must satisfy it, and a failing check is a countermodel.
+//!
+//! Compiled for this crate's tests, and for other crates with the `testing`
+//! feature. Each check panics on a violation: a failing law is a failing
+//! test.
+
+#![allow(
+    clippy::panic,
+    reason = "a violated law is reported by assert!, which panics: the \
+              check runs inside a test, where a panic is a failure"
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    reason = "the operators are those of the structures under test (a field's \
+              or a group's, modular, which cannot overflow); compiled for \
+              other crates' tests, outside this crate's cfg(test)"
+)]
+#![allow(
+    clippy::missing_panics_doc,
+    reason = "every check panics exactly when its law is violated; the \
+              module documentation says so once for all of them"
+)]
 
 use crate::{algebra::neutral::Zero, ct::ChoiceVartime};
 use core::fmt::Debug;
@@ -18,7 +39,7 @@ use crate::algebra::{
 /// points: associativity, commutativity, the identity, inverses,
 /// `double = P + P`, `P - Q = P + (-Q)` and $-(-P) = P$.
 #[expect(clippy::eq_op, reason = "P - P = O is one of the laws")]
-pub(crate) fn group<G>(p: G, q: G, r: G)
+pub fn group<G>(p: G, q: G, r: G)
 where
     G: Group + PartialEq + Debug,
 {
@@ -37,7 +58,7 @@ where
 }
 
 /// The same axioms for a variable-time group law.
-pub(crate) fn group_vartime<G>(p: &G, q: &G, r: &G)
+pub fn group_vartime<G>(p: &G, q: &G, r: &G)
 where
     G: GroupVartime + PartialEq + Debug,
 {
@@ -57,7 +78,7 @@ where
 
 /// The group of a model is closed on the curve: sums of points on the curve
 /// are on the curve, and stay in the subgroup when both terms are in it.
-pub(crate) fn closed<P>(p: P, q: P)
+pub fn closed<P>(p: P, q: P)
 where
     P: ProjectiveModel + Debug,
 {
@@ -70,7 +91,7 @@ where
 /// A projective model is isomorphic to the affine chart: the two maps are
 /// mutually inverse on points, homomorphisms for the identity, the
 /// generator and the opposite, and preserve both predicates.
-pub(crate) fn projective_model<P>(p: &P)
+pub fn projective_model<P>(p: &P)
 where
     P: ProjectiveModel + PartialEq + Debug,
     P::Affine: PartialEq + Debug,
@@ -98,7 +119,7 @@ where
 }
 
 /// The same for a Jacobian model.
-pub(crate) fn jacobian_model<J>(p: &J)
+pub fn jacobian_model<J>(p: &J)
 where
     J: JacobianModel + PartialEq + Debug,
     J::Affine: PartialEq + Debug,
@@ -123,7 +144,7 @@ where
 /// The scalar multiplication is the $\mathbb{Z}$-module structure: it is a
 /// homomorphism in the scalar, $(a + b) P = a P + b P$, compatible with the
 /// product, $(a b) P = a (b P)$, and $1 P = P$, $0 P = O$.
-pub(crate) fn module<P>(
+pub fn module<P>(
     p: &P,
     a: &<P::Curve as Curve>::Scalar,
     b: &<P::Curve as Curve>::Scalar,
@@ -140,7 +161,7 @@ pub(crate) fn module<P>(
 
 /// `decode . encode` is the identity: `encode` is a section, `decode` a
 /// retraction.
-pub(crate) fn round_trip<E>(x: &E)
+pub fn round_trip<E>(x: &E)
 where
     E: Encodable + Decodable + PartialEq + Debug,
 {
@@ -154,7 +175,7 @@ where
 /// Canonicity: whatever `decode` accepts, `encode` gives back byte for byte,
 /// so every value has exactly one accepted encoding. Stronger than the round
 /// trip, which says nothing about the bytes `decode` accepts.
-pub(crate) fn canonical<E>(bytes: &[u8])
+pub fn canonical<E>(bytes: &[u8])
 where
     E: Encodable + Decodable,
 {
@@ -169,7 +190,7 @@ where
 
 /// Every model's encoding round-trips and is canonical, and every point it
 /// decodes is on the curve.
-pub(crate) fn encodings<P>(p: &P)
+pub fn encodings<P>(p: &P)
 where
     P: CurveModel + PartialEq + Debug,
 {
@@ -183,7 +204,7 @@ where
 /// The commutative semiring axioms, on three elements: associativity and
 /// commutativity of both operations, their neutral elements, distributivity,
 /// the annihilation by zero, and `is_zero` holding exactly of zero.
-pub(crate) fn semiring_vartime<S>(a: &S, b: &S, c: &S)
+pub fn semiring_vartime<S>(a: &S, b: &S, c: &S)
 where
     S: SemiringVartime + Debug,
 {
@@ -223,7 +244,7 @@ where
 /// $a = q b + r$ with $r < b$); the shifts as multiplication and floor
 /// division by $2^s$; and the binary representation (`bits` the least $k$
 /// with $a < 2^k$, `bit_vartime(i)` the parity of $\lfloor a / 2^i \rfloor$).
-pub(crate) fn natural_vartime<N>(a: &N, b: &N, s: usize)
+pub fn natural_vartime<N>(a: &N, b: &N, s: usize)
 where
     N: NaturalVartime + Debug,
 {
@@ -281,7 +302,7 @@ where
 /// and the inverse modulo $b$ is present exactly when $b \ne 0$ and
 /// $\gcd(a, b) = 1$ (or $b = 1$), and is then the $x < b$ with
 /// $a x \equiv 1$.
-pub(crate) fn euclidean_vartime<N>(a: &N, b: &N)
+pub fn euclidean_vartime<N>(a: &N, b: &N)
 where
     N: NaturalVartime + Debug,
 {

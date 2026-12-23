@@ -37,12 +37,10 @@
 use core::ops::{BitXor, BitXorAssign};
 
 use baldssl_core::num::usize_to_u64;
+use baldssl_math::secret::{Wipe, wipe};
 
 use super::{sha256::H256, sha512::H512};
-use crate::{
-    Digest,
-    secret::{Wipe, wipe},
-};
+use crate::Digest;
 
 /// The message schedule SIGMA (section 2.7): the order of the message words
 /// in each round; round `i` uses `SIGMA[i mod 10]`.

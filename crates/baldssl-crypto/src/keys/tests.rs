@@ -2,27 +2,29 @@
 //! sampling of the secret (by its rejections, and P-521's top byte), and
 //! that no secret is printed.
 
-use crate::ct::ChoiceVartime;
 use std::{cell::Cell, collections::VecDeque};
 
-use proptest::prelude::*;
-
-use super::{EcKeyPair, EdDsaKeyPair, KeyPair};
-use crate::{
+use baldssl_math::{
     algebra::{
         curve::{Curve, ShortWeierstrass},
         field::{Field, PrimeField},
         model::{CurveModel, ProjectiveModel},
         neutral::Zero,
     },
-    bignum::prime::tests::{bases, counter_seed},
+    ct::ChoiceVartime,
     instances::{P256, P384, P521},
     models::weierstrass::projective::Projective,
+};
+use proptest::prelude::*;
+
+use super::{EcKeyPair, EdDsaKeyPair, KeyPair};
+use crate::{
     randomness::{Randomness as _, SeededRandomness},
     signature::{
         DigitalSignature,
         eddsa::{Ed25519, Ed25519Parameters},
     },
+    test_bases::{bases, counter_seed},
 };
 
 /// A `fill` that hands out the given draws in order, and counts them.

@@ -58,11 +58,12 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "website/package.json",
     ),
     # platforms and the os-rng jobs: os_rng, the crates its tests build
-    # (baldssl-os, what it depends on, baldssl-crypto and baldssl-core, and
-    # its test helpers), and the versions they test.
+    # (baldssl-os, what it depends on, baldssl-crypto, baldssl-math and
+    # baldssl-core, and its test helpers), and the versions they test.
     "os-rng": (
         "crates/baldssl-os/*",
         "crates/baldssl-crypto/*",
+        "crates/baldssl-math/*",
         "crates/baldssl-core/*",
         "crates/baldssl-test-utils/*",
         "Cargo.toml",

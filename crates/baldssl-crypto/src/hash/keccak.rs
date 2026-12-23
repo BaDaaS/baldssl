@@ -27,11 +27,9 @@
 )]
 
 use baldssl_core::num::low_u32;
+use baldssl_math::secret::{Wipe, wipe};
 
-use crate::{
-    secret::{Wipe, wipe},
-    sponge::Permutation,
-};
+use crate::sponge::Permutation;
 
 /// Lanes in the state: a 5 by 5 array (FIPS 202 section 3.1).
 const LANES: usize = 25;

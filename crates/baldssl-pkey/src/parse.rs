@@ -39,13 +39,13 @@ use baldssl_core::{
     encoding::{Decodable, Encodable},
     pem::{self, Pem, PemBlock, PemError},
 };
-use baldssl_crypto::{
+use baldssl_crypto::signature::{
+    ecdsa::PublicKey as EcdsaPublicKey,
+    eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
+};
+use baldssl_math::{
     instances::{P256, P384, P521},
     secret::SecretBytes,
-    signature::{
-        ecdsa::PublicKey as EcdsaPublicKey,
-        eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
-    },
 };
 
 use crate::{

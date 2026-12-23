@@ -32,9 +32,7 @@
 pub mod ecdsa;
 pub mod eddsa;
 pub mod rsa;
-
-use crate::{
-    Algorithm,
+use baldssl_math::{
     algebra::{
         curve::Curve,
         encoding::{Decodable, Encodable},
@@ -42,6 +40,8 @@ use crate::{
     },
     secret::SecretBytes,
 };
+
+use crate::Algorithm;
 
 /// A discrete-logarithm signature scheme over a group of prime order.
 pub trait DigitalSignature: crate::sealed::Sealed {

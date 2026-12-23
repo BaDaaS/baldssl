@@ -71,12 +71,12 @@ use baldssl_cli::error::{Error, Result};
 use baldssl_core::{encoding::Decodable as _, num::atoi};
 use baldssl_crypto::{
     hash::Algorithm,
-    secret::SecretBytes,
     signature::{
         SignatureAlgorithm,
         rsa::pss::{PssParameters, SaltLength},
     },
 };
+use baldssl_math::secret::SecretBytes;
 use baldssl_os::{Access, FileKind};
 use baldssl_pkey::{Pkey, PkeyPublic, PkeyType, SignatureCheck};
 use baldssl_x509::{DigestWithRsa, Format, Profile as _};

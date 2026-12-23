@@ -3,33 +3,22 @@
 //!
 //! # Layers
 //!
-//! Each layer depends only on the ones before it:
+//! The schemes are built on `baldssl-math`, which holds the structures they
+//! need and nothing else: fields, groups and elliptic curves as traits with
+//! their laws, the curve models and instances, natural numbers of any size,
+//! and the constant-time and wiping vocabulary. This crate holds what is
+//! built on them: [`signature`] (EdDSA, ECDSA and RSA),
+//! [`agreement`] (X25519 and X448, [RFC 7748][rfc7748]),
+//! [`keys`] (key pairs whose public part is derived from the secret),
+//! [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
+//! [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
+//! [`drbg`] (HMAC_DRBG, [NIST SP 800-90A][sp800-90a]), with [`randomness`]
+//! (the source of randomness a caller gives). The crate performs no IO and
+//! uses no `unsafe`: the operating system's generator is in `baldssl-os`.
 //!
-//! 1. [`algebra`], the formal definitions: fields, curves, models, the group
-//!    law and encodings as traits, and $\mathbb{Z}/p\mathbb{Z}$ in Montgomery
-//!    form, the one construction every prime field shares.
-//! 2. [`models`], the forms of a curve, each generic over the curve: affine,
-//!    projective and Jacobian for short Weierstrass curves; affine and
-//!    extended for twisted Edwards curves.
-//! 3. [`instances`], the curves as data: P-256, P-384, P-521,
-//!    edwards25519 and edwards448 (with Curve448's field).
-//! 4. The primitives built on them: [`bignum`] (natural numbers of any
-//!    size, for RSA and Diffie-Hellman), [`signature`] (EdDSA and ECDSA),
-//!    [`agreement`] (X25519 and X448, [RFC 7748][rfc7748]),
-//!    [`keys`] (key pairs whose public part is derived from the secret),
-//!    [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
-//!    [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
-//!    [`drbg`] (HMAC_DRBG, [NIST SP 800-90A][sp800-90a]).
-//!
-//! [`numeral`] (the representations of numbers as digits: hexadecimal,
-//! decimal, big-endian bytes), [`ct`] (constant-time building blocks),
-//! [`secret`] (byte strings overwritten on drop) and [`randomness`] (the
-//! source of randomness a caller gives) support all of them. The crate
-//! performs no IO and uses no `unsafe`: the operating system's generator is
-//! in `baldssl-os`.
-//! So does the sponge construction (FIPS 202 section 4), a mode of
-//! operation generic over its permutation, of which SHA-3 and SHAKE are
-//! instances on Keccak-f\[1600\]; it is crate-private.
+//! The sponge construction (FIPS 202 section 4), a mode of operation generic
+//! over its permutation, of which SHA-3 and SHAKE are instances on
+//! Keccak-f\[1600\], is crate-private.
 //!
 //! # Terms
 //!
@@ -62,9 +51,6 @@
 //! - **PKCS#8**, Public-Key Cryptography Standards #8, the format of
 //!   private keys ([RFC 5958][rfc5958]), which stores both the secret and
 //!   the public key of a pair.
-//! - **HAC**, the [Handbook of Applied Cryptography][hac] (Menezes, van
-//!   Oorschot and Vanstone), whose chapter 4 gives the primality tests of
-//!   [`bignum::prime`].
 //!
 //! [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
 //! [rfc2104]: https://www.rfc-editor.org/rfc/rfc2104
@@ -80,39 +66,34 @@
 //! [sp800-186]: https://csrc.nist.gov/pubs/sp/800/186/final
 //! [x690]: https://www.itu.int/rec/T-REC-X.690
 //! [rfc5958]: https://www.rfc-editor.org/rfc/rfc5958
-//! [hac]: https://cacr.uwaterloo.ca/hac/
 
 #![deny(clippy::arithmetic_side_effects)]
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
 pub mod agreement;
-pub mod algebra;
-pub mod bignum;
-pub mod ct;
 pub mod drbg;
 pub mod hash;
-pub mod instances;
 pub mod keys;
 pub mod mac;
-pub mod models;
-pub mod numeral;
 pub mod randomness;
-pub mod secret;
 pub mod signature;
 mod sponge;
+#[cfg(test)]
+mod test_bases;
 
 pub use hash::{
     Algorithm, Digest, Sha1, Sha224, Sha256, Sha384, Sha512, WithHash,
 };
 
 /// The seal of the traits whose laws baldssl relies on to sign, verify and
-/// encode: fields and moduli, curves, models and groups, constant-time
-/// equality and selection, hashes, MACs, DRBGs, the EdDSA parameter sets
-/// and the signature schemes. Each of them has [`sealed::Sealed`] as a
-/// supertrait, which no crate outside this one can name, so no
-/// implementation outside this crate can break the laws the tests check
-/// here (a trait refining a sealed one, as `ShortWeierstrass` refines
-/// `Curve`, is sealed with it).
+/// encode: hashes, MACs, DRBGs, the EdDSA parameter sets, the signature
+/// schemes, key pairs and key agreement. Each of them has
+/// [`sealed::Sealed`] as a supertrait, which no crate outside this one can
+/// name, so no implementation outside this crate can break the laws the
+/// tests check here. The structures of the mathematics (fields, groups,
+/// curves, constant-time equality and selection) are sealed in
+/// `baldssl-math`, whose seal this crate's types implement where they
+/// implement those traits (a MAC tag compares in constant time).
 mod sealed {
     /// Implemented by every type of this crate that implements a sealed
     /// trait.

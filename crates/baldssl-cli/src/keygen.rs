@@ -6,20 +6,24 @@ use std::{
     str::FromStr,
 };
 
-use crate::error::{Error, Result};
 use baldssl_core::{der::syntax::RawTlv, num::low_i32_of_u64, pem};
-use baldssl_crypto::{
+use baldssl_crypto::keys::rsa::{Generation, RsaKeyParameters};
+use baldssl_math::{
     algebra::{
         natural::{NaturalVartime, SemiringVartime},
         neutral::{One, Zero},
     },
     bignum::BigUint,
     ct::ChoiceVartime,
-    keys::rsa::{Generation, RsaKeyParameters},
 };
 use baldssl_pkey::Algorithm;
 
-use crate::{args::utf8, outputs::Outputs, world::ReadInput};
+use crate::{
+    args::utf8,
+    error::{Error, Result},
+    outputs::Outputs,
+    world::ReadInput,
+};
 
 /// The PEM label of EC parameters, as `openssl ecparam` writes them
 /// (`PEM_STRING_ECPARAMETERS` in `include/openssl/pem.h`).

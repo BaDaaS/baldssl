@@ -78,9 +78,7 @@ use core::marker::PhantomData;
 use baldssl_core::der::syntax::{
     Null, ObjectIdentifier, OctetString, Sequence, encode,
 };
-
-use super::{SignatureAlgorithm, SignatureScheme, Signer, Verifier};
-use crate::{
+use baldssl_math::{
     algebra::{
         encoding::Encodable,
         natural::{NaturalVartime, SemiringVartime},
@@ -94,14 +92,18 @@ use crate::{
         },
     },
     ct::{ChoiceVartime, CtEq},
+    numeral::BigEndianBytes,
+    secret::SecretBytes,
+};
+
+use super::{SignatureAlgorithm, SignatureScheme, Signer, Verifier};
+use crate::{
     drbg::{
         AdditionalInput, Drbg, DrbgHash, Entropy, HmacDrbg, Nonce,
         Personalization,
     },
     hash::{Algorithm, Digest, HashOid, Sha256, WithHash, WithHashOid},
     keys::rsa::RsaKeyPair,
-    numeral::BigEndianBytes,
-    secret::SecretBytes,
 };
 
 /// The largest modulus OpenSSL verifies with, in bits
@@ -376,7 +378,7 @@ impl Signature {
 }
 
 /// The bytes, as they are.
-impl crate::algebra::encoding::Encodable for Signature {
+impl baldssl_math::algebra::encoding::Encodable for Signature {
     type Bytes = Vec<u8>;
 
     fn encode(&self) -> Vec<u8> {
@@ -386,7 +388,7 @@ impl crate::algebra::encoding::Encodable for Signature {
 
 /// Any bytes, kept as they are: an RSA signature has no structure to check
 /// before the key's length.
-impl crate::algebra::encoding::Decodable for Signature {
+impl baldssl_math::algebra::encoding::Decodable for Signature {
     type Error = core::convert::Infallible;
 
     fn decode(bytes: &[u8]) -> Result<Self, core::convert::Infallible> {

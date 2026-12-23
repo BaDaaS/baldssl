@@ -8,7 +8,18 @@
 //!
 //! [RFC 6979 appendix A.2.5 to A.2.7]: https://www.rfc-editor.org/rfc/rfc6979#appendix-A.2.5
 
-use crate::{algebra::field::PrimeFieldVartime, ct::ChoiceVartime};
+use baldssl_math::{
+    algebra::{
+        curve::{Curve, ShortWeierstrass},
+        encoding::{Decodable, Encodable, InvalidEncoding},
+        field::{Field, PrimeField, PrimeFieldVartime},
+        laws::canonical,
+        model::AffineModel,
+    },
+    ct::ChoiceVartime,
+    instances::{P256, P384, P521, Secp256k1},
+    secret::SecretScalar,
+};
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
@@ -17,22 +28,13 @@ use super::{
     verify_with_hash,
 };
 use crate::{
-    algebra::{
-        curve::{Curve, ShortWeierstrass},
-        encoding::{Decodable, Encodable, InvalidEncoding},
-        field::{Field, PrimeField},
-        laws::canonical,
-        model::AffineModel,
-    },
     drbg::DrbgHash,
     hash::{
         Algorithm, Blake2b512, Blake2s256, Md5, Ripemd160, Sha1, Sha3_224,
         Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512,
         Sha512_224, Sha512_256, Sm3, WithHash,
     },
-    instances::{P256, P384, P521, Secp256k1},
     keys::EcKeyPair,
-    secret::SecretScalar,
     signature::{SignEncoded, Signer, Verifier},
 };
 

@@ -8,7 +8,7 @@ use crate::{
 
 /// Overwrites `words` with zeros, best effort (see [`SecretBytes`]): the
 /// state of a hash engine, a buffer about to be freed.
-pub(crate) fn wipe<T>(words: &mut [T])
+pub fn wipe<T>(words: &mut [T])
 where
     T: Copy + Default,
 {
@@ -27,7 +27,7 @@ where
     reason = "a bound on `Drop` asks for an impl of it, which is the point: \
               fields that need dropping do not satisfy it"
 )]
-pub(crate) trait Wipe: Drop {
+pub trait Wipe: Drop {
     /// Overwrites the secret parts of the value with zeros.
     fn wipe(&mut self);
 }

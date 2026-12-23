@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Checks that the library crates never depend, even through another crate,
 on the crates that talk to the operating system or make the command line:
-the computations stay free of both.
+the computations stay free of both. The libraries are layered, and each
+depends only on the layers before it: the mathematics knows no scheme, and
+the schemes no format.
 
 Usage: cargo metadata --format-version 1 --no-deps | scripts/checks/layers.py
 """
@@ -10,8 +12,16 @@ import json
 import sys
 from typing import Any
 
-LIBRARIES = ("baldssl-core", "baldssl-crypto", "baldssl-pkey", "baldssl-x509")
-"""The crates of the computations: no IO, no command line."""
+LIBRARIES = (
+    "baldssl-core",
+    "baldssl-math",
+    "baldssl-crypto",
+    "baldssl-pkey",
+    "baldssl-x509",
+)
+"""The crates of the computations, no IO and no command line, in layer
+order: shared types and encodings, the mathematics, the cryptographic
+schemes, the key formats, the certificates."""
 
 EDGE_CRATES = ("baldssl", "baldssl-cli", "baldssl-os")
 """The binary, the command line, and the operating system."""
@@ -23,6 +33,14 @@ COMMAND_PREFIX = "baldssl-cmd-"
 def is_edge(name: str) -> bool:
     """Whether `name` is a crate a library must not reach."""
     return name in EDGE_CRATES or name.startswith(COMMAND_PREFIX)
+
+
+def is_above(library: str, other: str) -> bool:
+    """Whether `other` is a library in the same layer as `library` or a
+    later one, which `library` must not reach."""
+    return other in LIBRARIES and LIBRARIES.index(other) >= LIBRARIES.index(
+        library
+    )
 
 
 def dependencies(metadata: dict[str, Any]) -> dict[str, set[str]]:
@@ -52,12 +70,13 @@ def reachable(graph: dict[str, set[str]], start: str) -> set[str]:
 
 
 def violations(graph: dict[str, set[str]]) -> list[str]:
-    """Each library and an edge crate it reaches, sorted."""
+    """Each library and an edge crate or a later layer it reaches,
+    sorted."""
     return sorted(
-        f"{library} depends on {edge}"
+        f"{library} depends on {other}"
         for library in LIBRARIES
-        for edge in reachable(graph, library)
-        if is_edge(edge)
+        for other in reachable(graph, library)
+        if is_edge(other) or is_above(library, other)
     )
 
 
@@ -68,7 +87,10 @@ def main() -> int:
         print(line)
     if found:
         return 1
-    print("the libraries depend on no OS, command-line or command crate")
+    print(
+        "the libraries depend on no OS, command-line or command crate, "
+        "and on no later layer"
+    )
     return 0
 
 

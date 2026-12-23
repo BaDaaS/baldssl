@@ -1,11 +1,7 @@
 //! RSASSA-PKCS1-v1_5 verification against OpenSSL's signatures, RFC 8017's
 //! encodings, and the forgeries that lenient parsers accept.
 
-use baldssl_test_utils::hex;
-use proptest::prelude::*;
-
-use super::{PublicKey, RsaPkcs1v15, Signature, SigningError};
-use crate::{
+use baldssl_math::{
     algebra::{
         encoding::Encodable,
         natural::{NaturalVartime, SemiringVartime},
@@ -15,6 +11,13 @@ use crate::{
         BigUint,
         modular::{Modulus, ModulusVartime, ResidueVartime},
     },
+    numeral::BigEndianBytes,
+};
+use baldssl_test_utils::hex;
+use proptest::prelude::*;
+
+use super::{PublicKey, RsaPkcs1v15, Signature, SigningError};
+use crate::{
     hash::{
         Algorithm, HashOid, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384,
         Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, Sm3,
@@ -24,7 +27,6 @@ use crate::{
         KeyPair,
         rsa::{RsaKeyPair, RsaKeyParameters, RsaParts},
     },
-    numeral::BigEndianBytes,
     signature::{SignatureAlgorithm, Signer, Verifier, VerifyEncoded},
 };
 

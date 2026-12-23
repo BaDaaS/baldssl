@@ -8,10 +8,11 @@ use baldssl_core::{
     text::Text,
 };
 use baldssl_crypto::{
+    keys::rsa::RsaKeyParameters, randomness::SeededRandomness,
+};
+use baldssl_math::{
     algebra::{natural::NaturalVartime, neutral::Zero},
     bignum::BigUint,
-    keys::rsa::RsaKeyParameters,
-    randomness::SeededRandomness,
 };
 use proptest::prelude::*;
 
@@ -237,12 +238,12 @@ fn refusals() {
     let inner = key.traditional();
     let bare = PrivateKeyRecord::new(
         (crate::asn1::RSA_ENCRYPTION, (None, ())),
-        baldssl_crypto::secret::SecretBytes::new(inner.expose().to_vec()),
+        baldssl_math::secret::SecretBytes::new(inner.expose().to_vec()),
     );
     assert!(RsaPrivateKey::try_from(&bare).is_err());
     let ed25519 = PrivateKeyRecord::new(
         (crate::asn1::ID_ED25519, (None, ())),
-        baldssl_crypto::secret::SecretBytes::new(inner.expose().to_vec()),
+        baldssl_math::secret::SecretBytes::new(inner.expose().to_vec()),
     );
     assert!(RsaPrivateKey::try_from(&ed25519).is_err());
 }

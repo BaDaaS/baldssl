@@ -46,15 +46,13 @@
               curve group, which are modular and cannot overflow"
 )]
 
-use crate::ct::{ChoiceVartime, CtOptionVartime};
 use core::marker::PhantomData;
 
 use baldssl_core::{
     der::syntax::{Natural, Sequence, Unsigned, decode, encode},
     num::u32_to_usize,
 };
-
-use crate::{
+use baldssl_math::{
     algebra::{
         curve::ShortWeierstrass,
         encoding::{Decodable, Encodable, InvalidEncoding},
@@ -62,14 +60,18 @@ use crate::{
         model::{AffineModel, CurveModel, ProjectiveModel},
         neutral::Zero,
     },
+    ct::{ChoiceVartime, CtOptionVartime},
+    models::weierstrass::{affine::Affine, projective::Projective},
+    secret::{SecretBytes, SecretScalar},
+};
+
+use crate::{
     drbg::{
         AdditionalInput, Drbg, DrbgError, DrbgHash, Entropy, HmacDrbg, Nonce,
         Personalization,
     },
     hash::{Algorithm, WithHash},
     keys::EcKeyPair,
-    models::weierstrass::{affine::Affine, projective::Projective},
-    secret::{SecretBytes, SecretScalar},
     signature::{
         SignEncoded, SignatureScheme, Signer, Verifier, VerifyEncoded,
     },

@@ -36,7 +36,6 @@ use baldssl_core::{
     pem::{Pem, PemBlock},
 };
 use baldssl_crypto::{
-    bignum::{BigUint, prime::fips186::RsaPrimesError},
     keys::{
         KeyPair,
         rsa::{
@@ -44,8 +43,11 @@ use baldssl_crypto::{
         },
     },
     randomness::{Randomness, RandomnessError},
-    secret::SecretBytes,
     signature::rsa::PublicKey as RsaVerifyingKey,
+};
+use baldssl_math::{
+    bignum::{BigUint, prime::fips186::RsaPrimesError},
+    secret::SecretBytes,
 };
 
 use crate::{

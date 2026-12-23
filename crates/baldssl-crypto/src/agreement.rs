@@ -35,17 +35,15 @@
     reason = "field operators are modular; lengths are bounded by the field"
 )]
 
-use crate::ct::ChoiceVartime;
 use core::marker::PhantomData;
 
 use baldssl_core::num::BITS_PER_BYTE;
-
-use crate::{
+use baldssl_math::{
     algebra::{
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::{Field, PrimeField},
     },
-    ct::{Choice, ConstantTime, CtSelect, CtSwap, is_zero},
+    ct::{Choice, ChoiceVartime, ConstantTime, CtSelect, CtSwap, is_zero},
     instances::{curve448::Field448, edwards25519::Field25519},
     secret::SecretBytes,
 };
@@ -239,7 +237,7 @@ where
     z: F,
 }
 
-impl<F> crate::sealed::Sealed for ProjectiveU<F> where F: Field {}
+impl<F> baldssl_math::sealed::Sealed for ProjectiveU<F> where F: Field {}
 
 impl<F> ConstantTime for ProjectiveU<F> where F: Field {}
 

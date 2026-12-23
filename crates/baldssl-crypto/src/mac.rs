@@ -16,11 +16,14 @@
 //!
 //! [RFC 2104]: https://www.rfc-editor.org/rfc/rfc2104#section-2
 
-use crate::{
+use baldssl_math::{
     ct::{Choice, ChoiceVartime, ConstantTime, CtEq},
+    secret::SecretBytes,
+};
+
+use crate::{
     drbg::DrbgHash,
     hash::{Algorithm, Digest, WithHash},
-    secret::SecretBytes,
 };
 
 /// The inner padding byte of RFC 2104 section 2.
@@ -83,7 +86,7 @@ impl Tag {
     }
 }
 
-impl crate::sealed::Sealed for Tag {}
+impl baldssl_math::sealed::Sealed for Tag {}
 
 impl ConstantTime for Tag {}
 

@@ -34,12 +34,10 @@
 )]
 
 use baldssl_core::num::usize_to_u64;
+use baldssl_math::secret::{Wipe, wipe};
 
 use super::PADDING_START;
-use crate::{
-    Digest,
-    secret::{Wipe, wipe},
-};
+use crate::Digest;
 
 /// The initial value `h0` to `h4` (the pseudo-code), MD5's four words and
 /// SHA-1's fifth.

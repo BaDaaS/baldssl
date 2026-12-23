@@ -13,12 +13,10 @@
 )]
 
 use baldssl_core::num::usize_to_u64;
+use baldssl_math::secret::{Wipe, wipe};
 
 use super::PADDING_START;
-use crate::{
-    Digest,
-    secret::{Wipe, wipe},
-};
+use crate::Digest;
 
 /// The constants $K_0, \dots, K_{63}$ ([FIPS 180-4][fips180], section
 /// 4.2.2).

@@ -2,9 +2,9 @@
 
 use baldssl_crypto::{
     hash::Algorithm as Hash,
-    instances::{P256, P384, P521},
     signature::{SignatureAlgorithm, eddsa::Ed25519},
 };
+use baldssl_math::instances::{P256, P384, P521};
 use proptest::prelude::*;
 
 use super::{SignatureCheck, Signing};

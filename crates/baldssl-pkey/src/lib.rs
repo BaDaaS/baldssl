@@ -178,20 +178,22 @@ use baldssl_core::{
     pem::Pem,
 };
 use baldssl_crypto::{
-    algebra::{curve::ShortWeierstrass, field::PrimeField},
-    ct::CtOptionVartime,
-    instances::{P256, P384, P521},
     keys::{EcKeyPair, EdDsaKeyPair},
-    models::weierstrass::{
-        COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED, affine::Affine,
-        compressed::Compressed,
-    },
     randomness::Randomness,
-    secret::SecretBytes,
     signature::{
         ecdsa::PublicKey as EcdsaPublicKey,
         eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
     },
+};
+use baldssl_math::{
+    algebra::{curve::ShortWeierstrass, field::PrimeField},
+    ct::CtOptionVartime,
+    instances::{P256, P384, P521},
+    models::weierstrass::{
+        COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED, affine::Affine,
+        compressed::Compressed,
+    },
+    secret::SecretBytes,
 };
 
 use crate::{
@@ -836,10 +838,8 @@ impl KeyAlgorithm for Ed25519 {
 /// different algorithms cannot be mixed, and neither can their public keys.
 ///
 /// ```compile_fail
-/// use baldssl_crypto::{
-///     instances::{P256, P384},
-///     randomness::SeededRandomness,
-/// };
+/// use baldssl_crypto::randomness::SeededRandomness;
+/// use baldssl_math::instances::{P256, P384};
 /// use baldssl_pkey::PrivateKey;
 /// let mut randomness = SeededRandomness::numbered(1);
 /// let a = PrivateKey::<P256>::generate(&mut randomness).unwrap();
