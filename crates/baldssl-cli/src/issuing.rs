@@ -12,7 +12,6 @@ use std::{
 use crate::error::{Error, Result};
 use baldssl_core::{
     der::{Time, TimeKind},
-    hex::{self, Case},
     num::atoi,
 };
 use baldssl_crypto::Algorithm as Digest;
@@ -75,44 +74,45 @@ const NOT_AFTER_ERROR: &str = "Error setting notAfter certificate field";
 /// `apps/x509.c`).
 const SERIAL_TWICE: &str = "Serial number supplied twice";
 
-/// What `load_serial` (`apps/lib/apps.c`) prints when a serial file holds
-/// no hexadecimal number.
-const UNABLE_TO_LOAD_NUMBER: &str = "unable to load number";
+/// What `load_serial` (`apps/lib/apps.c`) prints, before the file's name,
+/// when `a2i_ASN1_INTEGER` reads no number in it.
+const UNABLE_TO_LOAD: &str = "Unable to load number from";
+
+/// What `perror` prints after a missing serial file's name, as
+/// `load_serial` (`apps/lib/apps.c`) reports it.
+const NO_SUCH_FILE: &str = "No such file or directory";
+
+/// The most bytes `a2i_ASN1_INTEGER` reads of a serial file's line:
+/// `load_serial` (`apps/lib/apps.c`) gives it a buffer of 1024, and
+/// `BIO_gets` keeps one for the terminating NUL.
+const LOAD_SERIAL_LINE: usize = 1023;
 
 /// The serial number following the one a serial file holds, as OpenSSL's
-/// `x509` takes it (`load_serial` in `apps/lib/apps.c`): the file's
-/// hexadecimal digits, around white space, plus one, of any length.
-///
-/// # Errors
-///
-/// [`Error::Usage`] when the file holds no hexadecimal number.
-fn following_serial_file(text: &str) -> Result<SerialNumber> {
-    SerialNumber::following_hex(text.trim()).map_err(|e| match e {
-        baldssl_x509::Error::Core(baldssl_core::Error::Invalid(_)) => {
-            Error::Usage(UNABLE_TO_LOAD_NUMBER.into())
-        }
-        e @ (baldssl_x509::Error::Core(_)
-        | baldssl_x509::Error::Config(_)
-        | baldssl_x509::Error::Extension(_)
-        | baldssl_x509::Error::Parse(_)) => e.into(),
-    })
+/// `x509` takes it (`load_serial` in `apps/lib/apps.c`): the number
+/// `a2i_ASN1_INTEGER` reads in its lines of at most [`LOAD_SERIAL_LINE`]
+/// bytes, plus one (see
+/// [`SerialNumber::following_a2i_opt`]); `None` where it reads none.
+fn following_serial_file_opt(bytes: &[u8]) -> Option<SerialNumber> {
+    SerialNumber::following_a2i_opt(bytes, LOAD_SERIAL_LINE)
 }
 
 /// The contents of a serial file holding `serial`, as `save_serial` in
-/// `apps/lib/apps.c` writes it with `i2a_ASN1_INTEGER`: a `-` for a
-/// negative number, upper-case hexadecimal digits, an even number of them
-/// (`00` for zero), and a newline.
+/// `apps/lib/apps.c` writes it: what `i2a_ASN1_INTEGER` writes of the
+/// number (see [`SerialNumber::to_i2a`]), and a newline.
 fn serial_file(serial: &SerialNumber) -> String {
-    let value = serial.as_integer();
-    let magnitude = value.magnitude();
-    let mut text = String::from(if value.is_negative() { "-" } else { "" });
-    if magnitude.is_empty() {
-        text.push_str("00");
-    } else {
-        text.push_str(&hex::plain(magnitude, Case::Upper));
-    }
+    let mut text = serial.to_i2a();
     text.push('\n');
     text
+}
+
+/// A failure whose line OpenSSL prints on its own, without the command's
+/// name: the line goes to `out`, and the failure carries nothing more.
+fn reported(out: &mut Outputs, line: &str) -> Error {
+    out.diagnostic(line);
+    Error::Reported {
+        code: 1,
+        output: Vec::new(),
+    }
 }
 
 /// `error` with `prefix` before its message, for the errors of the
@@ -388,8 +388,9 @@ impl SerialSource {
     ///
     /// # Errors
     ///
-    /// A missing file that is not to be created, an unreadable one, or one
-    /// that holds no number.
+    /// [`Error::Reported`], after OpenSSL's line on `out`, for a missing
+    /// file that is not to be created and for one that holds no number; an
+    /// unreadable one.
     pub fn next<W>(
         &self,
         world: &mut W,
@@ -411,24 +412,19 @@ impl SerialSource {
                     Err(e) => return Err(e),
                 };
                 let serial = match (present, missing) {
-                    (Some(bytes), _) => {
-                        let text =
-                            std::str::from_utf8(&bytes).map_err(|_| {
-                                Error::Usage(format!(
-                                    "{shown}: unable to load number"
-                                ))
-                            })?;
-                        following_serial_file(text)
-                            .map_err(|e| prefixed(&shown, e))?
-                    }
+                    (Some(bytes), _) => following_serial_file_opt(&bytes)
+                        .ok_or_else(|| {
+                            reported(out, &format!("{UNABLE_TO_LOAD} {shown}"))
+                        })?,
                     (None, MissingSerialFile::Created) => {
                         SerialNumber::random(world.randomness())?
                     }
+                    // `perror(serialfile)` in `load_serial`.
                     (None, MissingSerialFile::Refused) => {
-                        return Err(Error::Io {
-                            context: shown,
-                            message: "No such file or directory".into(),
-                        });
+                        return Err(reported(
+                            out,
+                            &format!("{shown}: {NO_SUCH_FILE}"),
+                        ));
                     }
                 };
                 out.file(path, Access::Default, serial_file(&serial));

@@ -25,15 +25,19 @@ from .cases import Case, Input, Shared, Skip, Suite, SuiteSetup, skip_on
 from .checks import (
     Between,
     Check,
+    Compose,
     Context,
+    DropLines,
     Fails,
     Mismatch,
     OpenSSLAccepts,
+    SameExit,
     SameFile,
     SameSeenByOpenSSL,
     SameStderr,
     Side,
     Succeeds,
+    without_trailing_newlines,
 )
 from .lines import Line
 from .observe import Observation
@@ -71,6 +75,32 @@ FIELDS = ByLine(
     },
 )
 SERIAL_STARTS = ("0A", "FF", "7F")
+# Serial files as a2i_ASN1_INTEGER reads them (crypto/asn1/f_int.c): a
+# carry into a 21st octet, a missing newline, CRLF, lower case, a second
+# line (ignored), trailing junk, a leading 00, a continued line, and the
+# files it refuses (odd digits, spaces, a sign, nothing); then 36 bytes,
+# which save_serial writes on two lines that OpenSSL cannot read back.
+SERIAL_FILES = (
+    ("FF x20", b"FF" * 20 + b"\n"),
+    ("no newline", b"0A"),
+    ("CRLF", b"0A\r\n"),
+    ("lower case", b"0a\n"),
+    ("two lines", b"0A\n0B\n"),
+    ("trailing junk", b"0A zz\n"),
+    ("leading 00", b"000A\n"),
+    ("continued", b"0A0\\\n0C\n"),
+    ("odd digits", b"ABC\n"),
+    ("spaces", b" 0A \n"),
+    ("negative", b"-05\n"),
+    ("not hex", b"xyz\n"),
+    ("empty", b""),
+    ("36 bytes", b"AB" * 36 + b"\n"),
+    ("36 bytes as OpenSSL writes them", b"AB" * 35 + b"\\\nAC\n"),
+)
+# The report on standard error, without OpenSSL's error stack.
+REPORT = Compose(
+    DropLines(re.compile(rb".*:error:")), without_trailing_newlines
+)
 WHO = (("OPENSSL", Side.OPENSSL), ("BALDSSL", Side.BALDSSL))
 CONFIGS = {
     "a.cnf": b"""basicConstraints = CA:FALSE
@@ -296,6 +326,57 @@ def cases() -> list[Case]:
                     files={**last, "serial.srl": f"{start}\n".encode()},
                 )
             )
+        for name, contents in SERIAL_FILES:
+            out.append(
+                Case(
+                    f"{label}: {name}",
+                    (
+                        "x509",
+                        "-req",
+                        "-in",
+                        "r.csr",
+                        "-CA",
+                        "ca.crt",
+                        "-CAkey",
+                        "ca.der",
+                        "-CAkeyform",
+                        "DER",
+                        "-CAserial",
+                        "serial.srl",
+                        "-out",
+                        "out.pem",
+                    ),
+                    (
+                        SameExit(),
+                        SameFile("serial.srl"),
+                        SameStderr(REPORT, REPORT),
+                    ),
+                    files={**last, "serial.srl": contents},
+                )
+            )
+        out.append(
+            Case(
+                f"{label}: missing",
+                (
+                    "x509",
+                    "-req",
+                    "-in",
+                    "r.csr",
+                    "-CA",
+                    "ca.crt",
+                    "-CAkey",
+                    "ca.der",
+                    "-CAkeyform",
+                    "DER",
+                    "-CAserial",
+                    "missing.srl",
+                    "-out",
+                    "out.pem",
+                ),
+                (SameExit(), SameStderr(REPORT, REPORT)),
+                files=last,
+            )
+        )
         # Refusals: a changed request, and the wrong CA key (the last key).
         refusals = {
             **last,

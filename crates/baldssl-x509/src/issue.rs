@@ -58,6 +58,7 @@ use baldssl_core::{
         },
     },
     encoding::Encodable,
+    hex::{self, Case},
 };
 use baldssl_crypto::{
     Digest, hash::Sha1, randomness::Randomness, signature::SignatureAlgorithm,
@@ -138,24 +139,54 @@ impl SerialNumber {
         &self.0
     }
 
-    /// The serial number following the non-negative integer written with
-    /// the hexadecimal `digits`, upper or lower case, as OpenSSL's
-    /// `a2i_ASN1_INTEGER` (`crypto/asn1/f_int.c`) reads them: the integer
-    /// plus one, of any length.
+    /// The serial number following the non-negative integer that OpenSSL's
+    /// `a2i_ASN1_INTEGER` (`crypto/asn1/f_int.c`, identical in 3.5 and 4.1)
+    /// reads in `bytes`: the integer plus one, of any length; `None` where
+    /// `a2i_ASN1_INTEGER` fails.
     ///
-    /// # Errors
-    ///
-    /// [`baldssl_core::Error::Invalid`] when `digits` is empty or holds a
-    /// character that is not a hexadecimal digit.
-    pub fn following_hex(digits: &str) -> Result<Self> {
-        let held = (!digits.is_empty())
-            .then(|| digits_be_opt(digits, HEX))
-            .flatten()
-            .ok_or_else(|| Error::invalid("not hexadecimal digits"))?;
-        Ok(SerialNumber(Integer::from_sign_magnitude(
+    /// It reads a line of at most `max_line` bytes at a time (the size of
+    /// the caller's buffer, less its terminating NUL, as `BIO_gets` fills
+    /// it): one `\n`, then one `\r`, are dropped from the end; a line
+    /// ending in `\` continues on the next; a line stops at its first byte
+    /// that is not a hexadecimal digit, upper or lower case, and needs two
+    /// digits at least; the first line loses a leading `00`; a continued
+    /// line loses one more digit (OpenSSL subtracts the `\` it already cut,
+    /// reproduced here); and the count of digits must be even. Anything
+    /// after the last line read is ignored.
+    #[must_use]
+    pub fn following_a2i_opt(bytes: &[u8], max_line: usize) -> Option<Self> {
+        let held = a2i_opt(bytes, max_line)?;
+        Some(SerialNumber(Integer::from_sign_magnitude(
             false,
             &increment(&held),
         )))
+    }
+
+    /// The text OpenSSL's `i2a_ASN1_INTEGER` (`crypto/asn1/f_int.c`)
+    /// writes of this number: a `-` for a negative number, then two
+    /// upper-case hexadecimal digits a byte (`00` for zero), with a `\` and
+    /// a newline after every 35 bytes.
+    ///
+    /// A number of more than 35 bytes is written on continued lines that
+    /// [`SerialNumber::following_a2i_opt`] then refuses, as
+    /// `a2i_ASN1_INTEGER` counts the continuation twice: OpenSSL cannot read
+    /// back what it writes past 35 bytes, and baldssl, which reproduces
+    /// both, cannot either.
+    #[must_use]
+    pub fn to_i2a(&self) -> String {
+        let magnitude = self.0.magnitude();
+        let mut text =
+            String::from(if self.0.is_negative() { "-" } else { "" });
+        if magnitude.is_empty() {
+            text.push_str("00");
+        }
+        for (index, line) in magnitude.chunks(I2A_LINE_BYTES).enumerate() {
+            if index > 0 {
+                text.push_str("\\\n");
+            }
+            text.push_str(&hex::plain(line, Case::Upper));
+        }
+        text
     }
 }
 
@@ -183,6 +214,58 @@ fn digits_be_opt(digits: &str, radix: u16) -> Option<Vec<u8>> {
         }
     }
     Some(bytes)
+}
+
+/// The bytes `i2a_ASN1_INTEGER` (`crypto/asn1/f_int.c`) writes on a line
+/// before it continues on the next with a `\` (`i % 35 == 0`).
+const I2A_LINE_BYTES: usize = 35;
+
+/// The big-endian bytes of the non-negative number OpenSSL's
+/// `a2i_ASN1_INTEGER` reads in `bytes`, a line of at most `max_line` bytes
+/// at a time, as [`SerialNumber::following_a2i_opt`] describes; `None`
+/// where `a2i_ASN1_INTEGER` fails.
+fn a2i_opt(bytes: &[u8], max_line: usize) -> Option<Vec<u8>> {
+    let mut rest = bytes;
+    let mut out = Vec::new();
+    let mut first = true;
+    loop {
+        let take = rest
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(rest.len(), |p| p.saturating_add(1))
+            .min(max_line);
+        let (line, tail) = rest.split_at(take);
+        rest = tail;
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        let line = (!line.is_empty()).then_some(line)?;
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let continued = line.last() == Some(&b'\\');
+        let hex = line
+            .iter()
+            .position(|b| !b.is_ascii_hexdigit())
+            .unwrap_or(line.len());
+        let digits = line.get(..hex)?;
+        if digits.len() < 2 {
+            return None;
+        }
+        let digits = match (first, digits.strip_prefix(b"00")) {
+            (true, Some(stripped)) => stripped,
+            (true, None) | (false, _) => digits,
+        };
+        first = false;
+        let kept = digits.len().checked_sub(usize::from(continued))?;
+        if kept % 2 != 0 {
+            return None;
+        }
+        let (pairs, _) = digits.get(..kept)?.as_chunks::<2>();
+        for pair in pairs {
+            let text = core::str::from_utf8(pair).ok()?;
+            out.push(u8::from_str_radix(text, 16).ok()?);
+        }
+        if !continued {
+            return Some(out);
+        }
+    }
 }
 
 /// One more than the big-endian `bytes`.
