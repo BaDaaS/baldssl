@@ -17,7 +17,7 @@ use proptest::prelude::*;
 use baldssl_math::models::weierstrass::COMPRESSED_EVEN;
 
 use crate::{
-    Algorithm, AnyPrivateKey, PublicKey, PublicKeyField,
+    Algorithm, AnyPrivateKey, Form, PublicKey, PublicKeyField,
     asn1::{PRIVATE_KEY_INFO, SubjectPublicKeyInfo},
 };
 
@@ -89,21 +89,25 @@ fn reads_every_openssl_encoding() {
         }
 
         // The writer, from the same description as the reader: OpenSSL's
-        // uncompressed SubjectPublicKeyInfo byte for byte, also from a
-        // compressed input.
-        let uncompressed = hex(spki);
-        for spki in [Some(uncompressed.clone()), optional_opt(spki_compressed)]
-            .into_iter()
-            .flatten()
-        {
+        // SubjectPublicKeyInfo byte for byte, in the form it was read in,
+        // and the public key of the private key written in that form.
+        let forms = [
+            (Some(hex(spki)), Form::Uncompressed),
+            (optional_opt(spki_compressed), Form::Compressed),
+        ];
+        for (spki, form) in forms {
+            let Some(spki) = spki else { continue };
             let public = PublicKey::decode(&spki).unwrap();
-            assert_eq!(public.encode(), uncompressed, "{name}: SPKI writer");
+            assert_eq!(public.encode(), spki, "{name}: SPKI writer");
             assert_eq!(public.algorithm(), alg);
-            assert_eq!(
-                public.public_key_bytes(),
-                key.public_key_bytes(),
-                "{name}: SPKI"
-            );
+            let in_form = AnyPrivateKey::from_secret_with(
+                alg,
+                key.secret().expose(),
+                PublicKeyField::Included,
+                form,
+            )
+            .unwrap();
+            assert_eq!(public, PublicKey::from(&in_form), "{name}: SPKI");
             let pem = pem::encode("PUBLIC KEY", &spki);
             assert_eq!(PublicKey::from_pem(pem.as_bytes()).unwrap(), public);
         }
@@ -116,16 +120,17 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
     /// Reading what baldssl writes gives the same key, in DER and PEM, its
-    /// public key written or not; and the traditional encoding reads back
-    /// to itself.
+    /// public key written or not, in either form; and the traditional
+    /// encoding reads back to itself.
     #[test]
     fn round_trip(
         index in 0usize..4,
         bytes in prop::collection::vec(any::<u8>(), 66),
-        field in prop::sample::select(vec![PublicKeyField::Included, PublicKeyField::Omitted]),
+        field in prop::sample::select(PublicKeyField::ALL.to_vec()),
+        form in prop::sample::select(vec![Form::Uncompressed, Form::Compressed]),
     ) {
         let alg = Algorithm::ALL[index];
-        let Ok(key) = AnyPrivateKey::from_secret_with(alg, &bytes[..alg.secret_len()], field) else {
+        let Ok(key) = AnyPrivateKey::from_secret_with(alg, &bytes[..alg.secret_len()], field, form) else {
             return Ok(());
         };
         if let Some(sec1) = key.traditional_opt() {
@@ -158,9 +163,12 @@ fn ec_key_without_public_key() {
     let secret: Vec<u8> = (1..=32).collect();
     let full = AnyPrivateKey::from_secret(Algorithm::P256, &secret).unwrap();
     assert_eq!(full.public_key_field(), PublicKeyField::Included);
+    assert!(matches!(full, AnyPrivateKey::P256(_)));
     for bytes in [&pkcs8, &sec1] {
         let key = AnyPrivateKey::decode(bytes).unwrap();
         assert_eq!(key.public_key_field(), PublicKeyField::Omitted);
+        // Read without its point, a key is uncompressed.
+        assert!(matches!(key, AnyPrivateKey::P256(_)));
         assert_eq!(key.encode(), pkcs8);
         assert_eq!(
             key.traditional_opt().map(|t| t.expose().to_vec()),
@@ -168,6 +176,42 @@ fn ec_key_without_public_key() {
         );
         assert_eq!(key.public_key_bytes(), full.public_key_bytes());
     }
+}
+
+/// The P-256 key with secret 01 02 .. 20, its public point compressed, as
+/// OpenSSL 3.0.22, 3.5.9 and 4.1.0 write it: SEC 1 (`openssl ec
+/// -conv_form compressed -outform DER`), PKCS#8 (`openssl pkey -outform
+/// DER`, 4.1.0) and the SubjectPublicKeyInfo of `-pubout`. Each keeps the
+/// compressed point (`02 || x`, a 34-byte BIT STRING).
+const EXP_COMPRESSED_SEC1: &str = "305702010104200102030405060708090a0b0c0d0e0f\
+    101112131415161718191a1b1c1d1e1f20a00a06082a8648ce3d030107a124032200025\
+    15c3d6eb9e396b904d3feca7f54fdcd0cc1e997bf375dca515ad0a6c3b4035f";
+const EXP_COMPRESSED_PKCS8: &str = "3067020100301306072a8648ce3d020106082a8648\
+    ce3d030107044d304b02010104200102030405060708090a0b0c0d0e0f1011121314151617\
+    18191a1b1c1d1e1f20a12403220002515c3d6eb9e396b904d3feca7f54fdcd0cc1e997bf37\
+    5dca515ad0a6c3b4035f";
+const EXP_COMPRESSED_SPKI: &str = "3039301306072a8648ce3d020106082a8648ce3d0301\
+    0703220002515c3d6eb9e396b904d3feca7f54fdcd0cc1e997bf375dca515ad0a6c3b4035f";
+
+/// A key whose public point is compressed writes every encoding in that
+/// form, as OpenSSL does, whichever encoding it was read from.
+#[test]
+fn compressed_key_keeps_its_form() {
+    let exp_spki = hex(EXP_COMPRESSED_SPKI);
+    for bytes in [hex(EXP_COMPRESSED_SEC1), hex(EXP_COMPRESSED_PKCS8)] {
+        let key = AnyPrivateKey::decode(&bytes).unwrap();
+        assert_eq!(key.public_key_field(), PublicKeyField::Included);
+        assert!(matches!(key, AnyPrivateKey::P256Compressed(_)));
+        assert_eq!(key.encode(), hex(EXP_COMPRESSED_PKCS8));
+        assert_eq!(
+            key.traditional_opt().map(|t| t.expose().to_vec()),
+            Some(hex(EXP_COMPRESSED_SEC1))
+        );
+        assert_eq!(PublicKey::from(&key).encode(), exp_spki);
+    }
+    let public = PublicKey::decode(&exp_spki).unwrap();
+    assert!(matches!(public, PublicKey::P256Compressed(_)));
+    assert_eq!(public.encode(), exp_spki);
 }
 
 // --- Rejections ------------------------------------------------------------
@@ -488,11 +532,13 @@ fn public_key_rules() {
             .public_key_bytes(),
         g
     );
+    // A compressed point reads, and writes back compressed, as OpenSSL
+    // keeps the form.
     assert_eq!(
         PublicKey::decode(spki(&compressed(&g)).as_bytes())
             .unwrap()
             .public_key_bytes(),
-        g
+        compressed(&g)
     );
     let mut off = g.clone();
     *off.last_mut().unwrap() ^= 1;
@@ -635,15 +681,7 @@ fn the_reader_is_lenient() {
     let curve_inside =
         ec_pkcs8(P256, &ec_private_key(1, &d, Some(oid(P256)), Some(&g)));
     let short_scalar = ec_pkcs8(P256, &ec_private_key(1, &[1], None, Some(&g)));
-    let compressed_point =
-        ec_pkcs8(P256, &ec_private_key(1, &d, None, Some(&compressed(&g))));
-    for input in [
-        with_attributes,
-        v2_with_public,
-        curve_inside,
-        short_scalar,
-        compressed_point,
-    ] {
+    for input in [with_attributes, v2_with_public, curve_inside, short_scalar] {
         let key = AnyPrivateKey::decode(input.as_bytes()).unwrap();
         assert_eq!(key.encode(), canonical.as_bytes());
         assert_ne!(input, canonical);

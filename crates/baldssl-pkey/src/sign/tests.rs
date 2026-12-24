@@ -8,7 +8,10 @@ use baldssl_math::instances::{P256, P384, P521};
 use proptest::prelude::*;
 
 use super::{SignatureCheck, Signing};
-use crate::{Algorithm, AnyPrivateKey, PrivateKey, PublicKey};
+use crate::{
+    Algorithm, AnyPrivateKey, Compressed, Ec, PrivateKey, PublicKey,
+    Uncompressed,
+};
 
 /// Every run-time signature algorithm.
 fn all_algorithms() -> Vec<SignatureAlgorithm> {
@@ -36,9 +39,10 @@ where
 
 #[test]
 fn choice_is_a_retraction() {
-    retraction::<P256>(&Hash::ALL);
-    retraction::<P384>(&Hash::ALL);
-    retraction::<P521>(&Hash::ALL);
+    retraction::<Ec<P256, Uncompressed>>(&Hash::ALL);
+    retraction::<Ec<P384, Uncompressed>>(&Hash::ALL);
+    retraction::<Ec<P521, Uncompressed>>(&Hash::ALL);
+    retraction::<Ec<P256, Compressed>>(&Hash::ALL);
     retraction::<Ed25519>(&[()]);
 }
 
@@ -120,14 +124,18 @@ proptest! {
 
     #[test]
     fn signing_laws(message in prop::collection::vec(any::<u8>(), 0..64)) {
-        let p256 = PrivateKey::<P256>::from_secret(&[7; 32]).unwrap();
+        let p256 = PrivateKey::<Ec<P256, Uncompressed>>::from_secret(&[7; 32]).unwrap();
         signs(&p256, &AnyPrivateKey::from_secret(Algorithm::P256, &[7; 32]).unwrap(), &message);
-        let p384 = PrivateKey::<P384>::from_secret(&[7; 48]).unwrap();
+        let p384 = PrivateKey::<Ec<P384, Uncompressed>>::from_secret(&[7; 48]).unwrap();
         signs(&p384, &AnyPrivateKey::from_secret(Algorithm::P384, &[7; 48]).unwrap(), &message);
         let mut d = [7u8; 66];
         d[0] = 0;
-        let p521 = PrivateKey::<P521>::from_secret(&d).unwrap();
+        let p521 = PrivateKey::<Ec<P521, Uncompressed>>::from_secret(&d).unwrap();
         signs(&p521, &AnyPrivateKey::from_secret(Algorithm::P521, &d).unwrap(), &message);
+        // A key whose point is compressed signs as the same key: the form
+        // is how its public key is written, not the key.
+        let p256c = PrivateKey::<Ec<P256, Compressed>>::from_secret(&[7; 32]).unwrap();
+        signs(&p256c, &AnyPrivateKey::from_secret(Algorithm::P256, &[7; 32]).unwrap(), &message);
         let ed = PrivateKey::<Ed25519>::from_secret(&[7; 32]).unwrap();
         signs(&ed, &AnyPrivateKey::from_secret(Algorithm::Ed25519, &[7; 32]).unwrap(), &message);
     }
@@ -155,9 +163,10 @@ fn defaults() {
 /// junk verifies, one of a byte more does not).
 #[test]
 fn longest_signatures() {
-    assert_eq!(P256::MAX_SIGNATURE_LEN, 72);
-    assert_eq!(P384::MAX_SIGNATURE_LEN, 104);
-    assert_eq!(P521::MAX_SIGNATURE_LEN, 139);
+    assert_eq!(Ec::<P256, Uncompressed>::MAX_SIGNATURE_LEN, 72);
+    assert_eq!(Ec::<P256, Compressed>::MAX_SIGNATURE_LEN, 72);
+    assert_eq!(Ec::<P384, Uncompressed>::MAX_SIGNATURE_LEN, 104);
+    assert_eq!(Ec::<P521, Uncompressed>::MAX_SIGNATURE_LEN, 139);
     assert_eq!(Ed25519::MAX_SIGNATURE_LEN, 64);
 }
 

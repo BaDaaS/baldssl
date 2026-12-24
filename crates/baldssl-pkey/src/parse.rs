@@ -43,12 +43,9 @@ use baldssl_core::{
 };
 use baldssl_crypto::{
     agreement::{MontgomeryPublicKey, X448, X25519},
-    signature::{
-        ecdsa::PublicKey as EcdsaPublicKey,
-        eddsa::{
-            Ed448, Ed448Parameters, Ed25519, Ed25519Parameters,
-            PublicKey as EddsaPublicKey,
-        },
+    signature::eddsa::{
+        Ed448, Ed448Parameters, Ed25519, Ed25519Parameters,
+        PublicKey as EddsaPublicKey,
     },
 };
 use baldssl_math::{
@@ -57,8 +54,8 @@ use baldssl_math::{
 };
 
 use crate::{
-    Algorithm, AnyPrivateKey, EdwardsKeys, KeyAlgorithm, PkeyType,
-    PublicKeyField, PublicOf, ReadPublic,
+    Algorithm, AnyPrivateKey, Compressed, Ec, EcPublicKey, EdwardsKeys, Form,
+    KeyAlgorithm, PkeyType, PublicKeyField, PublicOf, ReadPublic, Uncompressed,
     asn1::{
         ALGORITHM_IDENTIFIER, AlgorithmIdentifierValue, EC_PRIVATE_KEY_VERSION,
         ID_EC_PUBLIC_KEY, OTHER_ALGORITHMS, SubjectPublicKeyInfo,
@@ -287,14 +284,22 @@ where
 /// of its algorithm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PublicKey {
-    /// A point of P-256 other than the identity.
-    P256(EcdsaPublicKey<P256>),
-    /// A point of P-384 other than the identity.
-    P384(EcdsaPublicKey<P384>),
-    /// A point of P-521 other than the identity.
-    P521(EcdsaPublicKey<P521>),
-    /// A secp256k1 public key.
-    Secp256k1(EcdsaPublicKey<Secp256k1>),
+    /// A point of P-256 other than the identity, uncompressed.
+    P256(EcPublicKey<P256, Uncompressed>),
+    /// A point of P-256 other than the identity, compressed.
+    P256Compressed(EcPublicKey<P256, Compressed>),
+    /// A point of P-384 other than the identity, uncompressed.
+    P384(EcPublicKey<P384, Uncompressed>),
+    /// A point of P-384 other than the identity, compressed.
+    P384Compressed(EcPublicKey<P384, Compressed>),
+    /// A point of P-521 other than the identity, uncompressed.
+    P521(EcPublicKey<P521, Uncompressed>),
+    /// A point of P-521 other than the identity, compressed.
+    P521Compressed(EcPublicKey<P521, Compressed>),
+    /// A secp256k1 public key, uncompressed.
+    Secp256k1(EcPublicKey<Secp256k1, Uncompressed>),
+    /// A secp256k1 public key, compressed.
+    Secp256k1Compressed(EcPublicKey<Secp256k1, Compressed>),
     /// An Ed25519 public key.
     Ed25519(Ed25519PublicKey),
     /// An Ed448 public key.
@@ -354,10 +359,24 @@ impl PublicKey {
         W: WithPublicKey,
     {
         match self {
-            PublicKey::P256(q) => computation.run::<P256>(q),
-            PublicKey::P384(q) => computation.run::<P384>(q),
-            PublicKey::P521(q) => computation.run::<P521>(q),
-            PublicKey::Secp256k1(q) => computation.run::<Secp256k1>(q),
+            PublicKey::P256(q) => computation.run::<Ec<P256, Uncompressed>>(q),
+            PublicKey::P256Compressed(q) => {
+                computation.run::<Ec<P256, Compressed>>(q)
+            }
+            PublicKey::P384(q) => computation.run::<Ec<P384, Uncompressed>>(q),
+            PublicKey::P384Compressed(q) => {
+                computation.run::<Ec<P384, Compressed>>(q)
+            }
+            PublicKey::P521(q) => computation.run::<Ec<P521, Uncompressed>>(q),
+            PublicKey::P521Compressed(q) => {
+                computation.run::<Ec<P521, Compressed>>(q)
+            }
+            PublicKey::Secp256k1(q) => {
+                computation.run::<Ec<Secp256k1, Uncompressed>>(q)
+            }
+            PublicKey::Secp256k1Compressed(q) => {
+                computation.run::<Ec<Secp256k1, Compressed>>(q)
+            }
             PublicKey::Ed25519(key) => computation.run::<Ed25519>(key),
             PublicKey::Ed448(key) => computation.run::<Ed448>(key),
             PublicKey::X25519(key) => computation.run::<X25519>(key),
@@ -371,9 +390,9 @@ impl PublicKey {
         self.with(AlgorithmOf)
     }
 
-    /// The key's own encoding: the point's (SEC 1 uncompressed, `04 || x ||
-    /// y`, big-endian, through its [`Encodable`]), or the 32 bytes of an
-    /// Ed25519 key.
+    /// The key's own encoding: the point in the form it was read in
+    /// ([`EcPublicKey`]'s [`Encodable`], SEC 1, big-endian), or the 32
+    /// bytes of an Ed25519 key.
     #[must_use]
     pub fn public_key_bytes(&self) -> Vec<u8> {
         self.with(KeyBytes)
@@ -412,8 +431,8 @@ impl From<&AnyPrivateKey> for PublicKey {
     }
 }
 
-/// The SubjectPublicKeyInfo OpenSSL writes: the curve named, the point
-/// uncompressed.
+/// The SubjectPublicKeyInfo OpenSSL writes: the curve named, the point in
+/// the key's form.
 impl From<&PublicKey> for SubjectPublicKeyInfo {
     fn from(key: &PublicKey) -> Self {
         SubjectPublicKeyInfo {
@@ -436,7 +455,7 @@ impl Decodable for PublicKey {
 }
 
 /// The DER SubjectPublicKeyInfo ([RFC 5280] section 4.1), as OpenSSL writes
-/// it: the point uncompressed, the curve named.
+/// it: the point in the key's form, the curve named.
 ///
 /// [RFC 5280]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1
 impl Encodable for PublicKey {
@@ -791,13 +810,29 @@ fn sec1(
     };
     let secret = full_length_opt(scalar, algorithm.secret_len())
         .ok_or_else(|| Error::invalid("private scalar not in [1, n - 1]"))?;
-    // The key reads as written: without `[1]`, it writes back without it.
-    let field = match public {
-        Some(_) => PublicKeyField::Included,
-        None => PublicKeyField::Omitted,
+    // The key reads as written: without `[1]`, it writes back without it,
+    // uncompressed as OpenSSL writes it; with it, in the form its first byte
+    // names. A prefix that is no form is refused below, as not the key's
+    // public key: whatever form is read then, the point differs.
+    let (field, form) = match public {
+        Some(point) => (
+            PublicKeyField::Included,
+            point
+                .first()
+                .copied()
+                .and_then(Form::of_prefix_opt)
+                // A prefix that is no form: the key is refused below, so the
+                // form read is never written.
+                .unwrap_or(Form::Uncompressed),
+        ),
+        None => (PublicKeyField::Omitted, Form::Uncompressed),
     };
-    let key =
-        AnyPrivateKey::from_secret_with(algorithm, secret.expose(), field)?;
+    let key = AnyPrivateKey::from_secret_with(
+        algorithm,
+        secret.expose(),
+        field,
+        form,
+    )?;
     if let Some(public) = public
         && !matches_public(&key, public)
     {
