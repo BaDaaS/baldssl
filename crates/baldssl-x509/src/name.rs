@@ -502,16 +502,7 @@ mod tests {
 
     #[test]
     fn name_texts() {
-        let der: Vec<u8> = BADAAS_NAME
-            .as_bytes()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| {
-                u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16)
-                    .unwrap()
-            })
-            .collect();
+        let der = baldssl_test_utils::hex(BADAAS_NAME);
         let mut r = Reader::new(&der);
         let name = Name::read(&mut r).unwrap();
         r.finish().unwrap();

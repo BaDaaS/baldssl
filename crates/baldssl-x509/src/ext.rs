@@ -998,18 +998,6 @@ mod tests {
         })
     }
 
-    fn unhex(text: &str) -> Vec<u8> {
-        text.as_bytes()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| {
-                u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16)
-                    .unwrap()
-            })
-            .collect()
-    }
-
     /// A CRL Distribution Points value with every field: a full name of
     /// four names and all reasons, a relative name with empty reasons, and
     /// a CRL issuer alone.
@@ -1167,8 +1155,11 @@ mod tests {
             let Some(layout) = vector.lines.layout_opt() else {
                 continue;
             };
-            let text =
-                extension_text(layout, &vector.oid, &unhex(vector.value));
+            let text = extension_text(
+                layout,
+                &vector.oid,
+                &baldssl_test_utils::hex(vector.value),
+            );
             assert_eq!(
                 String::from_utf8_lossy(&text.unwrap()),
                 vector.text,
