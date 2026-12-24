@@ -320,8 +320,8 @@ coverage: fixtures ## Coverage report (Cobertura XML + HTML) in target/coverage
 		--timeout $(COVERAGE_TIMEOUT) --output-dir target/coverage
 
 .PHONY: mutants
-mutants: fixtures ## Mutation testing (slow); survivors are missing tests
-	cargo mutants --workspace
+mutants: fixtures ## Mutation testing (slow); MUTANTS_ARGS=--shard k/n
+	cargo mutants --workspace $(MUTANTS_ARGS)
 
 .PHONY: check-fuzz
 check-fuzz: ## Compile the fuzz targets (stable is enough to check them)
