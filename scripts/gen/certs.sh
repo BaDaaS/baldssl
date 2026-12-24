@@ -150,6 +150,31 @@ gen p256-policy-processing-edges "${P256[@]}" -- -subj "/CN=pp-edges" \
     -addext "policyMappings=DER:$PM" \
     -addext "policyConstraints=DER:3000" \
     -addext "inhibitAnyPolicy=DER:02110100000000000000000000000000000000"
+# Signed Certificate Timestamps: one signed with ECDSA, one with RSA and
+# extensions; then a day count OpenSSL wraps to 2024, a timestamp after 9999
+# (printed without a time) with bytes after its signature, and an SCT of an
+# unknown version. And the precertificate poison, not critical as RFC 6962
+# requires, since the suite verifies every certificate and a critical poison
+# is an unhandled critical extension.
+SCTS=0481e400e2007600a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbc
+SCTS="${SCTS}bdbebf0000018bcfe5687b000004030047000102030405060708090a0b0c0d0e0f"
+SCTS="${SCTS}101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30"
+SCTS="${SCTS}3132333435363738393a3b3c3d3e3f40414243444546006800a0a1a2a3a4a5a6a7"
+SCTS="${SCTS}a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf0000018bcfe5680000"
+SCTS="${SCTS}11000102030405060708090a0b0c0d0e0f1004010028101112131415161718191a"
+SCTS="${SCTS}1b1c1d1e1f202122232425262728292a2b2c2d2e2f3031323334353637"
+gen p256-scts "${P256[@]}" -- -subj "/CN=scts" \
+    -addext "1.3.6.1.4.1.11129.2.4.2=DER:$SCTS"
+SCT_EDGES=048191008f004300a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9ba
+SCT_EDGES="${SCT_EDGES}bbbcbdbebf05265d9254d39388000004030014000102030405060708"
+SCT_EDGES="${SCT_EDGES}090a0b0c0d0e0f10111213003100a0a1a2a3a4a5a6a7a8a9aaabacad"
+SCT_EDGES="${SCT_EDGES}aeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf0000e677d21fdc000000"
+SCT_EDGES="${SCT_EDGES}040300014201001501000102030405060708090a0b0c0d0e0f101112"
+SCT_EDGES="${SCT_EDGES}13"
+gen p256-sct-edges "${P256[@]}" -- -subj "/CN=sct-edges" \
+    -addext "1.3.6.1.4.1.11129.2.4.2=DER:$SCT_EDGES"
+gen p256-precert "${P256[@]}" -- -subj "/CN=precert" \
+    -addext "ct_precert_poison=NULL"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \

@@ -40,7 +40,7 @@ use baldssl_crypto::{
 };
 
 use crate::{
-    oid::{ID_ED25519, ID_RSASSA_PSS},
+    oid::{ECDSA_WITH_SHA256, ID_ED25519, ID_RSASSA_PSS},
     profile::{AlgorithmPair, Profile},
 };
 
@@ -50,9 +50,6 @@ const ECDSA_WITH_SHA1: ObjectId =
 /// `ecdsa-with-SHA224`, 1.2.840.10045.4.3.1.
 const ECDSA_WITH_SHA224: ObjectId =
     ObjectId::from_static(&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x01]);
-/// `ecdsa-with-SHA256`, 1.2.840.10045.4.3.2.
-const ECDSA_WITH_SHA256: ObjectId =
-    ObjectId::from_static(&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]);
 /// `ecdsa-with-SHA384`, 1.2.840.10045.4.3.3.
 const ECDSA_WITH_SHA384: ObjectId =
     ObjectId::from_static(&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03]);

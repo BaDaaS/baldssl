@@ -56,6 +56,38 @@ pub fn plain(bytes: &[u8], case: Case) -> String {
 /// # Errors
 ///
 /// Returns `None` on odd length or a non-hex digit.
+/// `BIO_hex_string(out, indent, width, data, len)`
+/// (`crypto/bio/bio_dump.c`): the octets as upper-case pairs separated
+/// by `:`, a `:` and a newline after every `width`-th, each line after the
+/// first starting with `indent` spaces; nothing for no octets. The first
+/// line's indentation is the caller's.
+#[must_use]
+pub fn bio_hex_string(data: &[u8], indent: usize, width: usize) -> String {
+    let pad = " ".repeat(indent);
+    let mut out = String::new();
+    let Some((last, init)) = data.split_last() else {
+        return out;
+    };
+    let mut column: usize = 0;
+    for (i, &octet) in init.iter().enumerate() {
+        if i > 0 && column == 0 {
+            out.push_str(&pad);
+        }
+        push_byte(&mut out, octet, Case::Upper);
+        out.push(':');
+        column = column.saturating_add(1);
+        if column >= width {
+            column = 0;
+            out.push('\n');
+        }
+    }
+    if !init.is_empty() && column == 0 {
+        out.push_str(&pad);
+    }
+    push_byte(&mut out, *last, Case::Upper);
+    out
+}
+
 #[cfg(test)]
 #[must_use]
 pub(crate) fn parse_opt(s: &str) -> Option<Vec<u8>> {
@@ -82,6 +114,24 @@ pub(crate) fn parse_opt(s: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// Octets, the indentation and the width, and what `BIO_hex_string`
+    /// writes for them: nothing for none, no separator after the last, a
+    /// newline after each full line and the indentation before the next.
+    const BIO_HEX_STRINGS: [(&[u8], usize, usize, &str); 5] = [
+        (&[], 4, 2, ""),
+        (&[0xab], 4, 2, "AB"),
+        (&[0x01, 0x02, 0x03], 4, 4, "01:02:03"),
+        (&[0x01, 0x02, 0x03], 2, 2, "01:02:\n  03"),
+        (&[0x01, 0x02, 0x03, 0x04], 1, 2, "01:02:\n 03:04"),
+    ];
+
+    #[test]
+    fn bio_hex_strings() {
+        for (data, indent, width, exp_text) in BIO_HEX_STRINGS {
+            assert_eq!(super::bio_hex_string(data, indent, width), exp_text);
+        }
+    }
+
     use super::*;
     use proptest::prelude::*;
 

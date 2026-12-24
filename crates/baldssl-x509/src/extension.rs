@@ -43,7 +43,8 @@ use crate::{
         ID_CE_EXT_KEY_USAGE, ID_CE_INHIBIT_ANY_POLICY, ID_CE_ISSUER_ALT_NAME,
         ID_CE_KEY_USAGE, ID_CE_NAME_CONSTRAINTS, ID_CE_POLICY_CONSTRAINTS,
         ID_CE_POLICY_MAPPINGS, ID_CE_SUBJECT_ALT_NAME,
-        ID_CE_SUBJECT_KEY_IDENTIFIER, ID_PE_AUTHORITY_INFO_ACCESS,
+        ID_CE_SUBJECT_KEY_IDENTIFIER, ID_CT_CERT_SCTS, ID_CT_PRECERT_POISON,
+        ID_CT_PRECERT_SCTS, ID_PE_AUTHORITY_INFO_ACCESS,
         ID_PE_SUBJECT_INFO_ACCESS,
     },
 };
@@ -83,11 +84,17 @@ pub(crate) enum ExtensionKind {
     PolicyConstraints,
     /// `inhibitAnyPolicy`.
     InhibitAnyPolicy,
+    /// `ct_precert_scts`.
+    PrecertificateScts,
+    /// `ct_precert_poison`.
+    PrecertificatePoison,
+    /// `ct_cert_scts`.
+    CertificateScts,
 }
 
 impl ExtensionKind {
     /// Every kind.
-    const ALL: [ExtensionKind; 15] = [
+    const ALL: [ExtensionKind; 18] = [
         ExtensionKind::SubjectKeyIdentifier,
         ExtensionKind::AuthorityKeyIdentifier,
         ExtensionKind::KeyUsage,
@@ -103,6 +110,9 @@ impl ExtensionKind {
         ExtensionKind::PolicyMappings,
         ExtensionKind::PolicyConstraints,
         ExtensionKind::InhibitAnyPolicy,
+        ExtensionKind::PrecertificateScts,
+        ExtensionKind::PrecertificatePoison,
+        ExtensionKind::CertificateScts,
     ];
 
     /// The kind's object identifier.
@@ -127,6 +137,9 @@ impl ExtensionKind {
             ExtensionKind::PolicyMappings => ID_CE_POLICY_MAPPINGS,
             ExtensionKind::PolicyConstraints => ID_CE_POLICY_CONSTRAINTS,
             ExtensionKind::InhibitAnyPolicy => ID_CE_INHIBIT_ANY_POLICY,
+            ExtensionKind::PrecertificateScts => ID_CT_PRECERT_SCTS,
+            ExtensionKind::PrecertificatePoison => ID_CT_PRECERT_POISON,
+            ExtensionKind::CertificateScts => ID_CT_CERT_SCTS,
         }
     }
 
@@ -651,7 +664,10 @@ impl Extension {
             | ExtensionKind::NameConstraints
             | ExtensionKind::PolicyMappings
             | ExtensionKind::PolicyConstraints
-            | ExtensionKind::InhibitAnyPolicy => return Err(unsupported()),
+            | ExtensionKind::InhibitAnyPolicy
+            | ExtensionKind::PrecertificateScts
+            | ExtensionKind::PrecertificatePoison
+            | ExtensionKind::CertificateScts => return Err(unsupported()),
         };
         Ok(Extension { critical, value })
     }
