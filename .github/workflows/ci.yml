@@ -591,117 +591,85 @@ jobs:
 
   # Differential tests against real OpenSSL builds, both directions (see
   # scripts/interop and scripts/*-interop.sh). Every listed release must
-  # pass; 3.0 runs with the 3.0 compatibility profile.
+  # pass; 3.0 runs with the 3.0 compatibility profile. On 3.5.9 and 4.1.0,
+  # the same job also runs the interop harness against the WASI build,
+  # through wasmtime, as the website's try page runs baldssl, and every
+  # command on the website, as a reader would paste it: against OpenSSL,
+  # and against baldssl where the website says it is supported. Each step
+  # runs only when the change asks for its group.
   interop:
     needs: [changes, gate]
-    if: needs.changes.outputs.interop == 'true'
+    if: >-
+      needs.changes.outputs.interop == 'true' ||
+      needs.changes.outputs.website-examples == 'true'
     name: interop (OpenSSL ${{ matrix.version }})
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
         include:
+          # website: also runs the WASI build and the website's commands;
+          # install: the website's commands install baldssl first.
           - version: 3.5.9
             sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+            website: true
+            install: '1'
           - version: 4.1.0
             sha256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
+            website: true
+            install: ''
           - version: 3.0.22
             sha256: 67ebca7e50d17383028045486653492195b83db95f8558709701bb47b5c1ef81
           - version: 3.6.5
             sha256: a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98
           - version: 4.0.3
             sha256: 325b5c806167c13b40b1ffeadfe0248197c00eccc4cf123ec1e28d2d2fd216d9
+    env:
+      INTEROP: ${{ needs.changes.outputs.interop }}
+      EXAMPLES: ${{ needs.changes.outputs.website-examples }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.INTEROP == 'true' || matrix.website
         with:
           persist-credentials: false
       - name: Install the pinned toolchain
+        if: env.INTEROP == 'true' || matrix.website
         run: rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - if: matrix.website && env.INTEROP == 'true'
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: wasmtime@51.0.0
+      - if: env.INTEROP == 'true' || matrix.website
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - id: openssl
+        if: env.INTEROP == 'true' || matrix.website
         uses: ./.github/actions/build-openssl
         with:
           version: ${{ matrix.version }}
           sha256: ${{ matrix.sha256 }}
       - name: Interop
+        if: env.INTEROP == 'true'
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
         # Failures show as annotations on the run and the pull request.
         run: make interop OPENSSL="$OPENSSL" INTEROP_ARGS="--format github"
-
-  # The interop harness against the WASI build, through wasmtime, as the
-  # website's try page runs baldssl (make interop-wasi).
-  interop-wasi:
-    needs: [changes, gate]
-    if: needs.changes.outputs.interop == 'true'
-    name: interop WASI (OpenSSL ${{ matrix.version }})
-    runs-on: ubuntu-26.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: 3.5.9
-            sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
-          - version: 4.1.0
-            sha256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: wasmtime@51.0.0
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - id: openssl
-        uses: ./.github/actions/build-openssl
-        with:
-          version: ${{ matrix.version }}
-          sha256: ${{ matrix.sha256 }}
       - name: Interop, WASI build
+        if: matrix.website && env.INTEROP == 'true'
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
         run: make interop-wasi OPENSSL="$OPENSSL" INTEROP_ARGS="--format github"
-
-  # Every command on the website, run as a reader would paste it: against
-  # OpenSSL, and against baldssl where the website says it is supported.
-  website-examples:
-    needs: [changes, gate]
-    if: needs.changes.outputs.website-examples == 'true'
-    name: website examples (OpenSSL ${{ matrix.version }})
-    runs-on: ubuntu-26.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: 3.5.9
-            sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
-            install: '1'
-          - version: 4.1.0
-            sha256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
-            install: ''
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - id: openssl
-        uses: ./.github/actions/build-openssl
-        with:
-          version: ${{ matrix.version }}
-          sha256: ${{ matrix.sha256 }}
       - name: Run the website's commands
+        if: matrix.website && env.EXAMPLES == 'true'
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
           INSTALL: ${{ matrix.install }}
         run: make website-examples OPENSSL="$OPENSSL" INSTALL="$INSTALL"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: matrix.website && env.EXAMPLES == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: website/.nvmrc
       - name: Run them with the WASI build, as the browser does
+        if: matrix.website && env.EXAMPLES == 'true'
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
         run: make website-examples-wasi OPENSSL="$OPENSSL"
@@ -775,8 +743,6 @@ jobs:
       - links
       - coverage
       - interop
-      - interop-wasi
-      - website-examples
       - golden
       - lean
     if: failure() && github.event_name == 'schedule'
