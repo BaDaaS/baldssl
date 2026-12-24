@@ -107,7 +107,6 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "scripts/platforms/wasmtime-baldssl.sh",
         "scripts/platforms/wasmtime-baldssl-cwd.sh",
         "scripts/setup/find-openssl.sh",
-        "scripts/gen/certs.sh",
     ),
     # website-examples: every command the website shows.
     "website-examples": (

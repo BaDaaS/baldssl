@@ -89,7 +89,7 @@ def test_an_interop_script_needs_interop_not_the_test_matrix() -> None:
 def test_a_python_script_needs_python() -> None:
     assert "python" in on(["scripts/checks/urls.py"])
     assert "python" in on(["scripts/tests/checks/test_urls.py"])
-    assert "python" not in on(["scripts/gen/certs.sh"])
+    assert "python" not in on(["scripts/gen/golden.sh"])
 
 
 def test_the_website_alone_needs_only_its_checks() -> None:

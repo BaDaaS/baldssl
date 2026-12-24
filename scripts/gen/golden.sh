@@ -27,7 +27,7 @@ if [[ "${1:-}" == "--certs" && "$#" -eq 2 ]]; then
     for cert in "$FIX"/certs/*.crt; do
         [[ "$(basename "$cert")" == web-* ]] || rm -f "$cert"
     done
-    "$ROOT/scripts/gen/certs.sh" "$2" "$FIX/certs"
+    (cd "$ROOT" && python3 -m scripts.interop.certificates "$2" "$FIX/certs")
     # Version fields DER does not produce, derived from p256-full.
     exec python3 "$ROOT/scripts/gen/version_certs.py" \
         "$FIX/certs/p256-full.crt" "$FIX/certs"
