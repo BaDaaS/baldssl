@@ -13,7 +13,7 @@ fuzz_target!(|data: &[u8]| {
                 let _ = cert.to_text(layout);
             }
         }
-        let _ = cert.issuer.to_openssl(NameStyle::Oneline);
-        let _ = cert.subject.to_openssl(NameStyle::Utf8);
+        let _ = cert.issuer.to_text(NameStyle::Oneline);
+        let _ = cert.subject.to_text(NameStyle::Utf8);
     }
 });
