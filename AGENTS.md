@@ -84,6 +84,17 @@ practices" says what the project does; this file says how to work in it.
 - Behaviour several types share is a trait (`Encodable`, `Pem`, `Text`); what
   follows from it is an extension trait with a blanket impl (`WritePem` for
   every `Pem`), not a copy per type.
+- A value has one form per representation: the impl of that representation's
+  trait (`Text`, `Encodable`), with what varies (a release line, an indentation,
+  a printer's style) in the trait's layout, never a second function. A free
+  function named for the trait's operation that takes the value's parts (a
+  `_text` taking the bytes and an indentation) is that impl in disguise: decode
+  the value into its type and implement the trait. A composite's form is its
+  parts' forms put together, so every part that has a form is a type with its
+  impl, and the composite calls them.
+- A helper that is about no one type (how C's `%.*s` writes a string) lives in
+  its crate's `utils` module (`baldssl_core::utils`), not in the file that first
+  needed it, and is never copied into another.
 - Use the standard library's vocabulary where it fits: a conversion is `From` or
   `TryFrom` (`Algorithm: TryFrom<&RawTlv>`), a name parses with `FromStr`, a
   text form is `Display`, a sink is `io::Write`. Where it does not fit, the
@@ -411,6 +422,13 @@ the repository's checks, CI's helpers, and the generators of test data.
   defines it, exported to other crates' tests behind a feature as
   `baldssl-core`'s `laws` exports its laws. It is never copied into each test
   module.
+- Expected values sit in one table of test vectors: a `const` of the inputs and
+  their `exp_` outputs (and, for a refusal, its reason), which the test loops
+  over. A shared test helper is written once in `baldssl_test_utils`
+  (hexadecimal is `baldssl_test_utils::hex`), never copied into a test module.
+- A test calls the trait it tests (`value.to_text(layout)`,
+  `T::try_from(bytes)`) where a reader sees it, not through a helper named for
+  the operation.
 - `ProptestConfig::with_cases` lowers the number of cases only where each case
   is expensive (generating a key, signing, verifying a chain): it overrides
   `PROPTEST_CASES`, so the test cannot be run longer without an edit.
