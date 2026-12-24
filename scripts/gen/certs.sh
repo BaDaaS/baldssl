@@ -79,7 +79,8 @@ gen p256-web "${P256[@]}" -- -subj "/CN=web.example" \
     -addext "authorityInfoAccess=$AIA_WEB" \
     -addext "crlDistributionPoints=URI:http://crl.example.com/ca.crl" \
     -addext "subjectInfoAccess=caRepository;URI:rsync://r.example.com/" \
-    -addext "certificatePolicies=2.23.140.1.2.1"
+    -addext "certificatePolicies=2.23.140.1.2.1" \
+    -addext "tlsfeature=status_request"
 # CRL distribution points with every field: full names of several kinds (a
 # NUL in a name), all nine reasons, a directory name as CRL issuer; a
 # multi-valued relative name with no reason set; an issuer alone.
@@ -175,6 +176,9 @@ gen p256-sct-edges "${P256[@]}" -- -subj "/CN=sct-edges" \
     -addext "1.3.6.1.4.1.11129.2.4.2=DER:$SCT_EDGES"
 gen p256-precert "${P256[@]}" -- -subj "/CN=precert" \
     -addext "ct_precert_poison=NULL"
+# TLS features OpenSSL names and does not name, a negative one among them.
+gen p256-tls-features "${P256[@]}" -- -subj "/CN=tls-features" \
+    -addext "1.3.6.1.5.5.7.1.24=DER:300c0201110201060201050201fb"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \

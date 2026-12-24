@@ -19,7 +19,8 @@
 //! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]), and Policy
 //! Mappings, Policy Constraints and Inhibit anyPolicy (in
 //! [`policy_processing`]), and Certificate Transparency's timestamps and
-//! precertificate poison (in [`ct`]). OpenSSL prints
+//! precertificate poison (in [`ct`]), and TLS Feature (in
+//! [`tls_feature`]). OpenSSL prints
 //! the names of CRL Distribution Points and Name Constraints with
 //! `GENERAL_NAME_print` (except an IP address constraint, which Name
 //! Constraints prints with its mask), those of the other extensions with
@@ -58,6 +59,7 @@ mod ct;
 mod name_constraints;
 mod policies;
 mod policy_processing;
+mod tls_feature;
 
 use crate::error::{Error, Result};
 use baldssl_core::{
@@ -259,6 +261,18 @@ fn raw_text(value: &[u8], indent: usize) -> Vec<u8> {
     let mut out = " ".repeat(indent).into_bytes();
     out.extend(asn1_string_text(value));
     out
+}
+
+/// The text at `indent` of a list an `i2v` method returns, on one line, or,
+/// where it returns no value, of the raw contents `value`:
+/// `X509V3_EXT_print` fails on an empty list, and `X509V3_extensions_print`
+/// then prints the contents through `ASN1_STRING_print`, without an error.
+fn values_or_raw(value: &[u8], values: &[Value], indent: usize) -> Vec<u8> {
+    if values.is_empty() {
+        raw_text(value, indent)
+    } else {
+        value_list_text(values, indent, ValueLayout::OneLine)
+    }
 }
 
 /// A line at `indent`, as an `i2s` method's string is written.
@@ -827,6 +841,7 @@ fn value_text(
         ExtensionKind::PrecertificatePoison => {
             ct::precertificate_poison(ext, indent)
         }
+        ExtensionKind::TlsFeature => tls_feature::tls_feature(ext, indent),
     }
 }
 

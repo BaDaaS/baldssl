@@ -77,6 +77,11 @@ pub(crate) const ID_PE_AUTHORITY_INFO_ACCESS: ObjectId =
 /// [RFC 5280 section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
 pub(crate) const ID_PE_SUBJECT_INFO_ACCESS: ObjectId =
     ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x0b]);
+/// `id-pe-tlsfeature`, 1.3.6.1.5.5.7.1.24 ([RFC 7633 section 6]).
+///
+/// [RFC 7633 section 6]: https://www.rfc-editor.org/rfc/rfc7633#section-6
+pub(crate) const ID_PE_TLS_FEATURE: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x18]);
 /// `id-qt-cps`, 1.3.6.1.5.5.7.2.1: a policy qualifier giving the URI of a
 /// certification practice statement ([RFC 5280 section 4.2.1.4]).
 ///
@@ -183,6 +188,7 @@ mod tests {
         for (oid, dotted) in [
             (&ID_CE_SUBJECT_KEY_IDENTIFIER, "2.5.29.14"),
             (&ID_CT_PRECERT_SCTS, "1.3.6.1.4.1.11129.2.4.2"),
+            (&ID_PE_TLS_FEATURE, "1.3.6.1.5.5.7.1.24"),
             (&ID_CT_PRECERT_POISON, "1.3.6.1.4.1.11129.2.4.3"),
             (&ID_CT_CERT_SCTS, "1.3.6.1.4.1.11129.2.4.5"),
             (&ECDSA_WITH_SHA256, "1.2.840.10045.4.3.2"),

@@ -45,7 +45,7 @@ use crate::{
         ID_CE_POLICY_MAPPINGS, ID_CE_SUBJECT_ALT_NAME,
         ID_CE_SUBJECT_KEY_IDENTIFIER, ID_CT_CERT_SCTS, ID_CT_PRECERT_POISON,
         ID_CT_PRECERT_SCTS, ID_PE_AUTHORITY_INFO_ACCESS,
-        ID_PE_SUBJECT_INFO_ACCESS,
+        ID_PE_SUBJECT_INFO_ACCESS, ID_PE_TLS_FEATURE,
     },
 };
 use general_name_tag::{DNS_NAME, IP_ADDRESS, RFC822_NAME, URI};
@@ -90,11 +90,13 @@ pub(crate) enum ExtensionKind {
     PrecertificatePoison,
     /// `ct_cert_scts`.
     CertificateScts,
+    /// `tlsfeature`.
+    TlsFeature,
 }
 
 impl ExtensionKind {
     /// Every kind.
-    const ALL: [ExtensionKind; 18] = [
+    const ALL: [ExtensionKind; 19] = [
         ExtensionKind::SubjectKeyIdentifier,
         ExtensionKind::AuthorityKeyIdentifier,
         ExtensionKind::KeyUsage,
@@ -113,6 +115,7 @@ impl ExtensionKind {
         ExtensionKind::PrecertificateScts,
         ExtensionKind::PrecertificatePoison,
         ExtensionKind::CertificateScts,
+        ExtensionKind::TlsFeature,
     ];
 
     /// The kind's object identifier.
@@ -140,6 +143,7 @@ impl ExtensionKind {
             ExtensionKind::PrecertificateScts => ID_CT_PRECERT_SCTS,
             ExtensionKind::PrecertificatePoison => ID_CT_PRECERT_POISON,
             ExtensionKind::CertificateScts => ID_CT_CERT_SCTS,
+            ExtensionKind::TlsFeature => ID_PE_TLS_FEATURE,
         }
     }
 
@@ -667,7 +671,8 @@ impl Extension {
             | ExtensionKind::InhibitAnyPolicy
             | ExtensionKind::PrecertificateScts
             | ExtensionKind::PrecertificatePoison
-            | ExtensionKind::CertificateScts => return Err(unsupported()),
+            | ExtensionKind::CertificateScts
+            | ExtensionKind::TlsFeature => return Err(unsupported()),
         };
         Ok(Extension { critical, value })
     }
