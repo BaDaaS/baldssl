@@ -157,8 +157,9 @@ jobs:
         shell: bash
         run: make test
 
-  # 32-bit and other architectures: cross-compiled, tests run under QEMU
-  # (Linux) or natively (32-bit x86).
+  # 32-bit x86, cross-compiled, tests run natively: on every pull request,
+  # it catches the bugs of a 32-bit usize that the emulated targets would.
+  # gcc-multilib is pinned as the emulated job's packages are (see there).
   #
   # Every apt package is pinned to an exact version of the runner's Ubuntu
   # release (26.04, hence no ubuntu-latest anywhere). Ubuntu drops a version
@@ -168,6 +169,58 @@ jobs:
   cross:
     needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
+    name: cross (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: i686-unknown-linux-gnu
+            os: ubuntu-26.04
+            apt: gcc-multilib=4:15.2.0-5ubuntu1
+          - target: i686-pc-windows-msvc
+            os: windows-latest
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install Rust
+        shell: bash
+        run: rustup target add "$CARGO_BUILD_TARGET"
+      - name: Install the 32-bit C library
+        if: matrix.apt
+        env:
+          APT: ${{ matrix.apt }}
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086 # APT is a package list
+          sudo apt-get install -y --no-install-recommends $APT
+      - name: Install make (Windows)
+        if: runner.os == 'Windows'
+        run: choco install make --no-progress -y
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: Test
+        shell: bash
+        run: make test
+
+  # ARM and riscv64, cross-compiled, tests run under QEMU. They take 40 to
+  # 210 minutes, so they run with the full set; the cross job covers a
+  # 32-bit usize on every pull request.
+  #
+  # Every apt package is pinned to an exact version of the runner's Ubuntu
+  # release (26.04, hence no ubuntu-latest anywhere). Ubuntu drops a version
+  # from the archive once an update supersedes it, so a pin then fails loudly
+  # and has to be bumped: read the new version with
+  # `apt-cache policy <package>` on the runner, or from the failing log.
+  cross-emulated:
+    needs: [changes, gate]
+    if: >-
+      needs.changes.outputs.rust == 'true' &&
+      needs.changes.outputs.full == 'true'
     name: cross (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -199,11 +252,6 @@ jobs:
               libc6-dev-riscv64-cross=2.43-2ubuntu2cross1
             linker: riscv64-linux-gnu-gcc
             sysroot: /usr/riscv64-linux-gnu
-          - target: i686-unknown-linux-gnu
-            os: ubuntu-26.04
-            apt: gcc-multilib=4:15.2.0-5ubuntu1
-          - target: i686-pc-windows-msvc
-            os: windows-latest
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
     steps:
@@ -216,7 +264,6 @@ jobs:
         shell: bash
         run: rustup target add "$CARGO_BUILD_TARGET"
       - name: Install cross toolchain and QEMU
-        if: matrix.apt
         env:
           APT: ${{ matrix.apt }}
           LINKER: ${{ matrix.linker }}
@@ -226,24 +273,18 @@ jobs:
           sudo apt-get update
           # shellcheck disable=SC2086 # APT is a package list
           sudo apt-get install -y --no-install-recommends $APT
-          if [ -n "$LINKER" ]; then
-            # qemu-user-binfmt registers QEMU with binfmt_misc
-            # (qemu-user-static is gone from recent Ubuntu releases).
-            sudo apt-get install -y --no-install-recommends \
-              "qemu-user=$QEMU_VERSION" "qemu-user-binfmt=$QEMU_VERSION"
-            var=$(echo "$CARGO_BUILD_TARGET" | tr 'a-z-' 'A-Z_')
-            echo "CARGO_TARGET_${var}_LINKER=$LINKER" >> "$GITHUB_ENV"
-            # binfmt_misc runs foreign binaries through QEMU, including the
-            # baldssl binary the golden tests spawn; QEMU_LD_PREFIX points
-            # it at the target's dynamic loader and libc.
-            echo "QEMU_LD_PREFIX=$SYSROOT" >> "$GITHUB_ENV"
-          fi
-      - name: Install make (Windows)
-        if: runner.os == 'Windows'
-        run: choco install make --no-progress -y
+          # qemu-user-binfmt registers QEMU with binfmt_misc
+          # (qemu-user-static is gone from recent Ubuntu releases).
+          sudo apt-get install -y --no-install-recommends \
+            "qemu-user=$QEMU_VERSION" "qemu-user-binfmt=$QEMU_VERSION"
+          var=$(echo "$CARGO_BUILD_TARGET" | tr 'a-z-' 'A-Z_')
+          echo "CARGO_TARGET_${var}_LINKER=$LINKER" >> "$GITHUB_ENV"
+          # binfmt_misc runs foreign binaries through QEMU, including the
+          # baldssl binary the golden tests spawn; QEMU_LD_PREFIX points it
+          # at the target's dynamic loader and libc.
+          echo "QEMU_LD_PREFIX=$SYSROOT" >> "$GITHUB_ENV"
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: Test
-        shell: bash
         run: make test
 
   # os_rng on every libc and OS version it supports. The versions come from
@@ -713,6 +754,7 @@ jobs:
     needs:
       - test
       - cross
+      - cross-emulated
       - os-rng-glibc
       - os-rng-musl
       - os-rng-android

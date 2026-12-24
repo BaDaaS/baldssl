@@ -97,9 +97,9 @@ release there and a new pin here.
 ## platforms
 
 CI runs the test suite natively on Linux, macOS and Windows, each on x86_64 and
-aarch64, with Rust stable, beta and nightly. Cross jobs run it under QEMU for
-ARMv7 and ARMv6 (Raspberry Pi with a 32-bit OS), riscv64, and natively for
-32-bit x86 on Linux and Windows.
+aarch64, with Rust stable, beta and nightly. Cross jobs run it natively for
+32-bit x86 on Linux and Windows and, on main and nightly, under QEMU for ARMv7
+and ARMv6 (Raspberry Pi with a 32-bit OS) and riscv64.
 
 ### WebAssembly
 
