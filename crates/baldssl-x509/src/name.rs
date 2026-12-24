@@ -133,7 +133,7 @@ impl<'a> Name<'a> {
                             .is_some_and(|o| CANONICAL_STRINGS.contains(&o))
                         {
                             let mut utf8 = Vec::new();
-                            string_to_utf8(&a.value, &mut utf8)?;
+                            a.value.utf8_into(&mut utf8)?;
                             RawTlv::from_tag_and_contents(
                                 tag::UTF8_STRING,
                                 &canonical_text(&utf8),
@@ -175,8 +175,11 @@ impl Text for Name<'_> {
 
     fn to_text(&self, style: NameStyle) -> Result<Vec<u8>> {
         match style {
-            NameStyle::Utf8 => self.separated_text(b"=", string_to_utf8),
-            NameStyle::Oneline => self.separated_text(b" = ", escaped_value),
+            NameStyle::Utf8 => {
+                self.separated_text(b"=", |value, out| value.utf8_into(out))
+            }
+            NameStyle::Oneline => self
+                .separated_text(b" = ", |value, out| value.escaped_into(out)),
             NameStyle::Slashed => self.oneline(),
         }
     }
@@ -211,11 +214,32 @@ impl Name<'_> {
     }
 }
 
-/// A value converted to UTF-8 and escaped as `XN_FLAG_ONELINE` does.
-fn escaped_value(value: &Tlv<'_>, out: &mut Vec<u8>) -> Result<()> {
-    let mut utf8 = Vec::new();
-    string_to_utf8(value, &mut utf8)?;
-    oneline_value(&utf8, out)
+/// A name attribute's value, the ASN.1 string an `AttributeTypeAndValue`
+/// holds, as the name printers write it.
+pub(crate) trait AttributeValue {
+    /// Appends the bytes OpenSSL prints with `ASN1_STRFLGS_UTF8_CONVERT`
+    /// and no escaping (`do_print_ex` + `do_buf`).
+    ///
+    /// # Errors
+    ///
+    /// [`baldssl_core::Error::Unsupported`] for non-string types,
+    /// [`baldssl_core::Error::Invalid`] for a BMPString or
+    /// UniversalString of bad length.
+    fn utf8_into(&self, out: &mut Vec<u8>) -> Result<()>;
+
+    /// Appends the value converted to UTF-8 and escaped as
+    /// `XN_FLAG_ONELINE` does (`oneline_value`).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`AttributeValue::utf8_into`], and
+    /// [`baldssl_core::Error::Unsupported`] for a value containing `"` or
+    /// `\\`.
+    fn escaped_into(&self, out: &mut Vec<u8>) -> Result<()> {
+        let mut utf8 = Vec::new();
+        self.utf8_into(&mut utf8)?;
+        oneline_value(&utf8, out)
+    }
 }
 
 /// Escapes a value as `XN_FLAG_ONELINE` does (`do_buf` and `do_esc_char`
@@ -353,60 +377,59 @@ fn canonical_text(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Converts an ASN.1 string to the bytes OpenSSL prints with
-/// `ASN1_STRFLGS_UTF8_CONVERT` and no escaping (`do_print_ex` + `do_buf`).
-///
-/// # Errors
-///
-/// [`baldssl_core::Error::Unsupported`] for non-string types, [`baldssl_core::Error::Invalid`] for a
-/// BMPString or UniversalString of bad length.
-pub(crate) fn string_to_utf8(value: &Tlv<'_>, out: &mut Vec<u8>) -> Result<()> {
-    match value.octet_opt() {
-        // UTF8String is copied byte for byte, even when it is not UTF-8.
-        Some(tag::UTF8_STRING) => out.extend_from_slice(value.value()),
-        // One byte per character, read as Latin-1, then UTF-8 encoded.
-        Some(
-            tag::NUMERIC_STRING
-            | tag::PRINTABLE_STRING
-            | tag::T61_STRING
-            | tag::IA5_STRING
-            | tag::VISIBLE_STRING,
-        ) => {
-            for &b in value.value() {
-                push_utf8(u32::from(b), out)?;
+impl AttributeValue for Tlv<'_> {
+    fn utf8_into(&self, out: &mut Vec<u8>) -> Result<()> {
+        match self.octet_opt() {
+            // UTF8String is copied byte for byte, even when it is not UTF-8.
+            Some(tag::UTF8_STRING) => out.extend_from_slice(self.value()),
+            // One byte per character, read as Latin-1, then UTF-8 encoded.
+            Some(
+                tag::NUMERIC_STRING
+                | tag::PRINTABLE_STRING
+                | tag::T61_STRING
+                | tag::IA5_STRING
+                | tag::VISIBLE_STRING,
+            ) => {
+                for &b in self.value() {
+                    let code_point = u32::from(b);
+                    push_utf8(code_point, out)?;
+                }
+            }
+            Some(tag::BMP_STRING) => {
+                let (units, rest) = self.value().as_chunks::<BMP_CHAR_OCTETS>();
+                if !rest.is_empty() {
+                    return Err(Error::invalid("BMPString of odd length"));
+                }
+                for unit in units {
+                    let unit = u16::from_be_bytes(*unit);
+                    let code_point = u32::from(unit);
+                    push_utf8(code_point, out)?;
+                }
+            }
+            Some(tag::UNIVERSAL_STRING) => {
+                let (chars, rest) =
+                    self.value().as_chunks::<UNIVERSAL_CHAR_OCTETS>();
+                if !rest.is_empty() {
+                    return Err(Error::invalid("UniversalString length"));
+                }
+                for c in chars {
+                    let code_point = u32::from_be_bytes(*c);
+                    push_utf8(code_point, out)?;
+                }
+            }
+            Some(other) => {
+                return Err(Error::unsupported(format!(
+                    "name attribute value of ASN.1 type 0x{other:02x}"
+                )));
+            }
+            None => {
+                return Err(Error::unsupported(
+                    "name attribute value with a high tag number",
+                ));
             }
         }
-        Some(tag::BMP_STRING) => {
-            let (units, rest) = value.value().as_chunks::<BMP_CHAR_OCTETS>();
-            if !rest.is_empty() {
-                return Err(Error::invalid("BMPString of odd length"));
-            }
-            for unit in units {
-                push_utf8(u32::from(u16::from_be_bytes(*unit)), out)?;
-            }
-        }
-        Some(tag::UNIVERSAL_STRING) => {
-            let (chars, rest) =
-                value.value().as_chunks::<UNIVERSAL_CHAR_OCTETS>();
-            if !rest.is_empty() {
-                return Err(Error::invalid("UniversalString length"));
-            }
-            for c in chars {
-                push_utf8(u32::from_be_bytes(*c), out)?;
-            }
-        }
-        Some(other) => {
-            return Err(Error::unsupported(format!(
-                "name attribute value of ASN.1 type 0x{other:02x}"
-            )));
-        }
-        None => {
-            return Err(Error::unsupported(
-                "name attribute value with a high tag number",
-            ));
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -424,7 +447,7 @@ mod tests {
         let enc = tlv(octet, value);
         let (t, _) = baldssl_core::der::parse_tlv(&enc).unwrap();
         let mut out = Vec::new();
-        string_to_utf8(&t, &mut out)?;
+        t.utf8_into(&mut out)?;
         Ok(out)
     }
 
