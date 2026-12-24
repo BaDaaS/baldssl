@@ -321,7 +321,7 @@ fn signature_name(alg: &AlgorithmIdentifier) -> Result<String> {
 /// algorithm's key type.
 enum SignatureParameters {
     /// RSASSA-PSS, whose `sig_print` writes its parameters.
-    Pss(pss::PssParameters),
+    Pss(pss::PssSignature),
     /// Every other algorithm, whose `sig_print` writes a newline.
     Other,
 }
@@ -332,7 +332,7 @@ impl TryFrom<&AlgorithmIdentifier> for SignatureParameters {
     fn try_from(alg: &AlgorithmIdentifier) -> Result<Self> {
         if alg.oid == ID_RSASSA_PSS {
             let parameters = alg.parameters.as_ref();
-            Ok(SignatureParameters::Pss(pss::PssParameters::try_from(
+            Ok(SignatureParameters::Pss(pss::PssSignature::try_from(
                 parameters,
             )?))
         } else {

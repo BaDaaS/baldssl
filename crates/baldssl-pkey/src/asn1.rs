@@ -72,6 +72,13 @@ pub(crate) const SECP521R1: ObjectId =
 pub(crate) const RSA_ENCRYPTION: ObjectId = ObjectId::from_static(&[
     0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01,
 ]);
+/// `id-mgf1`, 1.2.840.113549.1.1.8 ([RFC 8017] appendix B.2.1): the mask
+/// generation function of RSASSA-PSS, whose parameters name its hash.
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.2.1
+pub const ID_MGF1: ObjectId = ObjectId::from_static(&[
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08,
+]);
 /// `id-RSASSA-PSS`, 1.2.840.113549.1.1.10 ([RFC 8017] appendix C).
 ///
 /// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-C
@@ -385,6 +392,7 @@ mod tests {
     fn identifiers() {
         for (oid, dotted) in [
             (&RSA_ENCRYPTION, "1.2.840.113549.1.1.1"),
+            (&ID_MGF1, "1.2.840.113549.1.1.8"),
             (&ID_RSASSA_PSS, "1.2.840.113549.1.1.10"),
             (&ID_EC_PUBLIC_KEY, "1.2.840.10045.2.1"),
             (&PRIME256V1, "1.2.840.10045.3.1.7"),

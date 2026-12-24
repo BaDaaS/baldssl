@@ -155,13 +155,17 @@
 mod any;
 mod asn1;
 mod parse;
+mod pss;
 mod rsa;
 mod sign;
 mod text;
 
 pub use any::{Pkey, PkeyPublic, PkeyType};
-pub use asn1::PrivateKeyRecord;
+pub use asn1::{ID_MGF1, PrivateKeyRecord};
 pub use parse::{Ed25519PublicKey, PublicKey};
+pub use pss::{
+    AlgorithmParameters, PssFields, PssParameters, PssParams, pss_params,
+};
 pub use rsa::{
     RsaGenerationVartime, RsaPrivateKey, RsaPrivateKeyRecord, RsaPublicKey,
 };
