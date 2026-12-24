@@ -21,12 +21,13 @@ compatibility with OpenSSL versions, differences from OpenSSL).
 
 ```sh
 make build        # debug build
-make ci           # everything CI checks that needs no OpenSSL
+make ci           # everything CI checks that needs no OpenSSL; run before pushing
 make help         # all targets
 ```
 
 The toolchain is pinned in `rust-toolchain.toml` (latest stable). Formatting
-uses nightly `rustfmt` and `taplo`; `make setup` installs the tools.
+uses nightly `rustfmt` and `taplo`; `make setup` installs the tools. `make ci`
+also needs Node (the website) and wasmtime (the WebAssembly tests).
 
 ## OpenSSL compatibility profiles
 
@@ -90,16 +91,17 @@ release there and a new pin here.
 | Golden files            | byte-for-byte output of OpenSSL 3.5.9 and 4.1.0 on 12 certificates x 20 argument sets                            | `crates/baldssl/tests/golden.rs`, `make check-golden` |
 | Interop                 | live diff against OpenSSL, a suite per command (`scripts/interop`); OpenSSL reads back baldssl's output          | `make interop OPENSSL=...`                            |
 | Robustness              | corrupted certificates never panic; truncations are rejected                                                     | `crates/baldssl-x509/tests/robustness.rs`             |
-| Fuzzing                 | `base64`, `pem`, `der`, `x509` targets (nightly, daily in CI)                                                    | `make fuzz FUZZ_TARGET=x509`                          |
+| Fuzzing                 | `base64`, `pem`, `der`, `x509`, `pkey` targets (nightly, daily in CI)                                            | `make fuzz FUZZ_TARGET=x509`                          |
 | Mutation testing        | surviving mutants are missing tests (weekly in CI)                                                               | `make mutants`                                        |
 | Coverage                | tarpaulin, uploaded as a CI artifact                                                                             | `make coverage`                                       |
 
 ## platforms
 
 CI runs the test suite natively on Linux, macOS and Windows, each on x86_64 and
-aarch64, with Rust stable, beta and nightly. Cross jobs run it under QEMU for
-ARMv7 and ARMv6 (Raspberry Pi with a 32-bit OS), riscv64, and natively for
-32-bit x86 on Linux and Windows.
+aarch64, with the pinned Rust stable, and with beta and nightly on Linux x86_64;
+main and nightly run beta and nightly on every platform. Cross jobs run it
+natively for 32-bit x86 on Linux and Windows and, on main and nightly, under
+QEMU for ARMv7 and ARMv6 (Raspberry Pi with a 32-bit OS) and riscv64.
 
 ### WebAssembly
 
@@ -194,7 +196,7 @@ The same list is on the website, rendered from `website/src/practices.json`;
 - **Fuzzing, mutation testing, coverage.** Fuzz targets for base64, PEM, DER and
   X.509; mutation testing reports the mutants no test kills; test coverage is
   measured. Checked by: Fuzzing daily and mutation testing weekly in CI;
-  coverage on every run.
+  coverage on every push to main and nightly.
 - **Strict lints, three toolchains.** Clippy's pedantic set, with unwrap,
   expect, panic, indexing and unchecked arithmetic denied; the toolchain is
   pinned, and the tests run on Rust stable, beta and nightly. Checked by: make

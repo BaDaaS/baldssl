@@ -24,15 +24,24 @@ on:
 
 permissions: {}
 
+# A deploy is never cancelled half-way; a new push to a pull request cancels
+# its older build.
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A pull request builds through the npm and sccache caches, which hold
+  # the WASI modules' compilations. A push, which deploys, uses no cache: a
+  # cache a pull request could write must not reach the published site.
   build:
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     permissions:
       contents: read
+    env:
+      RUSTC_WRAPPER: ${{ github.event_name == 'pull_request' && 'sccache' || '' }}
+      SCCACHE_GHA_ENABLED: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,10 +49,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: website/.nvmrc
-          cache: npm
+          cache: ${{ github.event_name == 'pull_request' && 'npm' || '' }}
           cache-dependency-path: website/package-lock.json
       - name: Install the pinned toolchain
         run: rustup toolchain install
+      - if: github.event_name == 'pull_request'
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - run: make website-install
       - run: make website-typecheck
       - run: make website-check-format
@@ -62,6 +73,7 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write

@@ -1,16 +1,28 @@
 name: CI
 
+# A pull request runs the jobs that decide whether it can merge. A push to
+# main, the nightly schedule and a manual run also run the full set: the
+# jobs that only report (coverage, links), the emulated targets and the
+# whole toolchain matrix (the changes job's `full` output). To run the full
+# set on a pull request's branch before merging it:
+# `gh workflow run ci.yml --ref <branch>`.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run; a run on main is never
+# cancelled, so every merged commit gets a full run and a failure can be
+# traced to its commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -20,11 +32,13 @@ env:
 jobs:
   # The groups of jobs this change needs (scripts/ci/changes.py). A pull
   # request runs the jobs whose files it changes, compared with its base (the
-  # first parent of the merge commit CI checks out); a push to main runs
-  # every job.
+  # first parent of the merge commit CI checks out); any other event runs
+  # every job. `full` says whether to run the full set as well.
   changes:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     outputs:
+      full: ${{ steps.full.outputs.full }}
       rust: ${{ steps.changes.outputs.rust }}
       wasm: ${{ steps.changes.outputs.wasm }}
       os-rng: ${{ steps.changes.outputs.os-rng }}
@@ -49,14 +63,71 @@ jobs:
         shell: bash
         run: |
           make -s ci-changes CHANGES_BASE="$BASE" | tee -a "$GITHUB_OUTPUT"
+      - id: full
+        env:
+          FULL: ${{ github.event_name != 'pull_request' }}
+        run: echo "full=$FULL" | tee -a "$GITHUB_OUTPUT"
 
-  # Clippy and the full test suite (unit, property, golden files) on every
-  # native platform, under the pinned stable, beta and nightly.
-  test:
+
+  # The cheap checks, first: formatting, clippy, the source checks, the docs
+  # and the Python scripts. Every expensive job needs this one, so a
+  # formatting error stops the run before it starts the test matrix. Each
+  # step runs only when the change asks for its group.
+  gate:
     needs: changes
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install nightly rustfmt
+        if: needs.changes.outputs.format == 'true'
+        run:
+          rustup toolchain install nightly --profile minimal --component rustfmt
+      - if: needs.changes.outputs.format == 'true'
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: taplo-cli@0.9.3
+      - name: Format
+        if: needs.changes.outputs.format == 'true'
+        run: make check-format
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: Clippy
+        if: needs.changes.outputs.rust == 'true'
+        run: make lint
+      # The checks that read Rust parse it with tree-sitter, and the Python
+      # tools are pinned in uv.lock.
+      - if: >-
+          needs.changes.outputs.hygiene == 'true' ||
+          needs.changes.outputs.python == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Zero-dependency policy, the source checks, docs, the `--cfg aeneas`
+      # build and the fuzz targets. shellcheck.yaml lints the shell scripts.
+      - name: Hygiene
+        if: needs.changes.outputs.hygiene == 'true'
+        run: make check-hygiene
+      # The Python scripts: formatted, linted, type-checked (strict) and
+      # tested.
+      - name: Python
+        if: needs.changes.outputs.python == 'true'
+        run: make check-py
+
+  # The full test suite (unit, property, golden files) on every native
+  # platform, and clippy on each operating system's pinned stable, for the
+  # code under cfg(target_os); the gate runs it on Linux. A pull request
+  # runs the pinned stable on every platform, and beta and nightly on Linux
+  # x86_64; the full set runs every toolchain on every platform. The
+  # `include` entries add beta and nightly on Linux where the toolchain list
+  # leaves them out, and match an existing cell where it has them.
+  test:
+    needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
     name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
     continue-on-error: ${{ matrix.toolchain == 'nightly' }}
     strategy:
       fail-fast: false
@@ -68,7 +139,14 @@ jobs:
           - macos-15-intel # macOS x86_64
           - windows-latest # Windows x86_64
           - windows-11-arm # Windows aarch64
-        toolchain: ['1.100.0', beta, nightly]
+        toolchain: >-
+          ${{ fromJSON(needs.changes.outputs.full == 'true'
+          && '["1.100.0", "beta", "nightly"]' || '["1.100.0"]') }}
+        include:
+          - os: ubuntu-26.04
+            toolchain: beta
+          - os: ubuntu-26.04
+            toolchain: nightly
     env:
       RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:
@@ -85,14 +163,16 @@ jobs:
         run: choco install make --no-progress -y
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: Lint
+        if: matrix.toolchain == '1.100.0' && matrix.os != 'ubuntu-26.04'
         shell: bash
         run: make lint
       - name: Test
         shell: bash
         run: make test
 
-  # 32-bit and other architectures: cross-compiled, tests run under QEMU
-  # (Linux) or natively (32-bit x86).
+  # 32-bit x86, cross-compiled, tests run natively: on every pull request,
+  # it catches the bugs of a 32-bit usize that the emulated targets would.
+  # gcc-multilib is pinned as the emulated job's packages are (see there).
   #
   # Every apt package is pinned to an exact version of the runner's Ubuntu
   # release (26.04, hence no ubuntu-latest anywhere). Ubuntu drops a version
@@ -100,10 +180,65 @@ jobs:
   # and has to be bumped: read the new version with
   # `apt-cache policy <package>` on the runner, or from the failing log.
   cross:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
     name: cross (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: i686-unknown-linux-gnu
+            os: ubuntu-26.04
+            apt: gcc-multilib=4:15.2.0-5ubuntu1
+          - target: i686-pc-windows-msvc
+            os: windows-latest
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install Rust
+        shell: bash
+        run: rustup target add "$CARGO_BUILD_TARGET"
+      - name: Install the 32-bit C library
+        if: matrix.apt
+        env:
+          APT: ${{ matrix.apt }}
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086 # APT is a package list
+          sudo apt-get install -y --no-install-recommends $APT
+      - name: Install make (Windows)
+        if: runner.os == 'Windows'
+        run: choco install make --no-progress -y
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: Test
+        shell: bash
+        run: make test
+
+  # ARM and riscv64, cross-compiled, tests run under QEMU. They take 40 to
+  # 210 minutes, so they run with the full set; the cross job covers a
+  # 32-bit usize on every pull request.
+  #
+  # Every apt package is pinned to an exact version of the runner's Ubuntu
+  # release (26.04, hence no ubuntu-latest anywhere). Ubuntu drops a version
+  # from the archive once an update supersedes it, so a pin then fails loudly
+  # and has to be bumped: read the new version with
+  # `apt-cache policy <package>` on the runner, or from the failing log.
+  cross-emulated:
+    needs: [changes, gate]
+    if: >-
+      needs.changes.outputs.rust == 'true' &&
+      needs.changes.outputs.full == 'true'
+    name: cross (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    # riscv64 took up to 207 minutes under QEMU.
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -133,11 +268,6 @@ jobs:
               libc6-dev-riscv64-cross=2.43-2ubuntu2cross1
             linker: riscv64-linux-gnu-gcc
             sysroot: /usr/riscv64-linux-gnu
-          - target: i686-unknown-linux-gnu
-            os: ubuntu-26.04
-            apt: gcc-multilib=4:15.2.0-5ubuntu1
-          - target: i686-pc-windows-msvc
-            os: windows-latest
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
     steps:
@@ -150,7 +280,6 @@ jobs:
         shell: bash
         run: rustup target add "$CARGO_BUILD_TARGET"
       - name: Install cross toolchain and QEMU
-        if: matrix.apt
         env:
           APT: ${{ matrix.apt }}
           LINKER: ${{ matrix.linker }}
@@ -160,24 +289,18 @@ jobs:
           sudo apt-get update
           # shellcheck disable=SC2086 # APT is a package list
           sudo apt-get install -y --no-install-recommends $APT
-          if [ -n "$LINKER" ]; then
-            # qemu-user-binfmt registers QEMU with binfmt_misc
-            # (qemu-user-static is gone from recent Ubuntu releases).
-            sudo apt-get install -y --no-install-recommends \
-              "qemu-user=$QEMU_VERSION" "qemu-user-binfmt=$QEMU_VERSION"
-            var=$(echo "$CARGO_BUILD_TARGET" | tr 'a-z-' 'A-Z_')
-            echo "CARGO_TARGET_${var}_LINKER=$LINKER" >> "$GITHUB_ENV"
-            # binfmt_misc runs foreign binaries through QEMU, including the
-            # baldssl binary the golden tests spawn; QEMU_LD_PREFIX points
-            # it at the target's dynamic loader and libc.
-            echo "QEMU_LD_PREFIX=$SYSROOT" >> "$GITHUB_ENV"
-          fi
-      - name: Install make (Windows)
-        if: runner.os == 'Windows'
-        run: choco install make --no-progress -y
+          # qemu-user-binfmt registers QEMU with binfmt_misc
+          # (qemu-user-static is gone from recent Ubuntu releases).
+          sudo apt-get install -y --no-install-recommends \
+            "qemu-user=$QEMU_VERSION" "qemu-user-binfmt=$QEMU_VERSION"
+          var=$(echo "$CARGO_BUILD_TARGET" | tr 'a-z-' 'A-Z_')
+          echo "CARGO_TARGET_${var}_LINKER=$LINKER" >> "$GITHUB_ENV"
+          # binfmt_misc runs foreign binaries through QEMU, including the
+          # baldssl binary the golden tests spawn; QEMU_LD_PREFIX points it
+          # at the target's dynamic loader and libc.
+          echo "QEMU_LD_PREFIX=$SYSROOT" >> "$GITHUB_ENV"
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: Test
-        shell: bash
         run: make test
 
   # os_rng on every libc and OS version it supports. The versions come from
@@ -186,9 +309,10 @@ jobs:
   # documented, with their sources, in crates/baldssl-os/src/os_rng.rs.
   # No sccache here: the builds are small and some run inside containers.
   platforms:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.os-rng == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     outputs:
       glibc: ${{ steps.matrix.outputs.glibc }}
       musl: ${{ steps.matrix.outputs.musl }}
@@ -209,6 +333,7 @@ jobs:
     name: os-rng (${{ matrix.name }}, ${{ matrix.libc }})
     needs: platforms
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     env:
       RUSTC_WRAPPER: ''
     strategy:
@@ -232,6 +357,7 @@ jobs:
     name: os-rng (musl, ${{ matrix.target }})
     needs: platforms
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     env:
       RUSTC_WRAPPER: ''
     strategy:
@@ -291,6 +417,7 @@ jobs:
     name: os-rng (${{ matrix.name }})
     needs: platforms
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     env:
       RUSTC_WRAPPER: ''
     strategy:
@@ -380,9 +507,10 @@ jobs:
   # WebAssembly: the libraries build for the browser target, and the CLI,
   # built for WASI, passes the same golden suite as the native binary.
   wasm:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.wasm == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -403,27 +531,13 @@ jobs:
           name: baldssl-wasm32-wasip1
           path: target/wasm32-wasip1/release/baldssl.wasm
 
-  format:
-    needs: changes
-    if: needs.changes.outputs.format == 'true'
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install nightly rustfmt
-        run:
-          rustup toolchain install nightly --profile minimal --component rustfmt
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: taplo-cli@0.9.3
-      - run: make check-format
 
   # Each OpenSSL release line compiled alone (its Cargo feature only).
   profiles:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -433,54 +547,18 @@ jobs:
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - run: make check-profiles
 
-  # Zero-dependency policy, docs, the `--cfg aeneas` build, shell scripts.
-  hygiene:
-    needs: changes
-    if: needs.changes.outputs.hygiene == 'true'
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      # The checks that read Rust parse it with tree-sitter, pinned in
-      # uv.lock.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: make check-no-deps
-      - run: make check-unsafe
-      - run: make check-where-clauses
-      - run: make check-use-at-top
-      - run: make check-opt-suffix
-      - run: make check-drop-wipes
-      - run: make check-practices
-      - run: make doc
-      - run: make doc-private
-      - run: make check-aeneas
-      - run: make lint-shell
-
-  # The Python scripts: formatted, linted, type-checked (strict) and tested,
-  # with the tools pinned in uv.lock.
-  python:
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: make check-py
-
   # Every URL in the sources and in the rendered Rust documentation should be
   # reachable, and every #fragment should name an element of its page. Sites
   # outside baldssl go down or refuse CI's runners, so a broken link does not
-  # fail the job: it is reported as a warning on the run.
+  # fail the job: it is reported as a warning on the run. As it cannot fail
+  # a run, it runs only with the full set.
   links:
-    needs: changes
-    if: needs.changes.outputs.links == 'true'
+    needs: [changes, gate]
+    if: >-
+      needs.changes.outputs.links == 'true' &&
+      needs.changes.outputs.full == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -498,10 +576,15 @@ jobs:
           echo "::warning title=links::make check-urls found unreachable
           URLs or missing fragments; see the Check the URLs step"
 
+  # Test coverage, uploaded as an artifact. It has no threshold, so it
+  # reports rather than decides, and runs only with the full set.
   coverage:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    needs: [changes, gate]
+    if: >-
+      needs.changes.outputs.rust == 'true' &&
+      needs.changes.outputs.full == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 90
     env:
       # Instrumented builds are not cached; do not route them through sccache.
       RUSTC_WRAPPER: ''
@@ -522,117 +605,86 @@ jobs:
 
   # Differential tests against real OpenSSL builds, both directions (see
   # scripts/interop and scripts/*-interop.sh). Every listed release must
-  # pass; 3.0 runs with the 3.0 compatibility profile.
+  # pass; 3.0 runs with the 3.0 compatibility profile. On 3.5.9 and 4.1.0,
+  # the same job also runs the interop harness against the WASI build,
+  # through wasmtime, as the website's try page runs baldssl, and every
+  # command on the website, as a reader would paste it: against OpenSSL,
+  # and against baldssl where the website says it is supported. Each step
+  # runs only when the change asks for its group.
   interop:
-    needs: changes
-    if: needs.changes.outputs.interop == 'true'
+    needs: [changes, gate]
+    if: >-
+      needs.changes.outputs.interop == 'true' ||
+      needs.changes.outputs.website-examples == 'true'
     name: interop (OpenSSL ${{ matrix.version }})
     runs-on: ubuntu-26.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
+          # website: also runs the WASI build and the website's commands;
+          # install: the website's commands install baldssl first.
           - version: 3.5.9
             sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+            website: true
+            install: '1'
           - version: 4.1.0
             sha256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
+            website: true
+            install: ''
           - version: 3.0.22
             sha256: 67ebca7e50d17383028045486653492195b83db95f8558709701bb47b5c1ef81
           - version: 3.6.5
             sha256: a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98
           - version: 4.0.3
             sha256: 325b5c806167c13b40b1ffeadfe0248197c00eccc4cf123ec1e28d2d2fd216d9
+    env:
+      INTEROP: ${{ needs.changes.outputs.interop }}
+      EXAMPLES: ${{ needs.changes.outputs.website-examples }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.INTEROP == 'true' || matrix.website
         with:
           persist-credentials: false
       - name: Install the pinned toolchain
+        if: env.INTEROP == 'true' || matrix.website
         run: rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - if: matrix.website && env.INTEROP == 'true'
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: wasmtime@51.0.0
+      - if: env.INTEROP == 'true' || matrix.website
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - id: openssl
+        if: env.INTEROP == 'true' || matrix.website
         uses: ./.github/actions/build-openssl
         with:
           version: ${{ matrix.version }}
           sha256: ${{ matrix.sha256 }}
       - name: Interop
+        if: env.INTEROP == 'true'
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
         # Failures show as annotations on the run and the pull request.
         run: make interop OPENSSL="$OPENSSL" INTEROP_ARGS="--format github"
-
-  # The interop harness against the WASI build, through wasmtime, as the
-  # website's try page runs baldssl (make interop-wasi).
-  interop-wasi:
-    needs: changes
-    if: needs.changes.outputs.interop == 'true'
-    name: interop WASI (OpenSSL ${{ matrix.version }})
-    runs-on: ubuntu-26.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: 3.5.9
-            sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
-          - version: 4.1.0
-            sha256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: wasmtime@51.0.0
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - id: openssl
-        uses: ./.github/actions/build-openssl
-        with:
-          version: ${{ matrix.version }}
-          sha256: ${{ matrix.sha256 }}
       - name: Interop, WASI build
+        if: matrix.website && env.INTEROP == 'true'
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
         run: make interop-wasi OPENSSL="$OPENSSL" INTEROP_ARGS="--format github"
-
-  # Every command on the website, run as a reader would paste it: against
-  # OpenSSL, and against baldssl where the website says it is supported.
-  website-examples:
-    needs: changes
-    if: needs.changes.outputs.website-examples == 'true'
-    name: website examples (OpenSSL ${{ matrix.version }})
-    runs-on: ubuntu-26.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: 3.5.9
-            sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
-            install: '1'
-          - version: 4.1.0
-            sha256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
-            install: ''
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - id: openssl
-        uses: ./.github/actions/build-openssl
-        with:
-          version: ${{ matrix.version }}
-          sha256: ${{ matrix.sha256 }}
       - name: Run the website's commands
+        if: matrix.website && env.EXAMPLES == 'true'
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
           INSTALL: ${{ matrix.install }}
         run: make website-examples OPENSSL="$OPENSSL" INSTALL="$INSTALL"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: matrix.website && env.EXAMPLES == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: website/.nvmrc
       - name: Run them with the WASI build, as the browser does
+        if: matrix.website && env.EXAMPLES == 'true'
         env:
           OPENSSL: ${{ steps.openssl.outputs.openssl }}
         run: make website-examples-wasi OPENSSL="$OPENSSL"
@@ -640,9 +692,10 @@ jobs:
   # The committed golden files must be exactly what the supported OpenSSL
   # releases print today.
   golden:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.golden == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -675,9 +728,10 @@ jobs:
   # holds the Rust translated by Aeneas, so it runs on every change to the
   # Rust as well as to the proofs.
   lean:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.lean == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -688,3 +742,35 @@ jobs:
           auto-config: false
           use-mathlib-cache: false
       - run: make lean
+
+  # A failed scheduled run opens an issue, or comments on the one still open.
+  report:
+    name: report a failed run
+    needs:
+      - test
+      - cross
+      - cross-emulated
+      - os-rng-glibc
+      - os-rng-musl
+      - os-rng-android
+      - os-rng-platforms
+      - os-rng-bsd
+      - wasm
+      - profiles
+      - links
+      - coverage
+      - interop
+      - golden
+      - lean
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/report-failure
+        with:
+          title: "CI: the nightly run failed"

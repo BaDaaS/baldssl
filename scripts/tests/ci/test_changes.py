@@ -55,16 +55,27 @@ def test_the_wasi_host_needs_the_wasm_job_only() -> None:
     assert "wasm" in on(["crates/baldssl/src/main.rs"])
 
 
-def test_os_rng_follows_the_crates_its_tests_build() -> None:
+def test_os_rng_follows_os_rng_and_its_platforms() -> None:
     for path in [
         "crates/baldssl-os/src/os_rng.rs",
-        "crates/baldssl-crypto/src/lib.rs",
-        "crates/baldssl-core/src/lib.rs",
-        "crates/baldssl-test-utils/src/lib.rs",
+        "Cargo.lock",
         "website/src/platforms.json",
     ]:
         assert "os-rng" in on([path]), path
-    assert "os-rng" not in on(["crates/baldssl-pkey/src/lib.rs"])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "crates/baldssl-crypto/src/lib.rs",
+        "crates/baldssl-math/src/lib.rs",
+        "crates/baldssl-core/src/lib.rs",
+        "crates/baldssl-test-utils/src/lib.rs",
+        "crates/baldssl-pkey/src/lib.rs",
+    ],
+)
+def test_a_library_change_does_not_need_os_rng(path: str) -> None:
+    assert "os-rng" not in on([path])
 
 
 def test_an_interop_script_needs_interop_not_the_test_matrix() -> None:

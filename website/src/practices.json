@@ -43,7 +43,7 @@
     {
       "title": "Fuzzing, mutation testing, coverage",
       "what": "Fuzz targets for base64, PEM, DER and X.509; mutation testing reports the mutants no test kills; test coverage is measured.",
-      "check": "Fuzzing daily and mutation testing weekly in CI; coverage on every run."
+      "check": "Fuzzing daily and mutation testing weekly in CI; coverage on every push to main and nightly."
     },
     {
       "title": "Strict lints, three toolchains",
