@@ -114,9 +114,12 @@ jobs:
         run: make check-py
 
   # The full test suite (unit, property, golden files) on every native
-  # platform, under the pinned stable, beta and nightly, and clippy on each
-  # operating system's pinned stable, for the code under cfg(target_os); the
-  # gate runs it on Linux.
+  # platform, and clippy on each operating system's pinned stable, for the
+  # code under cfg(target_os); the gate runs it on Linux. A pull request
+  # runs the pinned stable on every platform, and beta and nightly on Linux
+  # x86_64; the full set runs every toolchain on every platform. The
+  # `include` entries add beta and nightly on Linux where the toolchain list
+  # leaves them out, and match an existing cell where it has them.
   test:
     needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
@@ -133,7 +136,14 @@ jobs:
           - macos-15-intel # macOS x86_64
           - windows-latest # Windows x86_64
           - windows-11-arm # Windows aarch64
-        toolchain: ['1.100.0', beta, nightly]
+        toolchain: >-
+          ${{ fromJSON(needs.changes.outputs.full == 'true'
+          && '["1.100.0", "beta", "nightly"]' || '["1.100.0"]') }}
+        include:
+          - os: ubuntu-26.04
+            toolchain: beta
+          - os: ubuntu-26.04
+            toolchain: nightly
     env:
       RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:
