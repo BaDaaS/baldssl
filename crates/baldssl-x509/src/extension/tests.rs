@@ -7,7 +7,10 @@ use crate::error::{Error, ExtensionError};
 
 use proptest::prelude::*;
 
-use baldssl_core::der::{DerError, parse_tlv, syntax::decode};
+use baldssl_core::der::{
+    DerError, parse_tlv,
+    syntax::{ObjectId, decode},
+};
 
 use super::{
     ConfItem, ConfList, Extension, ExtensionKind, ExtensionValue, Extensions,
@@ -106,6 +109,34 @@ fn lines() {
             usage,
             "{line}: {err:?}"
         );
+    }
+}
+
+/// The purposes of an extended key usage, read as `OBJ_txt2obj(.., 0)`
+/// reads them: a name, or any dotted identifier, in the table or not;
+/// text that is neither is an unknown purpose.
+const EXP_PURPOSES: [(&str, &str); 3] = [
+    ("serverAuth", "1.3.6.1.5.5.7.3.1"),
+    ("1.3.6.1.5.5.7.3.1", "1.3.6.1.5.5.7.3.1"),
+    ("1.2.3.4.5", "1.2.3.4.5"),
+];
+
+#[test]
+fn purposes() {
+    for (purpose, exp_dotted) in EXP_PURPOSES {
+        let line = format!("extendedKeyUsage={purpose}");
+        assert_eq!(
+            Extension::from_line::<AnyProfile>(&line).unwrap(),
+            Extension::new(ExtensionValue::ExtendedKeyUsage(vec![
+                ObjectId::from_dotted_opt(exp_dotted).unwrap()
+            ])),
+            "{purpose}"
+        );
+    }
+    for purpose in ["notAPurpose", "1", "9.9"] {
+        let line = format!("extendedKeyUsage={purpose}");
+        let err = Extension::from_line::<AnyProfile>(&line).unwrap_err();
+        assert!(matches!(err, Error::Extension(_)), "{purpose}: {err:?}");
     }
 }
 

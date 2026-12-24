@@ -682,13 +682,21 @@ impl Extension {
             ),
             ExtensionKind::ExtendedKeyUsage => {
                 ExtensionValue::ExtendedKeyUsage(
+                    // v2i_EXTENDED_KEY_USAGE reads each purpose with
+                    // OBJ_txt2obj(.., 0) (crypto/x509/v3_extku.c): a name of
+                    // the line's table, or any dotted identifier.
                     names()
                         .map(|i| {
-                            objects.find_by_name_opt(i).ok_or_else(|| {
-                                Error::from(ExtensionError::UnknownPurpose {
-                                    name: i.to_owned(),
+                            objects
+                                .find_by_name_opt(i)
+                                .or_else(|| ObjectId::from_dotted_opt(i))
+                                .ok_or_else(|| {
+                                    Error::from(
+                                        ExtensionError::UnknownPurpose {
+                                            name: i.to_owned(),
+                                        },
+                                    )
                                 })
-                            })
                         })
                         .collect::<Result<_>>()?,
                 )
