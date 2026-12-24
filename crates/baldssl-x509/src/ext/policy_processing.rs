@@ -31,7 +31,7 @@ use super::{
 use crate::{
     cert::Extension,
     error::{Error, Result},
-    objects,
+    objects::ObjectText,
 };
 
 /// `PolicyConstraints`' fields, IMPLICIT INTEGERs: `requireExplicitPolicy
@@ -81,8 +81,7 @@ impl Text for MappingPolicy<'_> {
     type Error = Error;
 
     fn to_text(&self, (): ()) -> Result<Vec<u8>> {
-        let mut text = objects::long_name(&self.0)?;
-        text.truncate(MAPPING_POLICY_BUFFER.saturating_sub(1));
+        let text = self.0.long_name_in(MAPPING_POLICY_BUFFER)?;
         Ok(text.into_bytes())
     }
 }

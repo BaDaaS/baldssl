@@ -16,7 +16,9 @@
 //!
 //! The extension printers also print a name in `X509_NAME_oneline`'s form
 //! ([`NameStyle::Slashed`]): each RDN after a `/`, a multi-valued RDN's
-//! entries joined by `+`, `CN=x` without spaces, for plain-ASCII strings.
+//! entries joined by `+`, `CN=x` without spaces, every byte of a value
+//! outside printable ASCII as `\xHH`, cut to `i2v_GENERAL_NAME`'s buffer
+//! (the `oneline` module).
 //!
 //! A name has one text form, its [`Text`] impl, whose layout is the style.
 //!
@@ -31,6 +33,8 @@ use baldssl_core::{
 
 use crate::objects;
 
+mod oneline;
+
 /// How names are printed; see the module documentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameStyle {
@@ -39,8 +43,7 @@ pub enum NameStyle {
     /// OpenSSL 3.0 (`XN_FLAG_ONELINE`): `CN = x`, escaped and quoted.
     Oneline,
     /// `X509_NAME_oneline` (`crypto/x509/x509_obj.c`), as
-    /// `i2v_GENERAL_NAME` prints a directory name: `/C=BE/CN=x`, for the
-    /// plain-ASCII string values baldssl supports so far.
+    /// `i2v_GENERAL_NAME` prints a directory name: `/C=BE/CN=x`.
     Slashed,
 }
 
@@ -130,7 +133,7 @@ impl<'a> Name<'a> {
                             .is_some_and(|o| CANONICAL_STRINGS.contains(&o))
                         {
                             let mut utf8 = Vec::new();
-                            string_to_utf8(&a.value, &mut utf8)?;
+                            a.value.utf8_into(&mut utf8)?;
                             RawTlv::from_tag_and_contents(
                                 tag::UTF8_STRING,
                                 &canonical_text(&utf8),
@@ -164,68 +167,79 @@ impl<'a> Name<'a> {
 /// [`baldssl_core::Error::Unsupported`] for value types OpenSSL would not
 /// print as text; in the [`NameStyle::Oneline`] style, for values
 /// containing `"` or `\\`, whose escaping baldssl does not reproduce; and
-/// in the [`NameStyle::Slashed`] style, for values that are not
-/// plain-ASCII strings.
+/// in the [`NameStyle::Slashed`] style, for values OpenSSL's name decoding
+/// refuses (the `oneline` module documents which).
 impl Text for Name<'_> {
     type Layout = NameStyle;
     type Error = Error;
 
     fn to_text(&self, style: NameStyle) -> Result<Vec<u8>> {
-        let (rdn_separator, entry_separator) = match style {
-            NameStyle::Utf8 | NameStyle::Oneline => (&b", "[..], &b" + "[..]),
-            NameStyle::Slashed => (&b"/"[..], &b"+"[..]),
-        };
+        match style {
+            NameStyle::Utf8 => {
+                self.separated_text(b"=", |value, out| value.utf8_into(out))
+            }
+            NameStyle::Oneline => self
+                .separated_text(b" = ", |value, out| value.escaped_into(out)),
+            NameStyle::Slashed => self.oneline(),
+        }
+    }
+}
+
+impl Name<'_> {
+    /// The name with its RDNs joined by `", "`, a multi-valued RDN's
+    /// entries by `" + "`, each entry its short name, `equals` and its
+    /// value as `value` writes it.
+    fn separated_text(
+        &self,
+        equals: &[u8],
+        value: fn(&Tlv<'_>, &mut Vec<u8>) -> Result<()>,
+    ) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         for (i, rdn) in self.rdns.iter().enumerate() {
-            match style {
-                NameStyle::Utf8 | NameStyle::Oneline if i == 0 => {}
-                NameStyle::Utf8 | NameStyle::Oneline | NameStyle::Slashed => {
-                    out.extend_from_slice(rdn_separator);
-                }
+            if i > 0 {
+                out.extend_from_slice(b", ");
             }
             for (j, atv) in rdn.iter().enumerate() {
                 if j > 0 {
-                    out.extend_from_slice(entry_separator);
+                    out.extend_from_slice(b" + ");
                 }
                 out.extend_from_slice(
                     objects::short_name(&atv.oid)?.as_bytes(),
                 );
-                match style {
-                    NameStyle::Utf8 => {
-                        out.push(b'=');
-                        string_to_utf8(&atv.value, &mut out)?;
-                    }
-                    NameStyle::Oneline => {
-                        out.extend_from_slice(b" = ");
-                        let mut value = Vec::new();
-                        string_to_utf8(&atv.value, &mut value)?;
-                        oneline_value(&value, &mut out)?;
-                    }
-                    NameStyle::Slashed => {
-                        out.push(b'=');
-                        slashed_value(&atv.value, &mut out)?;
-                    }
-                }
+                out.extend_from_slice(equals);
+                value(&atv.value, &mut out)?;
             }
         }
         Ok(out)
     }
 }
 
-/// A value as `X509_NAME_oneline` copies it, for the cases baldssl
-/// supports: a PrintableString, IA5String or UTF8String of printable ASCII.
-fn slashed_value(value: &Tlv<'_>, out: &mut Vec<u8>) -> Result<()> {
-    let string = matches!(
-        value.octet_opt(),
-        Some(tag::PRINTABLE_STRING | tag::IA5_STRING | tag::UTF8_STRING)
-    );
-    if !string || !value.value().iter().all(|&b| (b' '..=b'~').contains(&b)) {
-        return Err(Error::unsupported(
-            "DirName with non-ASCII or non-string values",
-        ));
+/// A name attribute's value, the ASN.1 string an `AttributeTypeAndValue`
+/// holds, as the name printers write it.
+pub(crate) trait AttributeValue {
+    /// Appends the bytes OpenSSL prints with `ASN1_STRFLGS_UTF8_CONVERT`
+    /// and no escaping (`do_print_ex` + `do_buf`).
+    ///
+    /// # Errors
+    ///
+    /// [`baldssl_core::Error::Unsupported`] for non-string types,
+    /// [`baldssl_core::Error::Invalid`] for a BMPString or
+    /// UniversalString of bad length.
+    fn utf8_into(&self, out: &mut Vec<u8>) -> Result<()>;
+
+    /// Appends the value converted to UTF-8 and escaped as
+    /// `XN_FLAG_ONELINE` does (`oneline_value`).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`AttributeValue::utf8_into`], and
+    /// [`baldssl_core::Error::Unsupported`] for a value containing `"` or
+    /// `\\`.
+    fn escaped_into(&self, out: &mut Vec<u8>) -> Result<()> {
+        let mut utf8 = Vec::new();
+        self.utf8_into(&mut utf8)?;
+        oneline_value(&utf8, out)
     }
-    out.extend_from_slice(value.value());
-    Ok(())
 }
 
 /// Escapes a value as `XN_FLAG_ONELINE` does (`do_buf` and `do_esc_char`
@@ -313,6 +327,11 @@ fn push_utf8(c: u32, out: &mut Vec<u8>) -> Result<()> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CanonicalName(Vec<Vec<RawTlv>>);
 
+/// The octets of a BMPString character (UCS-2, big-endian).
+pub(crate) const BMP_CHAR_OCTETS: usize = 2;
+/// The octets of a UniversalString character (UCS-4, big-endian).
+pub(crate) const UNIVERSAL_CHAR_OCTETS: usize = 4;
+
 /// The string types OpenSSL canonicalizes in names (`ASN1_MASK_CANON`);
 /// NumericString is not one of them.
 const CANONICAL_STRINGS: [u8; 7] = [
@@ -358,59 +377,59 @@ fn canonical_text(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Converts an ASN.1 string to the bytes OpenSSL prints with
-/// `ASN1_STRFLGS_UTF8_CONVERT` and no escaping (`do_print_ex` + `do_buf`).
-///
-/// # Errors
-///
-/// [`baldssl_core::Error::Unsupported`] for non-string types, [`baldssl_core::Error::Invalid`] for a
-/// BMPString or UniversalString of bad length.
-pub(crate) fn string_to_utf8(value: &Tlv<'_>, out: &mut Vec<u8>) -> Result<()> {
-    match value.octet_opt() {
-        // UTF8String is copied byte for byte, even when it is not UTF-8.
-        Some(tag::UTF8_STRING) => out.extend_from_slice(value.value()),
-        // One byte per character, read as Latin-1, then UTF-8 encoded.
-        Some(
-            tag::NUMERIC_STRING
-            | tag::PRINTABLE_STRING
-            | tag::T61_STRING
-            | tag::IA5_STRING
-            | tag::VISIBLE_STRING,
-        ) => {
-            for &b in value.value() {
-                push_utf8(u32::from(b), out)?;
+impl AttributeValue for Tlv<'_> {
+    fn utf8_into(&self, out: &mut Vec<u8>) -> Result<()> {
+        match self.octet_opt() {
+            // UTF8String is copied byte for byte, even when it is not UTF-8.
+            Some(tag::UTF8_STRING) => out.extend_from_slice(self.value()),
+            // One byte per character, read as Latin-1, then UTF-8 encoded.
+            Some(
+                tag::NUMERIC_STRING
+                | tag::PRINTABLE_STRING
+                | tag::T61_STRING
+                | tag::IA5_STRING
+                | tag::VISIBLE_STRING,
+            ) => {
+                for &b in self.value() {
+                    let code_point = u32::from(b);
+                    push_utf8(code_point, out)?;
+                }
+            }
+            Some(tag::BMP_STRING) => {
+                let (units, rest) = self.value().as_chunks::<BMP_CHAR_OCTETS>();
+                if !rest.is_empty() {
+                    return Err(Error::invalid("BMPString of odd length"));
+                }
+                for unit in units {
+                    let unit = u16::from_be_bytes(*unit);
+                    let code_point = u32::from(unit);
+                    push_utf8(code_point, out)?;
+                }
+            }
+            Some(tag::UNIVERSAL_STRING) => {
+                let (chars, rest) =
+                    self.value().as_chunks::<UNIVERSAL_CHAR_OCTETS>();
+                if !rest.is_empty() {
+                    return Err(Error::invalid("UniversalString length"));
+                }
+                for c in chars {
+                    let code_point = u32::from_be_bytes(*c);
+                    push_utf8(code_point, out)?;
+                }
+            }
+            Some(other) => {
+                return Err(Error::unsupported(format!(
+                    "name attribute value of ASN.1 type 0x{other:02x}"
+                )));
+            }
+            None => {
+                return Err(Error::unsupported(
+                    "name attribute value with a high tag number",
+                ));
             }
         }
-        Some(tag::BMP_STRING) => {
-            let (units, rest) = value.value().as_chunks::<2>();
-            if !rest.is_empty() {
-                return Err(Error::invalid("BMPString of odd length"));
-            }
-            for unit in units {
-                push_utf8(u32::from(u16::from_be_bytes(*unit)), out)?;
-            }
-        }
-        Some(tag::UNIVERSAL_STRING) => {
-            let (chars, rest) = value.value().as_chunks::<4>();
-            if !rest.is_empty() {
-                return Err(Error::invalid("UniversalString length"));
-            }
-            for c in chars {
-                push_utf8(u32::from_be_bytes(*c), out)?;
-            }
-        }
-        Some(other) => {
-            return Err(Error::unsupported(format!(
-                "name attribute value of ASN.1 type 0x{other:02x}"
-            )));
-        }
-        None => {
-            return Err(Error::unsupported(
-                "name attribute value with a high tag number",
-            ));
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -428,7 +447,7 @@ mod tests {
         let enc = tlv(octet, value);
         let (t, _) = baldssl_core::der::parse_tlv(&enc).unwrap();
         let mut out = Vec::new();
-        string_to_utf8(&t, &mut out)?;
+        t.utf8_into(&mut out)?;
         Ok(out)
     }
 

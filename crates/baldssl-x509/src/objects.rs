@@ -4,7 +4,10 @@
 //! `scripts/gen/objects.py` (see `make objects`).
 
 use crate::{error::Result, objects_table::OBJECTS};
-use baldssl_core::der::{Oid, syntax::ObjectId};
+use baldssl_core::{
+    der::{Oid, syntax::ObjectId},
+    utils::c_buffer,
+};
 
 /// Compares two dotted object identifiers arc by arc, as numbers (an arc has
 /// no leading zero, so the longer is the larger): the order of [`OBJECTS`].
@@ -54,6 +57,41 @@ pub(crate) fn short_name(oid: &Oid<'_>) -> Result<String> {
 pub(crate) fn long_name(oid: &Oid<'_>) -> Result<String> {
     let dotted = oid.to_dotted()?;
     Ok(find_opt(&dotted).map_or(dotted, |(_, ln)| ln.to_string()))
+}
+
+/// OpenSSL's texts of an object identifier written into a C buffer, as
+/// methods of the identifier: what an `i2v` method gets from
+/// `OBJ_nid2sn` or `i2t_ASN1_OBJECT` into its fixed buffer.
+pub(crate) trait ObjectText {
+    /// The short name, or the dotted form, cut to a buffer of `size`
+    /// bytes.
+    ///
+    /// # Errors
+    ///
+    /// When the OID cannot be rendered (see [`Oid::to_dotted`]).
+    fn short_name_in(&self, size: usize) -> Result<String>;
+
+    /// The long name, or the dotted form, cut to a buffer of `size` bytes:
+    /// `i2t_ASN1_OBJECT`.
+    ///
+    /// # Errors
+    ///
+    /// When the OID cannot be rendered (see [`Oid::to_dotted`]).
+    fn long_name_in(&self, size: usize) -> Result<String>;
+}
+
+impl ObjectText for Oid<'_> {
+    fn short_name_in(&self, size: usize) -> Result<String> {
+        let name = short_name(self)?;
+        let written = c_buffer(&name, size);
+        Ok(written.to_owned())
+    }
+
+    fn long_name_in(&self, size: usize) -> Result<String> {
+        let name = long_name(self)?;
+        let written = c_buffer(&name, size);
+        Ok(written.to_owned())
+    }
 }
 
 /// The identifier of a table entry's dotted form, `None` for the three
@@ -134,6 +172,29 @@ mod tests {
             assert_eq!(entry_oid_opt(dotted).is_none(), root, "{dotted}");
         }
         assert!(is_name("ISO") && find_by_name_opt("ISO").is_none());
+    }
+
+    /// Identifiers, buffer sizes, and the short and long texts that fit:
+    /// a name, or a dotted form of 80 characters cut to the 79 of OpenSSL's
+    /// 80-byte buffers.
+    const EXP_BUFFER_TEXTS: [(&str, usize, &str, &str); 3] = [
+        ("2.5.4.3", 80, "CN", "commonName"),
+        ("2.5.4.3", 4, "CN", "com"),
+        (
+            "1.2.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.11",
+            80,
+            "1.2.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1",
+            "1.2.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1",
+        ),
+    ];
+
+    #[test]
+    fn buffer_texts() {
+        for (dotted, size, exp_short, exp_long) in EXP_BUFFER_TEXTS {
+            let oid = ObjectId::from_dotted_opt(dotted).unwrap();
+            assert_eq!(oid.as_oid().short_name_in(size).unwrap(), exp_short);
+            assert_eq!(oid.as_oid().long_name_in(size).unwrap(), exp_long);
+        }
     }
 
     #[test]
