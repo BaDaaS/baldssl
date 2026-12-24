@@ -70,11 +70,25 @@ pub(crate) trait ObjectText {
     ///
     /// When the OID cannot be rendered (see [`Oid::to_dotted`]).
     fn short_name_in(&self, size: usize) -> Result<String>;
+
+    /// The long name, or the dotted form, cut to a buffer of `size` bytes:
+    /// `i2t_ASN1_OBJECT`.
+    ///
+    /// # Errors
+    ///
+    /// When the OID cannot be rendered (see [`Oid::to_dotted`]).
+    fn long_name_in(&self, size: usize) -> Result<String>;
 }
 
 impl ObjectText for Oid<'_> {
     fn short_name_in(&self, size: usize) -> Result<String> {
         let name = short_name(self)?;
+        let written = c_buffer(&name, size);
+        Ok(written.to_owned())
+    }
+
+    fn long_name_in(&self, size: usize) -> Result<String> {
+        let name = long_name(self)?;
         let written = c_buffer(&name, size);
         Ok(written.to_owned())
     }
@@ -158,6 +172,29 @@ mod tests {
             assert_eq!(entry_oid_opt(dotted).is_none(), root, "{dotted}");
         }
         assert!(is_name("ISO") && find_by_name_opt("ISO").is_none());
+    }
+
+    /// Identifiers, buffer sizes, and the short and long texts that fit:
+    /// a name, or a dotted form of 80 characters cut to the 79 of OpenSSL's
+    /// 80-byte buffers.
+    const EXP_BUFFER_TEXTS: [(&str, usize, &str, &str); 3] = [
+        ("2.5.4.3", 80, "CN", "commonName"),
+        ("2.5.4.3", 4, "CN", "com"),
+        (
+            "1.2.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.11",
+            80,
+            "1.2.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1",
+            "1.2.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1",
+        ),
+    ];
+
+    #[test]
+    fn buffer_texts() {
+        for (dotted, size, exp_short, exp_long) in EXP_BUFFER_TEXTS {
+            let oid = ObjectId::from_dotted_opt(dotted).unwrap();
+            assert_eq!(oid.as_oid().short_name_in(size).unwrap(), exp_short);
+            assert_eq!(oid.as_oid().long_name_in(size).unwrap(), exp_long);
+        }
     }
 
     #[test]

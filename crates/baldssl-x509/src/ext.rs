@@ -81,7 +81,7 @@ use crate::{
         },
     },
     name::{BMP_CHAR_OCTETS, Name, NameStyle, UNIVERSAL_CHAR_OCTETS},
-    objects,
+    objects::{self, ObjectText},
 };
 
 /// Where a list of extensions stands: `X509V3_extensions_print` writes
@@ -566,8 +566,7 @@ fn information_access(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
         let method = Oid::parse(description.expect(tag::OID)?.value())?;
         let location = GeneralName(description.read()?);
         description.finish()?;
-        let mut method = objects::long_name(&method)?;
-        method.truncate(ACCESS_METHOD_BUFFER.saturating_sub(1));
+        let method = method.long_name_in(ACCESS_METHOD_BUFFER)?;
         let mut value = format!("{method} - ").into_bytes();
         value.extend(location.to_text(GeneralNameStyle::ConfValue)?);
         values.push(bare(value));
