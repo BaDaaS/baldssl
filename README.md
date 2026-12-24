@@ -90,7 +90,7 @@ release there and a new pin here.
 | Golden files            | byte-for-byte output of OpenSSL 3.5.9 and 4.1.0 on 12 certificates x 20 argument sets                            | `crates/baldssl/tests/golden.rs`, `make check-golden` |
 | Interop                 | live diff against OpenSSL, a suite per command (`scripts/interop`); OpenSSL reads back baldssl's output          | `make interop OPENSSL=...`                            |
 | Robustness              | corrupted certificates never panic; truncations are rejected                                                     | `crates/baldssl-x509/tests/robustness.rs`             |
-| Fuzzing                 | `base64`, `pem`, `der`, `x509` targets (nightly, daily in CI)                                                    | `make fuzz FUZZ_TARGET=x509`                          |
+| Fuzzing                 | `base64`, `pem`, `der`, `x509`, `pkey` targets (nightly, daily in CI)                                            | `make fuzz FUZZ_TARGET=x509`                          |
 | Mutation testing        | surviving mutants are missing tests (weekly in CI)                                                               | `make mutants`                                        |
 | Coverage                | tarpaulin, uploaded as a CI artifact                                                                             | `make coverage`                                       |
 
