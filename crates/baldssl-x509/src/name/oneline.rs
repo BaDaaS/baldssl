@@ -49,15 +49,47 @@ const OBJECT_TEXT_BUFFER: usize = 80;
 /// becomes `\xHH`.
 const PRINTED_AS_IS: RangeInclusive<u8> = b' '..=b'~';
 
-/// The bytes `X509_NAME_oneline` escapes with a backslash: its two
-/// separators.
-const ESCAPED: [u8; 2] = [RDN_SEPARATOR, MULTI_VALUE_SEPARATOR];
+/// What starts an attribute in `X509_NAME_oneline`'s text. A value byte
+/// equal to a separator gets a backslash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Separator {
+    /// `/`, before the first attribute of each RDN.
+    Rdn,
+    /// `+`, before each further attribute of a multi-valued RDN.
+    MultiValue,
+}
 
-/// What starts each RDN's first attribute.
-const RDN_SEPARATOR: u8 = b'/';
+impl Separator {
+    /// Every separator.
+    const ALL: [Separator; 2] = [Separator::Rdn, Separator::MultiValue];
 
-/// What starts each further attribute of a multi-valued RDN.
-const MULTI_VALUE_SEPARATOR: u8 = b'+';
+    /// The separator before the attribute at `index` in its RDN.
+    const fn at(index: usize) -> Self {
+        if index == 0 {
+            Separator::Rdn
+        } else {
+            Separator::MultiValue
+        }
+    }
+
+    /// Whether `b` is a separator's character, which a value escapes.
+    fn is_separator(b: u8) -> bool {
+        let c = char::from(b);
+        Separator::ALL
+            .into_iter()
+            .any(|separator| char::from(separator) == c)
+    }
+}
+
+/// The separator's character.
+impl From<Separator> for char {
+    fn from(separator: Separator) -> char {
+        match separator {
+            Separator::Rdn => '/',
+            Separator::MultiValue => '+',
+        }
+    }
+}
 
 impl Name<'_> {
     /// The name as `X509_NAME_oneline` writes it into the buffer of
@@ -73,12 +105,7 @@ impl Name<'_> {
             .iter()
             .flat_map(|rdn| {
                 rdn.iter().enumerate().map(|(i, attribute)| {
-                    let separator = if i == 0 {
-                        RDN_SEPARATOR
-                    } else {
-                        MULTI_VALUE_SEPARATOR
-                    };
-                    attribute.oneline_entry(separator)
+                    attribute.oneline_entry(Separator::at(i))
                 })
             })
             .collect::<Result<Vec<String>>>()?;
@@ -100,25 +127,11 @@ impl Attribute<'_> {
     /// The attribute as `X509_NAME_oneline` writes it: its separator, its
     /// type (the short name, or the dotted form cut to `tmp_buf`), `=` and
     /// its escaped value.
-    fn oneline_entry(&self, separator: u8) -> Result<String> {
-        let bytes = self.value.decoded_bytes()?;
+    fn oneline_entry(&self, separator: Separator) -> Result<String> {
+        let value = self.value.oneline_value()?;
         let separator = char::from(separator);
         let name = self.oid.short_name_in(OBJECT_TEXT_BUFFER)?;
-        let mut out = String::from(separator);
-        out.push_str(&name);
-        out.push('=');
-        for &b in bytes {
-            if PRINTED_AS_IS.contains(&b) {
-                if ESCAPED.contains(&b) {
-                    out.push('\\');
-                }
-                out.push(char::from(b));
-            } else {
-                // Writing to a `String` cannot fail.
-                let _ = write!(out, "\\x{b:02X}");
-            }
-        }
-        Ok(out)
+        Ok(format!("{separator}{name}={value}"))
     }
 }
 
@@ -132,6 +145,30 @@ trait DecodedValue<'a> {
     /// [`baldssl_core::Error::Unsupported`] for a value the decoding refuses
     /// (see the module documentation).
     fn decoded_bytes(&self) -> Result<&'a [u8]>;
+
+    /// The value as `X509_NAME_oneline` writes it: its decoded bytes, a
+    /// byte outside `0x20..=0x7E` as `\xHH` and each separator after a
+    /// backslash.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`DecodedValue::decoded_bytes`].
+    fn oneline_value(&self) -> Result<String> {
+        let bytes = self.decoded_bytes()?;
+        let mut out = String::new();
+        for &b in bytes {
+            if PRINTED_AS_IS.contains(&b) {
+                if Separator::is_separator(b) {
+                    out.push('\\');
+                }
+                out.push(char::from(b));
+            } else {
+                // Writing to a `String` cannot fail.
+                let _ = write!(out, "\\x{b:02X}");
+            }
+        }
+        Ok(out)
+    }
 }
 
 impl<'a> DecodedValue<'a> for Tlv<'a> {

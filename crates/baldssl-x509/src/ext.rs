@@ -19,8 +19,8 @@
 //! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]), and Policy
 //! Mappings, Policy Constraints and Inhibit anyPolicy (in
 //! [`policy_processing`]), and Certificate Transparency's timestamps and
-//! precertificate poison (in [`ct`]), and TLS Feature (in
-//! [`tls_feature`]). OpenSSL prints
+//! precertificate poison (in [`ct`]), TLS Feature (in [`tls_feature`]),
+//! and Netscape's extensions (in [`netscape`]). OpenSSL prints
 //! the names of CRL Distribution Points and Name Constraints with
 //! `GENERAL_NAME_print` (except an IP address constraint, which Name
 //! Constraints prints with its mask), those of the other extensions with
@@ -58,6 +58,7 @@
 
 mod ct;
 mod name_constraints;
+mod netscape;
 mod other_name;
 mod policies;
 mod policy_processing;
@@ -123,9 +124,7 @@ impl AnyValue for Tlv<'_> {
             tag::OID => Oid::parse(contents).is_ok(),
             tag::NULL => contents.is_empty(),
             tag::BOOLEAN => contents.len() == 1,
-            tag::BIT_STRING => contents
-                .first()
-                .is_some_and(|&unused| unused <= MAX_UNUSED_BITS),
+            tag::BIT_STRING => ClearedBits::try_from(self).is_ok(),
             tag::INTEGER | tag::ENUMERATED => Integer::parse(contents).is_ok(),
             tag::BMP_STRING => contents.len().is_multiple_of(BMP_CHAR_OCTETS),
             tag::UNIVERSAL_STRING => {
@@ -333,10 +332,11 @@ fn values_or_raw(value: &[u8], values: &[Value], indent: usize) -> Vec<u8> {
     }
 }
 
-/// A line at `indent`, as an `i2s` method's string is written.
-fn line_text(indent: usize, line: &str) -> Vec<u8> {
+/// A line at `indent`, as an `i2s` method's string is written: with `%s`,
+/// so the string is bytes, as the values of an `i2v` method are.
+fn line_text(indent: usize, line: &[u8]) -> Vec<u8> {
     let mut out = " ".repeat(indent).into_bytes();
-    out.extend_from_slice(line.as_bytes());
+    out.extend_from_slice(line);
     out
 }
 
@@ -497,7 +497,7 @@ fn subject_key_identifier(
 ) -> Result<Vec<u8>> {
     match ExtensionValue::try_from(ext)? {
         ExtensionValue::SubjectKeyIdentifier(id) => {
-            Ok(line_text(indent, &hex::colon(&id, Case::Upper)))
+            Ok(line_text(indent, hex::colon(&id, Case::Upper).as_bytes()))
         }
         // The decoding of a subjectKeyIdentifier value gives no other kind.
         ExtensionValue::AuthorityKeyIdentifier(_)
@@ -564,21 +564,91 @@ fn basic_constraints(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
     Ok(value_list_text(&values, indent, ValueLayout::OneLine))
 }
 
-/// Key Usage: `i2v_ASN1_BIT_STRING` over the named bits.
-fn key_usage(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
-    let mut r = Reader::new(ext.value);
-    let bits = BitString::parse(r.expect(tag::BIT_STRING)?.value())?;
-    r.finish()?;
-    let values = KEY_USAGE_BITS
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| bits.bit(*i))
-        .map(|(_, (_, long))| Value {
-            name: Some((*long).to_string()),
-            value: None,
-        })
-        .collect::<Vec<_>>();
-    Ok(value_list_text(&values, indent, ValueLayout::OneLine))
+/// A BIT STRING as OpenSSL decodes it (`ossl_c2i_ASN1_BIT_STRING`,
+/// `crypto/asn1/a_bitstr.c`): its octets, with the unused bits cleared.
+///
+/// This is a second decoder of BIT STRINGs beside [`BitString::parse`],
+/// which refuses non-zero unused bits as DER requires: OpenSSL clears them
+/// and prints the rest, and so does this one. It refuses what OpenSSL fails
+/// to decode: no content octet, or more than seven unused bits.
+struct ClearedBits(Vec<u8>);
+
+impl TryFrom<&Tlv<'_>> for ClearedBits {
+    type Error = Error;
+
+    /// Decodes a BIT STRING element.
+    fn try_from(tlv: &Tlv<'_>) -> Result<Self> {
+        if tlv.octet_opt() != Some(tag::BIT_STRING) {
+            return Err(Error::unsupported("value that is not a BIT STRING"));
+        }
+        let contents = tlv.value();
+        let Some((&unused, bytes)) = contents.split_first() else {
+            return Err(Error::unsupported("BIT STRING without contents"));
+        };
+        if unused > MAX_UNUSED_BITS {
+            return Err(Error::unsupported(
+                "BIT STRING with over 7 unused bits",
+            ));
+        }
+        let mut bytes = bytes.to_vec();
+        if let Some(last) = bytes.last_mut() {
+            *last &= u8::MAX << unused;
+        }
+        Ok(ClearedBits(bytes))
+    }
+}
+
+impl ClearedBits {
+    /// `i2v_ASN1_BIT_STRING` (`crypto/x509/v3_bitst.c`): the long name of
+    /// each bit of `names` that is set, in bit order.
+    fn named(&self, names: &[(&str, &str)]) -> Vec<Value> {
+        let bits = BitString::from_bytes(&self.0);
+        names
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| bits.bit(*i))
+            .map(|(_, (_, long))| Value {
+                name: Some((*long).to_string()),
+                value: None,
+            })
+            .collect()
+    }
+}
+
+/// Key Usage ([RFC 5280 section 4.2.1.3]), with at least one named bit set.
+///
+/// [RFC 5280 section 4.2.1.3]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.3
+struct KeyUsage(Vec<Value>);
+
+impl TryFrom<&[u8]> for KeyUsage {
+    type Error = Error;
+
+    /// Decodes the value, refusing one with no bit set: there
+    /// `i2v_ASN1_BIT_STRING` gives no value and OpenSSL prints the
+    /// extension raw, and OpenSSL 4.1 also reports the certificate invalid
+    /// on standard error (`ossl_x509v3_cache_extensions`,
+    /// `crypto/x509/v3_purp.c`).
+    fn try_from(value: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(value);
+        let bits = r.expect(tag::BIT_STRING)?;
+        r.finish()?;
+        let named = ClearedBits::try_from(&bits)?.named(&KEY_USAGE_BITS);
+        if named.is_empty() {
+            return Err(Error::unsupported("Key Usage with no bit set"));
+        }
+        Ok(KeyUsage(named))
+    }
+}
+
+/// The text `i2v_ASN1_BIT_STRING` gives at `indent`: the names of the set
+/// bits, on one line.
+impl Text for KeyUsage {
+    type Layout = usize;
+    type Error = Error;
+
+    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+        Ok(value_list_text(&self.0, indent, ValueLayout::OneLine))
+    }
 }
 
 /// Extended Key Usage: one long name per purpose.
@@ -876,7 +946,9 @@ fn value_text(
             authority_key_identifier(ext, indent, layout.other_name_label)
         }
         ExtensionKind::BasicConstraints => basic_constraints(ext, indent),
-        ExtensionKind::KeyUsage => key_usage(ext, indent),
+        ExtensionKind::KeyUsage => {
+            KeyUsage::try_from(ext.value)?.to_text(indent)
+        }
         ExtensionKind::ExtendedKeyUsage => extended_key_usage(ext, indent),
         ExtensionKind::SubjectAltName | ExtensionKind::IssuerAltName => {
             alternative_name(ext, indent, layout.other_name_label)
@@ -910,6 +982,18 @@ fn value_text(
             ct::precertificate_poison(ext, indent)
         }
         ExtensionKind::TlsFeature => tls_feature::tls_feature(ext, indent),
+        ExtensionKind::NetscapeCertType => {
+            netscape::NetscapeCertType::try_from(ext.value)?.to_text(indent)
+        }
+        ExtensionKind::NetscapeBaseUrl
+        | ExtensionKind::NetscapeRevocationUrl
+        | ExtensionKind::NetscapeCaRevocationUrl
+        | ExtensionKind::NetscapeRenewalUrl
+        | ExtensionKind::NetscapeCaPolicyUrl
+        | ExtensionKind::NetscapeSslServerName
+        | ExtensionKind::NetscapeComment => {
+            netscape::NetscapeString::try_from(ext.value)?.to_text(indent)
+        }
     }
 }
 
@@ -1111,6 +1195,57 @@ mod tests {
         (&[0x82, 0x03, b'a', b'.', b'b'], b"DNS:a.b"),
         (&[0x82, 0x03, b'a', 0xff, b'b'], b"DNS:a\xffb"),
     ];
+
+    /// Key Usage values and their text, from OpenSSL 3.5.10 and 4.1.1:
+    /// unused bits that are set are cleared (`03 02 07 81` is Digital
+    /// Signature alone).
+    const KEY_USAGE_TEXTS: [(&[u8], &str); 2] = [
+        (
+            &[0x03, 0x02, 0x07, 0x81],
+            "                Digital Signature",
+        ),
+        (
+            &[0x03, 0x02, 0x05, 0xa0],
+            "                Digital Signature, Key Encipherment",
+        ),
+    ];
+
+    #[test]
+    fn key_usages() {
+        for (value, exp_text) in KEY_USAGE_TEXTS {
+            let text = KeyUsage::try_from(value)
+                .and_then(|usage| usage.to_text(16))
+                .unwrap();
+            assert_eq!(String::from_utf8(text).unwrap(), exp_text);
+        }
+    }
+
+    /// Key Usage values refused: no bit set, where OpenSSL prints the
+    /// extension raw and 4.1 reports it on standard error; a BIT STRING
+    /// without contents, and one with eight unused bits, which OpenSSL
+    /// fails to decode.
+    const REFUSED_KEY_USAGES: [&[u8]; 5] = [
+        &[0x03, 0x01, 0x00],
+        &[0x03, 0x02, 0x00, 0x00],
+        &[0x03, 0x01, 0x03],
+        &[0x03, 0x00],
+        &[0x03, 0x02, 0x08, 0x00],
+    ];
+
+    #[test]
+    fn refused_key_usages() {
+        for value in REFUSED_KEY_USAGES {
+            let text =
+                KeyUsage::try_from(value).and_then(|usage| usage.to_text(16));
+            assert!(
+                matches!(
+                    text,
+                    Err(Error::Core(baldssl_core::Error::Unsupported(_)))
+                ),
+                "{value:02x?}"
+            );
+        }
+    }
 
     #[test]
     fn conf_value_names() {

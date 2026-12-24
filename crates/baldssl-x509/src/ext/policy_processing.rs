@@ -250,7 +250,7 @@ impl Text for SkipCerts {
     type Error = Error;
 
     fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
-        Ok(line_text(indent, &integer_to_string(&self.0)))
+        Ok(line_text(indent, integer_to_string(&self.0).as_bytes()))
     }
 }
 

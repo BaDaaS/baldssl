@@ -45,7 +45,10 @@ use crate::{
         ID_CE_POLICY_MAPPINGS, ID_CE_SUBJECT_ALT_NAME,
         ID_CE_SUBJECT_KEY_IDENTIFIER, ID_CT_CERT_SCTS, ID_CT_PRECERT_POISON,
         ID_CT_PRECERT_SCTS, ID_PE_AUTHORITY_INFO_ACCESS,
-        ID_PE_SUBJECT_INFO_ACCESS, ID_PE_TLS_FEATURE,
+        ID_PE_SUBJECT_INFO_ACCESS, ID_PE_TLS_FEATURE, NETSCAPE_BASE_URL,
+        NETSCAPE_CA_POLICY_URL, NETSCAPE_CA_REVOCATION_URL, NETSCAPE_CERT_TYPE,
+        NETSCAPE_COMMENT, NETSCAPE_RENEWAL_URL, NETSCAPE_REVOCATION_URL,
+        NETSCAPE_SSL_SERVER_NAME,
     },
 };
 use general_name_tag::{DNS_NAME, IP_ADDRESS, RFC822_NAME, URI};
@@ -92,11 +95,27 @@ pub(crate) enum ExtensionKind {
     CertificateScts,
     /// `tlsfeature`.
     TlsFeature,
+    /// `nsCertType`.
+    NetscapeCertType,
+    /// `nsBaseUrl`.
+    NetscapeBaseUrl,
+    /// `nsRevocationUrl`.
+    NetscapeRevocationUrl,
+    /// `nsCaRevocationUrl`.
+    NetscapeCaRevocationUrl,
+    /// `nsRenewalUrl`.
+    NetscapeRenewalUrl,
+    /// `nsCaPolicyUrl`.
+    NetscapeCaPolicyUrl,
+    /// `nsSslServerName`.
+    NetscapeSslServerName,
+    /// `nsComment`.
+    NetscapeComment,
 }
 
 impl ExtensionKind {
     /// Every kind.
-    const ALL: [ExtensionKind; 19] = [
+    const ALL: [ExtensionKind; 27] = [
         ExtensionKind::SubjectKeyIdentifier,
         ExtensionKind::AuthorityKeyIdentifier,
         ExtensionKind::KeyUsage,
@@ -116,6 +135,14 @@ impl ExtensionKind {
         ExtensionKind::PrecertificatePoison,
         ExtensionKind::CertificateScts,
         ExtensionKind::TlsFeature,
+        ExtensionKind::NetscapeCertType,
+        ExtensionKind::NetscapeBaseUrl,
+        ExtensionKind::NetscapeRevocationUrl,
+        ExtensionKind::NetscapeCaRevocationUrl,
+        ExtensionKind::NetscapeRenewalUrl,
+        ExtensionKind::NetscapeCaPolicyUrl,
+        ExtensionKind::NetscapeSslServerName,
+        ExtensionKind::NetscapeComment,
     ];
 
     /// The kind's object identifier.
@@ -144,6 +171,16 @@ impl ExtensionKind {
             ExtensionKind::PrecertificatePoison => ID_CT_PRECERT_POISON,
             ExtensionKind::CertificateScts => ID_CT_CERT_SCTS,
             ExtensionKind::TlsFeature => ID_PE_TLS_FEATURE,
+            ExtensionKind::NetscapeCertType => NETSCAPE_CERT_TYPE,
+            ExtensionKind::NetscapeBaseUrl => NETSCAPE_BASE_URL,
+            ExtensionKind::NetscapeRevocationUrl => NETSCAPE_REVOCATION_URL,
+            ExtensionKind::NetscapeCaRevocationUrl => {
+                NETSCAPE_CA_REVOCATION_URL
+            }
+            ExtensionKind::NetscapeRenewalUrl => NETSCAPE_RENEWAL_URL,
+            ExtensionKind::NetscapeCaPolicyUrl => NETSCAPE_CA_POLICY_URL,
+            ExtensionKind::NetscapeSslServerName => NETSCAPE_SSL_SERVER_NAME,
+            ExtensionKind::NetscapeComment => NETSCAPE_COMMENT,
         }
     }
 
@@ -672,7 +709,15 @@ impl Extension {
             | ExtensionKind::PrecertificateScts
             | ExtensionKind::PrecertificatePoison
             | ExtensionKind::CertificateScts
-            | ExtensionKind::TlsFeature => return Err(unsupported()),
+            | ExtensionKind::TlsFeature
+            | ExtensionKind::NetscapeCertType
+            | ExtensionKind::NetscapeBaseUrl
+            | ExtensionKind::NetscapeRevocationUrl
+            | ExtensionKind::NetscapeCaRevocationUrl
+            | ExtensionKind::NetscapeRenewalUrl
+            | ExtensionKind::NetscapeCaPolicyUrl
+            | ExtensionKind::NetscapeSslServerName
+            | ExtensionKind::NetscapeComment => return Err(unsupported()),
         };
         Ok(Extension { critical, value })
     }

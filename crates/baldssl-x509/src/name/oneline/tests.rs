@@ -6,7 +6,10 @@
 //! error.
 
 use baldssl_core::{
-    der::syntax::{ObjectId, RawTlv},
+    der::{
+        Reader,
+        syntax::{ObjectId, RawTlv},
+    },
     text::Text,
 };
 
@@ -148,6 +151,40 @@ fn organization_texts() {
             .unwrap();
         assert_eq!(String::from_utf8(text).unwrap(), exp_text, "{tag:02x}");
     }
+}
+
+/// The prefix of an organization name's text before its value.
+const ORGANIZATION_PREFIX: &str = "/O=";
+
+#[test]
+fn organization_values() {
+    for (tag, value, exp_text) in ORGANIZATION_TEXTS {
+        let der = RawTlv::from_tag_and_contents(tag, value);
+        let encoded = der.as_bytes();
+        let tlv = Reader::new(encoded).read().unwrap();
+        let exp_value = exp_text.strip_prefix(ORGANIZATION_PREFIX).unwrap();
+        assert_eq!(tlv.oneline_value().unwrap(), exp_value, "{tag:02x}");
+    }
+}
+
+/// Attribute positions in an RDN and the separator before each.
+const SEPARATORS: [(usize, Separator); 3] = [
+    (0, Separator::Rdn),
+    (1, Separator::MultiValue),
+    (2, Separator::MultiValue),
+];
+
+#[test]
+fn separators() {
+    for (index, exp_separator) in SEPARATORS {
+        assert_eq!(Separator::at(index), exp_separator, "{index}");
+    }
+    for separator in Separator::ALL {
+        let c = char::from(separator);
+        let byte = u8::try_from(c).unwrap();
+        assert!(Separator::is_separator(byte), "{c}");
+    }
+    assert!(!Separator::is_separator(b'='));
 }
 
 /// Values OpenSSL's name decoding refuses, by type: a VisibleString, a
