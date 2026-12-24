@@ -21,12 +21,13 @@ compatibility with OpenSSL versions, differences from OpenSSL).
 
 ```sh
 make build        # debug build
-make ci           # everything CI checks that needs no OpenSSL
+make ci           # everything CI checks that needs no OpenSSL; run before pushing
 make help         # all targets
 ```
 
 The toolchain is pinned in `rust-toolchain.toml` (latest stable). Formatting
-uses nightly `rustfmt` and `taplo`; `make setup` installs the tools.
+uses nightly `rustfmt` and `taplo`; `make setup` installs the tools. `make ci`
+also needs Node (the website) and wasmtime (the WebAssembly tests).
 
 ## OpenSSL compatibility profiles
 

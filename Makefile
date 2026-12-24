@@ -399,6 +399,18 @@ objects: ## Regenerate the OID name table from OPENSSL_INCLUDE/obj_mac.h
 website-install: ## Install the website build tools (npm ci)
 	cd website && npm ci
 
+# The website's build tools, installed again only when the lockfile changes
+# (npm ci writes node_modules/.package-lock.json).
+website/node_modules/.package-lock.json: website/package-lock.json
+	cd website && npm ci
+	touch $@
+
+# What pages.yml checks on a pull request, except the browser tests
+# (website-e2e), which need Playwright's Chromium and an OpenSSL.
+.PHONY: check-website
+check-website: website/node_modules/.package-lock.json ## The website's format, types, tests and build
+	$(MAKE) website-check-format website-typecheck website-test website-build
+
 .PHONY: website-dev
 website-dev: website-wasm ## Serve the website locally with live reload
 	cd website && npx vite
@@ -493,10 +505,16 @@ check-hygiene: check-no-deps check-unsafe check-where-clauses \
 	check-drop-wipes check-layers check-practices doc doc-private \
 	check-aeneas check-fuzz ## The source checks, the docs, aeneas, fuzz
 
-# lint-shell is outside check-hygiene: CI runs it in shellcheck.yaml.
+# Every check CI runs that needs nothing outside the repository but the
+# tools of `make setup`, Node and wasmtime: run it before pushing. What it
+# leaves to CI needs an OpenSSL build, the network, an emulator, a container
+# or another operating system (listed, with the reason, in
+# scripts/tests/ci/test_workflow_targets.py). lint-shell is outside
+# check-hygiene: CI runs it in shellcheck.yaml.
 .PHONY: ci
 ci: check-format lint check-profiles test check-hygiene lint-shell \
-	check-py ## Run the CI checks locally
+	check-py test-wasm test-wasi-js test-os-rng platform-matrix \
+	check-website ## Run the CI checks locally (before pushing)
 
 .PHONY: clean
 clean: ## Remove build artifacts
