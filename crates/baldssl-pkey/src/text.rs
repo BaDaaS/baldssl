@@ -21,18 +21,22 @@ use baldssl_core::{
     num::BITS_PER_BYTE,
     text::Text,
 };
-use baldssl_crypto::hash::Algorithm as Hash;
+use baldssl_crypto::{
+    agreement::{Montgomery, X448, X25519},
+    hash::Algorithm as Hash,
+};
 use baldssl_math::{
     algebra::natural::NaturalVartime,
     models::weierstrass::{COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED},
 };
 
 use crate::{
-    AnyPrivateKey, ED25519_KEY_LEN, PssParameters, PublicKey, RsaPrivateKey,
-    RsaPublicKey,
+    AnyPrivateKey, ED448_KEY_LEN, ED25519_KEY_LEN, PssParameters, PublicKey,
+    RsaPrivateKey, RsaPublicKey,
     asn1::{
-        ID_EC_PUBLIC_KEY, ID_ED25519, ID_RSASSA_PSS, OTHER_ALGORITHMS,
-        PRIME256V1, RSA_ENCRYPTION, SECP384R1, SECP521R1, SubjectPublicKeyInfo,
+        ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519, ID_RSASSA_PSS, ID_X448,
+        ID_X25519, OTHER_ALGORITHMS, PRIME256V1, RSA_ENCRYPTION, SECP384R1,
+        SECP521R1, SubjectPublicKeyInfo,
     },
 };
 
@@ -597,6 +601,64 @@ impl Text for PssRestrictions {
     }
 }
 
+/// A key of RFC 8410's curves ([RFC 8410 section 3]), which `ecx_to_text`
+/// (`providers/implementations/encode_decode/encode_key2text.c`) prints as
+/// a header and a hex dump of the public key.
+///
+/// [RFC 8410 section 3]: https://www.rfc-editor.org/rfc/rfc8410#section-3
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EcxKey {
+    /// Ed25519.
+    Ed25519,
+    /// Ed448.
+    Ed448,
+    /// X25519.
+    X25519,
+    /// X448.
+    X448,
+}
+
+impl EcxKey {
+    /// Every type, the one list the others derive from.
+    const ALL: [EcxKey; 4] =
+        [EcxKey::Ed25519, EcxKey::Ed448, EcxKey::X25519, EcxKey::X448];
+
+    /// The algorithm identifier.
+    const fn oid(self) -> ObjectId {
+        match self {
+            EcxKey::Ed25519 => ID_ED25519,
+            EcxKey::Ed448 => ID_ED448,
+            EcxKey::X25519 => ID_X25519,
+            EcxKey::X448 => ID_X448,
+        }
+    }
+
+    /// The name OpenSSL prints before ` Public-Key:`.
+    const fn name(self) -> &'static str {
+        match self {
+            EcxKey::Ed25519 => "ED25519",
+            EcxKey::Ed448 => "ED448",
+            EcxKey::X25519 => "X25519",
+            EcxKey::X448 => "X448",
+        }
+    }
+
+    /// The public key's length, in bytes.
+    const fn len(self) -> usize {
+        match self {
+            EcxKey::Ed25519 => ED25519_KEY_LEN,
+            EcxKey::Ed448 => ED448_KEY_LEN,
+            EcxKey::X25519 => <X25519 as Montgomery>::BYTES,
+            EcxKey::X448 => <X448 as Montgomery>::BYTES,
+        }
+    }
+
+    /// The type `oid` identifies, `None` for any other algorithm.
+    fn from_oid_opt(oid: &ObjectId) -> Option<Self> {
+        EcxKey::ALL.into_iter().find(|key| *oid == key.oid())
+    }
+}
+
 /// A key as OpenSSL's text printers write it: a header, the secret when
 /// there is one (`priv:`, at its full length), then the public key
 /// (`pub:`) and, for EC, the curve.
@@ -646,14 +708,15 @@ fn print_key(
         out.extend(restrictions.to_text(indent)?);
     } else if *alg == ID_EC_PUBLIC_KEY {
         print_ec_key(out, spki, &block)?;
-    } else if *alg == ID_ED25519 {
-        // No parameters, and the 32-byte key, RFC 8410 section 3:
+    } else if let Some(ecx) = EcxKey::from_oid_opt(alg) {
+        // No parameters, and a key of the type's length, RFC 8410 section 3:
         // https://www.rfc-editor.org/rfc/rfc8410#section-3
-        if spki.parameters.is_some() || key.len() != ED25519_KEY_LEN {
-            return Err(Error::invalid("Ed25519 public key"));
+        if spki.parameters.is_some() || key.len() != ecx.len() {
+            return Err(Error::invalid(format!("{} public key", ecx.name())));
         }
         let kind = kind.as_str();
-        out.extend_from_slice(format!("{pad}ED25519 {kind}-Key:\n").as_bytes());
+        let name = ecx.name();
+        out.extend_from_slice(format!("{pad}{name} {kind}-Key:\n").as_bytes());
         if let Some(secret) = secret {
             out.extend_from_slice(format!("{pad}priv:\n").as_bytes());
             hex_dump(out, secret, data, per_line);
@@ -1217,6 +1280,101 @@ mod tests {
                         assert!(!public_text.contains("priv:"));
                     }
                 }
+            }
+        }
+    }
+
+    /// The X25519 key the known answers print.
+    const X25519_KEY: &str = concat!(
+        "6823e17969859c791fc8338542265b02",
+        "4f35d0a43f9f9fb65501a7733830836c",
+    );
+
+    /// Bytes a line and the text of [`X25519_KEY`] under a certificate (at
+    /// an indentation of 16), as OpenSSL 4.1.1 prints it with 16 bytes a
+    /// line and 3.5.10 with 15.
+    const X25519_TEXTS: [(usize, &str); 2] = [
+        (
+            16,
+            concat!(
+                "                X25519 Public-Key:\n",
+                "                pub:\n",
+                "                    68:23:e1:79:69:85:9c:79:1f:c8:33:85:42:26:5b:02:\n",
+                "                    4f:35:d0:a4:3f:9f:9f:b6:55:01:a7:73:38:30:83:6c\n",
+            ),
+        ),
+        (
+            15,
+            concat!(
+                "                X25519 Public-Key:\n",
+                "                pub:\n",
+                "                    68:23:e1:79:69:85:9c:79:1f:c8:33:85:42:26:5b:\n",
+                "                    02:4f:35:d0:a4:3f:9f:9f:b6:55:01:a7:73:38:30:\n",
+                "                    83:6c\n",
+            ),
+        ),
+    ];
+
+    #[test]
+    fn x25519_keys() {
+        let key = baldssl_test_utils::hex(X25519_KEY);
+        let oid = EcxKey::X25519.oid();
+        let view = SubjectPublicKeyView {
+            algorithm: &oid,
+            parameters: None,
+            key: &key,
+        };
+        for (bytes_per_line, exp_text) in X25519_TEXTS {
+            let layout = KeyLayout {
+                bytes_per_line,
+                indent: 16,
+                ..layout(BnSignByte::Omitted)
+            };
+            let text = view.to_text(layout).unwrap();
+            assert_eq!(String::from_utf8(text).unwrap(), exp_text);
+        }
+    }
+
+    #[test]
+    fn ecx_keys_round_trip_their_identifiers() {
+        for ecx in EcxKey::ALL {
+            assert_eq!(EcxKey::from_oid_opt(&ecx.oid()), Some(ecx));
+        }
+    }
+
+    proptest! {
+        /// Every key of RFC 8410's curves prints as its name's header and
+        /// a dump that reads back to the key; a key of another length, or
+        /// with parameters, is refused.
+        #[test]
+        fn ecx_blocks(
+            key in proptest::collection::vec(any::<u8>(), ED448_KEY_LEN + 1),
+        ) {
+            for ecx in EcxKey::ALL {
+                let oid = ecx.oid();
+                let exact = key.get(..ecx.len()).unwrap_or_default();
+                let view = SubjectPublicKeyView {
+                    algorithm: &oid,
+                    parameters: None,
+                    key: exact,
+                };
+                let text = view.to_text(layout(BnSignByte::Omitted)).unwrap();
+                let text = String::from_utf8(text).unwrap();
+                let exp_header = format!("{} Public-Key:\npub:\n", ecx.name());
+                prop_assert!(text.starts_with(&exp_header), "{text}");
+                let dump = text.get(exp_header.len()..).unwrap_or_default();
+                prop_assert_eq!(read_dump(dump), exact.to_vec());
+
+                let longer = key.get(..=ecx.len()).unwrap_or_default();
+                let too_long = SubjectPublicKeyView { key: longer, ..view };
+                let refused = too_long.to_text(layout(BnSignByte::Omitted));
+                prop_assert!(refused.is_err());
+                let null = RawTlv::encode(&Null, &());
+                let with_parameters =
+                    SubjectPublicKeyView { parameters: Some(&null), ..view };
+                let refused =
+                    with_parameters.to_text(layout(BnSignByte::Omitted));
+                prop_assert!(refused.is_err());
             }
         }
     }
