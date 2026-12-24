@@ -15,8 +15,10 @@
 //! alternative names, Authority and Subject Information Access
 //! ([RFC 5280 section 4.2.2.1], [section 4.2.2.2]), CRL Distribution
 //! Points ([RFC 5280 section 4.2.1.13]), Certificate Policies
-//! ([RFC 5280 section 4.2.1.4], in [`policies`]) and Name Constraints
-//! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]). OpenSSL prints
+//! ([RFC 5280 section 4.2.1.4], in [`policies`]), Name Constraints
+//! ([RFC 5280 section 4.2.1.10], in [`name_constraints`]), and Policy
+//! Mappings, Policy Constraints and Inhibit anyPolicy (in
+//! [`policy_processing`]). OpenSSL prints
 //! the names of CRL Distribution Points and Name Constraints with
 //! `GENERAL_NAME_print` (except an IP address constraint, which Name
 //! Constraints prints with its mask), those of the other extensions with
@@ -53,6 +55,7 @@
 
 mod name_constraints;
 mod policies;
+mod policy_processing;
 
 use crate::error::{Error, Result};
 use baldssl_core::{
@@ -244,6 +247,16 @@ fn asn1_string_text(bytes: &[u8]) -> Vec<u8> {
             }
         })
         .collect()
+}
+
+/// The raw text of an extension's contents at `indent`, as
+/// `X509V3_EXT_print` falls back to when it has no method for the
+/// extension or the method gives no value: the contents through
+/// `ASN1_STRING_print`.
+fn raw_text(value: &[u8], indent: usize) -> Vec<u8> {
+    let mut out = " ".repeat(indent).into_bytes();
+    out.extend(asn1_string_text(value));
+    out
 }
 
 /// A line at `indent`, as an `i2s` method's string is written.
@@ -771,9 +784,7 @@ fn value_text(
                 objects::long_name(&ext.oid)?
             )));
         }
-        let mut out = " ".repeat(indent).into_bytes();
-        out.extend(asn1_string_text(ext.value));
-        return Ok(out);
+        return Ok(raw_text(ext.value, indent));
     };
     match kind {
         ExtensionKind::SubjectKeyIdentifier => {
@@ -798,6 +809,15 @@ fn value_text(
         }
         ExtensionKind::NameConstraints => {
             name_constraints::name_constraints(ext, indent)
+        }
+        ExtensionKind::PolicyMappings => {
+            policy_processing::policy_mappings(ext, indent)
+        }
+        ExtensionKind::PolicyConstraints => {
+            policy_processing::policy_constraints(ext, indent)
+        }
+        ExtensionKind::InhibitAnyPolicy => {
+            policy_processing::inhibit_any_policy(ext, indent)
         }
     }
 }

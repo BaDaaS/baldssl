@@ -135,6 +135,21 @@ NC="${NC}1121330098201788001058101073012a410300e310c300a060355040"
 NC="${NC}30c034f726730058203610062"
 gen p256-name-constraints-edges "${P256[@]}" -- -subj "/CN=nc-edges" \
     -addext "nameConstraints=DER:$NC"
+# The policy processing extensions as OpenSSL encodes them from its
+# configuration syntax; then a mapping between policies whose dotted forms
+# OpenSSL cuts to 79 characters, an empty policy constraints, which OpenSSL
+# prints raw, and an inhibitAnyPolicy too large for decimal.
+gen p256-policy-processing "${P256[@]}" -- -subj "/CN=policy-processing" \
+    -addext "policyMappings=2.23.140.1.2.1:1.2.3,2.5.29.32.0:1.2.4" \
+    -addext "policyConstraints=requireExplicitPolicy:0,inhibitPolicyMapping:3" \
+    -addext "inhibitAnyPolicy=2"
+PM=3059305706292b06010401baef9a15baef9a15baef9a15baef9a15baef9a15baef9a15bae
+PM="${PM}f9a15baef9a15baef9a15062a2b06010401baef9a15baef9a15baef9"
+PM="${PM}a15baef9a15baef9a15baef9a15baef9a15baef9a15baef9a1507"
+gen p256-policy-processing-edges "${P256[@]}" -- -subj "/CN=pp-edges" \
+    -addext "policyMappings=DER:$PM" \
+    -addext "policyConstraints=DER:3000" \
+    -addext "inhibitAnyPolicy=DER:02110100000000000000000000000000000000"
 gen p384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -- -subj "/CN=p384" \
     -addext "subjectAltName=DNS:p384.example" -sha384
 gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \
