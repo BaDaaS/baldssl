@@ -101,24 +101,10 @@ impl Attribute<'_> {
     /// type (the short name, or the dotted form cut to `tmp_buf`), `=` and
     /// its escaped value.
     fn oneline_entry(&self, separator: u8) -> Result<String> {
-        let bytes = self.value.decoded_bytes()?;
+        let value = self.value.oneline_value()?;
         let separator = char::from(separator);
         let name = self.oid.short_name_in(OBJECT_TEXT_BUFFER)?;
-        let mut out = String::from(separator);
-        out.push_str(&name);
-        out.push('=');
-        for &b in bytes {
-            if PRINTED_AS_IS.contains(&b) {
-                if ESCAPED.contains(&b) {
-                    out.push('\\');
-                }
-                out.push(char::from(b));
-            } else {
-                // Writing to a `String` cannot fail.
-                let _ = write!(out, "\\x{b:02X}");
-            }
-        }
-        Ok(out)
+        Ok(format!("{separator}{name}={value}"))
     }
 }
 
@@ -132,6 +118,30 @@ trait DecodedValue<'a> {
     /// [`baldssl_core::Error::Unsupported`] for a value the decoding refuses
     /// (see the module documentation).
     fn decoded_bytes(&self) -> Result<&'a [u8]>;
+
+    /// The value as `X509_NAME_oneline` writes it: its decoded bytes, a
+    /// byte outside `0x20..=0x7E` as `\xHH` and each separator after a
+    /// backslash.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`DecodedValue::decoded_bytes`].
+    fn oneline_value(&self) -> Result<String> {
+        let bytes = self.decoded_bytes()?;
+        let mut out = String::new();
+        for &b in bytes {
+            if PRINTED_AS_IS.contains(&b) {
+                if ESCAPED.contains(&b) {
+                    out.push('\\');
+                }
+                out.push(char::from(b));
+            } else {
+                // Writing to a `String` cannot fail.
+                let _ = write!(out, "\\x{b:02X}");
+            }
+        }
+        Ok(out)
+    }
 }
 
 impl<'a> DecodedValue<'a> for Tlv<'a> {

@@ -6,7 +6,10 @@
 //! error.
 
 use baldssl_core::{
-    der::syntax::{ObjectId, RawTlv},
+    der::{
+        Reader,
+        syntax::{ObjectId, RawTlv},
+    },
     text::Text,
 };
 
@@ -147,6 +150,20 @@ fn organization_texts() {
             .and_then(|name| name.to_text(NameStyle::Slashed))
             .unwrap();
         assert_eq!(String::from_utf8(text).unwrap(), exp_text, "{tag:02x}");
+    }
+}
+
+/// The prefix of an organization name's text before its value.
+const ORGANIZATION_PREFIX: &str = "/O=";
+
+#[test]
+fn organization_values() {
+    for (tag, value, exp_text) in ORGANIZATION_TEXTS {
+        let der = RawTlv::from_tag_and_contents(tag, value);
+        let encoded = der.as_bytes();
+        let tlv = Reader::new(encoded).read().unwrap();
+        let exp_value = exp_text.strip_prefix(ORGANIZATION_PREFIX).unwrap();
+        assert_eq!(tlv.oneline_value().unwrap(), exp_value, "{tag:02x}");
     }
 }
 
