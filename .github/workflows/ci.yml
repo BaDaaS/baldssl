@@ -36,6 +36,7 @@ jobs:
   # every job. `full` says whether to run the full set as well.
   changes:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     outputs:
       full: ${{ steps.full.outputs.full }}
       rust: ${{ steps.changes.outputs.rust }}
@@ -75,6 +76,7 @@ jobs:
   gate:
     needs: changes
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,6 +127,7 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
     continue-on-error: ${{ matrix.toolchain == 'nightly' }}
     strategy:
       fail-fast: false
@@ -181,6 +184,7 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     name: cross (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -233,6 +237,8 @@ jobs:
       needs.changes.outputs.full == 'true'
     name: cross (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    # riscv64 took up to 207 minutes under QEMU.
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -306,6 +312,7 @@ jobs:
     needs: [changes, gate]
     if: needs.changes.outputs.os-rng == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     outputs:
       glibc: ${{ steps.matrix.outputs.glibc }}
       musl: ${{ steps.matrix.outputs.musl }}
@@ -326,6 +333,7 @@ jobs:
     name: os-rng (${{ matrix.name }}, ${{ matrix.libc }})
     needs: platforms
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     env:
       RUSTC_WRAPPER: ''
     strategy:
@@ -349,6 +357,7 @@ jobs:
     name: os-rng (musl, ${{ matrix.target }})
     needs: platforms
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     env:
       RUSTC_WRAPPER: ''
     strategy:
@@ -408,6 +417,7 @@ jobs:
     name: os-rng (${{ matrix.name }})
     needs: platforms
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     env:
       RUSTC_WRAPPER: ''
     strategy:
@@ -500,6 +510,7 @@ jobs:
     needs: [changes, gate]
     if: needs.changes.outputs.wasm == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -526,6 +537,7 @@ jobs:
     needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -546,6 +558,7 @@ jobs:
       needs.changes.outputs.links == 'true' &&
       needs.changes.outputs.full == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -571,6 +584,7 @@ jobs:
       needs.changes.outputs.rust == 'true' &&
       needs.changes.outputs.full == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 90
     env:
       # Instrumented builds are not cached; do not route them through sccache.
       RUSTC_WRAPPER: ''
@@ -604,6 +618,7 @@ jobs:
       needs.changes.outputs.website-examples == 'true'
     name: interop (OpenSSL ${{ matrix.version }})
     runs-on: ubuntu-26.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -680,6 +695,7 @@ jobs:
     needs: [changes, gate]
     if: needs.changes.outputs.golden == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -715,6 +731,7 @@ jobs:
     needs: [changes, gate]
     if: needs.changes.outputs.lean == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -747,6 +764,7 @@ jobs:
       - lean
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       issues: write
     steps:

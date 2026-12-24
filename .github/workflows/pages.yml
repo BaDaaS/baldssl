@@ -36,6 +36,7 @@ jobs:
   # cache a pull request could write must not reach the published site.
   build:
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -72,6 +73,7 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write
