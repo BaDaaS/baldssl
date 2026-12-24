@@ -57,15 +57,13 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "website/.nvmrc",
         "website/package.json",
     ),
-    # platforms and the os-rng jobs: os_rng, the crates its tests build
-    # (baldssl-os, what it depends on, baldssl-crypto, baldssl-math and
-    # baldssl-core, and its test helpers), and the versions they test.
+    # platforms and the os-rng jobs: os_rng, which is in baldssl-os, how it
+    # is built, and the versions it is tested on. The crates its tests also
+    # build (baldssl-crypto, baldssl-math, baldssl-core) hold no code that
+    # differs by libc or operating system, and the test matrix and the full
+    # set, which runs every group, test them.
     "os-rng": (
         "crates/baldssl-os/*",
-        "crates/baldssl-crypto/*",
-        "crates/baldssl-math/*",
-        "crates/baldssl-core/*",
-        "crates/baldssl-test-utils/*",
         "Cargo.toml",
         "Cargo.lock",
         "rust-toolchain.toml",
