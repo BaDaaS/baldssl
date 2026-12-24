@@ -90,6 +90,12 @@ ADDEXTS = (
     "keyUsage=keyCertSign, cRLSign, decipherOnly",
     "keyUsage=Digital Signature, keyCertSign",
     "extendedKeyUsage=serverAuth,clientAuth,1.3.6.1.5.5.7.3.3",
+    # bf-cbc names 1.3.6.1.4.1.3029.1.2 in OpenSSL 3.0 and 3.6, and
+    # 1.3.6.1.4.1.3029.1.1.2 in 3.5, 4.0 and 4.1 (Profile::BF_CBC): the name
+    # is read as the line's identifier, and each identifier printed as the
+    # line names it.
+    "extendedKeyUsage=bf-cbc",
+    "extendedKeyUsage=1.3.6.1.4.1.3029.1.2,1.3.6.1.4.1.3029.1.1.2",
     "basicConstraints=critical,CA:TRUE,pathlen:2",
     "basicConstraints=CA:FALSE",
 )
@@ -516,6 +522,29 @@ def _addext_cases() -> list[Case]:
                 {f"addext{i}.der": Shared(f"addext/{i}.der")},
             )
         )
+    # An attribute named bf-cbc is the line's identifier, as the extended
+    # key usage above.
+    out.append(
+        _case(
+            "-subj with bf-cbc: identical",
+            (
+                "req",
+                "-new",
+                "-key",
+                "ed.der",
+                "-keyform",
+                "DER",
+                "-subj",
+                "/CN=x/bf-cbc=y",
+                "-outform",
+                "DER",
+                "-out",
+                "out.der",
+            ),
+            (SameFile("out.der"),),
+            files,
+        )
+    )
     out.append(
         _case(
             "-x509 -addext: identical",

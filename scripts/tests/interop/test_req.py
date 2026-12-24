@@ -34,8 +34,8 @@ def test_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
     # then the refused serials, a second -set_serial and the far -days.
     dated = len(req.SERIALS) + len(req.EDGE_VALIDITIES)
     undated = len(req.BAD_SERIALS) + 1 + len(req.FAR_DAYS)
-    assert ran(cases, Line.V4_1) == 794 + 2 * (dated + undated)
-    assert ran(cases, Line.V3_0) == 705 + 2 * undated
+    assert ran(cases, Line.V4_1) == 799 + 2 * (dated + undated)
+    assert ran(cases, Line.V3_0) == 710 + 2 * undated
 
 
 def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
