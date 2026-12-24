@@ -50,7 +50,7 @@ use super::line_text;
 use crate::{
     cert::Extension,
     error::{Error, Result},
-    objects,
+    objects::ObjectNames,
     oid::{ECDSA_WITH_SHA256, SHA256_WITH_RSA_ENCRYPTION},
     text::{DateFormat, print_time},
 };
@@ -142,7 +142,8 @@ impl SctSignature {
             SctSignature::EcdsaSha256 => ECDSA_WITH_SHA256,
             SctSignature::RsaSha256 => SHA256_WITH_RSA_ENCRYPTION,
         };
-        objects::long_name(&oid.as_oid())
+        // Both algorithms have the same identifier on every release line.
+        ObjectNames::TABLE.long_name(&oid.as_oid())
     }
 }
 

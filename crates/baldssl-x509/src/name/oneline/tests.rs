@@ -16,7 +16,17 @@ use baldssl_core::{
 use proptest::{collection::vec, prelude::*};
 
 use super::*;
-use crate::name::NameStyle;
+use crate::{
+    name::{NameLayout, NameStyle},
+    objects::ObjectNames,
+};
+
+/// The slashed layout in the table's names: these attribute types have one
+/// identifier on every release line.
+const SLASHED: NameLayout = NameLayout {
+    style: NameStyle::Slashed,
+    objects: ObjectNames::TABLE,
+};
 
 /// `countryName`.
 const C: &str = "2.5.4.6";
@@ -121,7 +131,7 @@ fn slashed_texts() -> [(Vec<Vec<u8>>, String); 12] {
 fn slashed_names() {
     for (rdns, exp_text) in slashed_texts() {
         let text = Name::from_contents(&rdns.concat())
-            .and_then(|name| name.to_text(NameStyle::Slashed))
+            .and_then(|name| name.to_text(SLASHED))
             .unwrap();
         assert_eq!(String::from_utf8(text).unwrap(), exp_text);
     }
@@ -147,7 +157,7 @@ fn organization_texts() {
     for (tag, value, exp_text) in ORGANIZATION_TEXTS {
         let rdns = [rdn(&[attribute(O, tag, value)])];
         let text = Name::from_contents(&rdns.concat())
-            .and_then(|name| name.to_text(NameStyle::Slashed))
+            .and_then(|name| name.to_text(SLASHED))
             .unwrap();
         assert_eq!(String::from_utf8(text).unwrap(), exp_text, "{tag:02x}");
     }
@@ -216,7 +226,7 @@ fn refusals() {
     for (tag, value) in REFUSED_ORGANIZATIONS {
         let rdns = [rdn(&[attribute(O, tag, value)])];
         let text = Name::from_contents(&rdns.concat())
-            .and_then(|name| name.to_text(NameStyle::Slashed));
+            .and_then(|name| name.to_text(SLASHED));
         assert!(refused(&text), "{tag:02x} {value:02x?}");
     }
     // A refused value past the cut is still refused.
@@ -225,7 +235,7 @@ fn refusals() {
         rdn(&[attribute(CN, tag::VISIBLE_STRING, b"b")]),
     ];
     let text = Name::from_contents(&past_the_cut.concat())
-        .and_then(|name| name.to_text(NameStyle::Slashed));
+        .and_then(|name| name.to_text(SLASHED));
     assert!(refused(&text));
 }
 
@@ -244,7 +254,7 @@ proptest! {
         let entries: Vec<String> =
             lengths.iter().map(|&n| format!("/O={}", "a".repeat(n))).collect();
         let text = Name::from_contents(&rdns.concat())
-            .and_then(|name| name.to_text(NameStyle::Slashed))
+            .and_then(|name| name.to_text(SLASHED))
             .unwrap();
         let text = String::from_utf8(text).unwrap();
         let kept = (0..=entries.len())

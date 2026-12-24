@@ -36,7 +36,7 @@ use crate::{
     Profile, RepeatedFields,
     cert::Extension as ExtensionView,
     conf::{Config, replace_push},
-    objects,
+    objects::ObjectNames,
     oid::{
         ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS,
         ID_CE_CERTIFICATE_POLICIES, ID_CE_CRL_DISTRIBUTION_POINTS,
@@ -658,8 +658,9 @@ impl Extension {
             None => value.parse::<ConfList>()?.0,
         };
         let names = || items.iter().map(|item| item.name.as_str());
+        let objects = ObjectNames::of::<P>();
         // OpenSSL looks the name up with OBJ_sn2nid: short names only.
-        let oid = objects::find_by_short_name_opt(name).ok_or_else(|| {
+        let oid = objects.find_by_short_name_opt(name).ok_or_else(|| {
             Error::from(ExtensionError::UnknownName {
                 name: name.to_owned(),
             })
@@ -683,7 +684,7 @@ impl Extension {
                 ExtensionValue::ExtendedKeyUsage(
                     names()
                         .map(|i| {
-                            objects::find_by_name_opt(i).ok_or_else(|| {
+                            objects.find_by_name_opt(i).ok_or_else(|| {
                                 Error::from(ExtensionError::UnknownPurpose {
                                     name: i.to_owned(),
                                 })

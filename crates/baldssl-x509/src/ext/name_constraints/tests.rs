@@ -5,6 +5,7 @@
 //! is a table of test vectors.
 
 use super::*;
+use crate::objects::ObjectNames;
 
 /// The indentation of an extension's value under a certificate.
 const VALUE_INDENT: usize = 16;
@@ -123,7 +124,12 @@ fn name_constraint_texts() {
     for (hex, exp_text) in NAME_CONSTRAINT_TEXTS {
         let value = baldssl_test_utils::hex(hex);
         let text = NameConstraints::try_from(value.as_slice())
-            .and_then(|constraints| constraints.to_text(VALUE_INDENT))
+            .and_then(|constraints| {
+                constraints.to_text(Indented {
+                    indent: VALUE_INDENT,
+                    objects: ObjectNames::TABLE,
+                })
+            })
             .unwrap();
         assert_eq!(String::from_utf8(text).unwrap(), exp_text, "{hex}");
     }
@@ -158,8 +164,14 @@ const REFUSED: [(&str, Refusal); 8] = [
 fn refusals() {
     for (hex, exp_refusal) in REFUSED {
         let value = baldssl_test_utils::hex(hex);
-        let text = NameConstraints::try_from(value.as_slice())
-            .and_then(|constraints| constraints.to_text(VALUE_INDENT));
+        let text = NameConstraints::try_from(value.as_slice()).and_then(
+            |constraints| {
+                constraints.to_text(Indented {
+                    indent: VALUE_INDENT,
+                    objects: ObjectNames::TABLE,
+                })
+            },
+        );
         let got = match text {
             Err(Error::Core(baldssl_core::Error::Unsupported(_))) => {
                 Some(Refusal::Unsupported)

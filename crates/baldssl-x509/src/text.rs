@@ -23,9 +23,9 @@ use crate::{
     BnSignByte, CertificationRequest, EcKeySize, FullNameEnd, OtherNameLabel,
     algorithm::AlgorithmIdentifier,
     cert::{Certificate, SubjectPublicKeyInfo},
-    ext::{ExtensionIndent, ExtensionLayout},
-    name::NameStyle,
-    objects,
+    ext::{ExtensionIndent, ExtensionLayout, Indented},
+    name::{NameLayout, NameStyle},
+    objects::ObjectNames,
     oid::{ID_RSASSA_PSS, SM2_WITH_SM3},
     version::Version,
 };
@@ -170,6 +170,8 @@ pub struct TextLayout {
     pub(crate) full_name_end: FullNameEnd,
     /// [`Profile::OTHER_NAME_LABEL`](crate::Profile::OTHER_NAME_LABEL).
     pub(crate) other_name_label: OtherNameLabel,
+    /// The line's object names ([`Profile::BF_CBC`](crate::Profile::BF_CBC)).
+    objects: ObjectNames,
 }
 
 impl TextLayout {
@@ -187,6 +189,22 @@ impl TextLayout {
             name_style: P::NAME_STYLE,
             full_name_end: P::FULL_NAME_END,
             other_name_label: P::OTHER_NAME_LABEL,
+            objects: ObjectNames::of::<P>(),
+        }
+    }
+
+    /// The line's object names.
+    #[must_use]
+    pub(crate) fn objects(&self) -> ObjectNames {
+        self.objects
+    }
+
+    /// The layout of a name: the line's style and object names.
+    #[must_use]
+    pub fn name_layout(&self) -> NameLayout {
+        NameLayout {
+            style: self.name_style,
+            objects: self.objects,
         }
     }
 }
@@ -344,13 +362,17 @@ fn serial_text(serial: &Integer) -> Vec<u8> {
     out
 }
 
-/// The name of a signature algorithm, refusing SM2 with SM3, whose
-/// OpenSSL `sig_print` adds lines baldssl does not print.
-fn signature_name(alg: &AlgorithmIdentifier) -> Result<String> {
+/// The name of a signature algorithm in the line's object names, refusing
+/// SM2 with SM3, whose OpenSSL `sig_print` adds lines baldssl does not
+/// print.
+fn signature_name(
+    alg: &AlgorithmIdentifier,
+    objects: ObjectNames,
+) -> Result<String> {
     if alg.oid == SM2_WITH_SM3 {
         return Err(Error::unsupported("SM2 signatures"));
     }
-    objects::long_name(&alg.oid.as_oid())
+    objects.long_name(&alg.oid.as_oid())
 }
 
 /// What `X509_signature_print` writes after an algorithm's name (and after
@@ -379,15 +401,18 @@ impl TryFrom<&AlgorithmIdentifier> for SignatureParameters {
 }
 
 /// The text of the `sig_print`: for RSASSA-PSS, its parameters at
-/// [`SIGNATURE_INDENT`]; a newline otherwise.
+/// [`SIGNATURE_INDENT`], in the line's object names; a newline otherwise.
 impl Text for SignatureParameters {
-    type Layout = ();
+    type Layout = ObjectNames;
     type Error = Error;
 
-    fn to_text(&self, (): ()) -> Result<Vec<u8>> {
+    fn to_text(&self, objects: ObjectNames) -> Result<Vec<u8>> {
         match self {
             SignatureParameters::Pss(parameters) => {
-                parameters.to_text(SIGNATURE_INDENT)
+                parameters.to_text(Indented {
+                    indent: SIGNATURE_INDENT,
+                    objects,
+                })
             }
             SignatureParameters::Other => Ok(b"\n".to_vec()),
         }
@@ -427,12 +452,15 @@ impl Text for Certificate<'_> {
         out.extend_from_slice(version_line(&self.version).as_bytes());
         out.extend(serial_text(&self.serial));
         out.extend_from_slice(b"        Signature Algorithm: ");
-        out.extend_from_slice(signature_name(&self.tbs_signature)?.as_bytes());
+        out.extend_from_slice(
+            signature_name(&self.tbs_signature, layout.objects())?.as_bytes(),
+        );
         out.extend(
-            SignatureParameters::try_from(&self.tbs_signature)?.to_text(())?,
+            SignatureParameters::try_from(&self.tbs_signature)?
+                .to_text(layout.objects())?,
         );
         out.extend_from_slice(b"        Issuer: ");
-        out.extend(self.issuer.to_text(layout.name_style)?);
+        out.extend(self.issuer.to_text(layout.name_layout())?);
         out.extend_from_slice(b"\n        Validity\n            Not Before: ");
         out.extend_from_slice(
             self.validity
@@ -448,7 +476,7 @@ impl Text for Certificate<'_> {
                 .as_bytes(),
         );
         out.extend_from_slice(b"\n        Subject: ");
-        out.extend(self.subject.to_text(layout.name_style)?);
+        out.extend(self.subject.to_text(layout.name_layout())?);
         out.push(b'\n');
         out.extend(subject_public_key_info_text(&self.spki, layout)?);
         // X509V3_extensions_print(bp, "X509v3 extensions", exts, 0, 8):
@@ -479,7 +507,10 @@ fn subject_public_key_info_text(
         b"        Subject Public Key Info:\n            Public Key Algorithm: "
             .to_vec();
     out.extend_from_slice(
-        objects::long_name(&spki.algorithm.oid.as_oid())?.as_bytes(),
+        layout
+            .objects()
+            .long_name(&spki.algorithm.oid.as_oid())?
+            .as_bytes(),
     );
     out.push(b'\n');
     if spki.public_key.unused() != 0 {
@@ -520,9 +551,13 @@ fn signed_text(
     layout: TextLayout,
 ) -> Result<Vec<u8>> {
     let mut out = b"    Signature Algorithm: ".to_vec();
-    out.extend_from_slice(signature_name(algorithm)?.as_bytes());
+    out.extend_from_slice(
+        signature_name(algorithm, layout.objects())?.as_bytes(),
+    );
     out.extend_from_slice(b"\n    Signature Value:");
-    out.extend(SignatureParameters::try_from(algorithm)?.to_text(())?);
+    out.extend(
+        SignatureParameters::try_from(algorithm)?.to_text(layout.objects())?,
+    );
     if signature.unused() != 0 {
         return Err(Error::unsupported(
             "signature BIT STRING with unused bits",
@@ -557,7 +592,7 @@ impl Text for CertificationRequest {
         out.extend_from_slice(
             b"Certificate Request:\n    Data:\n        Version: 1 (0x0)\n        Subject: ",
         );
-        out.extend(self.subject_name()?.to_text(layout.name_style)?);
+        out.extend(self.subject_name()?.to_text(layout.name_layout())?);
         out.push(b'\n');
         let key = self.public_key().encode();
         out.extend(subject_public_key_info_text(&spki_view(&key)?, layout)?);

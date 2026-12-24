@@ -8,13 +8,13 @@
 
 use baldssl_core::encoding::Encodable;
 use baldssl_test_utils::{fixture, hex};
-use baldssl_x509::{StringTypes, UTF8_ONLY, ValueError};
+use baldssl_x509::{ObjectNames, StringTypes, UTF8_ONLY, ValueError};
 
 use super::{
     InputEncoding, ParsedSubject, RdnMode, RdnPosition, SubjError, SubjWarning,
     parse,
 };
-use crate::outputs::Outputs;
+use crate::{line::Line, outputs::Outputs};
 
 /// Every line of the fixture: same name, same failure, same warnings.
 #[test]
@@ -30,7 +30,13 @@ fn matches_openssl() {
         };
         let arg = hex(f[1]);
         let shown = String::from_utf8_lossy(&arg).into_owned();
-        let result = parse(&arg, encoding, RdnMode::MultiValued, UTF8_ONLY);
+        let result = parse(
+            &arg,
+            encoding,
+            RdnMode::MultiValued,
+            UTF8_ONLY,
+            ObjectNames::of::<Line>(),
+        );
         match (f[2], result) {
             ("ok", Ok(ParsedSubject { name, warnings })) => {
                 assert_eq!(name.encode(), hex(f[3]), "{shown} ({encoding:?})");
@@ -56,7 +62,14 @@ fn matches_openssl() {
 #[test]
 fn errors() {
     let latin1 = |s: &[u8]| {
-        parse(s, InputEncoding::Latin1, RdnMode::MultiValued, UTF8_ONLY).err()
+        parse(
+            s,
+            InputEncoding::Latin1,
+            RdnMode::MultiValued,
+            UTF8_ONLY,
+            ObjectNames::of::<Line>(),
+        )
+        .err()
     };
     assert!(matches!(latin1(b"CN=x"), Some(SubjError::NotAName(_))));
     assert_eq!(latin1(b"/CN"), Some(SubjError::MissingEquals("CN".into())));
@@ -101,7 +114,8 @@ fn errors() {
             b"/CN=\xff",
             InputEncoding::Utf8,
             RdnMode::MultiValued,
-            UTF8_ONLY
+            UTF8_ONLY,
+            ObjectNames::of::<Line>(),
         )
         .err(),
         Some(SubjError::InvalidUtf8)
@@ -116,6 +130,7 @@ fn plus_without_multi() {
         InputEncoding::Latin1,
         RdnMode::SingleValued,
         UTF8_ONLY,
+        ObjectNames::of::<Line>(),
     )
     .unwrap()
     .name;
@@ -132,6 +147,7 @@ fn mask_reaches_the_library() {
         InputEncoding::Latin1,
         RdnMode::MultiValued,
         StringTypes::DIRECTORY,
+        ObjectNames::of::<Line>(),
     )
     .unwrap()
     .name;
@@ -148,6 +164,7 @@ fn warnings() {
         InputEncoding::Latin1,
         RdnMode::MultiValued,
         UTF8_ONLY,
+        ObjectNames::of::<Line>(),
     )
     .unwrap();
     assert_eq!(

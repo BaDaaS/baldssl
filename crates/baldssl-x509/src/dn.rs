@@ -37,7 +37,7 @@ use baldssl_core::{
     encoding::Encodable,
 };
 
-use crate::objects::{self, find_by_name_opt};
+use crate::objects::ObjectNames;
 
 use core::fmt;
 
@@ -373,12 +373,12 @@ pub enum AttributeName {
 }
 
 impl AttributeName {
-    /// What the table makes of `text`.
+    /// What the release line's table makes of `text`.
     #[must_use]
-    pub fn lookup(text: &str) -> Self {
-        match find_by_name_opt(text) {
+    pub fn lookup(text: &str, objects: ObjectNames) -> Self {
+        match objects.find_by_name_opt(text) {
             Some(oid) => AttributeName::Known(oid),
-            None if objects::is_name(text) => AttributeName::Unencodable,
+            None if objects.is_name(text) => AttributeName::Unencodable,
             None => AttributeName::Unknown,
         }
     }
@@ -433,8 +433,12 @@ impl AttributeTypeAndValue {
         value: &[char],
         mask: StringTypes,
     ) -> Result<Self, ValueError> {
+        // The attribute types of RULES have the same identifier on every
+        // release line.
         let rule = RULES.iter().find(|r| {
-            find_by_name_opt(r.short_name).is_some_and(|id| id == attribute)
+            ObjectNames::TABLE
+                .find_by_name_opt(r.short_name)
+                .is_some_and(|id| id == attribute)
         });
         let (types, min, max) = match rule {
             Some(r) => match r.mask {
@@ -476,7 +480,7 @@ impl DistinguishedName {
                 .map(|pair| {
                     let (attribute, value) = pair.split_once('=').unwrap();
                     let AttributeName::Known(oid) =
-                        AttributeName::lookup(attribute)
+                        AttributeName::lookup(attribute, ObjectNames::TABLE)
                     else {
                         panic!("{attribute} is not an attribute");
                     };

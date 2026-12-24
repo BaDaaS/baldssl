@@ -32,7 +32,7 @@ use baldssl_core::der::{Tlv, tag};
 use super::{Attribute, BMP_CHAR_OCTETS, Name, UNIVERSAL_CHAR_OCTETS};
 use crate::{
     error::{Error, Result},
-    objects::ObjectText,
+    objects::{ObjectNames, ObjectText},
 };
 
 /// The size of the buffer `i2v_GENERAL_NAME` gives `X509_NAME_oneline`
@@ -99,13 +99,13 @@ impl Name<'_> {
     ///
     /// [`baldssl_core::Error::Unsupported`] for a value OpenSSL's decoding refuses (see
     /// the module documentation), whether or not it would be printed.
-    pub(super) fn oneline(&self) -> Result<Vec<u8>> {
+    pub(super) fn oneline(&self, objects: ObjectNames) -> Result<Vec<u8>> {
         let entries = self
             .rdns
             .iter()
             .flat_map(|rdn| {
                 rdn.iter().enumerate().map(|(i, attribute)| {
-                    attribute.oneline_entry(Separator::at(i))
+                    attribute.oneline_entry(Separator::at(i), objects)
                 })
             })
             .collect::<Result<Vec<String>>>()?;
@@ -125,12 +125,16 @@ impl Name<'_> {
 
 impl Attribute<'_> {
     /// The attribute as `X509_NAME_oneline` writes it: its separator, its
-    /// type (the short name, or the dotted form cut to `tmp_buf`), `=` and
-    /// its escaped value.
-    fn oneline_entry(&self, separator: Separator) -> Result<String> {
+    /// type (the short name in `objects`, or the dotted form cut to
+    /// `tmp_buf`), `=` and its escaped value.
+    fn oneline_entry(
+        &self,
+        separator: Separator,
+        objects: ObjectNames,
+    ) -> Result<String> {
         let value = self.value.oneline_value()?;
         let separator = char::from(separator);
-        let name = self.oid.short_name_in(OBJECT_TEXT_BUFFER)?;
+        let name = self.oid.short_name_in(objects, OBJECT_TEXT_BUFFER)?;
         Ok(format!("{separator}{name}={value}"))
     }
 }

@@ -4,7 +4,7 @@
 //! `X509V3_extensions_print` adds. Every test is a table of test vectors.
 
 use super::*;
-use crate::oid::ID_CE_CERTIFICATE_POLICIES;
+use crate::{objects::ObjectNames, oid::ID_CE_CERTIFICATE_POLICIES};
 
 /// The indentation of an extension's value under a certificate.
 const VALUE_INDENT: usize = 16;
@@ -18,7 +18,13 @@ fn policies_text(hex: &str) -> Result<Vec<u8>> {
         critical: false,
         value: &value,
     };
-    certificate_policies(&ext, VALUE_INDENT)
+    certificate_policies(
+        &ext,
+        Indented {
+            indent: VALUE_INDENT,
+            objects: ObjectNames::TABLE,
+        },
+    )
 }
 
 /// Every field, as `openssl req -x509` encodes this configuration:

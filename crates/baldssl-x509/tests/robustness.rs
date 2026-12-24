@@ -81,8 +81,8 @@ proptest! {
         if let Ok(cert) = Certificate::from_der(&der) {
             for layout in layouts() {
                 let _ = cert.to_text(layout);
+                let _ = cert.subject.to_text(layout.name_layout());
             }
-            let _ = cert.subject.to_text(baldssl_x509::NameStyle::Utf8);
         }
         let _ = certificate_der(&der, Some(Format::Pem));
     }
