@@ -26,8 +26,9 @@
 //! Constraints prints with its mask), those of the other extensions with
 //! `i2v_GENERAL_NAME`, which differ in their
 //! directory names (`XN_FLAG_ONELINE` against `X509_NAME_oneline`) and in
-//! a name with a NUL byte (a `.` against a refusal): the two styles of a
-//! [`GeneralName`]'s one text form.
+//! a name with a NUL byte (a `.` against a refusal), and in an `otherName`
+//! (in [`other_name`]): the two styles of a [`GeneralName`]'s one text
+//! form.
 //!
 //! Each object has one text form, its [`Text`] impl, whose layout carries
 //! what OpenSSL varies: an extension and a list of extensions
@@ -57,6 +58,7 @@
 
 mod ct;
 mod name_constraints;
+mod other_name;
 mod policies;
 mod policy_processing;
 mod tls_feature;
@@ -64,14 +66,15 @@ mod tls_feature;
 use crate::error::{Error, Result};
 use baldssl_core::{
     der::{
-        BitString, Integer, Oid, Reader, Tlv, parse_bool, syntax::RawTlv, tag,
+        BitString, Class, Form, Integer, Oid, Reader, Tlv, parse_bool,
+        syntax::RawTlv, tag,
     },
     hex::{self, Case},
     text::Text,
 };
 
 use crate::{
-    FullNameEnd, TextLayout,
+    FullNameEnd, OtherNameLabel, TextLayout,
     cert::{Extension, ExtensionViews},
     extension::{
         ExtensionKind, ExtensionValue, KEY_USAGE_BITS,
@@ -83,6 +86,61 @@ use crate::{
     name::{BMP_CHAR_OCTETS, Name, NameStyle, UNIVERSAL_CHAR_OCTETS},
     objects::{self, ObjectText},
 };
+
+/// A value of type ANY, as OpenSSL's template decoding sees it.
+pub(crate) trait AnyValue {
+    /// Whether a value of type ANY decodes as `ossl_asn1_ex_c2i` decodes it
+    /// (`crypto/asn1/tasn_dec.c`): a tag of another class, a SEQUENCE or a SET
+    /// is kept whole; an OBJECT IDENTIFIER, a NULL, a BOOLEAN, a BIT STRING,
+    /// an INTEGER, an ENUMERATED, a BMPString and a UniversalString have their
+    /// contents checked; the other primitive types are copied.
+    ///
+    /// Refused besides what OpenSSL refuses: a high tag number, a constructed
+    /// universal type other than SEQUENCE and SET (which OpenSSL reassembles
+    /// from its segments), and the times, whose minimum lengths OpenSSL 3.2
+    /// added.
+    fn decodes_as_any(&self) -> bool;
+}
+
+/// The most unused bits the first contents octet of a BIT STRING may
+/// count (`ossl_c2i_ASN1_BIT_STRING`, `crypto/asn1/a_bitstr.c`).
+const MAX_UNUSED_BITS: u8 = 7;
+
+impl AnyValue for Tlv<'_> {
+    fn decodes_as_any(&self) -> bool {
+        let Some(octet) = self.octet_opt() else {
+            return false;
+        };
+        match self.class() {
+            Class::Universal => {}
+            Class::Application | Class::ContextSpecific | Class::Private => {
+                return true;
+            }
+        }
+        let contents = self.value();
+        match octet {
+            tag::SEQUENCE | tag::SET => true,
+            tag::OID => Oid::parse(contents).is_ok(),
+            tag::NULL => contents.is_empty(),
+            tag::BOOLEAN => contents.len() == 1,
+            tag::BIT_STRING => contents
+                .first()
+                .is_some_and(|&unused| unused <= MAX_UNUSED_BITS),
+            tag::INTEGER | tag::ENUMERATED => Integer::parse(contents).is_ok(),
+            tag::BMP_STRING => contents.len().is_multiple_of(BMP_CHAR_OCTETS),
+            tag::UNIVERSAL_STRING => {
+                contents.len().is_multiple_of(UNIVERSAL_CHAR_OCTETS)
+            }
+            tag::UTC_TIME | tag::GENERALIZED_TIME | tag::END_OF_CONTENTS => {
+                false
+            }
+            _ => match self.form() {
+                Form::Primitive => true,
+                Form::Constructed => false,
+            },
+        }
+    }
+}
 
 /// Where a list of extensions stands: `X509V3_extensions_print` writes
 /// each name at this indentation and its value four further in.
@@ -301,13 +359,15 @@ pub(crate) fn integer_to_string(int: &Integer) -> String {
 /// (`crypto/x509/v3_utl.c`).
 const DECIMAL_BITS: usize = 128;
 
-/// Text OpenSSL accepts in a `CONF_VALUE`: no embedded NUL
-/// (`x509v3_add_len_value`).
-fn ia5_value(bytes: &[u8]) -> Result<String> {
+/// A string OpenSSL accepts in a `CONF_VALUE`: no embedded NUL
+/// (`x509v3_add_len_value`). The value is its bytes, not text: OpenSSL
+/// copies a string's contents unchecked (a DNS name may hold the byte
+/// `0xFF`), and `X509V3_EXT_val_prn` prints them as they are.
+fn ia5_value(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.contains(&0) {
         return Err(Error::unsupported("GeneralName containing a NUL byte"));
     }
-    Ok(String::from_utf8_lossy(bytes).into_owned())
+    Ok(bytes.to_vec())
 }
 
 /// `ossl_ipaddr_to_asc`.
@@ -338,8 +398,8 @@ enum GeneralNameStyle {
     /// `i2v_GENERAL_NAME` (`crypto/x509/v3_san.c`), the `CONF_VALUE` most
     /// extensions print: a string with a NUL byte refused
     /// (`x509v3_add_len_value`), a directory name in `X509_NAME_oneline`'s
-    /// form.
-    ConfValue,
+    /// form, an `otherName` labelled as the release line labels it.
+    ConfValue(OtherNameLabel),
     /// `GENERAL_NAME_print` (`crypto/x509/v3_san.c`), which the CRL
     /// Distribution Points printer uses: the strings through
     /// `ASN1_STRING_print` (so a NUL is a `.`), a directory name in
@@ -357,14 +417,13 @@ impl Text for GeneralName<'_> {
     fn to_text(&self, style: GeneralNameStyle) -> Result<Vec<u8>> {
         let gn = &self.0;
         let string = |bytes: &[u8]| match style {
-            GeneralNameStyle::ConfValue => {
-                ia5_value(bytes).map(String::into_bytes)
-            }
+            GeneralNameStyle::ConfValue(_) => ia5_value(bytes),
             GeneralNameStyle::Print => Ok(asn1_string_text(bytes)),
         };
         let (kind, value) = match gn.octet_opt() {
             Some(GN_OTHER_NAME) => {
-                return Err(Error::unsupported("GeneralName otherName"));
+                return other_name::OtherName::try_from(gn.value())?
+                    .to_text(style);
             }
             Some(GN_RFC822_NAME) => ("email", string(gn.value())?),
             Some(GN_DNS_NAME) => ("DNS", string(gn.value())?),
@@ -374,7 +433,7 @@ impl Text for GeneralName<'_> {
                 let name = Name::read(&mut r)?;
                 r.finish()?;
                 let name_style = match style {
-                    GeneralNameStyle::ConfValue => NameStyle::Slashed,
+                    GeneralNameStyle::ConfValue(_) => NameStyle::Slashed,
                     GeneralNameStyle::Print => NameStyle::Oneline,
                 };
                 ("DirName", name.to_text(name_style)?)
@@ -411,10 +470,14 @@ impl Text for GeneralName<'_> {
 
 /// Appends the `i2v_GENERAL_NAME` value of each `GeneralName` a reader
 /// holds: the names of a `GeneralNames`.
-fn general_names(mut r: Reader<'_>, out: &mut Vec<Value>) -> Result<()> {
+fn general_names(
+    mut r: Reader<'_>,
+    out: &mut Vec<Value>,
+    label: OtherNameLabel,
+) -> Result<()> {
     while !r.is_empty() {
         let name = GeneralName(r.read()?);
-        out.push(bare(name.to_text(GeneralNameStyle::ConfValue)?));
+        out.push(bare(name.to_text(GeneralNameStyle::ConfValue(label))?));
     }
     Ok(())
 }
@@ -452,6 +515,7 @@ fn subject_key_identifier(
 fn authority_key_identifier(
     ext: &Extension<'_>,
     indent: usize,
+    label: OtherNameLabel,
 ) -> Result<Vec<u8>> {
     let mut seq = single_sequence(ext.value)?;
     let keyid = seq.optional(AKI_KEY_IDENTIFIER)?;
@@ -469,7 +533,7 @@ fn authority_key_identifier(
         });
     }
     if let Some(i) = issuer {
-        general_names(Reader::new(i.value()), &mut values)?;
+        general_names(Reader::new(i.value()), &mut values, label)?;
     }
     if let Some(s) = serial {
         let int = Integer::parse(s.value())?;
@@ -539,9 +603,13 @@ fn extended_key_usage(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
 }
 
 /// Subject / Issuer Alternative Name.
-fn alternative_name(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
+fn alternative_name(
+    ext: &Extension<'_>,
+    indent: usize,
+    label: OtherNameLabel,
+) -> Result<Vec<u8>> {
     let mut values = Vec::new();
-    general_names(single_sequence(ext.value)?, &mut values)?;
+    general_names(single_sequence(ext.value)?, &mut values, label)?;
     Ok(value_list_text(&values, indent, ValueLayout::OneLine))
 }
 
@@ -558,7 +626,11 @@ const ACCESS_METHOD_BUFFER: usize = 80;
 /// dotted form) and `" - "`.
 ///
 /// [RFC 5280 section 4.2.2.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1
-fn information_access(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
+fn information_access(
+    ext: &Extension<'_>,
+    indent: usize,
+    label: OtherNameLabel,
+) -> Result<Vec<u8>> {
     let mut r = single_sequence(ext.value)?;
     let mut values = Vec::new();
     while !r.is_empty() {
@@ -568,7 +640,7 @@ fn information_access(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
         description.finish()?;
         let method = method.long_name_in(ACCESS_METHOD_BUFFER)?;
         let mut value = format!("{method} - ").into_bytes();
-        value.extend(location.to_text(GeneralNameStyle::ConfValue)?);
+        value.extend(location.to_text(GeneralNameStyle::ConfValue(label))?);
         values.push(bare(value));
     }
     Ok(value_list_text(&values, indent, ValueLayout::MultiLine))
@@ -801,16 +873,18 @@ fn value_text(
             subject_key_identifier(ext, indent)
         }
         ExtensionKind::AuthorityKeyIdentifier => {
-            authority_key_identifier(ext, indent)
+            authority_key_identifier(ext, indent, layout.other_name_label)
         }
         ExtensionKind::BasicConstraints => basic_constraints(ext, indent),
         ExtensionKind::KeyUsage => key_usage(ext, indent),
         ExtensionKind::ExtendedKeyUsage => extended_key_usage(ext, indent),
         ExtensionKind::SubjectAltName | ExtensionKind::IssuerAltName => {
-            alternative_name(ext, indent)
+            alternative_name(ext, indent, layout.other_name_label)
         }
         ExtensionKind::AuthorityInfoAccess
-        | ExtensionKind::SubjectInfoAccess => information_access(ext, indent),
+        | ExtensionKind::SubjectInfoAccess => {
+            information_access(ext, indent, layout.other_name_label)
+        }
         ExtensionKind::CrlDistributionPoints => {
             crl_distribution_points(ext, indent, layout.full_name_end)
         }
@@ -908,6 +982,38 @@ mod tests {
         (&[1, 2], "<invalid length=2>"),
     ];
 
+    /// Values of type ANY, and whether `ossl_asn1_ex_c2i` decodes them
+    /// ([`AnyValue::decodes_as_any`]); `false` also where the release
+    /// lines decode a value differently.
+    const ANY_VALUES: [(&[u8], bool); 18] = [
+        (&[0x30, 0x00], true),
+        (&[0x31, 0x00], true),
+        (&[0x05, 0x00], true),
+        (&[0x01, 0x01, 0xff], true),
+        (&[0x03, 0x01, 0x07], true),
+        (&[0x02, 0x01, 0x05], true),
+        (&[0x0c, 0x01, b'x'], true),
+        (&[0x80, 0x00], true),
+        (&[0xa1, 0x02, 0x05, 0x00], true),
+        (&[0x05, 0x01, 0x00], false),
+        (&[0x01, 0x00], false),
+        (&[0x03, 0x01, 0x08], false),
+        (&[0x03, 0x00], false),
+        (&[0x02, 0x02, 0x00, 0x05], false),
+        (&[0x1e, 0x01, 0x00], false),
+        (&[0x1c, 0x02, 0x00, 0x00], false),
+        (&[0x17, 0x01, b'0'], false),
+        (&[0x24, 0x00], false),
+    ];
+
+    #[test]
+    fn any_values() {
+        for (bytes, exp_decodes) in ANY_VALUES {
+            let tlv = Reader::new(bytes).read().unwrap();
+            assert_eq!(tlv.decodes_as_any(), exp_decodes, "{bytes:02x?}");
+        }
+    }
+
     #[test]
     fn ip_addresses() {
         for (address, text) in IP_ADDRESSES {
@@ -995,6 +1101,25 @@ mod tests {
     fn strings() {
         for (contents, text) in STRINGS {
             assert_eq!(asn1_string_text(contents), text);
+        }
+    }
+
+    /// `GeneralName`s and their text as `i2v_GENERAL_NAME` gives it, from
+    /// OpenSSL 3.5.10 and 4.1.1: a string prints as its bytes, so a DNS
+    /// name holding `0xFF` prints that byte.
+    const CONF_VALUE_NAMES: [(&[u8], &[u8]); 2] = [
+        (&[0x82, 0x03, b'a', b'.', b'b'], b"DNS:a.b"),
+        (&[0x82, 0x03, b'a', 0xff, b'b'], b"DNS:a\xffb"),
+    ];
+
+    #[test]
+    fn conf_value_names() {
+        for (der, exp_text) in CONF_VALUE_NAMES {
+            let tlv = Reader::new(der).read().unwrap();
+            let text = GeneralName(tlv)
+                .to_text(GeneralNameStyle::ConfValue(OtherNameLabel::Bare))
+                .unwrap();
+            assert_eq!(text, exp_text, "{der:02x?}");
         }
     }
 

@@ -13,14 +13,12 @@
 //! [RFC 5280 section 4.2.1.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.4
 
 use baldssl_core::{
-    der::{Class, Form, Integer, Oid, Reader, Tlv, tag},
+    der::{Integer, Oid, Reader, Tlv, tag},
     text::Text,
     utils::c_string,
 };
 
-use super::{
-    BMP_CHAR_OCTETS, UNIVERSAL_CHAR_OCTETS, integer_to_string, single_sequence,
-};
+use super::{AnyValue, BMP_CHAR_OCTETS, integer_to_string, single_sequence};
 use crate::{
     cert::Extension,
     error::{Error, Result},
@@ -45,10 +43,6 @@ const DISPLAY_TEXTS: [u8; 4] = [
     tag::BMP_STRING,
     tag::UTF8_STRING,
 ];
-
-/// The most unused bits the first contents octet of a BIT STRING may
-/// count (`ossl_c2i_ASN1_BIT_STRING`, `crypto/asn1/a_bitstr.c`).
-const MAX_UNUSED_BITS: u8 = 7;
 
 /// The refusal for a value OpenSSL's template does not decode, which
 /// OpenSSL prints raw.
@@ -252,7 +246,9 @@ impl<'a> TryFrom<&Tlv<'a>> for PolicyQualifier<'a> {
                 &qualifier,
             )?))
         } else {
-            check_any(&qualifier)?;
+            if !qualifier.decodes_as_any() {
+                return Err(malformed());
+            }
             Ok(PolicyQualifier::Unknown(id))
         }
     }
@@ -383,47 +379,6 @@ impl Text for CertificatePolicies<'_> {
         }
         Ok(out)
     }
-}
-
-/// Checks a value of type ANY as `ossl_asn1_ex_c2i` decodes it
-/// (`crypto/asn1/tasn_dec.c`): a tag of another class, a SEQUENCE or a SET
-/// is kept whole; an OBJECT IDENTIFIER, a NULL, a BOOLEAN, a BIT STRING,
-/// an INTEGER, an ENUMERATED, a BMPString and a UniversalString have their
-/// contents checked; the other primitive types are copied.
-///
-/// Refused besides what OpenSSL refuses: a high tag number, a constructed
-/// universal type other than SEQUENCE and SET (which OpenSSL reassembles
-/// from its segments), and the times, whose minimum lengths OpenSSL 3.2
-/// added.
-fn check_any(value: &Tlv<'_>) -> Result<()> {
-    let octet = value.octet_opt().ok_or_else(malformed)?;
-    match value.class() {
-        Class::Universal => {}
-        Class::Application | Class::ContextSpecific | Class::Private => {
-            return Ok(());
-        }
-    }
-    let contents = value.value();
-    let decoded = match octet {
-        tag::SEQUENCE | tag::SET => true,
-        tag::OID => Oid::parse(contents).is_ok(),
-        tag::NULL => contents.is_empty(),
-        tag::BOOLEAN => contents.len() == 1,
-        tag::BIT_STRING => contents
-            .first()
-            .is_some_and(|&unused| unused <= MAX_UNUSED_BITS),
-        tag::INTEGER | tag::ENUMERATED => Integer::parse(contents).is_ok(),
-        tag::BMP_STRING => contents.len().is_multiple_of(BMP_CHAR_OCTETS),
-        tag::UNIVERSAL_STRING => {
-            contents.len().is_multiple_of(UNIVERSAL_CHAR_OCTETS)
-        }
-        tag::UTC_TIME | tag::GENERALIZED_TIME | tag::END_OF_CONTENTS => false,
-        _ => match value.form() {
-            Form::Primitive => true,
-            Form::Constructed => false,
-        },
-    };
-    if decoded { Ok(()) } else { Err(malformed()) }
 }
 
 /// The text of Certificate Policies at `indent`: the value decoded into
