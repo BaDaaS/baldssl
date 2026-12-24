@@ -397,7 +397,7 @@ impl Text for PrecertificatePoison {
     type Error = Error;
 
     fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
-        Ok(line_text(indent, POISON_TEXT))
+        Ok(line_text(indent, POISON_TEXT.as_bytes()))
     }
 }
 

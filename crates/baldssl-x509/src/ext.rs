@@ -331,10 +331,11 @@ fn values_or_raw(value: &[u8], values: &[Value], indent: usize) -> Vec<u8> {
     }
 }
 
-/// A line at `indent`, as an `i2s` method's string is written.
-fn line_text(indent: usize, line: &str) -> Vec<u8> {
+/// A line at `indent`, as an `i2s` method's string is written: with `%s`,
+/// so the string is bytes, as the values of an `i2v` method are.
+fn line_text(indent: usize, line: &[u8]) -> Vec<u8> {
     let mut out = " ".repeat(indent).into_bytes();
-    out.extend_from_slice(line.as_bytes());
+    out.extend_from_slice(line);
     out
 }
 
@@ -495,7 +496,7 @@ fn subject_key_identifier(
 ) -> Result<Vec<u8>> {
     match ExtensionValue::try_from(ext)? {
         ExtensionValue::SubjectKeyIdentifier(id) => {
-            Ok(line_text(indent, &hex::colon(&id, Case::Upper)))
+            Ok(line_text(indent, hex::colon(&id, Case::Upper).as_bytes()))
         }
         // The decoding of a subjectKeyIdentifier value gives no other kind.
         ExtensionValue::AuthorityKeyIdentifier(_)
