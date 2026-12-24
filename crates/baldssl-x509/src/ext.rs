@@ -301,13 +301,15 @@ pub(crate) fn integer_to_string(int: &Integer) -> String {
 /// (`crypto/x509/v3_utl.c`).
 const DECIMAL_BITS: usize = 128;
 
-/// Text OpenSSL accepts in a `CONF_VALUE`: no embedded NUL
-/// (`x509v3_add_len_value`).
-fn ia5_value(bytes: &[u8]) -> Result<String> {
+/// A string OpenSSL accepts in a `CONF_VALUE`: no embedded NUL
+/// (`x509v3_add_len_value`). The value is its bytes, not text: OpenSSL
+/// copies a string's contents unchecked (a DNS name may hold the byte
+/// `0xFF`), and `X509V3_EXT_val_prn` prints them as they are.
+fn ia5_value(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.contains(&0) {
         return Err(Error::unsupported("GeneralName containing a NUL byte"));
     }
-    Ok(String::from_utf8_lossy(bytes).into_owned())
+    Ok(bytes.to_vec())
 }
 
 /// `ossl_ipaddr_to_asc`.
@@ -357,9 +359,7 @@ impl Text for GeneralName<'_> {
     fn to_text(&self, style: GeneralNameStyle) -> Result<Vec<u8>> {
         let gn = &self.0;
         let string = |bytes: &[u8]| match style {
-            GeneralNameStyle::ConfValue => {
-                ia5_value(bytes).map(String::into_bytes)
-            }
+            GeneralNameStyle::ConfValue => ia5_value(bytes),
             GeneralNameStyle::Print => Ok(asn1_string_text(bytes)),
         };
         let (kind, value) = match gn.octet_opt() {
@@ -995,6 +995,25 @@ mod tests {
     fn strings() {
         for (contents, text) in STRINGS {
             assert_eq!(asn1_string_text(contents), text);
+        }
+    }
+
+    /// `GeneralName`s and their text as `i2v_GENERAL_NAME` gives it, from
+    /// OpenSSL 3.5.10 and 4.1.1: a string prints as its bytes, so a DNS
+    /// name holding `0xFF` prints that byte.
+    const CONF_VALUE_NAMES: [(&[u8], &[u8]); 2] = [
+        (&[0x82, 0x03, b'a', b'.', b'b'], b"DNS:a.b"),
+        (&[0x82, 0x03, b'a', 0xff, b'b'], b"DNS:a\xffb"),
+    ];
+
+    #[test]
+    fn conf_value_names() {
+        for (der, exp_text) in CONF_VALUE_NAMES {
+            let tlv = Reader::new(der).read().unwrap();
+            let text = GeneralName(tlv)
+                .to_text(GeneralNameStyle::ConfValue)
+                .unwrap();
+            assert_eq!(text, exp_text, "{der:02x?}");
         }
     }
 
