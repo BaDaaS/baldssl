@@ -167,6 +167,26 @@ fn organization_values() {
     }
 }
 
+/// Attribute positions in an RDN and the separator before each.
+const SEPARATORS: [(usize, Separator); 3] = [
+    (0, Separator::Rdn),
+    (1, Separator::MultiValue),
+    (2, Separator::MultiValue),
+];
+
+#[test]
+fn separators() {
+    for (index, exp_separator) in SEPARATORS {
+        assert_eq!(Separator::at(index), exp_separator, "{index}");
+    }
+    for separator in Separator::ALL {
+        let c = char::from(separator);
+        let byte = u8::try_from(c).unwrap();
+        assert!(Separator::is_separator(byte), "{c}");
+    }
+    assert!(!Separator::is_separator(b'='));
+}
+
 /// Values OpenSSL's name decoding refuses, by type: a VisibleString, a
 /// GeneralString, an INTEGER, a BMPString or UniversalString of the wrong
 /// length or holding a surrogate or a value above U+10FFFF, a UTF8String
