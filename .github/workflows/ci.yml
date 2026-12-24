@@ -436,7 +436,8 @@ jobs:
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - run: make check-profiles
 
-  # Zero-dependency policy, docs, the `--cfg aeneas` build, shell scripts.
+  # Zero-dependency policy, the source checks, docs, the `--cfg aeneas`
+  # build (make check-hygiene). shellcheck.yaml lints the shell scripts.
   hygiene:
     needs: changes
     if: needs.changes.outputs.hygiene == 'true'
@@ -451,17 +452,7 @@ jobs:
       # The checks that read Rust parse it with tree-sitter, pinned in
       # uv.lock.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: make check-no-deps
-      - run: make check-unsafe
-      - run: make check-where-clauses
-      - run: make check-use-at-top
-      - run: make check-opt-suffix
-      - run: make check-drop-wipes
-      - run: make check-practices
-      - run: make doc
-      - run: make doc-private
-      - run: make check-aeneas
-      - run: make lint-shell
+      - run: make check-hygiene
 
   # The Python scripts: formatted, linted, type-checked (strict) and tested,
   # with the tools pinned in uv.lock.

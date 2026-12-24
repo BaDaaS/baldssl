@@ -475,11 +475,18 @@ lean: ## Build the Lean 4 skeleton in proofs/ (Aeneas library, Mathlib cache)
 # --- Aggregate ---------------------------------------------------------------
 
 .PHONY: ci
-ci: check-format lint check-profiles test doc doc-private check-no-deps \
-	check-unsafe check-aeneas check-where-clauses check-use-at-top \
-	check-library-apps check-seal check-opt-suffix \
-	check-drop-wipes check-layers \
-	check-practices lint-shell check-py ## Run the CI checks locally
+# The source checks, the documentation and the aeneas build: CI's hygiene
+# job runs this target, so the job and `make ci` check the same list.
+.PHONY: check-hygiene
+check-hygiene: check-no-deps check-unsafe check-where-clauses \
+	check-use-at-top check-library-apps check-seal check-opt-suffix \
+	check-drop-wipes check-layers check-practices doc doc-private \
+	check-aeneas ## The source checks, the docs and the aeneas build
+
+# lint-shell is outside check-hygiene: CI runs it in shellcheck.yaml.
+.PHONY: ci
+ci: check-format lint check-profiles test check-hygiene lint-shell \
+	check-py ## Run the CI checks locally
 
 .PHONY: clean
 clean: ## Remove build artifacts
