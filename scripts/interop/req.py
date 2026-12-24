@@ -154,6 +154,7 @@ NEWKEYS = (
     "ec -pkeyopt ec_paramgen_curve:P-256",
     "ec -pkeyopt ec_paramgen_curve:secp384r1",
     "ec -pkeyopt ec_paramgen_curve:P-521",
+    "ec -pkeyopt ec_paramgen_curve:secp256k1",
     "ec:p384.pem",
     "ed25519",
 )

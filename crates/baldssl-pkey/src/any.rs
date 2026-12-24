@@ -73,7 +73,10 @@ impl PkeyType {
 impl From<Algorithm> for PkeyType {
     fn from(algorithm: Algorithm) -> Self {
         match algorithm {
-            Algorithm::P256 | Algorithm::P384 | Algorithm::P521 => PkeyType::Ec,
+            Algorithm::P256
+            | Algorithm::P384
+            | Algorithm::P521
+            | Algorithm::Secp256k1 => PkeyType::Ec,
             Algorithm::Ed25519 => PkeyType::Ed25519,
         }
     }

@@ -192,7 +192,7 @@ use baldssl_crypto::{
 use baldssl_math::{
     algebra::{curve::ShortWeierstrass, field::PrimeField},
     ct::CtOptionVartime,
-    instances::{P256, P384, P521},
+    instances::{P256, P384, P521, Secp256k1},
     models::weierstrass::{
         COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED, affine::Affine,
         compressed::Compressed,
@@ -204,7 +204,7 @@ use crate::{
     asn1::{
         AlgorithmIdentifierValue, CURVE_PRIVATE_KEY, EC_PRIVATE_KEY,
         EC_PRIVATE_KEY_VERSION, ID_EC_PUBLIC_KEY, ID_ED25519, PRIME256V1,
-        SECP384R1, SECP521R1,
+        SECP256K1, SECP384R1, SECP521R1,
     },
     parse::PrivateKeyLabel,
 };
@@ -226,6 +226,7 @@ mod sealed {
 impl sealed::Sealed for P256 {}
 impl sealed::Sealed for P384 {}
 impl sealed::Sealed for P521 {}
+impl sealed::Sealed for Secp256k1 {}
 impl sealed::Sealed for Ed25519 {}
 
 /// The length of an Ed25519 secret key (the seed) and of an Ed25519 public
@@ -249,16 +250,21 @@ pub enum Algorithm {
     P384,
     /// NIST P-521 (`secp521r1`).
     P521,
+    /// The Koblitz curve `secp256k1` ([SEC 2] section 2.4.1).
+    ///
+    /// [SEC 2]: https://www.secg.org/sec2-v2.pdf
+    Secp256k1,
     /// Ed25519.
     Ed25519,
 }
 
 impl Algorithm {
     /// Every key algorithm, the one list the others derive from.
-    pub const ALL: [Algorithm; 4] = [
+    pub const ALL: [Algorithm; 5] = [
         Algorithm::P256,
         Algorithm::P384,
         Algorithm::P521,
+        Algorithm::Secp256k1,
         Algorithm::Ed25519,
     ];
 
@@ -273,6 +279,7 @@ impl Algorithm {
             Algorithm::P256 => computation.run::<P256>(),
             Algorithm::P384 => computation.run::<P384>(),
             Algorithm::P521 => computation.run::<P521>(),
+            Algorithm::Secp256k1 => computation.run::<Secp256k1>(),
             Algorithm::Ed25519 => computation.run::<Ed25519>(),
         }
     }
@@ -303,9 +310,9 @@ impl Algorithm {
 
 /// The algorithm a name gives, as OpenSSL spells it, ignoring case: a curve
 /// by its NIST name or its OpenSSL short name (`P-256` or `prime256v1`,
-/// `P-384` or `secp384r1`, `P-521` or `secp521r1`), or `ED25519`. OpenSSL
-/// does not accept `secp256r1` for P-256 in `ec_paramgen_curve`, so neither
-/// does this.
+/// `P-384` or `secp384r1`, `P-521` or `secp521r1`), `secp256k1`, or
+/// `ED25519`. OpenSSL does not accept `secp256r1` for P-256 in
+/// `ec_paramgen_curve`, so neither does this.
 ///
 /// # Errors
 ///
@@ -636,6 +643,20 @@ impl NamedCurve for P521 {
 
     fn public_into_any(key: EcdsaPublicKey<P521>) -> PublicKey {
         PublicKey::P521(key)
+    }
+}
+
+impl NamedCurve for Secp256k1 {
+    const ALGORITHM: Algorithm = Algorithm::Secp256k1;
+    const NAMES: &'static [&'static str] = &["secp256k1"];
+    const OID: ObjectId = SECP256K1;
+
+    fn private_into_any(key: PrivateKey<Secp256k1>) -> AnyPrivateKey {
+        AnyPrivateKey::Secp256k1(key)
+    }
+
+    fn public_into_any(key: EcdsaPublicKey<Secp256k1>) -> PublicKey {
+        PublicKey::Secp256k1(key)
     }
 }
 
@@ -1037,6 +1058,8 @@ pub enum AnyPrivateKey {
     P384(PrivateKey<P384>),
     /// A P-521 key.
     P521(PrivateKey<P521>),
+    /// A secp256k1 key.
+    Secp256k1(PrivateKey<Secp256k1>),
     /// An Ed25519 key.
     Ed25519(PrivateKey<Ed25519>),
 }
@@ -1177,6 +1200,7 @@ impl AnyPrivateKey {
             AnyPrivateKey::P256(k) => computation.run(k),
             AnyPrivateKey::P384(k) => computation.run(k),
             AnyPrivateKey::P521(k) => computation.run(k),
+            AnyPrivateKey::Secp256k1(k) => computation.run(k),
             AnyPrivateKey::Ed25519(k) => computation.run(k),
         }
     }

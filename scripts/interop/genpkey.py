@@ -34,6 +34,7 @@ KEYS = (
     ("EC", "ec_paramgen_curve:P-256"),
     ("EC", "ec_paramgen_curve:P-384"),
     ("EC", "ec_paramgen_curve:P-521"),
+    ("EC", "ec_paramgen_curve:secp256k1"),
     ("ED25519", None),
     ("RSA", None),
     ("RSA", "rsa_keygen_bits:3072"),
