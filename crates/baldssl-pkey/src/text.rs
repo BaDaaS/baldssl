@@ -35,8 +35,8 @@ use crate::{
     RsaPrivateKey, RsaPublicKey,
     asn1::{
         ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519, ID_RSASSA_PSS, ID_X448,
-        ID_X25519, OTHER_ALGORITHMS, PRIME256V1, RSA_ENCRYPTION, SECP384R1,
-        SECP521R1, SubjectPublicKeyInfo,
+        ID_X25519, OTHER_ALGORITHMS, PRIME256V1, RSA_ENCRYPTION, SECP256K1,
+        SECP384R1, SECP521R1, SubjectPublicKeyInfo,
     },
 };
 
@@ -167,8 +167,9 @@ struct Curve {
     /// OpenSSL short name (`ASN1 OID:`).
     sn: &'static str,
     /// `NIST CURVE:`, the name NIST (the National Institute of Standards
-    /// and Technology) gives it.
-    nist: &'static str,
+    /// and Technology) gives it; `None` for a curve without one, for which
+    /// OpenSSL prints no such line.
+    nist: Option<&'static str>,
     /// Order bits, the 3.x `Public-Key: (N bit)`.
     bits: usize,
     /// Security level printed by 4.x (NIST SP 800-57 strengths, capped at
@@ -177,27 +178,34 @@ struct Curve {
 }
 
 /// The named curves the printer knows.
-static CURVES: [Curve; 3] = [
+static CURVES: [Curve; 4] = [
     Curve {
         oid: PRIME256V1,
         sn: "prime256v1",
-        nist: "P-256",
+        nist: Some("P-256"),
         bits: 256,
         security: 128,
     },
     Curve {
         oid: SECP384R1,
         sn: "secp384r1",
-        nist: "P-384",
+        nist: Some("P-384"),
         bits: 384,
         security: 192,
     },
     Curve {
         oid: SECP521R1,
         sn: "secp521r1",
-        nist: "P-521",
+        nist: Some("P-521"),
         bits: 521,
         security: 256,
+    },
+    Curve {
+        oid: SECP256K1,
+        sn: "secp256k1",
+        nist: None,
+        bits: 256,
+        security: 128,
     },
 ];
 
@@ -334,10 +342,11 @@ fn print_ec_key(
     }
     out.extend_from_slice(format!("{pad}pub:\n").as_bytes());
     hex_dump(out, key, data, layout.bytes_per_line);
-    out.extend_from_slice(
-        format!("{pad}ASN1 OID: {}\n{pad}NIST CURVE: {}\n", c.sn, c.nist)
-            .as_bytes(),
-    );
+    let sn = c.sn;
+    out.extend_from_slice(format!("{pad}ASN1 OID: {sn}\n").as_bytes());
+    if let Some(nist) = c.nist {
+        out.extend_from_slice(format!("{pad}NIST CURVE: {nist}\n").as_bytes());
+    }
     Ok(())
 }
 
@@ -1376,6 +1385,72 @@ mod tests {
                     with_parameters.to_text(layout(BnSignByte::Omitted));
                 prop_assert!(refused.is_err());
             }
+        }
+    }
+
+    /// The secp256k1 key the known answers print.
+    const SECP256K1_KEY: &str = concat!(
+        "04871a9f307d1a8b4d51c559b04e2c7167109ba8eb3127e4881009",
+        "4478d3aabc8308e38dd378d2657be283b4699569c5afbd51bfc761",
+        "21685546909648993cc725",
+    );
+
+    /// Bytes a line, the key size header, and the text of
+    /// [`SECP256K1_KEY`] under a certificate (at an indentation of 16), as
+    /// OpenSSL 3.5.10 and 4.1.1 print it: its curve's short name, and no
+    /// `NIST CURVE:` line, as NIST names no such curve.
+    const SECP256K1_TEXTS: [(usize, EcKeySize, &str); 2] = [
+        (
+            15,
+            EcKeySize::Bits,
+            concat!(
+                "                Public-Key: (256 bit)\n",
+                "                pub:\n",
+                "                    04:87:1a:9f:30:7d:1a:8b:4d:51:c5:59:b0:4e:2c:\n",
+                "                    71:67:10:9b:a8:eb:31:27:e4:88:10:09:44:78:d3:\n",
+                "                    aa:bc:83:08:e3:8d:d3:78:d2:65:7b:e2:83:b4:69:\n",
+                "                    95:69:c5:af:bd:51:bf:c7:61:21:68:55:46:90:96:\n",
+                "                    48:99:3c:c7:25\n",
+                "                ASN1 OID: secp256k1\n",
+            ),
+        ),
+        (
+            16,
+            EcKeySize::BitsAndSecurity,
+            concat!(
+                "                Public-Key: (256 bit field, 128 bit security level)\n",
+                "                pub:\n",
+                "                    04:87:1a:9f:30:7d:1a:8b:4d:51:c5:59:b0:4e:2c:71:\n",
+                "                    67:10:9b:a8:eb:31:27:e4:88:10:09:44:78:d3:aa:bc:\n",
+                "                    83:08:e3:8d:d3:78:d2:65:7b:e2:83:b4:69:95:69:c5:\n",
+                "                    af:bd:51:bf:c7:61:21:68:55:46:90:96:48:99:3c:c7:\n",
+                "                    25\n",
+                "                ASN1 OID: secp256k1\n",
+            ),
+        ),
+    ];
+
+    #[test]
+    fn secp256k1_keys() {
+        let key = baldssl_test_utils::hex(SECP256K1_KEY);
+        let curve = RawTlv::from_tag_and_contents(
+            tag::OID,
+            SECP256K1.as_oid().as_bytes(),
+        );
+        let view = SubjectPublicKeyView {
+            algorithm: &ID_EC_PUBLIC_KEY,
+            parameters: Some(&curve),
+            key: &key,
+        };
+        for (bytes_per_line, ec_key_size, exp_text) in SECP256K1_TEXTS {
+            let layout = KeyLayout {
+                bytes_per_line,
+                ec_key_size,
+                indent: 16,
+                ..layout(BnSignByte::Omitted)
+            };
+            let text = view.to_text(layout).unwrap();
+            assert_eq!(String::from_utf8(text).unwrap(), exp_text);
         }
     }
 }
