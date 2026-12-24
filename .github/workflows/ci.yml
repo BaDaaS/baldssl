@@ -1,9 +1,18 @@
 name: CI
 
+# A pull request runs the jobs that decide whether it can merge. A push to
+# main, the nightly schedule and a manual run also run the full set: the
+# jobs that only report (coverage, links), the emulated targets and the
+# whole toolchain matrix (the changes job's `full` output). To run the full
+# set on a pull request's branch before merging it:
+# `gh workflow run ci.yml --ref <branch>`.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,11 +32,12 @@ env:
 jobs:
   # The groups of jobs this change needs (scripts/ci/changes.py). A pull
   # request runs the jobs whose files it changes, compared with its base (the
-  # first parent of the merge commit CI checks out); a push to main runs
-  # every job.
+  # first parent of the merge commit CI checks out); any other event runs
+  # every job. `full` says whether to run the full set as well.
   changes:
     runs-on: ubuntu-26.04
     outputs:
+      full: ${{ steps.full.outputs.full }}
       rust: ${{ steps.changes.outputs.rust }}
       wasm: ${{ steps.changes.outputs.wasm }}
       os-rng: ${{ steps.changes.outputs.os-rng }}
@@ -52,6 +62,10 @@ jobs:
         shell: bash
         run: |
           make -s ci-changes CHANGES_BASE="$BASE" | tee -a "$GITHUB_OUTPUT"
+      - id: full
+        env:
+          FULL: ${{ github.event_name != 'pull_request' }}
+        run: echo "full=$FULL" | tee -a "$GITHUB_OUTPUT"
 
 
   # The cheap checks, first: formatting, clippy, the source checks, the docs
@@ -473,10 +487,13 @@ jobs:
   # Every URL in the sources and in the rendered Rust documentation should be
   # reachable, and every #fragment should name an element of its page. Sites
   # outside baldssl go down or refuse CI's runners, so a broken link does not
-  # fail the job: it is reported as a warning on the run.
+  # fail the job: it is reported as a warning on the run. As it cannot fail
+  # a run, it runs only with the full set.
   links:
     needs: [changes, gate]
-    if: needs.changes.outputs.links == 'true'
+    if: >-
+      needs.changes.outputs.links == 'true' &&
+      needs.changes.outputs.full == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -495,9 +512,13 @@ jobs:
           echo "::warning title=links::make check-urls found unreachable
           URLs or missing fragments; see the Check the URLs step"
 
+  # Test coverage, uploaded as an artifact. It has no threshold, so it
+  # reports rather than decides, and runs only with the full set.
   coverage:
     needs: [changes, gate]
-    if: needs.changes.outputs.rust == 'true'
+    if: >-
+      needs.changes.outputs.rust == 'true' &&
+      needs.changes.outputs.full == 'true'
     runs-on: ubuntu-26.04
     env:
       # Instrumented builds are not cached; do not route them through sccache.
@@ -685,3 +706,35 @@ jobs:
           auto-config: false
           use-mathlib-cache: false
       - run: make lean
+
+  # A failed scheduled run opens an issue, or comments on the one still open.
+  report:
+    name: report a failed run
+    needs:
+      - test
+      - cross
+      - os-rng-glibc
+      - os-rng-musl
+      - os-rng-android
+      - os-rng-platforms
+      - os-rng-bsd
+      - wasm
+      - profiles
+      - links
+      - coverage
+      - interop
+      - interop-wasi
+      - website-examples
+      - golden
+      - lean
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/report-failure
+        with:
+          title: "CI: the nightly run failed"

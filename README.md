@@ -194,7 +194,7 @@ The same list is on the website, rendered from `website/src/practices.json`;
 - **Fuzzing, mutation testing, coverage.** Fuzz targets for base64, PEM, DER and
   X.509; mutation testing reports the mutants no test kills; test coverage is
   measured. Checked by: Fuzzing daily and mutation testing weekly in CI;
-  coverage on every run.
+  coverage on every push to main and nightly.
 - **Strict lints, three toolchains.** Clippy's pedantic set, with unwrap,
   expect, panic, indexing and unchecked arithmetic denied; the toolchain is
   pinned, and the tests run on Rust stable, beta and nightly. Checked by: make
