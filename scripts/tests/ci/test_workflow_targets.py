@@ -24,6 +24,8 @@ AGGREGATES = ("ci", "check-hygiene", "check-website")
 # What CI runs that `make ci` does not, and why.
 CI_ONLY = {
     "ci-changes": "CI's plumbing: which jobs a change needs",
+    "ci-install-cross": "installs apt packages and QEMU on a CI runner",
+    "ci-enable-kvm": "changes the udev rules of a CI runner",
     "check-golden": "regenerates the golden files with three OpenSSL builds",
     "interop": "compares baldssl with an OpenSSL build",
     "interop-wasi": "compares the WASI build with an OpenSSL build",

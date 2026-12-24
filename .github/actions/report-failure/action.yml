@@ -1,8 +1,8 @@
 name: Report a failed run
 description: >
   Opens an issue for a failed scheduled run, or comments on the one with the
-  same title that is still open, so that a broken scheduled run is seen. The
-  job needs `issues: write`.
+  same title that is still open (scripts/ci/report-failure.sh). The job needs
+  `issues: write`, and a checkout of the repository.
 inputs:
   title:
     description: The issue's title, which names the workflow
@@ -13,18 +13,11 @@ runs:
     - shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        REPO: ${{ github.repository }}
         TITLE: ${{ inputs.title }}
+        REPOSITORY: ${{ github.repository }}
         RUN_URL: >-
           ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
           github.run_id }}
-      run: |
-        number=$(gh issue list --repo "$REPO" --state open \
-          --search "\"$TITLE\" in:title" --json number --jq '.[0].number')
-        if [ -n "$number" ]; then
-          gh issue comment "$number" --repo "$REPO" \
-            --body "Failed again: $RUN_URL"
-        else
-          gh issue create --repo "$REPO" --title "$TITLE" \
-            --body "The scheduled run failed: $RUN_URL"
-        fi
+      run: >-
+        make ci-report-failure TITLE="$TITLE" REPOSITORY="$REPOSITORY"
+        RUN_URL="$RUN_URL"

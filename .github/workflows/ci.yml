@@ -209,10 +209,9 @@ jobs:
         if: matrix.apt
         env:
           APT: ${{ matrix.apt }}
-        run: |
-          sudo apt-get update
-          # shellcheck disable=SC2086 # APT is a package list
-          sudo apt-get install -y --no-install-recommends $APT
+        run: >-
+          make ci-install-cross CROSS_TARGET="$CARGO_BUILD_TARGET"
+          CROSS_PACKAGES="$APT"
       - name: Install make (Windows)
         if: runner.os == 'Windows'
         run: choco install make --no-progress -y
@@ -285,20 +284,10 @@ jobs:
           LINKER: ${{ matrix.linker }}
           SYSROOT: ${{ matrix.sysroot }}
           QEMU_VERSION: 1:10.2.1+ds-1ubuntu3.4
-        run: |
-          sudo apt-get update
-          # shellcheck disable=SC2086 # APT is a package list
-          sudo apt-get install -y --no-install-recommends $APT
-          # qemu-user-binfmt registers QEMU with binfmt_misc
-          # (qemu-user-static is gone from recent Ubuntu releases).
-          sudo apt-get install -y --no-install-recommends \
-            "qemu-user=$QEMU_VERSION" "qemu-user-binfmt=$QEMU_VERSION"
-          var=$(echo "$CARGO_BUILD_TARGET" | tr 'a-z-' 'A-Z_')
-          echo "CARGO_TARGET_${var}_LINKER=$LINKER" >> "$GITHUB_ENV"
-          # binfmt_misc runs foreign binaries through QEMU, including the
-          # baldssl binary the golden tests spawn; QEMU_LD_PREFIX points it
-          # at the target's dynamic loader and libc.
-          echo "QEMU_LD_PREFIX=$SYSROOT" >> "$GITHUB_ENV"
+        run: >-
+          make ci-install-cross CROSS_TARGET="$CARGO_BUILD_TARGET"
+          CROSS_PACKAGES="$APT" CROSS_LINKER="$LINKER"
+          CROSS_SYSROOT="$SYSROOT" CROSS_QEMU="$QEMU_VERSION"
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: Test
         run: make test
@@ -398,11 +387,7 @@ jobs:
         run: rustup toolchain install
       - name: Enable KVM for the emulator
         if: matrix.mode == 'run'
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+        run: make ci-enable-kvm
       - name: Test os_rng
         env:
           MODE: ${{ matrix.mode }}

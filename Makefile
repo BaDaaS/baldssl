@@ -273,6 +273,24 @@ ANDROID_RUN_API ?= 28
 platform-matrix: ## The os-rng CI matrices, from website/src/platforms.json
 	python3 scripts/ci/platform_matrix.py
 
+# A target run under QEMU also names its linker, its sysroot and the QEMU
+# version; a native one (32-bit x86) names none of them.
+CROSS_EMULATION = $(if $(CROSS_LINKER),"$(CROSS_LINKER)" "$(CROSS_SYSROOT)" \
+	"$(CROSS_QEMU)")
+
+.PHONY: ci-install-cross
+ci-install-cross: ## Install a cross target's toolchain, and QEMU (CI)
+	scripts/ci/install-cross.sh "$(CROSS_TARGET)" "$(CROSS_PACKAGES)" \
+		$(CROSS_EMULATION)
+
+.PHONY: ci-enable-kvm
+ci-enable-kvm: ## Let the runner open /dev/kvm, for the Android emulator (CI)
+	scripts/ci/enable-kvm.sh
+
+.PHONY: ci-report-failure
+ci-report-failure: ## Open or update the issue of a failed scheduled run (CI)
+	scripts/ci/report-failure.sh "$(TITLE)" "$(REPOSITORY)" "$(RUN_URL)"
+
 .PHONY: ci-timings
 ci-timings: ## Wall clock, runner minutes and slowest jobs of a CI run (RUN=<id>)
 	gh api "repos/{owner}/{repo}/actions/runs/$(RUN)/jobs?per_page=100" \
