@@ -224,6 +224,12 @@ gen p521 -newkey ec -pkeyopt ec_paramgen_curve:P-521 -- -subj "/CN=p521" \
 gen ed25519 -newkey ed25519 -- -subj "/CN=ed25519"
 gen rsa2048 -newkey rsa:2048 -- -subj "/CN=rsa2048" \
     -addext "extendedKeyUsage=serverAuth"
+# Signed with RSASSA-PSS: SHA-256 with a 32-byte salt, and SHA-512 with the
+# salt as long as the digest.
+gen rsa2048-pss-sha256 -newkey rsa:2048 -- -subj "/CN=rsa-pss-sha256" \
+    -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32
+gen rsa2048-pss-sha512 -newkey rsa:2048 -- -subj "/CN=rsa-pss-sha512" \
+    -sha512 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:digest
 gen rsa3072 -newkey rsa:3072 -- -subj "/CN=rsa3072" -sha384
 
 exit "$status"

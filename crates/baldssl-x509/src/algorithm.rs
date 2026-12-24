@@ -29,7 +29,7 @@
 use crate::error::{Error, Result};
 use baldssl_core::der::syntax::{
     Any, Explicit, Map, Null, ObjectId, ObjectIdentifier, Optional,
-    OptionalLast, RawTlv, Sequence, Small, decode,
+    OptionalLast, RawTlv, Sequence, Small, Syntax, decode,
 };
 use baldssl_crypto::{
     hash::Algorithm as Hash,
@@ -146,7 +146,7 @@ const RIPEMD160_WITH_RSA: ObjectId =
 /// `id-mgf1`, 1.2.840.113549.1.1.8 ([RFC 8017] appendix B.2.1).
 ///
 /// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.2.1
-const ID_MGF1: ObjectId = ObjectId::from_static(&pkcs1(0x08));
+pub(crate) const ID_MGF1: ObjectId = ObjectId::from_static(&pkcs1(0x08));
 
 /// RFC 4055's defaults for `RSASSA-PSS-params`: SHA-1 as the hash and as
 /// MGF1's, a salt of 20 bytes, and the trailer field 1 (`0xBC`).
@@ -159,27 +159,30 @@ const PSS_TRAILER_BC: u64 = 1;
 /// `RSASSA-PSS-params ::= SEQUENCE { hashAlgorithm [0] HashAlgorithm
 /// DEFAULT sha1, maskGenAlgorithm [1] MaskGenAlgorithm DEFAULT mgf1SHA1,
 /// saltLength [2] INTEGER DEFAULT 20, trailerField [3] TrailerField
-/// DEFAULT trailerFieldBC }` (RFC 4055 section 3.1), explicitly tagged.
-type PssParams = Sequence<(
+/// DEFAULT trailerFieldBC }` (RFC 4055 section 3.1), explicitly tagged,
+/// with its two numbers read as `N`: [`Small`] to sign and verify, which
+/// takes only the values baldssl uses, and [`Signed`](baldssl_core::der::syntax::Signed) to print, which takes
+/// every INTEGER OpenSSL prints.
+pub(crate) type PssParams<N> = Sequence<(
     Optional<Explicit<0, AlgorithmIdentifierSyntax>>,
     (
         Optional<Explicit<1, AlgorithmIdentifierSyntax>>,
-        (
-            Optional<Explicit<2, Small>>,
-            (Optional<Explicit<3, Small>>, ()),
-        ),
+        (Optional<Explicit<2, N>>, (Optional<Explicit<3, N>>, ())),
     ),
 )>;
 
-/// The description of `RSASSA-PSS-params`.
-fn pss_params() -> PssParams {
+/// The description of `RSASSA-PSS-params`, its numbers read as `number`.
+pub(crate) fn pss_params<N>(number: N) -> PssParams<N>
+where
+    N: Syntax + Copy,
+{
     let hash = algorithm_identifier();
     let mask_generation = algorithm_identifier();
     Sequence((
         Optional(Explicit(hash)),
         (
             Optional(Explicit(mask_generation)),
-            (Optional(Explicit(Small)), (Optional(Explicit(Small)), ())),
+            (Optional(Explicit(number)), (Optional(Explicit(number)), ())),
         ),
     ))
 }
@@ -212,7 +215,7 @@ fn pss_parameters(parameters: Option<&RawTlv>) -> Result<PssParameters> {
     let parameters = parameters
         .ok_or_else(|| Error::invalid("RSASSA-PSS: no parameters"))?;
     let (hash, (mask_generation, (salt, (trailer, ())))) =
-        decode(&pss_params(), parameters.as_bytes())?;
+        decode(&pss_params(Small), parameters.as_bytes())?;
     let hash = match hash {
         Some(id) => Hash::try_from(&id)?,
         None => PSS_DEFAULT_HASH,
@@ -266,7 +269,7 @@ pub(crate) struct AlgorithmIdentifier {
 impl AlgorithmIdentifier {
     /// Whether the parameters are NULL or absent, the two ways a structure
     /// says that the algorithm has none.
-    fn has_null_or_no_parameters(&self) -> bool {
+    pub(crate) fn has_null_or_no_parameters(&self) -> bool {
         let null = RawTlv::encode(&Null, &());
         self.parameters.as_ref().is_none_or(|p| *p == null)
     }
