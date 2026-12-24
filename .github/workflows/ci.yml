@@ -53,10 +53,58 @@ jobs:
         run: |
           make -s ci-changes CHANGES_BASE="$BASE" | tee -a "$GITHUB_OUTPUT"
 
-  # Clippy and the full test suite (unit, property, golden files) on every
-  # native platform, under the pinned stable, beta and nightly.
-  test:
+
+  # The cheap checks, first: formatting, clippy, the source checks, the docs
+  # and the Python scripts. Every expensive job needs this one, so a
+  # formatting error stops the run before it starts the test matrix. Each
+  # step runs only when the change asks for its group.
+  gate:
     needs: changes
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install nightly rustfmt
+        if: needs.changes.outputs.format == 'true'
+        run:
+          rustup toolchain install nightly --profile minimal --component rustfmt
+      - if: needs.changes.outputs.format == 'true'
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: taplo-cli@0.9.3
+      - name: Format
+        if: needs.changes.outputs.format == 'true'
+        run: make check-format
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: Clippy
+        if: needs.changes.outputs.rust == 'true'
+        run: make lint
+      # The checks that read Rust parse it with tree-sitter, and the Python
+      # tools are pinned in uv.lock.
+      - if: >-
+          needs.changes.outputs.hygiene == 'true' ||
+          needs.changes.outputs.python == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Zero-dependency policy, the source checks, docs, the `--cfg aeneas`
+      # build and the fuzz targets. shellcheck.yaml lints the shell scripts.
+      - name: Hygiene
+        if: needs.changes.outputs.hygiene == 'true'
+        run: make check-hygiene
+      # The Python scripts: formatted, linted, type-checked (strict) and
+      # tested.
+      - name: Python
+        if: needs.changes.outputs.python == 'true'
+        run: make check-py
+
+  # The full test suite (unit, property, golden files) on every native
+  # platform, under the pinned stable, beta and nightly, and clippy on each
+  # operating system's pinned stable, for the code under cfg(target_os); the
+  # gate runs it on Linux.
+  test:
+    needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
     name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
     runs-on: ${{ matrix.os }}
@@ -88,6 +136,7 @@ jobs:
         run: choco install make --no-progress -y
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: Lint
+        if: matrix.toolchain == '1.100.0' && matrix.os != 'ubuntu-26.04'
         shell: bash
         run: make lint
       - name: Test
@@ -103,7 +152,7 @@ jobs:
   # and has to be bumped: read the new version with
   # `apt-cache policy <package>` on the runner, or from the failing log.
   cross:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
     name: cross (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -189,7 +238,7 @@ jobs:
   # documented, with their sources, in crates/baldssl-os/src/os_rng.rs.
   # No sccache here: the builds are small and some run inside containers.
   platforms:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.os-rng == 'true'
     runs-on: ubuntu-26.04
     outputs:
@@ -383,7 +432,7 @@ jobs:
   # WebAssembly: the libraries build for the browser target, and the CLI,
   # built for WASI, passes the same golden suite as the native binary.
   wasm:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.wasm == 'true'
     runs-on: ubuntu-26.04
     steps:
@@ -406,25 +455,10 @@ jobs:
           name: baldssl-wasm32-wasip1
           path: target/wasm32-wasip1/release/baldssl.wasm
 
-  format:
-    needs: changes
-    if: needs.changes.outputs.format == 'true'
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install nightly rustfmt
-        run:
-          rustup toolchain install nightly --profile minimal --component rustfmt
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: taplo-cli@0.9.3
-      - run: make check-format
 
   # Each OpenSSL release line compiled alone (its Cargo feature only).
   profiles:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-26.04
     steps:
@@ -436,44 +470,12 @@ jobs:
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - run: make check-profiles
 
-  # Zero-dependency policy, the source checks, docs, the `--cfg aeneas`
-  # build and the fuzz targets (make check-hygiene). shellcheck.yaml lints
-  # the shell scripts.
-  hygiene:
-    needs: changes
-    if: needs.changes.outputs.hygiene == 'true'
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      # The checks that read Rust parse it with tree-sitter, pinned in
-      # uv.lock.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: make check-hygiene
-
-  # The Python scripts: formatted, linted, type-checked (strict) and tested,
-  # with the tools pinned in uv.lock.
-  python:
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: make check-py
-
   # Every URL in the sources and in the rendered Rust documentation should be
   # reachable, and every #fragment should name an element of its page. Sites
   # outside baldssl go down or refuse CI's runners, so a broken link does not
   # fail the job: it is reported as a warning on the run.
   links:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.links == 'true'
     runs-on: ubuntu-26.04
     steps:
@@ -494,7 +496,7 @@ jobs:
           URLs or missing fragments; see the Check the URLs step"
 
   coverage:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-26.04
     env:
@@ -519,7 +521,7 @@ jobs:
   # scripts/interop and scripts/*-interop.sh). Every listed release must
   # pass; 3.0 runs with the 3.0 compatibility profile.
   interop:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.interop == 'true'
     name: interop (OpenSSL ${{ matrix.version }})
     runs-on: ubuntu-26.04
@@ -558,7 +560,7 @@ jobs:
   # The interop harness against the WASI build, through wasmtime, as the
   # website's try page runs baldssl (make interop-wasi).
   interop-wasi:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.interop == 'true'
     name: interop WASI (OpenSSL ${{ matrix.version }})
     runs-on: ubuntu-26.04
@@ -593,7 +595,7 @@ jobs:
   # Every command on the website, run as a reader would paste it: against
   # OpenSSL, and against baldssl where the website says it is supported.
   website-examples:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.website-examples == 'true'
     name: website examples (OpenSSL ${{ matrix.version }})
     runs-on: ubuntu-26.04
@@ -635,7 +637,7 @@ jobs:
   # The committed golden files must be exactly what the supported OpenSSL
   # releases print today.
   golden:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.golden == 'true'
     runs-on: ubuntu-26.04
     steps:
@@ -670,7 +672,7 @@ jobs:
   # holds the Rust translated by Aeneas, so it runs on every change to the
   # Rust as well as to the proofs.
   lean:
-    needs: changes
+    needs: [changes, gate]
     if: needs.changes.outputs.lean == 'true'
     runs-on: ubuntu-26.04
     steps:
