@@ -205,9 +205,12 @@ pub(crate) const SIGN_BIT: u8 = 0x80;
 /// 8.19.4).
 pub(crate) const ARCS_PER_FIRST_ARC: u128 = 40;
 
-/// The tag class (bits 8-7 of the identifier octet).
+/// The tag class (bits 8-7 of the identifier octet, [X.690 section
+/// 8.1.2.2]).
+///
+/// [X.690 section 8.1.2.2]: https://www.itu.int/rec/T-REC-X.690
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Class {
+pub enum Class {
     /// `00`
     Universal,
     /// `01`
@@ -221,7 +224,7 @@ pub(crate) enum Class {
 /// Whether an encoding is primitive or constructed (bit 6 of the identifier
 /// octet, X.690 8.1.2.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Form {
+pub enum Form {
     /// The contents are the value's octets.
     Primitive,
     /// The contents are the encodings of other values.
@@ -296,6 +299,11 @@ const fn low_octet_opt(first: u8) -> Option<u8> {
 pub mod tag {
     use super::{CONSTRUCTED_BIT, CONTEXT_SPECIFIC_CLASS, TAG_NUMBER_BITS};
 
+    /// The universal tag 0, reserved for the end-of-contents octets of an
+    /// indefinite length ([X.690 section 8.1.5]), never a value.
+    ///
+    /// [X.690 section 8.1.5]: https://www.itu.int/rec/T-REC-X.690
+    pub const END_OF_CONTENTS: u8 = 0x00;
     /// BOOLEAN
     pub const BOOLEAN: u8 = 0x01;
     /// INTEGER
@@ -308,6 +316,10 @@ pub mod tag {
     pub const NULL: u8 = 0x05;
     /// OBJECT IDENTIFIER
     pub const OID: u8 = 0x06;
+    /// ENUMERATED ([X.680 section 8.4], universal tag 10).
+    ///
+    /// [X.680 section 8.4]: https://www.itu.int/rec/T-REC-X.680
+    pub const ENUMERATED: u8 = 0x0a;
     /// UTF8String
     pub const UTF8_STRING: u8 = 0x0c;
     /// NumericString
@@ -364,6 +376,18 @@ impl<'a> Tlv<'a> {
     #[must_use]
     pub fn octet_opt(&self) -> Option<u8> {
         self.tag.octet_opt()
+    }
+
+    /// The class of the identifier.
+    #[must_use]
+    pub fn class(&self) -> Class {
+        self.tag.class
+    }
+
+    /// Whether the encoding is primitive or constructed.
+    #[must_use]
+    pub fn form(&self) -> Form {
+        self.tag.form
     }
 
     /// The contents octets.

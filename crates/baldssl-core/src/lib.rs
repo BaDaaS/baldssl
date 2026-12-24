@@ -41,6 +41,7 @@ pub mod hex;
 pub mod num;
 pub mod pem;
 pub mod text;
+pub mod utils;
 
 pub use error::Error;
 

@@ -77,6 +77,18 @@ pub(crate) const ID_PE_AUTHORITY_INFO_ACCESS: ObjectId =
 /// [RFC 5280 section 4.2.2.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.2
 pub(crate) const ID_PE_SUBJECT_INFO_ACCESS: ObjectId =
     ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x0b]);
+/// `id-qt-cps`, 1.3.6.1.5.5.7.2.1: a policy qualifier giving the URI of a
+/// certification practice statement ([RFC 5280 section 4.2.1.4]).
+///
+/// [RFC 5280 section 4.2.1.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.4
+pub(crate) const ID_QT_CPS: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x02, 0x01]);
+/// `id-qt-unotice`, 1.3.6.1.5.5.7.2.2: a policy qualifier giving a user
+/// notice ([RFC 5280 section 4.2.1.4]).
+///
+/// [RFC 5280 section 4.2.1.4]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.4
+pub(crate) const ID_QT_UNOTICE: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x02, 0x02]);
 /// `id-ce-inhibitAnyPolicy`, 2.5.29.54 ([RFC 5280 section 4.2.1.14]).
 ///
 /// [RFC 5280 section 4.2.1.14]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.14
@@ -150,6 +162,8 @@ mod tests {
             (&ID_CE_CRL_DISTRIBUTION_POINTS, "2.5.29.31"),
             (&ID_PE_AUTHORITY_INFO_ACCESS, "1.3.6.1.5.5.7.1.1"),
             (&ID_PE_SUBJECT_INFO_ACCESS, "1.3.6.1.5.5.7.1.11"),
+            (&ID_QT_CPS, "1.3.6.1.5.5.7.2.1"),
+            (&ID_QT_UNOTICE, "1.3.6.1.5.5.7.2.2"),
             (&NETSCAPE_CERT_TYPE, "2.16.840.1.113730.1.1"),
             (&ID_PE_IP_ADDR_BLOCKS, "1.3.6.1.5.5.7.1.7"),
             (&ID_PE_AUTONOMOUS_SYS_IDS, "1.3.6.1.5.5.7.1.8"),
