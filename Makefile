@@ -273,6 +273,11 @@ ANDROID_RUN_API ?= 28
 platform-matrix: ## The os-rng CI matrices, from website/src/platforms.json
 	python3 scripts/ci/platform_matrix.py
 
+.PHONY: ci-timings
+ci-timings: ## Wall clock, runner minutes and slowest jobs of a CI run (RUN=<id>)
+	gh api "repos/{owner}/{repo}/actions/runs/$(RUN)/jobs?per_page=100" \
+		--paginate --jq '.jobs[]' | python3 scripts/ci/timings.py
+
 .PHONY: ci-changes
 ci-changes: ## The CI job groups a change needs (CHANGES_BASE=<rev>; none: all)
 ifeq ($(CHANGES_BASE),)
