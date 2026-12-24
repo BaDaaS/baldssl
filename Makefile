@@ -323,6 +323,10 @@ coverage: fixtures ## Coverage report (Cobertura XML + HTML) in target/coverage
 mutants: fixtures ## Mutation testing (slow); survivors are missing tests
 	cargo mutants --workspace
 
+.PHONY: check-fuzz
+check-fuzz: ## Compile the fuzz targets (stable is enough to check them)
+	cd fuzz && cargo check --bins
+
 .PHONY: fuzz
 fuzz: ## Fuzz a target: make fuzz FUZZ_TARGET=x509 FUZZ_SECONDS=60
 	mkdir -p fuzz/corpus/$(FUZZ_TARGET)
@@ -475,13 +479,14 @@ lean: ## Build the Lean 4 skeleton in proofs/ (Aeneas library, Mathlib cache)
 # --- Aggregate ---------------------------------------------------------------
 
 .PHONY: ci
-# The source checks, the documentation and the aeneas build: CI's hygiene
+# The source checks, the documentation, the aeneas build and the fuzz
+# targets: CI's hygiene
 # job runs this target, so the job and `make ci` check the same list.
 .PHONY: check-hygiene
 check-hygiene: check-no-deps check-unsafe check-where-clauses \
 	check-use-at-top check-library-apps check-seal check-opt-suffix \
 	check-drop-wipes check-layers check-practices doc doc-private \
-	check-aeneas ## The source checks, the docs and the aeneas build
+	check-aeneas check-fuzz ## The source checks, the docs, aeneas, fuzz
 
 # lint-shell is outside check-hygiene: CI runs it in shellcheck.yaml.
 .PHONY: ci

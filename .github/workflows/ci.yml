@@ -437,7 +437,8 @@ jobs:
       - run: make check-profiles
 
   # Zero-dependency policy, the source checks, docs, the `--cfg aeneas`
-  # build (make check-hygiene). shellcheck.yaml lints the shell scripts.
+  # build and the fuzz targets (make check-hygiene). shellcheck.yaml lints
+  # the shell scripts.
   hygiene:
     needs: changes
     if: needs.changes.outputs.hygiene == 'true'
