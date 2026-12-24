@@ -230,6 +230,13 @@ gen rsa2048-pss-sha256 -newkey rsa:2048 -- -subj "/CN=rsa-pss-sha256" \
     -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32
 gen rsa2048-pss-sha512 -newkey rsa:2048 -- -subj "/CN=rsa-pss-sha512" \
     -sha512 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:digest
+# RSA-PSS keys: without restrictions, and restricted to SHA-256, MGF1 with
+# SHA-384 and a 48-byte salt.
+gen rsa-pss-key -newkey rsa-pss -pkeyopt rsa_keygen_bits:2048 -- \
+    -subj "/CN=rsa-pss-key"
+gen rsa-pss-key-restricted -newkey rsa-pss -pkeyopt rsa_keygen_bits:2048 \
+    -pkeyopt rsa_pss_keygen_md:sha256 -pkeyopt rsa_pss_keygen_mgf1_md:sha384 \
+    -pkeyopt rsa_pss_keygen_saltlen:48 -- -subj "/CN=rsa-pss-key-restricted"
 gen rsa3072 -newkey rsa:3072 -- -subj "/CN=rsa3072" -sha384
 
 exit "$status"

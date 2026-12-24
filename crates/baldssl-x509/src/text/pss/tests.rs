@@ -4,7 +4,7 @@
 //! The text is what follows `Signature Algorithm: rsassaPss`, at the
 //! indentation of 8 both copies use.
 
-use baldssl_core::der::syntax::ObjectId;
+use baldssl_core::der::{syntax::ObjectId, tag};
 
 use super::*;
 
@@ -123,7 +123,7 @@ fn pss_texts() -> Vec<(Option<RawTlv>, String)> {
 #[test]
 fn pss_parameters() {
     for (parameters, exp_text) in pss_texts() {
-        let text = PssParameters::try_from(parameters.as_ref())
+        let text = PssSignature::try_from(parameters.as_ref())
             .and_then(|parameters| parameters.to_text(INDENT))
             .unwrap();
         assert_eq!(String::from_utf8(text).unwrap(), exp_text);
@@ -147,7 +147,7 @@ fn refused_pss_parameters() -> [RawTlv; 3] {
 #[test]
 fn refusals() {
     for parameters in refused_pss_parameters() {
-        let text = PssParameters::try_from(Some(&parameters))
+        let text = PssSignature::try_from(Some(&parameters))
             .and_then(|parameters| parameters.to_text(INDENT));
         assert!(text.is_err(), "{parameters:02x?}");
     }

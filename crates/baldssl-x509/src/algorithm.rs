@@ -28,8 +28,8 @@
 
 use crate::error::{Error, Result};
 use baldssl_core::der::syntax::{
-    Any, Explicit, Map, Null, ObjectId, ObjectIdentifier, Optional,
-    OptionalLast, RawTlv, Sequence, Small, Syntax, decode,
+    Any, Map, Null, ObjectId, ObjectIdentifier, OptionalLast, RawTlv, Sequence,
+    Small, decode,
 };
 use baldssl_crypto::{
     hash::Algorithm as Hash,
@@ -38,6 +38,7 @@ use baldssl_crypto::{
         rsa::pss::{PssParameters, SaltLength},
     },
 };
+use baldssl_pkey::{AlgorithmParameters, ID_MGF1, pss_params};
 
 use crate::{
     oid::{ECDSA_WITH_SHA256, ID_ED25519, ID_RSASSA_PSS},
@@ -143,10 +144,6 @@ const RSA_WITH_SHA3_512: ObjectId = ObjectId::from_static(&[
 /// (`OBJ_ripemd160WithRSA`, `include/openssl/obj_mac.h`).
 const RIPEMD160_WITH_RSA: ObjectId =
     ObjectId::from_static(&[0x2b, 0x24, 0x03, 0x03, 0x01, 0x02]);
-/// `id-mgf1`, 1.2.840.113549.1.1.8 ([RFC 8017] appendix B.2.1).
-///
-/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-B.2.1
-pub(crate) const ID_MGF1: ObjectId = ObjectId::from_static(&pkcs1(0x08));
 
 /// RFC 4055's defaults for `RSASSA-PSS-params`: SHA-1 as the hash and as
 /// MGF1's, a salt of 20 bytes, and the trailer field 1 (`0xBC`).
@@ -155,37 +152,6 @@ const PSS_DEFAULT_HASH: Hash = Hash::Sha1;
 const PSS_DEFAULT_SALT: usize = 20;
 /// The one trailer field RFC 8017 defines (`trailerFieldBC`).
 const PSS_TRAILER_BC: u64 = 1;
-
-/// `RSASSA-PSS-params ::= SEQUENCE { hashAlgorithm [0] HashAlgorithm
-/// DEFAULT sha1, maskGenAlgorithm [1] MaskGenAlgorithm DEFAULT mgf1SHA1,
-/// saltLength [2] INTEGER DEFAULT 20, trailerField [3] TrailerField
-/// DEFAULT trailerFieldBC }` (RFC 4055 section 3.1), explicitly tagged,
-/// with its two numbers read as `N`: [`Small`] to sign and verify, which
-/// takes only the values baldssl uses, and [`Signed`](baldssl_core::der::syntax::Signed) to print, which takes
-/// every INTEGER OpenSSL prints.
-pub(crate) type PssParams<N> = Sequence<(
-    Optional<Explicit<0, AlgorithmIdentifierSyntax>>,
-    (
-        Optional<Explicit<1, AlgorithmIdentifierSyntax>>,
-        (Optional<Explicit<2, N>>, (Optional<Explicit<3, N>>, ())),
-    ),
-)>;
-
-/// The description of `RSASSA-PSS-params`, its numbers read as `number`.
-pub(crate) fn pss_params<N>(number: N) -> PssParams<N>
-where
-    N: Syntax + Copy,
-{
-    let hash = algorithm_identifier();
-    let mask_generation = algorithm_identifier();
-    Sequence((
-        Optional(Explicit(hash)),
-        (
-            Optional(Explicit(mask_generation)),
-            (Optional(Explicit(number)), (Optional(Explicit(number)), ())),
-        ),
-    ))
-}
 
 /// The hash an `AlgorithmIdentifier` names, with NULL or absent parameters.
 ///
@@ -216,11 +182,11 @@ fn pss_parameters(parameters: Option<&RawTlv>) -> Result<PssParameters> {
         .ok_or_else(|| Error::invalid("RSASSA-PSS: no parameters"))?;
     let (hash, (mask_generation, (salt, (trailer, ())))) =
         decode(&pss_params(Small), parameters.as_bytes())?;
-    let hash = match hash {
+    let hash = match hash.map(AlgorithmIdentifier::from) {
         Some(id) => Hash::try_from(&id)?,
         None => PSS_DEFAULT_HASH,
     };
-    let mgf1 = match mask_generation {
+    let mgf1 = match mask_generation.map(AlgorithmIdentifier::from) {
         Some(id) if id.oid == ID_MGF1 => {
             let inner = id
                 .parameters
@@ -269,14 +235,20 @@ pub(crate) struct AlgorithmIdentifier {
 impl AlgorithmIdentifier {
     /// Whether the parameters are NULL or absent, the two ways a structure
     /// says that the algorithm has none.
-    pub(crate) fn has_null_or_no_parameters(&self) -> bool {
-        let null = RawTlv::encode(&Null, &());
-        self.parameters.as_ref().is_none_or(|p| *p == null)
+    fn has_null_or_no_parameters(&self) -> bool {
+        self.parameters.is_null_or_absent()
     }
 }
 
 /// The fields of [`AlgorithmIdentifier`], as the description reads them.
 type Fields = (ObjectId, (Option<RawTlv>, ()));
+
+/// The struct of an `AlgorithmIdentifier` decoded as its fields.
+impl From<Fields> for AlgorithmIdentifier {
+    fn from((oid, (parameters, ())): Fields) -> Self {
+        AlgorithmIdentifier { oid, parameters }
+    }
+}
 
 /// The description of [`AlgorithmIdentifier`].
 pub(crate) type AlgorithmIdentifierSyntax = Map<
@@ -289,9 +261,7 @@ pub(crate) type AlgorithmIdentifierSyntax = Map<
 pub(crate) fn algorithm_identifier() -> AlgorithmIdentifierSyntax {
     Map::new(
         Sequence((ObjectIdentifier, (OptionalLast(Any), ()))),
-        |(oid, (parameters, ())): Fields| {
-            Some(AlgorithmIdentifier { oid, parameters })
-        },
+        |value: Fields| Some(AlgorithmIdentifier::from(value)),
         |id| (id.oid.clone(), (id.parameters.clone(), ())),
     )
 }
@@ -698,7 +668,6 @@ mod tests {
         ] {
             assert_eq!(dotted(SignatureAlgorithm::RsaPkcs1v15(hash)), name);
         }
-        assert_eq!(ID_MGF1.to_dotted().unwrap(), "1.2.840.113549.1.1.8");
     }
 
     fn pss(params: Option<&[u8]>) -> Result<SignatureAlgorithm> {
