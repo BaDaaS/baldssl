@@ -1,6 +1,6 @@
 """What the monitor's tests share: a fetcher that serves fixtures by URL,
-and the listings' texts in their upstream formats (shortened from those
-of December 2026)."""
+an issue tracker that records what it is asked, and the listings' texts in
+their upstream formats (shortened from those of December 2026)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import override
 
 from platform_versions.errors import UpstreamError
 from platform_versions.fetch import Fetcher
+from platform_versions.issues import Issue, IssueTracker
 
 # The official-images library file of `buildpack-deps`: two maintained
 # Debian releases, a variant of one, Debian's moving suite, and two
@@ -144,3 +145,24 @@ class Fixtures(Fetcher):
         if page is None:
             raise UpstreamError(f"no fixture for {url}")
         return page
+
+
+class Tracker(IssueTracker):
+    """Open issues held in memory, recording every write."""
+
+    def __init__(self, issues: list[Issue]) -> None:
+        self.issues = issues
+        self.created: list[tuple[str, str]] = []
+        self.edited: list[tuple[int, str]] = []
+
+    @override
+    def open_issues(self) -> list[Issue]:
+        return list(self.issues)
+
+    @override
+    def create(self, title: str, body: str) -> None:
+        self.created.append((title, body))
+
+    @override
+    def edit(self, number: int, body: str) -> None:
+        self.edited.append((number, body))
