@@ -47,6 +47,20 @@ practices" says what the project does; this file says how to work in it.
   (widen its visibility, generalise it, move it to a lower crate), never copy
   it; on finding two copies, add no third and tell the maintainers.
 
+## Issues
+
+- Every issue gets at least one category label when it is opened, a label
+  `<category>: <sub-category>` (`crypto: signature`, `command: x509`,
+  `infra: ci`), and as many as the work touches: they are how work is
+  prioritised and how agents are assigned to it. The categories are the
+  repository's labels (`gh label list`). Work that fits no sub-category gets a
+  new one, in its category's colour and with a description, rather than no
+  label. A meta-issue also carries `kind: meta`, and an issue about an OpenSSL
+  bug baldssl reproduces `compat: openssl-bug`.
+- Dependencies are GitHub's blocking edges, not only text: an issue that needs
+  another first is "blocked by" it, and a meta-issue is blocked by every issue
+  it gathers. A dependency named in an issue's text has its edge too.
+
 ## Code
 
 - No new dependency, ever, without the maintainers' approval.
