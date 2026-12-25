@@ -65,8 +65,11 @@ feature the binary forwards. `make check-profiles` builds and tests each line
 alone. Golden files exist per line (`golden/v30`, `v3`, `v4` in the fixtures,
 recorded from OpenSSL 3.0.22, 3.5.9 and 4.1.0; 3.6 prints certificates as 3.5
 does, and 4.0 as 4.1), and `make interop OPENSSL=...` builds baldssl for the
-line of the OpenSSL under test (`make build-for-openssl`). CI requires 3.0.22,
-3.5.9, 3.6.5, 4.0.3 and 4.1.0 to pass. A case that cannot hold on a line is
+line of the OpenSSL under test (`make build-for-openssl`). CI requires the
+releases of `scripts/setup/openssl-releases` (3.0.22, 3.5.9, 3.6.5, 4.0.3 and
+4.1.0) to pass; `make interop-release VERSION=3.0.22` builds one of them from
+its checksum-verified source, as CI does, and runs the suite against it, and
+`make interop-releases` runs them all. A case that cannot hold on a line is
 skipped there with its reason (OpenSSL 3.0's `x509` silently ignores unknown
 options, which baldssl rejects); `make interop-list` lists every case and every
 skip.
