@@ -41,6 +41,7 @@
 
 use baldssl_core::num::{BITS_PER_BYTE, low_u32, u32_to_usize};
 
+use self::progress::{Progress, Step};
 use super::{
     BigUint,
     modular::{Modulus, ModulusVartime, ResidueCt},
@@ -244,74 +245,23 @@ impl PrimalityVartime for BigUint {
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
         let rounds = miller_rabin_rounds(self.bits());
-        self.is_prime_int_vartime(rounds, TrialDivision::Performed, fill)
+        self.is_prime_int_vartime(
+            rounds,
+            TrialDivision::Performed,
+            fill,
+            &mut (),
+        )
     }
 
-    #[allow(
-        clippy::many_single_char_names,
-        reason = "n, s, d, a and x are the names of FIPS 186-4 C.3.1 and HAC 4.24"
-    )]
     fn miller_rabin_vartime<F, E>(
         &self,
         rounds: usize,
-        mut fill: F,
+        fill: F,
     ) -> Result<Primality, E>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
-        let n = self;
-        if let Some(verdict) = n.small_verdict_vartime_opt() {
-            return Ok(verdict);
-        }
-        // From here n is odd and at least 5, so n - 1 exists and
-        // `Modulus::new` accepts n: neither fallback is taken.
-        let Some(n_minus_1) = n.sub_vartime_opt(&BigUint::one()) else {
-            return Ok(Primality::Composite);
-        };
-        let Ok(modulus) = Modulus::new(n) else {
-            return Ok(Primality::Composite);
-        };
-        // n - 1 = 2^s d with d odd. n - 1 is nonzero, so a bit is set and
-        // the fallback is never taken.
-        let s = {
-            let no_bit_set = 0;
-            (0..n_minus_1.bits())
-                .find(|&i| n_minus_1.bit_vartime(i))
-                .unwrap_or(no_bit_set)
-        };
-        let d = n_minus_1.shr_vartime(s);
-        let d_bits = d.bits();
-        let minus_one = modulus.residue_vartime(&n_minus_1);
-        let one_residue = minus_one.one();
-        for _ in 0..rounds {
-            // x = a^d mod n.
-            let x = {
-                let a = n.random_base_vartime(&mut fill)?;
-                modulus.residue_vartime(&a).pow_ct(&d, d_bits)
-            };
-            // The test is variable time (see the module documentation).
-            let trivial = x.ct_eq(&one_residue) | x.ct_eq(&minus_one);
-            if trivial.to_bool_vartime() {
-                continue;
-            }
-            // Whether x^(2^r) = -1 for some r in [1, s).
-            let reaches_minus_one = {
-                let mut x = x;
-                let mut reached = false;
-                for _ in 1..s {
-                    x = x.square_ct();
-                    if x.ct_eq(&minus_one).to_bool_vartime() {
-                        reached = true;
-                        break;
-                    }
-                }
-                reached
-            };
-            if !reaches_minus_one {
-                return Ok(Primality::Composite);
-            }
-        }
-        Ok(Primality::ProbablyPrime)
+        self.miller_rabin_steps_vartime(rounds, fill, &mut ())
     }
 }
 
@@ -342,19 +292,39 @@ trait Candidate: NaturalVartime {
     fn trial_division_verdict_vartime_opt(&self) -> Option<Primality>;
 
     /// OpenSSL's `bn_is_prime_int`: the small cases, trial division when
-    /// `trial` says so, then `rounds` rounds of Miller-Rabin.
+    /// `trial` says so, then `rounds` rounds of Miller-Rabin. A
+    /// [`Step::Round`] reports trial division passed, as each round passed.
     ///
     /// # Errors
     ///
     /// The error of `fill`.
-    fn is_prime_int_vartime<F, E>(
+    fn is_prime_int_vartime<F, E, P>(
         &self,
         rounds: usize,
         trial: TrialDivision,
         fill: F,
+        progress: &mut P,
     ) -> Result<Primality, E>
     where
-        F: FnMut(&mut [u8]) -> Result<(), E>;
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress;
+
+    /// [`PrimalityVartime::miller_rabin_vartime`], reporting a
+    /// [`Step::Round`] for each round passed, as
+    /// `ossl_bn_miller_rabin_is_prime` does.
+    ///
+    /// # Errors
+    ///
+    /// The error of `fill`.
+    fn miller_rabin_steps_vartime<F, E, P>(
+        &self,
+        rounds: usize,
+        fill: F,
+        progress: &mut P,
+    ) -> Result<Primality, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress;
 
     /// A uniformly random base in $[2, n - 2]$, by rejection: draw
     /// `n.bits()` bits until the value is in range. On an odd `n` from 5,
@@ -420,27 +390,102 @@ impl Candidate for BigUint {
         None
     }
 
-    fn is_prime_int_vartime<F, E>(
+    fn is_prime_int_vartime<F, E, P>(
         &self,
         rounds: usize,
         trial: TrialDivision,
         fill: F,
+        progress: &mut P,
     ) -> Result<Primality, E>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
     {
         let n = self;
         if let Some(verdict) = n.small_verdict_vartime_opt() {
             return Ok(verdict);
         }
-        let divided = match trial {
-            TrialDivision::Performed => n.trial_division_verdict_vartime_opt(),
-            TrialDivision::Skipped => None,
-        };
-        if let Some(verdict) = divided {
+        match trial {
+            TrialDivision::Performed => {
+                if let Some(verdict) = n.trial_division_verdict_vartime_opt() {
+                    return Ok(verdict);
+                }
+                progress.step(Step::Round);
+            }
+            TrialDivision::Skipped => {}
+        }
+        n.miller_rabin_steps_vartime(rounds, fill, progress)
+    }
+
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "n, s, d, a and x are the names of FIPS 186-4 C.3.1 and HAC 4.24"
+    )]
+    fn miller_rabin_steps_vartime<F, E, P>(
+        &self,
+        rounds: usize,
+        mut fill: F,
+        progress: &mut P,
+    ) -> Result<Primality, E>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
+    {
+        let n = self;
+        if let Some(verdict) = n.small_verdict_vartime_opt() {
             return Ok(verdict);
         }
-        n.miller_rabin_vartime(rounds, fill)
+        // From here n is odd and at least 5, so n - 1 exists and
+        // `Modulus::new` accepts n: neither fallback is taken.
+        let Some(n_minus_1) = n.sub_vartime_opt(&BigUint::one()) else {
+            return Ok(Primality::Composite);
+        };
+        let Ok(modulus) = Modulus::new(n) else {
+            return Ok(Primality::Composite);
+        };
+        // n - 1 = 2^s d with d odd. n - 1 is nonzero, so a bit is set and
+        // the fallback is never taken.
+        let s = {
+            let no_bit_set = 0;
+            (0..n_minus_1.bits())
+                .find(|&i| n_minus_1.bit_vartime(i))
+                .unwrap_or(no_bit_set)
+        };
+        let d = n_minus_1.shr_vartime(s);
+        let d_bits = d.bits();
+        let minus_one = modulus.residue_vartime(&n_minus_1);
+        let one_residue = minus_one.one();
+        for _ in 0..rounds {
+            // x = a^d mod n.
+            let x = {
+                let a = n.random_base_vartime(&mut fill)?;
+                modulus.residue_vartime(&a).pow_ct(&d, d_bits)
+            };
+            // The test is variable time (see the module documentation).
+            let trivial = x.ct_eq(&one_residue) | x.ct_eq(&minus_one);
+            if trivial.to_bool_vartime() {
+                progress.step(Step::Round);
+                continue;
+            }
+            // Whether x^(2^r) = -1 for some r in [1, s).
+            let reaches_minus_one = {
+                let mut x = x;
+                let mut reached = false;
+                for _ in 1..s {
+                    x = x.square_ct();
+                    if x.ct_eq(&minus_one).to_bool_vartime() {
+                        reached = true;
+                        break;
+                    }
+                }
+                reached
+            };
+            if !reaches_minus_one {
+                return Ok(Primality::Composite);
+            }
+            progress.step(Step::Round);
+        }
+        Ok(Primality::ProbablyPrime)
     }
 
     fn random_base_vartime<F, E>(&self, fill: &mut F) -> Result<BigUint, E>
@@ -608,24 +653,32 @@ pub trait PrimeGenerationVartime: PrimalityVartime {
     /// 2, 4 or 5 bits, as OpenSSL; [`GenerateError::Random`] when `fill`
     /// fails.
     ///
+    /// The steps go to `progress`: a [`Step::Candidate`] for each
+    /// candidate, a [`Step::Round`] for each round passed, and for a safe
+    /// prime a [`Step::Found`] for each round passed on both numbers.
+    ///
     /// [generate]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L123-L208
-    fn generate_prime_vartime<F, E>(
+    fn generate_prime_vartime<F, E, P>(
         bits: usize,
         kind: PrimeKind,
         fill: F,
-    ) -> Result<Self, GenerateError<E>>
-    where
-        F: FnMut(&mut [u8]) -> Result<(), E>;
-}
-
-impl PrimeGenerationVartime for BigUint {
-    fn generate_prime_vartime<F, E>(
-        bits: usize,
-        kind: PrimeKind,
-        mut fill: F,
+        progress: &mut P,
     ) -> Result<Self, GenerateError<E>>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress;
+}
+
+impl PrimeGenerationVartime for BigUint {
+    fn generate_prime_vartime<F, E, P>(
+        bits: usize,
+        kind: PrimeKind,
+        mut fill: F,
+        progress: &mut P,
+    ) -> Result<Self, GenerateError<E>>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
     {
         if kind.refuses(bits) {
             return Err(GenerateError::BitsTooSmall);
@@ -634,8 +687,9 @@ impl PrimeGenerationVartime for BigUint {
         loop {
             let p = BigUint::probable_prime_vartime(bits, kind, &mut fill)
                 .map_err(GenerateError::Random)?;
+            progress.step(Step::Candidate);
             let verdict = p
-                .generation_test_vartime(kind, rounds, &mut fill)
+                .generation_test_vartime(kind, rounds, &mut fill, progress)
                 .map_err(GenerateError::Random)?;
             match verdict {
                 Primality::ProbablyPrime => return Ok(p),
@@ -824,14 +878,16 @@ trait Sieve: Candidate + RandomBits {
     /// The error of `fill`.
     ///
     /// [generate]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_prime.c#L169-L200
-    fn generation_test_vartime<F, E>(
+    fn generation_test_vartime<F, E, P>(
         &self,
         kind: PrimeKind,
         rounds: usize,
         fill: &mut F,
+        progress: &mut P,
     ) -> Result<Primality, E>
     where
-        F: FnMut(&mut [u8]) -> Result<(), E>;
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress;
 }
 
 impl Sieve for BigUint {
@@ -950,19 +1006,24 @@ impl Sieve for BigUint {
         offset
     }
 
-    fn generation_test_vartime<F, E>(
+    fn generation_test_vartime<F, E, P>(
         &self,
         kind: PrimeKind,
         rounds: usize,
         fill: &mut F,
+        progress: &mut P,
     ) -> Result<Primality, E>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
     {
         match kind {
-            PrimeKind::Any => {
-                self.is_prime_int_vartime(rounds, TrialDivision::Skipped, fill)
-            }
+            PrimeKind::Any => self.is_prime_int_vartime(
+                rounds,
+                TrialDivision::Skipped,
+                fill,
+                progress,
+            ),
             PrimeKind::Safe => {
                 // (p - 1) / 2, as p is odd.
                 let q = {
@@ -976,6 +1037,7 @@ impl Sieve for BigUint {
                             single_round,
                             TrialDivision::Skipped,
                             &mut *fill,
+                            progress,
                         )?;
                         match verdict {
                             Primality::ProbablyPrime => {}
@@ -984,6 +1046,7 @@ impl Sieve for BigUint {
                             }
                         }
                     }
+                    progress.step(Step::Found);
                 }
                 Ok(Primality::ProbablyPrime)
             }
@@ -992,6 +1055,7 @@ impl Sieve for BigUint {
 }
 
 pub mod fips186;
+pub mod progress;
 
 #[cfg(test)]
 pub(crate) mod tests;

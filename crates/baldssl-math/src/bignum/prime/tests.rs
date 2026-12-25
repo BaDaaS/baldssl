@@ -9,10 +9,12 @@ use core::convert::Infallible;
 use proptest::prelude::*;
 
 use super::{
-    Bottom, GenerateError, MIN_ROUNDS, MIN_ROUNDS_LARGE,
+    Bottom, Candidate, GenerateError, MIN_ROUNDS, MIN_ROUNDS_LARGE,
     MORE_ROUNDS_ABOVE_BITS, NUMPRIMES, Primality, PrimalityVartime,
     PrimeGenerationVartime, PrimeKind, RandomBits, SMALL_PRIMES, Sieve, Top,
-    miller_rabin_rounds, trial_divisions,
+    TrialDivision, miller_rabin_rounds,
+    progress::{Step, candidates_opt},
+    trial_divisions,
 };
 use crate::{
     algebra::{
@@ -384,7 +386,7 @@ pub(crate) fn counter_seed(i: u64) -> [u8; 32] {
 
 /// A prime generated with the bases of `seed`.
 fn generate(bits: usize, kind: PrimeKind, seed: [u8; 32]) -> BigUint {
-    BigUint::generate_prime_vartime(bits, kind, bases(seed)).unwrap()
+    BigUint::generate_prime_vartime(bits, kind, bases(seed), &mut ()).unwrap()
 }
 
 /// The sizes OpenSSL refuses, with its error (`openssl prime -generate`
@@ -403,7 +405,7 @@ fn generation_errors() {
     for (bits, kind) in refused {
         let result = {
             let seed = counter_seed(1);
-            BigUint::generate_prime_vartime(bits, kind, bases(seed))
+            BigUint::generate_prime_vartime(bits, kind, bases(seed), &mut ())
         };
         let exp_result = Err(GenerateError::BitsTooSmall);
         assert_eq!(result, exp_result, "{bits} {kind:?}");
@@ -413,7 +415,7 @@ fn generation_errors() {
     let result = {
         let bits = 64;
         let failing = |_: &mut [u8]| Err::<(), _>("no entropy");
-        BigUint::generate_prime_vartime(bits, PrimeKind::Any, failing)
+        BigUint::generate_prime_vartime(bits, PrimeKind::Any, failing, &mut ())
     };
     let exp_result = Err(GenerateError::Random("no entropy"));
     assert_eq!(result, exp_result);
@@ -558,4 +560,91 @@ fn random_bits_of_nothing() {
     let zero =
         BigUint::random_bits(0, Top::Any, Bottom::Odd, &mut fill).unwrap();
     assert!(zero.is_zero().to_bool_vartime());
+}
+
+/// The parts of `word` between the steps `is_separator` accepts, the last
+/// one after the last separator, which may be empty.
+pub(crate) fn split<F>(word: &[Step], is_separator: F) -> Vec<&[Step]>
+where
+    F: FnMut(&Step) -> bool,
+{
+    word.split(is_separator).collect()
+}
+
+/// A [`Step::Round`] for each round of Miller-Rabin passed: every one on a
+/// prime, and on a composite none after the first that fails; trial
+/// division passed adds one before them.
+#[test]
+fn rounds_passed() {
+    // 2^61 - 1, a Mersenne prime, and 2^61 - 1 times 2^31 - 1.
+    let prime = BigUint::from((1u64 << 61) - 1);
+    let composite = BigUint::from(((1u128 << 61) - 1) * ((1u128 << 31) - 1));
+    let rounds = 10;
+    for (n, trial, expected) in [
+        (&prime, TrialDivision::Skipped, rounds),
+        (&prime, TrialDivision::Performed, rounds + 1),
+        (&composite, TrialDivision::Performed, 1),
+        (&composite, TrialDivision::Skipped, 0),
+    ] {
+        let mut steps = Vec::new();
+        let verdict = n
+            .is_prime_int_vartime(
+                rounds,
+                trial,
+                bases(counter_seed(9)),
+                &mut steps,
+            )
+            .unwrap();
+        let passed = matches!(verdict, Primality::ProbablyPrime);
+        assert_eq!(passed, *n == prime);
+        if passed {
+            assert_eq!(steps, vec![Step::Round; expected], "{trial:?}");
+        } else {
+            // A composite stops at its first witness, almost surely the
+            // first base.
+            assert!(steps.len() <= expected, "{trial:?}");
+        }
+    }
+    // A factor found by trial division: no step.
+    let mut steps = Vec::new();
+    let three_times = BigUint::from(3u64 * ((1u64 << 61) - 1));
+    let verdict = three_times.is_prime_int_vartime(
+        rounds,
+        TrialDivision::Performed,
+        bases(counter_seed(9)),
+        &mut steps,
+    );
+    assert_eq!(verdict, Ok(Primality::Composite));
+    assert_eq!(steps, []);
+}
+
+proptest! {
+    /// A generated prime reports a candidate for each one tested, each
+    /// with the rounds it passed, all of them on the last, and nothing
+    /// else; reporting does not change the prime.
+    #[test]
+    fn generation_steps(bits in 16usize..=160, seed in any::<[u8; 32]>()) {
+        let mut steps = Vec::new();
+        let p = BigUint::generate_prime_vartime(bits, PrimeKind::Any, bases(seed), &mut steps)
+            .unwrap();
+        prop_assert_eq!(&p, &generate(bits, PrimeKind::Any, seed));
+        let rounds = candidates_opt(&steps).unwrap();
+        let (last, earlier) = rounds.split_last().unwrap();
+        prop_assert_eq!(*last, miller_rabin_rounds(bits));
+        prop_assert!(earlier.iter().all(|r| *r < miller_rabin_rounds(bits)));
+    }
+
+    /// A safe prime: after its last candidate, a round on `p`, a round on
+    /// `(p - 1) / 2` and a [`Step::Found`], as many times as the rounds.
+    #[test]
+    fn safe_generation_steps(bits in 6usize..=48, seed in any::<[u8; 32]>()) {
+        let mut steps = Vec::new();
+        BigUint::generate_prime_vartime(bits, PrimeKind::Safe, bases(seed), &mut steps)
+            .unwrap();
+        let last = steps.iter().rposition(|s| matches!(s, Step::Candidate)).unwrap();
+        let tail = steps.get(last + 1..).unwrap();
+        let expected = [Step::Round, Step::Round, Step::Found]
+            .repeat(miller_rabin_rounds(bits));
+        prop_assert_eq!(tail, expected.as_slice());
+    }
 }

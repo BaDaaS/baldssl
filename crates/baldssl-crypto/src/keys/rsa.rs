@@ -51,6 +51,7 @@ use baldssl_math::{
         prime::{
             Primality, PrimalityVartime,
             fips186::{PrimePair, RsaPrimesError, RsaPrimesVartime},
+            progress::Progress,
         },
     },
     ct::{ChoiceVartime, Vartime},
@@ -198,32 +199,55 @@ impl KeyPair for RsaKeyPair {
 
     fn generate_vartime<F, E>(
         parameters: &RsaKeyParameters,
-        mut fill: F,
+        fill: F,
     ) -> Result<Self, RsaKeyError<E>>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
+        RsaKeyPair::generate_with_progress_vartime(parameters, fill, &mut ())
+    }
+}
+
+impl RsaKeyPair {
+    /// [`KeyPair::generate_vartime`], reporting the steps of the search for
+    /// the primes to `progress` where OpenSSL calls its callback (see
+    /// [`PrimePair`]'s generation and the `multiprime` module).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`KeyPair::generate_vartime`].
+    pub fn generate_with_progress_vartime<F, E, P>(
+        parameters: &RsaKeyParameters,
+        mut fill: F,
+        progress: &mut P,
+    ) -> Result<Self, RsaKeyError<E>>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
+    {
         let RsaKeyParameters { bits, e } = parameters;
         match Generation::of(parameters) {
-            Generation::Fips186 => fips_vartime(*bits, e, &mut fill),
+            Generation::Fips186 => fips_vartime(*bits, e, &mut fill, progress),
             Generation::Multiprime => {
-                multiprime::two_primes_vartime(*bits, e, &mut fill)
+                multiprime::two_primes_vartime(*bits, e, &mut fill, progress)
             }
         }
     }
 }
 
 /// `ossl_rsa_sp800_56b_generate_key`: see [`RsaKeyPair`]'s `KeyPair`.
-fn fips_vartime<F, E>(
+fn fips_vartime<F, E, P>(
     bits: usize,
     e: &BigUint,
     fill: &mut F,
+    progress: &mut P,
 ) -> Result<RsaKeyPair, RsaKeyError<E>>
 where
     F: FnMut(&mut [u8]) -> Result<(), E>,
+    P: Progress,
 {
     let key = loop {
-        let pair = PrimePair::generate_vartime(bits, e, &mut *fill)?;
+        let pair = PrimePair::generate_vartime(bits, e, &mut *fill, progress)?;
         let (p, q) = if pair.p < pair.q {
             (pair.q, pair.p)
         } else {

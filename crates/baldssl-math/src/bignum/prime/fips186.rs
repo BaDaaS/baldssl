@@ -33,7 +33,10 @@
 
 use baldssl_core::num::BITS_PER_BYTE;
 
-use super::{Bottom, Candidate, Primality, RandomBits, Top, TrialDivision};
+use super::{
+    Bottom, Candidate, Primality, RandomBits, Top, TrialDivision,
+    progress::{Progress, Step},
+};
 use crate::{
     algebra::{
         natural::{NaturalVartime, SemiringVartime},
@@ -224,27 +227,38 @@ pub trait RsaPrimesVartime: Sized {
     /// below 3, [`RsaPrimesError::TooManyIterations`] and
     /// [`RsaPrimesError::NoPrimeCandidate`] as OpenSSL (with probability
     /// below `2^-100` for a working source), and [`RsaPrimesError::Random`].
-    fn generate_vartime<F, E>(
+    ///
+    /// The steps go to `progress`, where OpenSSL calls its callback: for
+    /// each auxiliary prime, a [`Step::Candidate`] for each candidate, a
+    /// [`Step::Round`] for trial division and each round passed, then a
+    /// [`Step::Found`]; for each prime, the same for each candidate, then a
+    /// [`Step::Prime`].
+    fn generate_vartime<F, E, P>(
         nbits: usize,
         e: &BigUint,
         fill: F,
-    ) -> Result<Self, RsaPrimesError<E>>
-    where
-        F: FnMut(&mut [u8]) -> Result<(), E>;
-}
-
-impl RsaPrimesVartime for PrimePair {
-    fn generate_vartime<F, E>(
-        nbits: usize,
-        e: &BigUint,
-        mut fill: F,
+        progress: &mut P,
     ) -> Result<Self, RsaPrimesError<E>>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress;
+}
+
+impl RsaPrimesVartime for PrimePair {
+    fn generate_vartime<F, E, P>(
+        nbits: usize,
+        e: &BigUint,
+        mut fill: F,
+        progress: &mut P,
+    ) -> Result<Self, RsaPrimesError<E>>
+    where
+        F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
     {
         let generation = Generation::new(nbits, e)?;
         let unseeded = Seeds::default();
-        let (p, q) = generation.prime_pair(&unseeded, &unseeded, &mut fill)?;
+        let (p, q) =
+            generation.prime_pair(&unseeded, &unseeded, &mut fill, progress)?;
         Ok(PrimePair { p: p.p, q: q.p })
     }
 }
@@ -344,18 +358,20 @@ impl<'a> Generation<'a> {
     /// close.
     ///
     /// [gen]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/rsa/rsa_sp800_56b_gen.c#L55-L162
-    fn prime_pair<F, E>(
+    fn prime_pair<F, E, P>(
         &self,
         seeds_p: &Seeds,
         seeds_q: &Seeds,
         fill: &mut F,
+        progress: &mut P,
     ) -> Result<(Derived, Derived), RsaPrimesError<E>>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
     {
-        let p = self.probable_prime(seeds_p, fill)?;
+        let p = self.probable_prime(seeds_p, fill, progress)?;
         loop {
-            let q = self.probable_prime(seeds_q, fill)?;
+            let q = self.probable_prime(seeds_q, fill, progress)?;
             if self.far_apart(&p.x, &q.x) && self.far_apart(&p.p, &q.p) {
                 return Ok((p, q));
             }
@@ -394,28 +410,30 @@ impl<'a> Generation<'a> {
     /// large together.
     ///
     /// [gen]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rsa_fips186_4.c#L184-L251
-    fn probable_prime<F, E>(
+    fn probable_prime<F, E, P>(
         &self,
         seeds: &Seeds,
         fill: &mut F,
+        progress: &mut P,
     ) -> Result<Derived, RsaPrimesError<E>>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
     {
         let Seeds { x, x1, x2 } = seeds;
         let p1 = {
             let seed = self.auxiliary_seed(x1.as_ref(), fill)?;
-            self.auxiliary_prime(seed, fill)?
+            self.auxiliary_prime(seed, fill, progress)?
         };
         let p2 = {
             let seed = self.auxiliary_seed(x2.as_ref(), fill)?;
-            self.auxiliary_prime(seed, fill)?
+            self.auxiliary_prime(seed, fill, progress)?
         };
         let max_sum = self.row.pick(AUX_PRIME_MAX_SUM_BITS);
         if p1.bits().saturating_add(p2.bits()) > max_sum {
             return Err(RsaPrimesError::SeedFailed);
         }
-        let (p, x) = self.derive_prime(x.as_ref(), &p1, &p2, fill)?;
+        let (p, x) = self.derive_prime(x.as_ref(), &p1, &p2, fill, progress)?;
         Ok(Derived { p, x, p1, p2 })
     }
 
@@ -451,26 +469,33 @@ impl<'a> Generation<'a> {
     /// The error of `fill`.
     ///
     /// [aux]: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/bn/bn_rsa_fips186_4.c#L132-L163
-    fn auxiliary_prime<F, E>(
+    fn auxiliary_prime<F, E, P>(
         &self,
         mut x: BigUint,
         fill: &mut F,
+        progress: &mut P,
     ) -> Result<BigUint, RsaPrimesError<E>>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
     {
         let rounds = self.row.pick(AUX_PRIME_ROUNDS);
         let step = BigUint::from(2u64);
         loop {
+            progress.step(Step::Candidate);
             let verdict = x
                 .is_prime_int_vartime(
                     rounds,
                     TrialDivision::Performed,
                     &mut *fill,
+                    progress,
                 )
                 .map_err(RsaPrimesError::Random)?;
             match verdict {
-                Primality::ProbablyPrime => return Ok(x),
+                Primality::ProbablyPrime => {
+                    progress.step(Step::Found);
+                    return Ok(x);
+                }
                 Primality::Composite => x = x.add_vartime(&step),
             }
         }
@@ -493,15 +518,17 @@ impl<'a> Generation<'a> {
         clippy::many_single_char_names,
         reason = "r, x and y are the names of FIPS 186-5 appendix B.9"
     )]
-    fn derive_prime<F, E>(
+    fn derive_prime<F, E, P>(
         &self,
         seed: Option<&BigUint>,
         r1: &BigUint,
         r2: &BigUint,
         fill: &mut F,
+        progress: &mut P,
     ) -> Result<(BigUint, BigUint), RsaPrimesError<E>>
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
+        P: Progress,
     {
         let bits = self.prime_bits();
         let one = BigUint::one();
@@ -570,6 +597,7 @@ impl<'a> Generation<'a> {
                     }
                     break;
                 }
+                progress.step(Step::Candidate);
                 // Step 7: gcd(Y - 1, e) = 1 and Y probably prime.
                 let coprime = y
                     .sub_vartime_opt(&one)
@@ -580,10 +608,14 @@ impl<'a> Generation<'a> {
                             rounds,
                             TrialDivision::Performed,
                             &mut *fill,
+                            progress,
                         )
                         .map_err(RsaPrimesError::Random)?;
                     match verdict {
-                        Primality::ProbablyPrime => return Ok((y, x)),
+                        Primality::ProbablyPrime => {
+                            progress.step(Step::Prime);
+                            return Ok((y, x));
+                        }
                         Primality::Composite => {}
                     }
                 }
