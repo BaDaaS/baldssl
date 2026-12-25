@@ -1325,7 +1325,8 @@ mod tests {
         "16687474703a2f2f6973737565722e6578616d706c652f88032a0304",
     );
 
-    /// The access descriptions of `scripts/gen/certs.sh`'s `p256-access`.
+    /// The access descriptions of the generated certificate `p256-access`
+    /// (`scripts/interop/certificates.py`).
     const ACCESS_DESCRIPTIONS: &str = concat!(
         "3081db301f06082b060105050730018613687474703a2f2f6f6373702e6578",
         "616d706c65302406082b060105050730028618687474703a2f2f63612e6578",

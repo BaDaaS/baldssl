@@ -1,8 +1,8 @@
 """x509: the same output as OpenSSL for every certificate and every argument
 set, OpenSSL reading back what baldssl writes, and the same failures.
 
-The certificates are the ones `scripts/gen/certs.sh` makes with the OpenSSL
-under test (the suite's setup), and the fixture certificates
+The certificates are the ones `certificates` makes with the OpenSSL under
+test (the suite's setup), and the fixture certificates
 (`tests/fixtures/certs`). A case is named by where its certificate comes
 from, `generated/` or `fixtures/`, as both hold certificates of the same
 names. Each is read with every argument set of `tests/fixtures/cases.txt`,
@@ -17,10 +17,9 @@ Where OpenSSL and baldssl both fail, their exit statuses may differ (README,
 from __future__ import annotations
 
 import hashlib
-import re
-import subprocess
 from pathlib import Path
 
+from . import certificates as generator
 from .cases import Case, Input, Shared, Suite, SuiteSetup, skip_on
 from .checks import (
     AnyOf,
@@ -37,10 +36,6 @@ from .tools import ROOT, SetupError
 
 FIXTURES = ROOT / "tests" / "fixtures" / "certs"
 ARGUMENT_SETS = ROOT / "tests" / "fixtures" / "cases.txt"
-GEN_CERTS = ROOT / "scripts" / "gen" / "certs.sh"
-# A certificate scripts/gen/certs.sh makes: a line `gen <name> ...`, or
-# `gen-forced <name> ...` for a key forced into a certificate it cannot sign.
-GEN_LINE = re.compile(r"^gen(?:-forced)? (\S+)", re.MULTILINE)
 CERT = "cert.crt"
 CERT_DER = "cert.der"
 OUT_DER = "out.der"
@@ -71,9 +66,9 @@ SAME = (SameSuccess(), SameStdout())
 
 
 def generated() -> list[str]:
-    """The certificates `scripts/gen/certs.sh` makes, read from its `gen`
-    lines, so that the list has one source, in sorted order."""
-    return sorted(GEN_LINE.findall(GEN_CERTS.read_text()))
+    """The names of the certificates `certificates` makes, sorted: its
+    list is the one source."""
+    return generator.names()
 
 
 def argument_sets() -> list[tuple[str, tuple[str, ...]]]:
@@ -101,18 +96,11 @@ def setup(s: SuiteSetup) -> None:
     """Makes the generated certificates with the OpenSSL under test, and
     the DER form of every certificate, with OpenSSL."""
     made_in = s.directory / "generated"
-    done = subprocess.run(  # noqa: S603 - a script of this repository
-        [str(GEN_CERTS), s.pair.openssl.command[0], str(made_in)],
-        capture_output=True,
-        timeout=s.timeout_s * len(generated()),
-        check=False,
-    )
-    made = sorted(p.stem for p in made_in.glob("*.crt"))
-    if done.returncode != 0 or made != generated():
-        raise SetupError(
-            f"scripts/gen/certs.sh made {made}, not {generated()}:\n"
-            + done.stderr.decode(errors="replace")
-        )
+    openssl = s.pair.openssl.command[0]
+    made = generator.Generator(openssl, made_in)
+    failures = made.make(generator.CERTIFICATES)
+    if failures:
+        raise SetupError("".join(f.report() for f in failures))
     for source, name, cert in certificates():
         path = cert if isinstance(cert, Path) else s.directory / cert.name
         (s.directory / "der" / source).mkdir(parents=True, exist_ok=True)

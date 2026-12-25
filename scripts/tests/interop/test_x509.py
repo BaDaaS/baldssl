@@ -1,12 +1,12 @@
 """The `x509` suite: its certificates, their cases and their names, with
 the fixtures replaced by a few files so that it runs without them."""
 
-import re
 from pathlib import Path
 
 import pytest
 from interop import x509
 from interop.cases import Shared
+from interop.certificates import CERTIFICATES
 from interop.lines import Line
 
 # What each certificate is read with besides cases.txt: DER explicitly and
@@ -35,10 +35,8 @@ def fixtures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def test_the_generated_certificates_are_those_certs_sh_makes() -> None:
-    script = x509.GEN_CERTS.read_text()
-    made = re.findall(r"^gen(?:-forced)? (\S+)", script, re.M)
-    assert x509.generated() == sorted(made)
+def test_the_generated_certificates_are_those_certificates_makes() -> None:
+    assert x509.generated() == sorted(c.name for c in CERTIFICATES)
     assert "x25519" in x509.generated()
     assert "rsa3072" in x509.generated()
     assert len(set(x509.generated())) == len(x509.generated())
