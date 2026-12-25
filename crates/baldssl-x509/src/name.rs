@@ -24,6 +24,8 @@
 //!
 //! [RFC 2253 section 2.4]: https://www.rfc-editor.org/rfc/rfc2253#section-2.4
 
+use std::fmt;
+
 use crate::error::{Error, Result};
 use baldssl_core::{
     der::{Oid, Reader, Tlv, syntax::RawTlv, tag},
@@ -31,9 +33,34 @@ use baldssl_core::{
     text::Text,
 };
 
+use baldssl_crypto::hash::{Digest as _, Md5, Sha1};
+
 use crate::objects;
 
 mod oneline;
+
+/// The hash of a name, by which OpenSSL finds the certificates and CRLs of
+/// a directory (`<hash>.0`, `openssl rehash`): the first four bytes of a
+/// digest, read little-endian (`X509_NAME_hash_ex` and `X509_NAME_hash_old`
+/// in `crypto/x509/x509_cmp.c`). Displayed as OpenSSL prints it, eight
+/// lower-case hexadecimal digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NameHash(u32);
+
+impl NameHash {
+    /// The hash that `digest` gives: of a digest shorter than four bytes,
+    /// which no caller has, the missing bytes are zero.
+    fn from_digest(digest: &[u8]) -> Self {
+        let bytes = digest.first_chunk().copied().unwrap_or_default();
+        NameHash(u32::from_le_bytes(bytes))
+    }
+}
+
+impl fmt::Display for NameHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:08x}", self.0)
+    }
+}
 
 /// How names are printed; see the module documentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +88,9 @@ pub(crate) struct Attribute<'a> {
 pub struct Name<'a> {
     /// The RDNs in encoding order.
     pub(crate) rdns: Vec<Vec<Attribute<'a>>>,
+    /// The contents of the name's SEQUENCE, as read: its DER is them under
+    /// the SEQUENCE's tag and length.
+    contents: &'a [u8],
 }
 
 impl<'a> Name<'a> {
@@ -105,7 +135,10 @@ impl<'a> Name<'a> {
             }
             rdns.push(rdn);
         }
-        Ok(Name { rdns })
+        Ok(Name {
+            rdns,
+            contents: value,
+        })
     }
 
     /// The name as OpenSSL compares names (`X509_NAME_cmp` over
@@ -157,6 +190,29 @@ impl<'a> Name<'a> {
             })
             .collect::<Result<_>>()
             .map(CanonicalName)
+    }
+
+    /// The name's hash (`X509_NAME_hash_ex`): of the SHA-1 of its canonical
+    /// form, so that names that chain have one hash.
+    ///
+    /// # Errors
+    ///
+    /// A string that does not convert to UTF-8.
+    pub fn hash(&self) -> Result<NameHash> {
+        let encoding = self.canonical()?.encoding();
+        Ok(NameHash::from_digest(&Sha1::digest(&encoding)))
+    }
+
+    /// The name's hash before OpenSSL 1.0.0 (`X509_NAME_hash_old`): of the
+    /// MD5 of its DER.
+    #[must_use]
+    pub fn hash_old(&self) -> NameHash {
+        NameHash::from_digest(&Md5::digest(self.to_der().as_bytes()))
+    }
+
+    /// The DER `Name`, as it was read: its contents under a SEQUENCE.
+    fn to_der(&self) -> RawTlv {
+        RawTlv::from_tag_and_contents(tag::SEQUENCE, self.contents)
     }
 }
 
@@ -327,6 +383,24 @@ fn push_utf8(c: u32, out: &mut Vec<u8>) -> Result<()> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CanonicalName(Vec<Vec<RawTlv>>);
 
+impl CanonicalName {
+    /// The form's encoding (`i2d_name_canon`, `crypto/x509/x_name.c`): each
+    /// RDN a SET of its sorted attributes, one after the other, without the
+    /// SEQUENCE around them; nothing for the empty name.
+    fn encoding(&self) -> Vec<u8> {
+        self.0
+            .iter()
+            .flat_map(|rdn| {
+                let attributes: Vec<u8> =
+                    rdn.iter().flat_map(RawTlv::as_bytes).copied().collect();
+                RawTlv::from_tag_and_contents(tag::SET, &attributes)
+                    .as_bytes()
+                    .to_vec()
+            })
+            .collect()
+    }
+}
+
 /// The octets of a BMPString character (UCS-2, big-endian).
 pub(crate) const BMP_CHAR_OCTETS: usize = 2;
 /// The octets of a UniversalString character (UCS-4, big-endian).
@@ -435,6 +509,9 @@ impl AttributeValue for Tlv<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dn::DistinguishedName;
+    use baldssl_core::encoding::Encodable as _;
+    use baldssl_test_utils::hex;
     use proptest::prelude::*;
 
     fn tlv(octet: u8, value: &[u8]) -> Vec<u8> {
@@ -481,6 +558,31 @@ mod tests {
     }
 
     proptest! {
+        /// The hash does not see case and spacing, as canonical names do
+        /// not, and the DER of a name read is what it was read from.
+        #[test]
+        fn hash_of_a_canonical_name(
+            words in prop::collection::vec("[a-z0-9]{1,8}", 1..4),
+            gap in 1usize..4,
+        ) {
+            let written = |value: &str| {
+                DistinguishedName::from_test_text(&format!("/O=x/CN={value}"))
+                    .encode()
+            };
+            let gap = " ".repeat(gap);
+            let plain = written(&words.join(" "));
+            let varied = written(
+                &format!("{gap}{}{gap}", words.join(&gap).to_uppercase()),
+            );
+            let read = |der: &[u8]| {
+                let mut r = Reader::new(der);
+                let name = Name::read(&mut r).unwrap();
+                assert_eq!(name.to_der().as_bytes(), der);
+                name.hash().unwrap()
+            };
+            prop_assert_eq!(read(plain.as_ref()), read(varied.as_ref()));
+        }
+
         /// On valid Rust strings, the UTF-8 encoder agrees with `char`.
         #[test]
         fn utf8_matches_std(c in any::<char>()) {
@@ -589,5 +691,61 @@ mod tests {
                 (tag::UTF8_STRING, b"a")
             ]]))
         );
+    }
+
+    /// The names of certificates OpenSSL 3.5.10 made, with what 3.0.22 to
+    /// 4.1.1 print for `-issuer_hash` and `-issuer_hash_old`: a name, the
+    /// same in another case and spacing, a multi-valued RDN, a letter
+    /// outside ASCII, a BMPString, and the empty name.
+    const HASHES: &[(&str, &str, &str)] = &[
+        (
+            "3039310b300906035504061302424531143012060355040a0c0b4578\
+             616d706c65204f72673114301206035504030c0b6578616d706c652e\
+             636f6d",
+            "521069b3",
+            "d162458f",
+        ),
+        (
+            "303e310b300906035504061302626531193017060355040a0c102020\
+             6578616d706c652020204f5247203114301206035504030c0b455841\
+             4d504c452e636f6d",
+            "521069b3",
+            "37817c0b",
+        ),
+        (
+            "3028311a300a060355040a0c035a6564300c06035504030c05616c70\
+             6861310a3008060355040b0c0178",
+            "cc3ed9a9",
+            "7efe5c5d",
+        ),
+        (
+            "30163114301206035504030c0bc3896c616e20c38974c3a9",
+            "85806842",
+            "a355a812",
+        ),
+        (
+            "301b3119301706035504031e100042006d00700020004e0061006d00\
+             65",
+            "2d5ad747",
+            "3a2a5594",
+        ),
+        ("3000", "eea339da", "543b6ca4"),
+    ];
+
+    #[test]
+    fn hashes() {
+        for (der, new, old) in HASHES {
+            let der = hex(der);
+            let name = Name::read(&mut Reader::new(&der)).unwrap();
+            assert_eq!(name.to_der().as_bytes(), der);
+            assert_eq!(name.hash().unwrap().to_string(), *new);
+            assert_eq!(name.hash_old().to_string(), *old);
+        }
+        // The first two chain, and only their old hashes tell them apart.
+        let [(_, a, a_old), (_, b, b_old), ..] = HASHES else {
+            panic!("two names");
+        };
+        assert_eq!(a, b);
+        assert_ne!(a_old, b_old);
     }
 }

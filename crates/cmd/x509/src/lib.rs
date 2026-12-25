@@ -67,8 +67,8 @@ use baldssl_pkey::PkeyPublic;
 use baldssl_x509::{
     Certificate, CertificateTemplate, Config, CopyExtensions,
     DuplicateExtensions, ExtensionFile, Extensions, Format, IssuedExtensions,
-    Profile as _, SerialNumber, TextLayout, VerifyError, certificate_der,
-    fingerprint_line, serial_line, time_rfc822,
+    NameHash, Profile as _, SerialNumber, TextLayout, VerifyError,
+    certificate_der, fingerprint_line, serial_line, time_rfc822,
 };
 
 use baldssl_cli::{
@@ -288,6 +288,31 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         help: "Print the RSA modulus",
     },
     Spec {
+        name: "hash",
+        kind: Kind::Flag(Opt::Print(Print::SubjectHash)),
+        help: "Same as -subject_hash",
+    },
+    Spec {
+        name: "subject_hash",
+        kind: Kind::Flag(Opt::Print(Print::SubjectHash)),
+        help: "Print the hash of the subject, which names it in a -CApath",
+    },
+    Spec {
+        name: "subject_hash_old",
+        kind: Kind::Flag(Opt::Print(Print::SubjectHashOld)),
+        help: "Print the hash of the subject before OpenSSL 1.0.0 (MD5)",
+    },
+    Spec {
+        name: "issuer_hash",
+        kind: Kind::Flag(Opt::Print(Print::IssuerHash)),
+        help: "Print the hash of the issuer",
+    },
+    Spec {
+        name: "issuer_hash_old",
+        kind: Kind::Flag(Opt::Print(Print::IssuerHashOld)),
+        help: "Print the hash of the issuer before OpenSSL 1.0.0 (MD5)",
+    },
+    Spec {
         name: "req",
         kind: Kind::Flag(Opt::Req),
         help: "Input is a certificate request, to sign with -CA",
@@ -424,6 +449,14 @@ pub(crate) enum Print {
     PublicKey,
     /// `-modulus`.
     Modulus,
+    /// `-subject_hash` and `-hash`.
+    SubjectHash,
+    /// `-subject_hash_old`.
+    SubjectHashOld,
+    /// `-issuer_hash`.
+    IssuerHash,
+    /// `-issuer_hash_old`.
+    IssuerHashOld,
 }
 
 /// The digest of `-fingerprint`, and its name as typed, which OpenSSL
@@ -829,6 +862,11 @@ fn public_key(
     })
 }
 
+/// The line of `-subject_hash` and the other name hashes.
+fn hash_line(hash: NameHash) -> Vec<u8> {
+    format!("{hash}\n").into_bytes()
+}
+
 /// The line of `-modulus`: the modulus of an RSA or RSA-PSS key as
 /// `BN_print` writes it (upper-case hexadecimal, no leading zero), or that
 /// there is none (`apps/x509.c` asks `EVP_PKEY_is_a` for both types).
@@ -916,6 +954,18 @@ fn printed(
             Print::Modulus => {
                 let key = public_key(cert, outputs)?;
                 out.extend_from_slice(modulus_line(&key).as_bytes());
+            }
+            Print::SubjectHash => {
+                out.extend_from_slice(&hash_line(cert.subject.hash()?));
+            }
+            Print::SubjectHashOld => {
+                out.extend_from_slice(&hash_line(cert.subject.hash_old()));
+            }
+            Print::IssuerHash => {
+                out.extend_from_slice(&hash_line(cert.issuer.hash()?));
+            }
+            Print::IssuerHashOld => {
+                out.extend_from_slice(&hash_line(cert.issuer.hash_old()));
             }
         }
     }
@@ -1364,6 +1414,11 @@ Modulus=No modulus for this public key type\n\
         assert_eq!(
             options(&["-dates", "-serial"]).prints,
             [Print::StartDate, Print::EndDate, Print::Serial]
+        );
+        // Two spellings of one option.
+        assert_eq!(
+            options(&["-hash", "-issuer_hash", "-subject_hash"]).prints,
+            [Print::IssuerHash, Print::SubjectHash]
         );
     }
 

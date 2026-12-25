@@ -87,7 +87,7 @@ pub use issue::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
     IssuedExtensions, SelfSignedAuthorityKeyId, SerialNumber,
 };
-pub use name::{Name, NameStyle};
+pub use name::{Name, NameHash, NameStyle};
 #[cfg(feature = "openssl-4")]
 pub use profile::OpenSsl4;
 #[cfg(feature = "openssl-3-0")]

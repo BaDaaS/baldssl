@@ -17,6 +17,7 @@ Where OpenSSL and baldssl both fail, their exit statuses may differ (README,
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from pathlib import Path
 
 from . import certificates as generator
@@ -74,6 +75,23 @@ KEY_ARGUMENTS = (
     ("-pubkey", "-modulus"),
     ("-modulus", "-subject", "-pubkey", "-modulus"),
 )
+# The options that print a hash of a name, every one at once, and the two
+# spellings of one, which print once.
+HASH_ARGUMENTS = (
+    ("-subject_hash", "-issuer_hash", "-subject_hash_old", "-issuer_hash_old"),
+    ("-hash", "-issuer_hash_old", "-subject_hash"),
+)
+# Subjects whose hashes depend on how names are canonicalized: case and
+# spacing, two attributes in one RDN out of DER order, an e-mail address
+# (an IA5String), a letter outside ASCII, and no attribute at all.
+HASHED_SUBJECTS = {
+    "plain": "/C=BE/O=Example Org/CN=example.com",
+    "spaced": "/C=be/O=  example   ORG /CN=EXAMPLE.com",
+    "multi": "/O=Zed+CN=alpha/OU=x",
+    "email": "/emailAddress=Me@Example.COM/CN=x",
+    "accent": "/CN=\u00c9lan \u00c9t\u00e9",
+    "empty": "/",
+}
 # A certificate of a P-256 key whose point is compressed, made by `setup`.
 COMPRESSED = "keys/compressed.crt"
 # The same certificate with an x-coordinate of 2^256 - 1, above p, which
@@ -163,6 +181,7 @@ def setup(s: SuiteSetup) -> None:
         der = s.directory / "der" / source / f"{name}.der"
         s.openssl(*args, "-out", str(der))
     _make_keys(s)
+    _make_names(s)
 
 
 def off_curve(der: bytes) -> bytes:
@@ -199,6 +218,20 @@ def _make_keys(s: SuiteSetup) -> None:
     (s.directory / OFF_CURVE).write_bytes(off_curve(der.read_bytes()))
 
 
+def _make_names(s: SuiteSetup) -> None:
+    """Makes a certificate for each of `HASHED_SUBJECTS`."""
+    names = s.directory / "names"
+    names.mkdir(exist_ok=True)
+    key = str(names / "key.pem")
+    s.openssl("genpkey", "-algorithm", "ED25519", "-out", key)
+    for name, subject in HASHED_SUBJECTS.items():
+        s.openssl(
+            *("req", "-x509", "-key", key, "-utf8", "-multivalue-rdn"),
+            *("-subj", subject, "-days", "30"),
+            *("-out", str(names / f"{name}.crt")),
+        )
+
+
 def _verifies(pem: str) -> Check:
     """OpenSSL verifies the self-signed certificate `pem` against itself,
     as a full chain or, where it is not a CA, as a partial one."""
@@ -218,7 +251,7 @@ def _certificate_cases(source: str, name: str, cert: Input) -> list[Case]:
         )
         for case, args in argument_sets()
     ]
-    out += _key_cases(prefix, cert)
+    out += _printing_cases(prefix, cert, (*KEY_ARGUMENTS, *HASH_ARGUMENTS))
     out += [
         Case(
             f"{prefix}/der-explicit",
@@ -283,9 +316,10 @@ def _certificate_cases(source: str, name: str, cert: Input) -> list[Case]:
     return out
 
 
-def _key_cases(prefix: str, cert: Input) -> list[Case]:
-    """The public key and the modulus of `cert`, by every argument set of
-    `KEY_ARGUMENTS`."""
+def _printing_cases(
+    prefix: str, cert: Input, argument_sets: Sequence[tuple[str, ...]]
+) -> list[Case]:
+    """What `cert` prints, by each of `argument_sets`."""
     return [
         Case(
             f"{prefix}/{' '.join(args)}",
@@ -293,7 +327,7 @@ def _key_cases(prefix: str, cert: Input) -> list[Case]:
             SAME,
             files={CERT: cert},
         )
-        for args in KEY_ARGUMENTS
+        for args in argument_sets
     ]
 
 
@@ -371,7 +405,10 @@ def cases() -> list[Case]:
                 files=first,
             )
         )
-    out += _key_cases("compressed", Shared(COMPRESSED))
+    out += _printing_cases("compressed", Shared(COMPRESSED), KEY_ARGUMENTS)
+    for name in HASHED_SUBJECTS:
+        subject = Shared(f"names/{name}.crt")
+        out += _printing_cases(f"names/{name}", subject, HASH_ARGUMENTS)
     out += end_cases()
     out += [
         Case(
