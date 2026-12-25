@@ -8,9 +8,10 @@ practices" says what the project does; this file says how to work in it.
 - Read the open review comments on the pull request you are continuing,
   including comments on individual commits, and address them first.
 - Work happens in small stacked pull requests: one primitive or one command
-  each, CI green before the next. Every pull request closes an issue
-  (`Closes #N`) and updates the website (`website/src/*.json`) when it changes
-  what baldssl does.
+  each, `make ci` passing before the next. CI runs a pull request once its base
+  is `main`, so a stacked one runs when the one below it merges. Every pull
+  request closes an issue (`Closes #N`) and updates the website
+  (`website/src/*.json`) when it changes what baldssl does.
 - A new command goes on the website in the same pull request that adds it: its
   entry in `website/src/commands.json` (status and note), and every Common task
   it makes possible in `website/src/examples.json`, which CI executes. The same
