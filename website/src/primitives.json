@@ -107,10 +107,24 @@
       "link": ""
     },
     {
+      "id": "aead",
+      "name": "Authenticated encryption",
+      "purpose": "AES-GCM (SP 800-38D) and ChaCha20-Poly1305 (RFC 8439), for HPKE, GMAC, TLS and CMS.",
+      "status": "planned",
+      "link": ""
+    },
+    {
+      "id": "cipher-modes",
+      "name": "Block-cipher modes",
+      "purpose": "ECB, CFB, OFB and CTR (SP 800-38A), written once for every block cipher, for enc and the ARIA, Camellia, Triple DES and SM4 ciphers.",
+      "status": "planned",
+      "link": ""
+    },
+    {
       "id": "more-curves",
       "name": "secp256k1, X25519, X448 and Ed448",
       "purpose": "Keys and key agreement beyond the NIST curves and Ed25519 (RFC 7748, RFC 8032). secp256k1 (a = 0, with the complete formulas of Renes, Costello and Batina) is in the library and in genpkey, pkey, dgst, req and x509; X25519 and X448 (one Montgomery ladder, RFC 7748) are in the library and reproduce OpenSSL's key agreement, and so is edwards448, the curve of Ed448; X25519's and X448's keys are in genpkey and pkey, and their key agreement in pkeyutl -derive; Ed448's signatures (RFC 8032 section 5.2, with OpenSSL's cofactored verification) are in the library and in genpkey, pkey, dgst, req, x509 and verify.",
-      "status": "in-progress",
+      "status": "implemented",
       "link": ""
     },
     {
@@ -159,6 +173,13 @@
       "id": "dh",
       "name": "Finite-field Diffie-Hellman",
       "purpose": "Parameters, named groups (RFC 7919), keys and key agreement, for dhparam and pkeyutl -derive.",
+      "status": "planned",
+      "link": ""
+    },
+    {
+      "id": "ecdh",
+      "name": "ECDH",
+      "purpose": "Key agreement on P-256, P-384, P-521 and secp256k1 (SEC 1 section 3.3.1), for pkeyutl -derive with EC keys.",
       "status": "planned",
       "link": ""
     },
