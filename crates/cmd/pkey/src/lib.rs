@@ -239,6 +239,12 @@ impl Key {
                     "{COMMAND}: the check of an RSA public key"
                 )))
             }
+            (
+                Check::Public | Check::Key,
+                Key::Public(PkeyPublic::RsaPss(_)),
+            ) => Err(Error::unsupported(format!(
+                "{COMMAND}: the check of an RSA-PSS public key"
+            ))),
         }
     }
 }

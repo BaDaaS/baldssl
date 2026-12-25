@@ -563,7 +563,9 @@ impl Operation {
         match self.key_type_opt() {
             None => Signer::None,
             Some(PkeyType::Ed25519 | PkeyType::Ed448) => Signer::Oneshot,
-            Some(PkeyType::Ec | PkeyType::Rsa) => Signer::Digest,
+            Some(PkeyType::Ec | PkeyType::Rsa | PkeyType::RsaPss) => {
+                Signer::Digest
+            }
             Some(PkeyType::X25519 | PkeyType::X448) => Signer::Agreement,
         }
     }
@@ -790,10 +792,19 @@ fn private_key(bytes: &[u8], format: Format) -> Result<Pkey> {
 }
 
 /// A public key, PEM or DER.
+///
+/// # Errors
+///
+/// Those of reading it, and [`baldssl_core::Error::Unsupported`] for an
+/// RSA-PSS key, which `dgst` does not verify with.
 fn public_key(bytes: &[u8], format: Format) -> Result<PkeyPublic> {
-    match format {
-        Format::Pem => Ok(PkeyPublic::from_pem(bytes)?),
-        Format::Der => Ok(PkeyPublic::decode(bytes)?),
+    let key = match format {
+        Format::Pem => PkeyPublic::from_pem(bytes)?,
+        Format::Der => PkeyPublic::decode(bytes)?,
+    };
+    match key {
+        PkeyPublic::RsaPss(_) => Err(Error::unsupported("RSA-PSS keys")),
+        PkeyPublic::Typed(_) | PkeyPublic::Rsa(_) => Ok(key),
     }
 }
 
@@ -989,13 +1000,17 @@ where
 /// ([`with_rsa`]).
 fn rsa_refuses(operation: &Operation, digest: Option<DigestChoice>) -> bool {
     match (operation.key_type_opt(), digest) {
-        (Some(PkeyType::Rsa), Some(DigestChoice::Hash(digest))) => {
-            match with_rsa(digest) {
-                DigestWithRsa::Allowed => false,
-                DigestWithRsa::Refused => true,
-            }
-        }
-        (Some(PkeyType::Rsa), Some(DigestChoice::Xof(_)) | None)
+        (
+            Some(PkeyType::Rsa | PkeyType::RsaPss),
+            Some(DigestChoice::Hash(digest)),
+        ) => match with_rsa(digest) {
+            DigestWithRsa::Allowed => false,
+            DigestWithRsa::Refused => true,
+        },
+        (
+            Some(PkeyType::Rsa | PkeyType::RsaPss),
+            Some(DigestChoice::Xof(_)) | None,
+        )
         | (
             Some(
                 PkeyType::Ec
@@ -1025,7 +1040,7 @@ fn sigopts(
     }
     for sigopt in &o.sigopts {
         let refusal = match operation.key_type_opt() {
-            Some(PkeyType::Rsa) => {
+            Some(PkeyType::Rsa | PkeyType::RsaPss) => {
                 match padding.set(sigopt.as_encoded_bytes()) {
                     Ok(()) => continue,
                     Err(refusal) => refusal,
@@ -1281,6 +1296,8 @@ fn process(
         PkeyType::Ed448 => Ok(SignatureAlgorithm::Ed448),
         PkeyType::Ec => Ok(SignatureAlgorithm::Ecdsa(digest)),
         PkeyType::Rsa => padding.algorithm(digest),
+        // An RSA-PSS key is refused where it is read ([`public_key`]).
+        PkeyType::RsaPss => Err(Error::unsupported("RSA-PSS keys")),
         // An agreement key is refused before any input is read
         // ([`Signer::Agreement`]), so this algorithm is never used.
         PkeyType::X25519 | PkeyType::X448 => {

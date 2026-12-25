@@ -812,11 +812,13 @@ fn public_key(
     })
 }
 
-/// The line of `-modulus`: the modulus of an RSA key as `BN_print` writes
-/// it (upper-case hexadecimal, no leading zero), or that there is none.
+/// The line of `-modulus`: the modulus of an RSA or RSA-PSS key as
+/// `BN_print` writes it (upper-case hexadecimal, no leading zero), or that
+/// there is none (`apps/x509.c` asks `EVP_PKEY_is_a` for both types).
 fn modulus_line(key: &PkeyPublic) -> String {
     let value = match key {
         PkeyPublic::Rsa(k) => k.key().n().to_hex().to_ascii_uppercase(),
+        PkeyPublic::RsaPss(k) => k.key().n().to_hex().to_ascii_uppercase(),
         PkeyPublic::Typed(_) => message::NO_MODULUS.into(),
     };
     format!("{}{value}\n", message::MODULUS)

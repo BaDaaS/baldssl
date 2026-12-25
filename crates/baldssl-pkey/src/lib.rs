@@ -158,6 +158,7 @@ mod asn1;
 mod parse;
 mod pss;
 mod rsa;
+mod rsa_pss;
 mod sign;
 mod text;
 
@@ -171,6 +172,7 @@ pub use pss::{
 pub use rsa::{
     RsaGenerationVartime, RsaPrivateKey, RsaPrivateKeyRecord, RsaPublicKey,
 };
+pub use rsa_pss::RsaPssPublicKey;
 pub use sign::{SignatureCheck, Signing};
 pub use text::{
     BnSignByte, EcKeySize, KeyLayout, PKEY_INDENT, SubjectPublicKeyView,

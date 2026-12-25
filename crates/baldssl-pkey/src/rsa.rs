@@ -387,17 +387,42 @@ impl From<&RsaPrivateKey> for RsaPublicKey {
     }
 }
 
+impl SubjectPublicKeyInfo {
+    /// The record of the RSA key `key` under `algorithm`: its
+    /// `RSAPublicKey` ([RFC 8017 appendix A.1.1]) as the key.
+    ///
+    /// [RFC 8017 appendix A.1.1]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.1
+    pub(crate) fn rsa(
+        algorithm: AlgorithmIdentifierValue,
+        key: &RsaVerifyingKey,
+    ) -> Self {
+        let key = {
+            let modulus = Natural::from(key.n());
+            let exponent = Natural::from(key.e());
+            encode(&RSA_PUBLIC_KEY, &(modulus, (exponent, ())))
+        };
+        SubjectPublicKeyInfo { algorithm, key }
+    }
+
+    /// The RSA key the record holds as an `RSAPublicKey`, whatever its
+    /// algorithm: the inverse of [`SubjectPublicKeyInfo::rsa`] on the key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] for a key that is not an `RSAPublicKey`.
+    pub(crate) fn rsa_key(&self) -> Result<RsaVerifyingKey> {
+        let (n, (e, ())) = decode(&RSA_PUBLIC_KEY, &self.key)?;
+        let modulus = BigUint::from(&n);
+        let exponent = BigUint::from(&e);
+        Ok(RsaVerifyingKey::new(modulus, exponent))
+    }
+}
+
 /// The record a key is written as: `rsaEncryption` with NULL parameters
 /// around its `RSAPublicKey`.
 impl From<&RsaPublicKey> for SubjectPublicKeyInfo {
     fn from(key: &RsaPublicKey) -> Self {
-        let algorithm = rsa_encryption();
-        let key = {
-            let modulus = Natural::from(key.key.n());
-            let exponent = Natural::from(key.key.e());
-            encode(&RSA_PUBLIC_KEY, &(modulus, (exponent, ())))
-        };
-        SubjectPublicKeyInfo { algorithm, key }
+        SubjectPublicKeyInfo::rsa(rsa_encryption(), &key.key)
     }
 }
 
@@ -440,13 +465,9 @@ impl TryFrom<&SubjectPublicKeyInfo> for RsaPublicKey {
                 "not an rsaEncryption key with NULL parameters",
             ));
         }
-        let (n, (e, ())) = decode(&RSA_PUBLIC_KEY, &spki.key)?;
-        let key = {
-            let modulus = BigUint::from(&n);
-            let exponent = BigUint::from(&e);
-            RsaVerifyingKey::new(modulus, exponent)
-        };
-        Ok(RsaPublicKey { key })
+        Ok(RsaPublicKey {
+            key: spki.rsa_key()?,
+        })
     }
 }
 
