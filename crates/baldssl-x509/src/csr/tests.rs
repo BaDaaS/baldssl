@@ -62,7 +62,7 @@ fn matches_openssl() {
             case.key.algorithm(),
             String::from_utf8_lossy(&case.subject)
         );
-        let algorithm = case.key.default_signature_algorithm();
+        let algorithm = case.key.default_signature_algorithm().unwrap();
         let ours = CertificationRequest::sign(
             &subject(&case.subject),
             &case.key,

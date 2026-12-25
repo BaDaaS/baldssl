@@ -530,6 +530,11 @@ enum Signer {
     Digest,
     /// Ed25519, over the message, with no digest.
     Oneshot,
+    /// No signing at all: an X25519 or X448 key, which agrees keys only.
+    /// OpenSSL fails to set up the signing context ("Error setting
+    /// context", `apps/dgst.c`), and [`prepare`] refuses it there, so no
+    /// later step sees one.
+    Agreement,
 }
 
 /// What [`prepare`] makes of the options: what to do with each input, and
@@ -559,6 +564,7 @@ impl Operation {
             None => Signer::None,
             Some(PkeyType::Ed25519) => Signer::Oneshot,
             Some(PkeyType::Ec | PkeyType::Rsa) => Signer::Digest,
+            Some(PkeyType::X25519 | PkeyType::X448) => Signer::Agreement,
         }
     }
 
@@ -853,7 +859,10 @@ where
     let Ok(mut bytes) = input.read_input(Some(path)) else {
         return Err(report(out, &format!("{OPENING_SIGNATURE} {label}")));
     };
-    bytes.truncate(public.max_signature_len());
+    // An agreement key is refused before a signature is read
+    // ([`Signer::Agreement`]), so it never reaches here.
+    let max = public.max_signature_len().unwrap_or_default();
+    bytes.truncate(max);
     if bytes.is_empty() {
         return Err(report(out, &format!("{READING_SIGNATURE} {label}")));
     }
@@ -915,7 +924,8 @@ where
         (Signer::Oneshot, OneshotSigning::Refused, _) => {
             return Err(report(out, KEY_TYPE_UNSUPPORTED));
         }
-        (Signer::Oneshot, OneshotSigning::Supported, Some(_)) => {
+        (Signer::Agreement, _, _)
+        | (Signer::Oneshot, OneshotSigning::Supported, Some(_)) => {
             return Err(report(out, ERROR_SETTING_CONTEXT));
         }
         (Signer::Oneshot, OneshotSigning::Supported, None)
@@ -985,7 +995,16 @@ fn rsa_refuses(operation: &Operation, digest: Option<DigestChoice>) -> bool {
             }
         }
         (Some(PkeyType::Rsa), Some(DigestChoice::Xof(_)) | None)
-        | (Some(PkeyType::Ec | PkeyType::Ed25519) | None, _) => false,
+        | (
+            Some(
+                PkeyType::Ec
+                | PkeyType::Ed25519
+                | PkeyType::X25519
+                | PkeyType::X448,
+            )
+            | None,
+            _,
+        ) => false,
     }
 }
 
@@ -1010,9 +1029,13 @@ fn sigopts(
                     Err(refusal) => refusal,
                 }
             }
-            Some(PkeyType::Ec | PkeyType::Ed25519) | None => {
-                SigoptRefusal::Parameter
-            }
+            Some(
+                PkeyType::Ec
+                | PkeyType::Ed25519
+                | PkeyType::X25519
+                | PkeyType::X448,
+            )
+            | None => SigoptRefusal::Parameter,
         };
         return Err(match refusal {
             SigoptRefusal::Parameter => report(
@@ -1090,7 +1113,9 @@ impl Options {
     /// none for Ed25519.
     fn digest_label_opt(&self, operation: &Operation) -> Option<&'static str> {
         match (self.digest, operation.signer()) {
-            (_, Signer::Oneshot) => None,
+            // An agreement key is refused before anything is printed
+            // ([`Signer::Agreement`]).
+            (_, Signer::Oneshot | Signer::Agreement) => None,
             (Some(d), Signer::None | Signer::Digest) => Some(d.fetched_name()),
             (None, Signer::Digest) => Some(Algorithm::Sha256.fetched_name()),
             (None, Signer::None) => Some(DEFAULT_DIGEST_NAME),
@@ -1192,9 +1217,11 @@ where
                 }
             }
         }
+        // An agreement key is refused before any input is read
+        // ([`Signer::Agreement`]).
         (Signer::Oneshot, OneshotInput::Buffered)
         | (
-            Signer::None | Signer::Digest,
+            Signer::None | Signer::Digest | Signer::Agreement,
             OneshotInput::Buffered | OneshotInput::MappedFiles,
         ) => None,
     }
@@ -1230,8 +1257,10 @@ fn process(
         (Signer::Oneshot, OneshotInput::MappedFiles, None) if over_limit => {
             return Ok(Outcome::Failed);
         }
+        // An agreement key is refused before any input is read
+        // ([`Signer::Agreement`]).
         (
-            Signer::Oneshot | Signer::None | Signer::Digest,
+            Signer::Oneshot | Signer::None | Signer::Digest | Signer::Agreement,
             OneshotInput::Buffered | OneshotInput::MappedFiles,
             _,
         ) => {}
@@ -1248,6 +1277,11 @@ fn process(
         PkeyType::Ed25519 => Ok(SignatureAlgorithm::Ed25519),
         PkeyType::Ec => Ok(SignatureAlgorithm::Ecdsa(digest)),
         PkeyType::Rsa => padding.algorithm(digest),
+        // An agreement key is refused before any input is read
+        // ([`Signer::Agreement`]), so this algorithm is never used.
+        PkeyType::X25519 | PkeyType::X448 => {
+            Ok(SignatureAlgorithm::Ecdsa(digest))
+        }
     };
     let result = match (operation, signer, o.digest) {
         (Operation::Digest, _, Some(DigestChoice::Xof(xof))) => {
@@ -1277,9 +1311,11 @@ fn process(
             out.diagnostic(ERROR_VERIFYING);
             return Ok(Outcome::Failed);
         }
+        // An agreement key is refused before any input is read
+        // ([`Signer::Agreement`]).
         (
             Operation::VerifyWhileSigning(_),
-            Signer::None | Signer::Digest,
+            Signer::None | Signer::Digest | Signer::Agreement,
             _,
         ) => {
             results.extend_from_slice(VERIFICATION_FAILURE.as_bytes());

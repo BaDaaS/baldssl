@@ -502,7 +502,7 @@ where
     Ok(CertificationRequest::sign(
         &subject(o, out)?,
         &key,
-        signature_algorithm(&key, o.digest),
+        signature_algorithm(&key, o.digest)?,
         &o.extensions,
     )?)
 }
@@ -530,7 +530,7 @@ where
     // -addext replaces v3_ca's extension of the same kind (which moves to
     // the end) and adds the others, as OpenSSL's replace mode does.
     template.extensions = template.extensions.override_with(&o.extensions);
-    Ok(template.sign(&key, signature_algorithm(&key, o.digest))?)
+    Ok(template.sign(&key, signature_algorithm(&key, o.digest)?)?)
 }
 
 /// One `-addext`: the extension, refused when its name was given before

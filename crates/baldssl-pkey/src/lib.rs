@@ -182,6 +182,9 @@ use baldssl_core::{
     pem::Pem,
 };
 use baldssl_crypto::{
+    agreement::{
+        Montgomery, MontgomeryKeyPair, MontgomeryPublicKey, X448, X25519,
+    },
     keys::{EcKeyPair, EdDsaKeyPair},
     randomness::Randomness,
     signature::{
@@ -203,8 +206,8 @@ use baldssl_math::{
 use crate::{
     asn1::{
         AlgorithmIdentifierValue, CURVE_PRIVATE_KEY, EC_PRIVATE_KEY,
-        EC_PRIVATE_KEY_VERSION, ID_EC_PUBLIC_KEY, ID_ED25519, PRIME256V1,
-        SECP256K1, SECP384R1, SECP521R1,
+        EC_PRIVATE_KEY_VERSION, ID_EC_PUBLIC_KEY, ID_ED25519, ID_X448,
+        ID_X25519, PRIME256V1, SECP256K1, SECP384R1, SECP521R1,
     },
     parse::PrivateKeyLabel,
 };
@@ -228,6 +231,8 @@ impl sealed::Sealed for P384 {}
 impl sealed::Sealed for P521 {}
 impl sealed::Sealed for Secp256k1 {}
 impl sealed::Sealed for Ed25519 {}
+impl sealed::Sealed for X25519 {}
+impl sealed::Sealed for X448 {}
 
 /// The length of an Ed25519 secret key (the seed) and of an Ed25519 public
 /// key, in bytes: 32 ([RFC 8032, section 5.1.5][rfc8032-5.1.5]).
@@ -256,16 +261,26 @@ pub enum Algorithm {
     Secp256k1,
     /// Ed25519.
     Ed25519,
+    /// X25519 ([RFC 7748] section 5), for key agreement only.
+    ///
+    /// [RFC 7748]: https://www.rfc-editor.org/rfc/rfc7748#section-5
+    X25519,
+    /// X448 ([RFC 7748] section 5), for key agreement only.
+    ///
+    /// [RFC 7748]: https://www.rfc-editor.org/rfc/rfc7748#section-5
+    X448,
 }
 
 impl Algorithm {
     /// Every key algorithm, the one list the others derive from.
-    pub const ALL: [Algorithm; 5] = [
+    pub const ALL: [Algorithm; 7] = [
         Algorithm::P256,
         Algorithm::P384,
         Algorithm::P521,
         Algorithm::Secp256k1,
         Algorithm::Ed25519,
+        Algorithm::X25519,
+        Algorithm::X448,
     ];
 
     /// Runs `computation` on the key algorithm this value names: the only
@@ -281,6 +296,8 @@ impl Algorithm {
             Algorithm::P521 => computation.run::<P521>(),
             Algorithm::Secp256k1 => computation.run::<Secp256k1>(),
             Algorithm::Ed25519 => computation.run::<Ed25519>(),
+            Algorithm::X25519 => computation.run::<X25519>(),
+            Algorithm::X448 => computation.run::<X448>(),
         }
     }
 
@@ -310,9 +327,9 @@ impl Algorithm {
 
 /// The algorithm a name gives, as OpenSSL spells it, ignoring case: a curve
 /// by its NIST name or its OpenSSL short name (`P-256` or `prime256v1`,
-/// `P-384` or `secp384r1`, `P-521` or `secp521r1`), `secp256k1`, or
-/// `ED25519`. OpenSSL does not accept `secp256r1` for P-256 in
-/// `ec_paramgen_curve`, so neither does this.
+/// `P-384` or `secp384r1`, `P-521` or `secp521r1`), `secp256k1`,
+/// `ED25519`, `X25519` or `X448`. OpenSSL does not accept `secp256r1` for
+/// P-256 in `ec_paramgen_curve`, so neither does this.
 ///
 /// # Errors
 ///
@@ -338,7 +355,7 @@ pub(crate) trait WithKeyAlgorithm {
     /// The computation with the key algorithm `A`.
     fn run<A>(self) -> Self::Output
     where
-        A: Signing;
+        A: KeyAlgorithm;
 }
 
 /// [`KeyAlgorithm::CURVE`].
@@ -349,7 +366,7 @@ impl WithKeyAlgorithm for CurveOid {
 
     fn run<A>(self) -> Self::Output
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::CURVE
     }
@@ -363,7 +380,7 @@ impl WithKeyAlgorithm for Identifier {
 
     fn run<A>(self) -> AlgorithmIdentifierValue
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         let parameters =
             A::CURVE.map(|curve| RawTlv::encode(&ObjectIdentifier, &curve));
@@ -379,7 +396,7 @@ impl WithKeyAlgorithm for SecretLen {
 
     fn run<A>(self) -> usize
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::SECRET_LEN
     }
@@ -393,7 +410,7 @@ impl WithKeyAlgorithm for Names {
 
     fn run<A>(self) -> &'static [&'static str]
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::NAMES
     }
@@ -413,7 +430,7 @@ where
 
     fn run<A>(self) -> Result<AnyPrivateKey>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         Ok(A::private_into_any(PrivateKey::<A>::generate(
             self.randomness,
@@ -434,7 +451,7 @@ impl WithKeyAlgorithm for FromSecret<'_> {
 
     fn run<A>(self) -> Result<AnyPrivateKey>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         Ok(A::private_into_any(PrivateKey::<A>::from_secret_with(
             self.secret,
@@ -451,7 +468,7 @@ impl WithKeyAlgorithm for ReadPublic<'_> {
 
     fn run<A>(self) -> Result<PublicKey>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         Ok(A::public_into_any(A::read_public(self.0)?))
     }
@@ -835,14 +852,7 @@ impl KeyAlgorithm for Ed25519 {
         pair: &EdDsaKeyPair<Ed25519Parameters>,
         _public: PublicKeyField,
     ) -> SecretBytes {
-        let seed = pair.seed().to_vec();
-        let curve_private_key =
-            SecretBytes::new(encode_with(&CURVE_PRIVATE_KEY, &seed));
-        wipe(seed);
-        private_key_info(
-            Algorithm::Ed25519.algorithm_identifier(),
-            &curve_private_key,
-        )
+        curve_key_pkcs8(Algorithm::Ed25519, pair.seed())
     }
 
     fn traditional_opt(
@@ -862,6 +872,176 @@ impl KeyAlgorithm for Ed25519 {
 
     fn public_into_any(key: Ed25519PublicKey) -> PublicKey {
         PublicKey::Ed25519(key)
+    }
+}
+
+/// The PKCS#8 encoding of a key of RFC 8410's curves: version 0, the
+/// algorithm, and the secret as a `CurvePrivateKey` OCTET STRING ([RFC 8410
+/// section 7][rfc8410-7]), as OpenSSL writes Ed25519, X25519 and X448 keys,
+/// in memory that is wiped when dropped.
+///
+/// [rfc8410-7]: https://www.rfc-editor.org/rfc/rfc8410#section-7
+fn curve_key_pkcs8(algorithm: Algorithm, secret: &[u8]) -> SecretBytes {
+    let secret = secret.to_vec();
+    let curve_private_key =
+        SecretBytes::new(encode_with(&CURVE_PRIVATE_KEY, &secret));
+    wipe(secret);
+    private_key_info(algorithm.algorithm_identifier(), &curve_private_key)
+}
+
+/// The key pair of an X25519 or X448 secret of the function's length.
+fn montgomery_pair<M>(secret: &[u8]) -> Result<MontgomeryKeyPair<M>>
+where
+    M: Montgomery,
+{
+    MontgomeryKeyPair::from_secret_opt(secret)
+        .ok_or_else(|| Error::invalid("private key length"))
+}
+
+/// An X25519 or X448 public key, any string of the function's length.
+fn montgomery_public<M>(key: &[u8]) -> Result<MontgomeryPublicKey<M>>
+where
+    M: Montgomery,
+{
+    MontgomeryPublicKey::decode(key)
+        .map_err(|_| Error::invalid("public key length"))
+}
+
+/// X25519 keys (RFC 8410 inside PKCS#8): a 32-byte secret and its
+/// u-coordinate.
+impl KeyAlgorithm for X25519 {
+    const ALGORITHM: Algorithm = Algorithm::X25519;
+    const NAMES: &'static [&'static str] = &["x25519"];
+    const OID: ObjectId = ID_X25519;
+    const CURVE: Option<ObjectId> = None;
+    const SECRET_LEN: usize = <X25519 as Montgomery>::BYTES;
+    type KeyPair = MontgomeryKeyPair<X25519>;
+    type PublicKey = MontgomeryPublicKey<X25519>;
+    type SubjectPublicKey = MontgomeryPublicKey<X25519>;
+
+    fn generate<F, E>(
+        fill: F,
+    ) -> core::result::Result<MontgomeryKeyPair<X25519>, E>
+    where
+        F: FnMut(&mut [u8]) -> core::result::Result<(), E>,
+    {
+        MontgomeryKeyPair::generate(fill)
+    }
+
+    fn from_secret(secret: &[u8]) -> Result<MontgomeryKeyPair<X25519>> {
+        montgomery_pair(secret)
+    }
+
+    fn public_key(
+        pair: &MontgomeryKeyPair<X25519>,
+    ) -> &MontgomeryPublicKey<X25519> {
+        pair.public()
+    }
+
+    fn subject_public_key(
+        pair: &MontgomeryKeyPair<X25519>,
+    ) -> MontgomeryPublicKey<X25519> {
+        pair.public().clone()
+    }
+
+    fn read_public(key: &[u8]) -> Result<MontgomeryPublicKey<X25519>> {
+        montgomery_public(key)
+    }
+
+    /// Version 0, as OpenSSL writes it, so `public` does not apply.
+    fn pkcs8(
+        pair: &MontgomeryKeyPair<X25519>,
+        _public: PublicKeyField,
+    ) -> SecretBytes {
+        curve_key_pkcs8(Algorithm::X25519, pair.secret().expose())
+    }
+
+    fn traditional_opt(
+        _pair: &MontgomeryKeyPair<X25519>,
+        _public: PublicKeyField,
+    ) -> Option<SecretBytes> {
+        None
+    }
+
+    fn secret(pair: &MontgomeryKeyPair<X25519>) -> SecretBytes {
+        pair.secret().clone()
+    }
+
+    fn private_into_any(key: PrivateKey<X25519>) -> AnyPrivateKey {
+        AnyPrivateKey::X25519(key)
+    }
+
+    fn public_into_any(key: MontgomeryPublicKey<X25519>) -> PublicKey {
+        PublicKey::X25519(key)
+    }
+}
+
+/// X448 keys (RFC 8410 inside PKCS#8): a 56-byte secret and its
+/// u-coordinate.
+impl KeyAlgorithm for X448 {
+    const ALGORITHM: Algorithm = Algorithm::X448;
+    const NAMES: &'static [&'static str] = &["x448"];
+    const OID: ObjectId = ID_X448;
+    const CURVE: Option<ObjectId> = None;
+    const SECRET_LEN: usize = <X448 as Montgomery>::BYTES;
+    type KeyPair = MontgomeryKeyPair<X448>;
+    type PublicKey = MontgomeryPublicKey<X448>;
+    type SubjectPublicKey = MontgomeryPublicKey<X448>;
+
+    fn generate<F, E>(
+        fill: F,
+    ) -> core::result::Result<MontgomeryKeyPair<X448>, E>
+    where
+        F: FnMut(&mut [u8]) -> core::result::Result<(), E>,
+    {
+        MontgomeryKeyPair::generate(fill)
+    }
+
+    fn from_secret(secret: &[u8]) -> Result<MontgomeryKeyPair<X448>> {
+        montgomery_pair(secret)
+    }
+
+    fn public_key(
+        pair: &MontgomeryKeyPair<X448>,
+    ) -> &MontgomeryPublicKey<X448> {
+        pair.public()
+    }
+
+    fn subject_public_key(
+        pair: &MontgomeryKeyPair<X448>,
+    ) -> MontgomeryPublicKey<X448> {
+        pair.public().clone()
+    }
+
+    fn read_public(key: &[u8]) -> Result<MontgomeryPublicKey<X448>> {
+        montgomery_public(key)
+    }
+
+    /// Version 0, as OpenSSL writes it, so `public` does not apply.
+    fn pkcs8(
+        pair: &MontgomeryKeyPair<X448>,
+        _public: PublicKeyField,
+    ) -> SecretBytes {
+        curve_key_pkcs8(Algorithm::X448, pair.secret().expose())
+    }
+
+    fn traditional_opt(
+        _pair: &MontgomeryKeyPair<X448>,
+        _public: PublicKeyField,
+    ) -> Option<SecretBytes> {
+        None
+    }
+
+    fn secret(pair: &MontgomeryKeyPair<X448>) -> SecretBytes {
+        pair.secret().clone()
+    }
+
+    fn private_into_any(key: PrivateKey<X448>) -> AnyPrivateKey {
+        AnyPrivateKey::X448(key)
+    }
+
+    fn public_into_any(key: MontgomeryPublicKey<X448>) -> PublicKey {
+        PublicKey::X448(key)
     }
 }
 
@@ -1062,6 +1242,10 @@ pub enum AnyPrivateKey {
     Secp256k1(PrivateKey<Secp256k1>),
     /// An Ed25519 key.
     Ed25519(PrivateKey<Ed25519>),
+    /// An X25519 key.
+    X25519(PrivateKey<X25519>),
+    /// An X448 key.
+    X448(PrivateKey<X448>),
 }
 
 /// A computation generic over the key algorithm, which
@@ -1073,7 +1257,7 @@ pub(crate) trait WithPrivateKey {
     /// The computation on a typed key.
     fn run<A>(self, key: &PrivateKey<A>) -> Self::Output
     where
-        A: Signing;
+        A: KeyAlgorithm;
 }
 
 /// [`PrivateKey::algorithm`].
@@ -1084,7 +1268,7 @@ impl WithPrivateKey for AlgorithmOf {
 
     fn run<A>(self, key: &PrivateKey<A>) -> Algorithm
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.algorithm()
     }
@@ -1098,7 +1282,7 @@ impl WithPrivateKey for PublicKeyBytes {
 
     fn run<A>(self, key: &PrivateKey<A>) -> Vec<u8>
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.public_key_bytes()
     }
@@ -1112,7 +1296,7 @@ impl WithPrivateKey for Traditional {
 
     fn run<A>(self, key: &PrivateKey<A>) -> Self::Output
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.traditional_opt()
     }
@@ -1126,7 +1310,7 @@ impl WithPrivateKey for PublicKeyFieldOf {
 
     fn run<A>(self, key: &PrivateKey<A>) -> PublicKeyField
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.public_key_field()
     }
@@ -1140,7 +1324,7 @@ impl WithPrivateKey for Secret {
 
     fn run<A>(self, key: &PrivateKey<A>) -> SecretBytes
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.secret()
     }
@@ -1154,7 +1338,7 @@ impl WithPrivateKey for Pkcs8 {
 
     fn run<A>(self, key: &PrivateKey<A>) -> SecretBytes
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         key.pkcs8()
     }
@@ -1168,7 +1352,7 @@ impl WithPrivateKey for PublicOf {
 
     fn run<A>(self, key: &PrivateKey<A>) -> PublicKey
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::public_into_any(A::subject_public_key(key.key_pair()))
     }
@@ -1182,7 +1366,7 @@ impl WithPrivateKey for DebugOf<'_, '_> {
 
     fn run<A>(self, key: &PrivateKey<A>) -> core::fmt::Result
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         core::fmt::Debug::fmt(key, self.0)
     }
@@ -1202,6 +1386,8 @@ impl AnyPrivateKey {
             AnyPrivateKey::P521(k) => computation.run(k),
             AnyPrivateKey::Secp256k1(k) => computation.run(k),
             AnyPrivateKey::Ed25519(k) => computation.run(k),
+            AnyPrivateKey::X25519(k) => computation.run(k),
+            AnyPrivateKey::X448(k) => computation.run(k),
         }
     }
 

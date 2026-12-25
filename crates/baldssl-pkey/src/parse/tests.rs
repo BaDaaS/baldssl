@@ -421,7 +421,6 @@ fn ed25519_rules() {
 fn other_algorithms_are_unsupported() {
     for (dotted, name) in [
         ("1.2.840.113549.1.1.1", "RSA"),
-        ("1.3.101.110", "X25519"),
         ("1.3.101.113", "Ed448"),
         ("1.2.3.4", "1.2.3.4"),
     ] {
@@ -590,12 +589,15 @@ fn public_key_records() {
 /// The SubjectPublicKeyInfo OpenSSL writes for `key`.
 fn spki_of(key: &AnyPrivateKey) -> RawTlv {
     let point = key.public_key_bytes();
-    let algorithm = match key.algorithm().curve_oid_opt() {
-        Some(curve) => write::sequence(&[
+    let algorithm = if let Some(curve) = key.algorithm().curve_oid_opt() {
+        write::sequence(&[
             write::oid_opt(ID_EC_PUBLIC_KEY).unwrap(),
             RawTlv::encode(&ObjectIdentifier, &curve),
-        ]),
-        None => write::sequence(&[write::oid_opt(ID_ED25519).unwrap()]),
+        ])
+    } else {
+        let (oid, _) = key.algorithm().algorithm_identifier();
+        let dotted = oid.to_dotted().unwrap();
+        write::sequence(&[write::oid_opt(&dotted).unwrap()])
     };
     write::sequence(&[algorithm, write::bit_string(&point)])
 }

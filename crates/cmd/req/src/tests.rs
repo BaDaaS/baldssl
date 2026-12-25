@@ -300,10 +300,11 @@ fn verified_stream() {
         &mut SeededRandomness::numbered(1),
     )
     .unwrap();
+    let algorithm = key.default_signature_algorithm().unwrap();
     let request = CertificationRequest::sign(
         &DistinguishedName::default(),
         &key,
-        key.default_signature_algorithm(),
+        algorithm,
         &Extensions::new(),
     )
     .unwrap();

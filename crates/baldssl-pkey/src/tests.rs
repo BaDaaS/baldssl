@@ -16,6 +16,7 @@ use baldssl_math::instances::{P256, P384, P521};
 use super::{
     Algorithm, AnyPrivateKey, ED25519_KEY_LEN, KeyAlgorithm, PrivateKey,
     PrivateKeyDer, PublicKey, PublicKeyField, Signing, WithKeyAlgorithm,
+    sign::WithSigningKey,
 };
 use crate::asn1::{
     CURVE_PRIVATE_KEY, EC_PRIVATE_KEY, ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519,
@@ -147,7 +148,7 @@ fn der_forms() {
             | Algorithm::Secp256k1 => {
                 assert_ne!(traditional.expose(), pkcs8.expose());
             }
-            Algorithm::Ed25519 => {
+            Algorithm::Ed25519 | Algorithm::X25519 | Algorithm::X448 => {
                 assert_eq!(traditional.expose(), pkcs8.expose());
             }
         }
@@ -196,10 +197,15 @@ fn records_round_trip(der: &[u8]) {
         assert!(ec.1.1.1.0.is_some(), "[1] public key");
         assert_eq!(encode(&EC_PRIVATE_KEY, &ec), inner);
     } else {
-        assert_eq!(oid, ID_ED25519);
-        assert!(params.is_none(), "Ed25519 has no parameters");
-        let seed = decode(&CURVE_PRIVATE_KEY, &inner).expect("CurvePrivateKey");
-        assert_eq!(seed.len(), 32);
+        // RFC 8410's keys: no parameters, and the secret alone.
+        let alg = Algorithm::ALL
+            .into_iter()
+            .find(|alg| alg.algorithm_identifier().0 == oid)
+            .expect("a key algorithm's identifier");
+        assert!(params.is_none(), "{alg:?} has no parameters");
+        let secret =
+            decode(&CURVE_PRIVATE_KEY, &inner).expect("CurvePrivateKey");
+        assert_eq!(secret.len(), alg.secret_len(), "{alg:?}");
     }
 }
 
@@ -256,7 +262,7 @@ impl WithKeyAlgorithm for Name {
 
     fn run<A>(self) -> Algorithm
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         A::ALGORITHM
     }
@@ -279,7 +285,7 @@ impl WithKeyAlgorithm for Agrees<'_> {
 
     fn run<A>(self) -> Self::Output
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         let typed = PrivateKey::<A>::from_secret(self.0).ok()?;
         let any = AnyPrivateKey::from_secret(A::ALGORITHM, self.0).unwrap();
@@ -303,12 +309,32 @@ impl WithKeyAlgorithm for Agrees<'_> {
             typed.public_key_bytes()
         );
         assert_eq!(PublicKey::from(&any).algorithm(), A::ALGORITHM);
-        assert_eq!(any.default_signature_algorithm(), A::algorithm(A::DEFAULT));
-        assert_eq!(
-            any.sign(A::algorithm(A::DEFAULT), b"m").unwrap(),
-            typed.sign(A::DEFAULT, b"m").unwrap()
-        );
+        let signs = any.with_signing(SignsAsTyped(self.0));
+        let exp_signs =
+            !matches!(A::ALGORITHM, Algorithm::X25519 | Algorithm::X448);
+        assert_eq!(signs.is_ok(), exp_signs);
         Some(())
+    }
+}
+
+/// For a key that signs, the run-time key signs as the typed key of the
+/// same secret: the signing eliminator is the typed path too.
+struct SignsAsTyped<'a>(&'a [u8]);
+
+impl WithSigningKey for SignsAsTyped<'_> {
+    type Output = ();
+
+    fn run<A>(self, _key: &PrivateKey<A>)
+    where
+        A: Signing,
+    {
+        let typed = PrivateKey::<A>::from_secret(self.0).unwrap();
+        let any = AnyPrivateKey::from_secret(A::ALGORITHM, self.0).unwrap();
+        let exp_algorithm = A::algorithm(A::DEFAULT);
+        assert_eq!(any.default_signature_algorithm(), Ok(exp_algorithm));
+        let signature = any.sign(exp_algorithm, b"m").unwrap();
+        let exp_signature = typed.sign(A::DEFAULT, b"m").unwrap();
+        assert_eq!(signature, exp_signature);
     }
 }
 
@@ -321,7 +347,7 @@ impl WithKeyAlgorithm for Laws<'_> {
 
     fn run<A>(self) -> Self::Output
     where
-        A: Signing,
+        A: KeyAlgorithm,
     {
         let pair = A::from_secret(self.0).ok()?;
         // from_secret(secret(p)) is p.
@@ -389,5 +415,48 @@ fn ed25519_public_keys_are_32_bytes() {
         let key = PrivateKey::<Ed25519>::from_secret(&[seed; 32]).unwrap();
         assert_eq!(key.public_key().as_bytes().len(), ED25519_KEY_LEN);
         assert_eq!(key.public_key_bytes().len(), ED25519_KEY_LEN);
+    }
+}
+
+/// An X25519 and an X448 key OpenSSL 4.1.1 generated (`genpkey`), with
+/// the SubjectPublicKeyInfo `pkey -pubout -outform DER` wrote for each: the
+/// key reads, gives OpenSSL's public key, and re-encodes to OpenSSL's
+/// PKCS#8, byte for byte.
+#[test]
+fn montgomery_keys_as_openssl() {
+    for (exp_algorithm, pkcs8, exp_spki) in [
+        (
+            Algorithm::X25519,
+            concat!(
+                "302e020100300506032b656e04220420082353dec38707d05ae1e53e123eecf0",
+                "5f83557e00e49191314d439c31b3fa51",
+            ),
+            concat!(
+                "302a300506032b656e032100f9c9898b11ac59ee8a33208f21b0e4287aed612a",
+                "66c020e0d51a119f68674d5c",
+            ),
+        ),
+        (
+            Algorithm::X448,
+            concat!(
+                "3046020100300506032b656f043a0438f89f55a70bd4651646e7da7cd75f4ebc",
+                "e4d90da71f8eec540112f20c0b336a34f24933ba8b2e4d6578980c5927d6329e",
+                "5b990dfdadf22980",
+            ),
+            concat!(
+                "3042300506032b656f033900bed8d87a0a95f96b3237fd92c630b9e9dc67906d",
+                "d67932c9b2d9e55b48ccb16a47e703c6e1c8458ea7c0f3be78d189b39dafdc77",
+                "893936bf",
+            ),
+        ),
+    ] {
+        let exp_pkcs8 = hex(pkcs8);
+        let key = AnyPrivateKey::decode(&exp_pkcs8).unwrap();
+        let algorithm = key.algorithm();
+        let spki = PublicKey::from(&key).encode();
+        let encoded = key.encode();
+        assert_eq!(algorithm, exp_algorithm);
+        assert_eq!(spki, hex(exp_spki), "{exp_algorithm:?}");
+        assert_eq!(encoded, exp_pkcs8, "{exp_algorithm:?}");
     }
 }

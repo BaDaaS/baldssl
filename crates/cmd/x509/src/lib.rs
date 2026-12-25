@@ -732,7 +732,7 @@ where
             key_identifiers: Line::DEFAULT_KEY_IDENTIFIERS,
         },
     )?
-    .sign(&ca_key, signature_algorithm(&ca_key, digest))?)
+    .sign(&ca_key, signature_algorithm(&ca_key, digest)?)?)
 }
 
 /// The error that the release line's check of the certificate finds

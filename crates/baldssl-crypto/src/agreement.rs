@@ -345,6 +345,99 @@ where
     }
 }
 
+/// A public key of the function `M`: a u-coordinate, `M::BYTES`
+/// little-endian bytes as given (RFC 7748 section 5). Every string of that
+/// length is one: `decodeUCoordinate` reduces a non-canonical value and,
+/// for X25519, ignores the top bit, so the bytes are kept as they are and
+/// re-encode to themselves.
+pub struct MontgomeryPublicKey<M>
+where
+    M: Montgomery,
+{
+    /// The `M::BYTES` bytes.
+    bytes: Vec<u8>,
+    /// The curve `M`; holds no data.
+    curve: PhantomData<M>,
+}
+
+impl<M> MontgomeryPublicKey<M>
+where
+    M: Montgomery,
+{
+    /// The `M::BYTES` bytes.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl<M> Clone for MontgomeryPublicKey<M>
+where
+    M: Montgomery,
+{
+    fn clone(&self) -> Self {
+        MontgomeryPublicKey {
+            bytes: self.bytes.clone(),
+            curve: PhantomData,
+        }
+    }
+}
+
+impl<M> PartialEq for MontgomeryPublicKey<M>
+where
+    M: Montgomery,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes == other.bytes
+    }
+}
+
+impl<M> Eq for MontgomeryPublicKey<M> where M: Montgomery {}
+
+/// Shows the curve and the bytes, which are public.
+impl<M> core::fmt::Debug for MontgomeryPublicKey<M>
+where
+    M: Montgomery,
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("MontgomeryPublicKey")
+            .field("curve", &M::NAME)
+            .field("bytes", &self.bytes)
+            .finish()
+    }
+}
+
+/// The bytes, as given.
+impl<M> Encodable for MontgomeryPublicKey<M>
+where
+    M: Montgomery,
+{
+    type Bytes = Vec<u8>;
+
+    fn encode(&self) -> Vec<u8> {
+        self.bytes.clone()
+    }
+}
+
+/// Any `M::BYTES` bytes: the inverse of [`Encodable::encode`].
+impl<M> Decodable for MontgomeryPublicKey<M>
+where
+    M: Montgomery,
+{
+    type Error = InvalidEncoding;
+
+    fn decode(bytes: &[u8]) -> Result<Self, InvalidEncoding> {
+        if bytes.len() == M::BYTES {
+            Ok(MontgomeryPublicKey {
+                bytes: bytes.to_vec(),
+                curve: PhantomData,
+            })
+        } else {
+            Err(InvalidEncoding)
+        }
+    }
+}
+
 /// A key pair: the secret scalar, as given (unclamped), and its public
 /// key `X(k, BASE_U)`.
 pub struct MontgomeryKeyPair<M>
@@ -354,9 +447,8 @@ where
     /// The secret key `k`, `M::BYTES` bytes as given, unclamped
     /// (RFC 7748 section 5 clamps it when it is used).
     secret: SecretBytes,
-    /// The public key `X(k, BASE_U)`, the u-coordinate as `M::BYTES`
-    /// little-endian bytes.
-    public: Vec<u8>,
+    /// The public key `X(k, BASE_U)`.
+    public: MontgomeryPublicKey<M>,
     /// The curve `M`; holds no data.
     curve: PhantomData<M>,
 }
@@ -392,11 +484,14 @@ where
         let base = UCoordinate::<M>::new(M::Field::from_u64(M::BASE_U));
         // `x_opt` fails only on a length, and both inputs have `M::BYTES`
         // bytes, so the empty key is never reached.
-        let public = x_opt::<M>(secret.expose(), &base.encode())
+        let bytes = x_opt::<M>(secret.expose(), &base.encode())
             .map_or_else(Vec::new, |p| p.expose().to_vec());
         MontgomeryKeyPair {
             secret,
-            public,
+            public: MontgomeryPublicKey {
+                bytes,
+                curve: PhantomData,
+            },
             curve: PhantomData,
         }
     }
@@ -407,20 +502,22 @@ where
         &self.secret
     }
 
-    /// The public key, `M::BYTES` little-endian bytes.
+    /// The public key.
     #[must_use]
-    pub fn public(&self) -> &[u8] {
+    pub fn public(&self) -> &MontgomeryPublicKey<M> {
         &self.public
     }
 
     /// The shared secret with the peer's public key `peer`: `X(k, peer)`.
-    /// `None` when `peer` is not `M::BYTES` long, or when the secret is all
-    /// zeros (a peer key of small order; section 6.1). The bytes are
-    /// combined without branching; only whether they are all zero is
-    /// revealed, which the refusal reveals anyway.
+    /// `None` when the secret is all zeros (a peer key of small order;
+    /// section 6.1). The bytes are combined without branching; only whether
+    /// they are all zero is revealed, which the refusal reveals anyway.
     #[must_use]
-    pub fn agree_opt(&self, peer: &[u8]) -> Option<SecretBytes> {
-        let shared = x_opt::<M>(self.secret.expose(), peer)?;
+    pub fn agree_opt(
+        &self,
+        peer: &MontgomeryPublicKey<M>,
+    ) -> Option<SecretBytes> {
+        let shared = x_opt::<M>(self.secret.expose(), peer.as_bytes())?;
         let any = shared.expose().iter().fold(0u8, |acc, b| acc | b);
         let zero = is_zero(u64::from(any));
         (!zero.to_bool_vartime()).then_some(shared)
@@ -435,7 +532,7 @@ where
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("MontgomeryKeyPair")
             .field("curve", &M::NAME)
-            .field("public", &self.public)
+            .field("public", &self.public.bytes)
             .finish_non_exhaustive()
     }
 }

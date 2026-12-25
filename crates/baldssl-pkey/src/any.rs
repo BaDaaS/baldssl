@@ -54,17 +54,24 @@ pub enum PkeyType {
     Ed25519,
     /// An RSA key.
     Rsa,
+    /// An X25519 key.
+    X25519,
+    /// An X448 key.
+    X448,
 }
 
 impl PkeyType {
-    /// OpenSSL's name: `EC`, `ED25519` or `RSA` (the key managers' first
-    /// names, `providers/implementations/include/prov/names.h`).
+    /// OpenSSL's name: `EC`, `ED25519`, `RSA`, `X25519` or `X448` (the key
+    /// managers' first names,
+    /// `providers/implementations/include/prov/names.h`).
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             PkeyType::Ec => "EC",
             PkeyType::Ed25519 => "ED25519",
             PkeyType::Rsa => "RSA",
+            PkeyType::X25519 => "X25519",
+            PkeyType::X448 => "X448",
         }
     }
 }
@@ -78,6 +85,8 @@ impl From<Algorithm> for PkeyType {
             | Algorithm::P521
             | Algorithm::Secp256k1 => PkeyType::Ec,
             Algorithm::Ed25519 => PkeyType::Ed25519,
+            Algorithm::X25519 => PkeyType::X25519,
+            Algorithm::X448 => PkeyType::X448,
         }
     }
 }
@@ -273,11 +282,14 @@ impl PkeyPublic {
 
     /// The length of the longest signature under this key: the typed key's
     /// ([`PublicKey::max_signature_len`]), or the modulus's bytes.
-    #[must_use]
-    pub fn max_signature_len(&self) -> usize {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a key that does not verify (X25519, X448).
+    pub fn max_signature_len(&self) -> Result<usize> {
         match self {
             PkeyPublic::Typed(k) => k.max_signature_len(),
-            PkeyPublic::Rsa(k) => k.key().n().byte_len(),
+            PkeyPublic::Rsa(k) => Ok(k.key().n().byte_len()),
         }
     }
 
