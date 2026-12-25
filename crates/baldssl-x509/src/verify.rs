@@ -414,28 +414,45 @@ impl Certificate<'_> {
             .is_none_or(|usage| usage.contains(KeyUsage::KEY_CERT_SIGN)))
     }
 
+    /// Whether the certificate starts after `at`.
+    fn starts_after(&self, at: VerificationTime) -> bool {
+        self.validity.not_before.to_unix_seconds() > at.seconds
+    }
+
+    /// Whether the certificate has expired at `at`, as the release line
+    /// compares the times ([`CertificateTimes`]). A time OpenSSL 3 cannot
+    /// compare is not one it has expired at.
+    fn has_expired(&self, at: VerificationTime) -> bool {
+        let not_after = self.validity.not_after.to_unix_seconds();
+        match at.times {
+            CertificateTimes::Asn1Compared => {
+                ASN1_TIMES.contains(&at.seconds) && not_after <= at.seconds
+            }
+            CertificateTimes::PosixCompared => {
+                not_after < at.seconds
+                    && not_after != NO_WELL_DEFINED_EXPIRATION
+            }
+        }
+    }
+
     /// Whether the certificate is valid at `at`: `None`, or the error, as
     /// the release line compares the times ([`CertificateTimes`]).
     fn time_error_opt(&self, at: VerificationTime) -> Option<VerifyError> {
-        let now = at.seconds;
-        let not_before = self.validity.not_before.to_unix_seconds();
-        let not_after = self.validity.not_after.to_unix_seconds();
         match at.times {
-            CertificateTimes::Asn1Compared if !ASN1_TIMES.contains(&now) => {
+            CertificateTimes::Asn1Compared
+                if !ASN1_TIMES.contains(&at.seconds) =>
+            {
                 Some(VerifyError::ErrorInCertNotBeforeField)
             }
             CertificateTimes::Asn1Compared
             | CertificateTimes::PosixCompared
-                if not_before > now =>
+                if self.starts_after(at) =>
             {
                 Some(VerifyError::CertNotYetValid)
             }
-            CertificateTimes::Asn1Compared if not_after <= now => {
-                Some(VerifyError::CertHasExpired)
-            }
-            CertificateTimes::PosixCompared
-                if not_after < now
-                    && not_after != NO_WELL_DEFINED_EXPIRATION =>
+            CertificateTimes::Asn1Compared
+            | CertificateTimes::PosixCompared
+                if self.has_expired(at) =>
             {
                 Some(VerifyError::CertHasExpired)
             }

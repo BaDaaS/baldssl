@@ -376,8 +376,7 @@ where
     let store = TrustStore::new(&trusted, &untrusted)?;
     let now = match at_time {
         Some(seconds) => seconds,
-        None => i64::try_from(world.unix_now()?)
-            .map_err(|_| Error::invalid("the system clock is past 64 bits"))?,
+        None => world.posix_now()?,
     };
     let targets: Vec<Option<OsString>> = if files.is_empty() {
         vec![None]
