@@ -58,7 +58,7 @@ use baldssl_math::{
 use crate::{
     hash::{Digest, Sha3_256, Sha3_512, Shake128, Shake256, Xof},
     lattice::{
-        DEGREE,
+        DEGREE, XofStream,
         mlkem::{
             MlKemModulus, NttMlKem, PolyMlKem, SAMPLE_NTT_BITS,
             SAMPLE_NTT_STRIDE,
@@ -92,14 +92,6 @@ const ETA2: usize = 2;
 
 /// The bytes of $\mathrm{PRF}_{\eta_2}$, $64 \eta_2$.
 const ETA2_BYTES: usize = 64 * ETA2;
-
-/// The first output length of the stream of `SampleNTT`: three blocks of
-/// SHAKE128's 168-byte rate ([FIPS 202] section 6.2), which almost always
-/// hold the 256 accepted candidates. The stream squeezes more when they
-/// do not.
-///
-/// [FIPS 202]: https://csrc.nist.gov/pubs/fips/202/final
-const XOF_FIRST_BYTES: usize = 3 * 168;
 
 /// ML-KEM with $k$ (`K`), $\eta_1$ (`ETA1`, with `ETA1_BYTES` $= 64
 /// \eta_1$, checked at compile time), $d_u$ (`DU`) and $d_v$ (`DV`). Not
@@ -393,34 +385,6 @@ impl Noise<'_> {
     }
 }
 
-/// The stream of SHAKE128 on an input, read a byte at a time. An output of
-/// SHAKE128 is a prefix of every longer output on the same input ([FIPS
-/// 202] section 6.2), so when the bytes squeezed run out the stream squeezes
-/// twice as many from the start and reads on.
-///
-/// [FIPS 202]: https://csrc.nist.gov/pubs/fips/202/final
-struct XofStream {
-    /// The input.
-    input: Vec<u8>,
-    /// The bytes squeezed.
-    squeezed: Vec<u8>,
-    /// The next byte to read.
-    at: usize,
-}
-
-impl XofStream {
-    /// The next byte of the stream.
-    fn next_byte(&mut self) -> u8 {
-        if self.at == self.squeezed.len() {
-            let len = (2 * self.squeezed.len()).max(XOF_FIRST_BYTES);
-            self.squeezed = Shake128::digest_xof(&self.input, len);
-        }
-        let b = self.squeezed[self.at];
-        self.at += 1;
-        b
-    }
-}
-
 /// An index below $k \le 4$, as the byte the standard appends to $\rho$ or
 /// to $d$.
 fn index_byte(i: usize) -> u8 {
@@ -439,11 +403,7 @@ fn matrix<const K: usize>(rho: &[u8]) -> Matrix<NttMlKem, K, K> {
             let mut input = rho.to_vec();
             input.push(index_byte(jj));
             input.push(index_byte(i));
-            let mut stream = XofStream {
-                input,
-                squeezed: Vec::new(),
-                at: 0,
-            };
+            let mut stream = XofStream::<Shake128>::new(input);
             NttMlKem::sample_uniform_vartime::<
                 SAMPLE_NTT_BITS,
                 SAMPLE_NTT_STRIDE,

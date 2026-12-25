@@ -35,7 +35,10 @@
 //! [FIPS 203]: https://csrc.nist.gov/pubs/fips/203/final
 //! [FIPS 204]: https://csrc.nist.gov/pubs/fips/204/final
 
+pub mod bounded;
+pub mod decompose;
 pub mod encoding;
+pub mod hint;
 pub mod module;
 pub mod ntt;
 pub mod poly;

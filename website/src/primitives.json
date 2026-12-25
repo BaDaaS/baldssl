@@ -235,7 +235,7 @@
     {
       "id": "ml-lattice",
       "name": "ML-KEM and ML-DSA",
-      "purpose": "Post-quantum key encapsulation (FIPS 203) and signatures (FIPS 204), over the rings Z_q[X]/(X^256 + 1). ML-KEM-512, -768 and -1024 are in the library: keys from the 64-byte seed OpenSSL stores, encapsulation with the modulus check, decapsulation with the hash check and implicit rejection, tested on NIST's ACVP vectors, Wycheproof and CCTV's accumulated vectors. ML-DSA and the commands follow.",
+      "purpose": "Post-quantum key encapsulation (FIPS 203) and signatures (FIPS 204), over the rings Z_q[X]/(X^256 + 1). ML-KEM-512, -768 and -1024, and ML-DSA-44, -65 and -87, are in the library: keys from the seeds OpenSSL stores; ML-KEM's encapsulation and decapsulation with their key checks and implicit rejection; ML-DSA's signing, hedged or deterministic, with a context or from a precomputed mu, and verification. Tested on NIST's ACVP vectors, Wycheproof and CCTV's accumulated vectors. The commands follow.",
       "status": "in-progress",
       "link": ""
     },
