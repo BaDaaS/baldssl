@@ -268,6 +268,26 @@ pub trait Apps: Profile {
     /// the `default_skid_akid` section of `apps/openssl.cnf`.
     const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
         DefaultKeyIdentifiers::AtSigning;
+
+    /// How `openssl pkeyutl` checks `-peerkey` against the operation, in
+    /// `apps/pkeyutl.c`. 3.0 tests `peerkey != NULL && pkey_op !=
+    /// EVP_PKEY_OP_DERIVE` and prints "no peer key given (-peerkey
+    /// parameter).", the message of the opposite case, which it does not
+    /// check: `-derive` without `-peerkey` goes on, and fails to derive.
+    /// 3.5 and later check both cases, each with its own message.
+    const PKEYUTL_PEER_OPTION: PeerKeyOption = PeerKeyOption::Checked;
+
+    /// What `openssl pkeyutl` prints when its key does not load, after the
+    /// loader's own line (`apps/pkeyutl.c`): 3.0 loads it in `init_ctx`,
+    /// and reports "Error initializing context"; 3.5 and later load it in
+    /// `get_pkey`, and report "Error loading key".
+    const PKEYUTL_KEY_FAILURE: &'static str = PKEYUTL_ERROR_LOADING_KEY;
+
+    /// What `openssl pkeyutl` does with a peer key of another type than
+    /// its own (`setup_peer` in `apps/pkeyutl.c`): 3.0 hands it to
+    /// `EVP_PKEY_derive_set_peer`, which refuses it; 3.5 and later compare
+    /// the types first, and name both.
+    const PKEYUTL_PEER_TYPE: PeerTypeCheck = PeerTypeCheck::Named;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -287,6 +307,9 @@ impl Apps for baldssl_x509::OpenSsl30 {
     const DGST_ONESHOT: OneshotSigning = OneshotSigning::Refused;
     const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Accepted;
     const TIME_FIELD_ERROR: TimeFieldError = TimeFieldError::Silent;
+    const PKEYUTL_PEER_OPTION: PeerKeyOption = PeerKeyOption::Inverted;
+    const PKEYUTL_KEY_FAILURE: &'static str = PKEYUTL_ERROR_INITIALIZING;
+    const PKEYUTL_PEER_TYPE: PeerTypeCheck = PeerTypeCheck::Library;
 }
 
 #[cfg(feature = "openssl-3-5")]
@@ -548,6 +571,33 @@ pub enum TimeFieldError {
     Silent,
     /// "Error setting notAfter certificate field" (from 3.4).
     Printed,
+}
+
+/// `openssl pkeyutl`'s report of a key that does not load, from 3.5
+/// ([`Apps::PKEYUTL_KEY_FAILURE`]).
+const PKEYUTL_ERROR_LOADING_KEY: &str = "Error loading key";
+/// The same in 3.0, and every line's report of a key that does not derive
+/// (`apps/pkeyutl.c`).
+pub const PKEYUTL_ERROR_INITIALIZING: &str = "Error initializing context";
+
+/// How `pkeyutl` checks `-peerkey` ([`Apps::PKEYUTL_PEER_OPTION`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerKeyOption {
+    /// `-peerkey` without `-derive` is refused with the message for a
+    /// missing peer key, and `-derive` without one is not (3.0).
+    Inverted,
+    /// Each case is refused with its own message (from 3.5).
+    Checked,
+}
+
+/// What `pkeyutl` does with a peer key of another type
+/// ([`Apps::PKEYUTL_PEER_TYPE`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerTypeCheck {
+    /// The library refuses it, and the application names nothing (3.0).
+    Library,
+    /// The application names both types (from 3.5).
+    Named,
 }
 
 /// What `x509` checks of a certificate ([`Apps::CERTIFICATE_CHECK`]).

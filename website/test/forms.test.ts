@@ -165,7 +165,22 @@ const ORDER = [
   'read-cert',
   'read-key',
   'read-request',
+  'public-key',
+  'derive',
 ] as const;
+
+/**
+ * What a task needs that no task before it leaves: `derive` takes an X25519
+ * key and the public key of another, where the tasks before leave an EC key
+ * in key.pem.
+ */
+const SETUP: Partial<Record<(typeof ORDER)[number], string[][]>> = {
+  derive: [
+    ['genpkey', '-algorithm', 'X25519', '-out', 'key.pem'],
+    ['genpkey', '-algorithm', 'X25519', '-out', 'peer.pem'],
+    ['pkey', '-in', 'peer.pem', '-pubout', '-out', 'pub.pem'],
+  ],
+};
 
 test('every task is in the order run', () => {
   assert.deepEqual([...TASKS.map(t => t.id)].sort(), [...ORDER].sort());
@@ -178,6 +193,11 @@ for (const feature of LINES) {
     );
     let files = new Map<string, Uint8Array>();
     for (const id of ORDER) {
+      for (const args of SETUP[id] ?? []) {
+        const made = await run(module, { args, files });
+        assert.equal(made.exitCode, OK, `${feature} setup: ${args.join(' ')}`);
+        files = made.files;
+      }
       const t = task(id);
       const base = initialValues(t, catalog(files));
       assert.deepEqual(problems(t, base, catalog(files)), new Map(), id);
@@ -219,6 +239,8 @@ for (const feature of LINES) {
       ['key.pem', 'private key'],
       ['request.csr', 'request'],
       ['issued.crt', 'certificate'],
+      ['pub.pem', 'public key'],
+      ['shared.bin', 'other'],
     ];
     for (const [name, kind] of expected) {
       assert.equal(kinds.get(name), kind, `${feature}: ${name}`);

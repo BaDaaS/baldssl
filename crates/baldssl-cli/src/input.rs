@@ -3,7 +3,7 @@
 
 use std::ffi::OsStr;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use baldssl_core::{
     encoding::Decodable,
     pem::{self, Pem},
@@ -11,7 +11,7 @@ use baldssl_core::{
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{CertificationRequest, Format};
 
-use crate::world::ReadInput;
+use crate::{args, world::ReadInput};
 
 /// What `opt_format` in OpenSSL's `apps/lib/opt.c` prints before a format
 /// value it does not know.
@@ -38,22 +38,26 @@ fn format_named_opt(name: &str) -> Option<Format> {
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] for anything else, with OpenSSL's two lines: `Bad
-/// format "<value>"` from `opt_format`, then `<command>: Invalid format
-/// "<value>" for option -<option>` from `opt_next` (`apps/lib/opt.c`).
+/// [`Error::Usage`](crate::error::Error::Usage) for anything else, with
+/// OpenSSL's three lines: `Bad format "<value>"` from `opt_format`,
+/// `<command>: Invalid format "<value>" for option -<option>` from
+/// `opt_next` (`apps/lib/opt.c`), and `<command>: Use -help for summary.`,
+/// as every application ends a usage error.
 pub fn format_value(
     value: &OsStr,
     command: &str,
     option: &str,
 ) -> Result<Format> {
     value.to_str().and_then(format_named_opt).ok_or_else(|| {
-        // OpenSSL's two lines; the command name in front of the first is
-        // the one every usage error gets.
+        // `opt_format`'s two lines, then the hint every application ends a
+        // usage error with (`goto opthelp`); the command name in front of
+        // the first is the one every usage error gets.
         let value = value.to_string_lossy();
-        Error::Usage(format!(
+        let lines = format!(
             "{BAD_FORMAT} \"{value}\"\n{command}: {INVALID_FORMAT} \
              \"{value}\" for option -{option}"
-        ))
+        );
+        args::opthelp(command, Some(&lines))
     })
 }
 
@@ -155,7 +159,7 @@ mod tests {
 
     use super::{OutputForm, format_value};
 
-    /// A format value in any case, and OpenSSL's two lines for any other.
+    /// A format value in any case, and OpenSSL's three lines for any other.
     #[test]
     fn format_values() {
         let value = |v: &str| format_value(OsStr::new(v), "x509", "inform");
@@ -167,7 +171,7 @@ mod tests {
             value("xyz").err(),
             Some(Error::Usage(
                 "Bad format \"xyz\"\nx509: Invalid format \"xyz\" for option \
-                 -inform"
+                 -inform\nx509: Use -help for summary."
                     .into()
             ))
         );
