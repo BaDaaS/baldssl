@@ -169,9 +169,9 @@ where
 }
 
 /// A signature scheme named at run time: ECDSA with a hash, Ed25519,
-/// RSASSA-PKCS1-v1_5 with a hash, or RSASSA-PSS with its parameters. Each
-/// carries exactly its parameters, so this is a sum, not a product of a
-/// family and a hash: there is no Ed25519 with a hash to reject.
+/// Ed448, RSASSA-PKCS1-v1_5 with a hash, or RSASSA-PSS with its parameters.
+/// Each carries exactly its parameters, so this is a sum, not a product of
+/// a family and a hash: there is no EdDSA with a hash to reject.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignatureAlgorithm {
     /// RSASSA-PKCS1-v1_5 ([RFC 8017] section 8.2) with the hash.
@@ -190,4 +190,9 @@ pub enum SignatureAlgorithm {
     ///
     /// [RFC 8032]: https://www.rfc-editor.org/rfc/rfc8032#section-5.1
     Ed25519,
+    /// Ed448 ([RFC 8032] section 5.2), pure, with an empty context, which
+    /// fixes its hash.
+    ///
+    /// [RFC 8032]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2
+    Ed448,
 }

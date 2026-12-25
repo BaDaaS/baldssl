@@ -29,6 +29,8 @@
 //! [rfc8410-4]: https://www.rfc-editor.org/rfc/rfc8410#section-4
 //! [rfc8410-7]: https://www.rfc-editor.org/rfc/rfc8410#section-7
 
+use core::marker::PhantomData;
+
 use baldssl_core::{
     Error, Result,
     der::{
@@ -43,7 +45,10 @@ use baldssl_crypto::{
     agreement::{MontgomeryPublicKey, X448, X25519},
     signature::{
         ecdsa::PublicKey as EcdsaPublicKey,
-        eddsa::{Ed25519, Ed25519Parameters, PublicKey as EddsaPublicKey},
+        eddsa::{
+            Ed448, Ed448Parameters, Ed25519, Ed25519Parameters,
+            PublicKey as EddsaPublicKey,
+        },
     },
 };
 use baldssl_math::{
@@ -52,8 +57,8 @@ use baldssl_math::{
 };
 
 use crate::{
-    Algorithm, AnyPrivateKey, ED25519_KEY_LEN, KeyAlgorithm, PublicKeyField,
-    PublicOf, ReadPublic,
+    Algorithm, AnyPrivateKey, EdwardsKeys, KeyAlgorithm, PkeyType,
+    PublicKeyField, PublicOf, ReadPublic,
     asn1::{
         ALGORITHM_IDENTIFIER, AlgorithmIdentifierValue, EC_PRIVATE_KEY_VERSION,
         ID_EC_PUBLIC_KEY, OTHER_ALGORITHMS, SubjectPublicKeyInfo,
@@ -173,50 +178,101 @@ impl OneAsymmetricKeyVersion {
     }
 }
 
-/// An Ed25519 public key as a SubjectPublicKeyInfo holds it: the
-/// [`ED25519_KEY_LEN`] bytes of [RFC 8032, section 5.1.2][rfc8032]
-/// (little-endian), not decoded, as OpenSSL reads it, so any 32 bytes are
-/// one. Verifying decodes them.
+/// An EdDSA public key as a SubjectPublicKeyInfo holds it: the $b$ bits of
+/// [RFC 8032, section 5.1.2][rfc8032] (32 bytes for Ed25519, 57 for Ed448;
+/// little-endian), not decoded, as OpenSSL reads it, so any bytes of that
+/// length are one. Verifying decodes them.
 ///
 /// [rfc8032]: https://www.rfc-editor.org/rfc/rfc8032#section-5.1.2
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ed25519PublicKey(Vec<u8>);
+pub struct EdwardsPublicKey<P>(Vec<u8>, PhantomData<P>)
+where
+    P: EdwardsKeys;
 
-impl Ed25519PublicKey {
-    /// The 32 bytes.
+/// An Ed25519 public key as a SubjectPublicKeyInfo holds it.
+pub type Ed25519PublicKey = EdwardsPublicKey<Ed25519Parameters>;
+
+impl<P> EdwardsPublicKey<P>
+where
+    P: EdwardsKeys,
+{
+    /// The bytes.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 }
 
-/// The encoding of a typed key: $b = 256$ bits, [`ED25519_KEY_LEN`] bytes,
-/// by RFC 8032 section 5.1.2, which the tests check of every key.
-impl From<&EddsaPublicKey<Ed25519Parameters>> for Ed25519PublicKey {
-    fn from(key: &EddsaPublicKey<Ed25519Parameters>) -> Self {
-        Ed25519PublicKey(key.as_bytes().to_vec())
+impl<P> Clone for EdwardsPublicKey<P>
+where
+    P: EdwardsKeys,
+{
+    fn clone(&self) -> Self {
+        EdwardsPublicKey(self.0.clone(), PhantomData)
     }
 }
 
-/// Any [`ED25519_KEY_LEN`] bytes.
+/// Equal when the bytes are.
+impl<P> PartialEq for EdwardsPublicKey<P>
+where
+    P: EdwardsKeys,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl<P> Eq for EdwardsPublicKey<P> where P: EdwardsKeys {}
+
+/// The bytes (a public key is public).
+impl<P> core::fmt::Debug for EdwardsPublicKey<P>
+where
+    P: EdwardsKeys,
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("EdwardsPublicKey").field(&self.0).finish()
+    }
+}
+
+/// The encoding of a typed key: $b$ bits, [`EdwardsKeys::KEY_LEN`] bytes,
+/// by RFC 8032 section 5.1.2, which the tests check of every key.
+impl<P> From<&EddsaPublicKey<P>> for EdwardsPublicKey<P>
+where
+    P: EdwardsKeys,
+{
+    fn from(key: &EddsaPublicKey<P>) -> Self {
+        EdwardsPublicKey(key.as_bytes().to_vec(), PhantomData)
+    }
+}
+
+/// Any [`EdwardsKeys::KEY_LEN`] bytes.
 ///
 /// # Errors
 ///
 /// [`Error::Invalid`] for another length.
-impl TryFrom<&[u8]> for Ed25519PublicKey {
+impl<P> TryFrom<&[u8]> for EdwardsPublicKey<P>
+where
+    P: EdwardsKeys,
+{
     type Error = Error;
 
     fn try_from(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() == ED25519_KEY_LEN {
-            Ok(Ed25519PublicKey(bytes.to_vec()))
+        if bytes.len() == P::KEY_LEN {
+            Ok(EdwardsPublicKey(bytes.to_vec(), PhantomData))
         } else {
-            Err(Error::invalid("Ed25519 public key: not 32 bytes"))
+            Err(Error::invalid(format!(
+                "{} public key: not {} bytes",
+                PkeyType::from(P::ALGORITHM).name(),
+                P::KEY_LEN
+            )))
         }
     }
 }
 
-/// The 32 bytes.
-impl Encodable for Ed25519PublicKey {
+/// The bytes.
+impl<P> Encodable for EdwardsPublicKey<P>
+where
+    P: EdwardsKeys,
+{
     type Bytes = Vec<u8>;
 
     fn encode(&self) -> Vec<u8> {
@@ -241,6 +297,8 @@ pub enum PublicKey {
     Secp256k1(EcdsaPublicKey<Secp256k1>),
     /// An Ed25519 public key.
     Ed25519(Ed25519PublicKey),
+    /// An Ed448 public key.
+    Ed448(EdwardsPublicKey<Ed448Parameters>),
     /// An X25519 public key.
     X25519(MontgomeryPublicKey<X25519>),
     /// An X448 public key.
@@ -301,6 +359,7 @@ impl PublicKey {
             PublicKey::P521(q) => computation.run::<P521>(q),
             PublicKey::Secp256k1(q) => computation.run::<Secp256k1>(q),
             PublicKey::Ed25519(key) => computation.run::<Ed25519>(key),
+            PublicKey::Ed448(key) => computation.run::<Ed448>(key),
             PublicKey::X25519(key) => computation.run::<X25519>(key),
             PublicKey::X448(key) => computation.run::<X448>(key),
         }
@@ -645,7 +704,10 @@ fn pkcs8(version: u64, mut seq: Reader<'_>) -> Result<AnyPrivateKey> {
         (OneAsymmetricKeyVersion::V2, Some(public)) => Some(public),
     };
     let key = match algorithm {
-        Algorithm::Ed25519 | Algorithm::X25519 | Algorithm::X448 => {
+        Algorithm::Ed25519
+        | Algorithm::Ed448
+        | Algorithm::X25519
+        | Algorithm::X448 => {
             // CurvePrivateKey ::= OCTET STRING (RFC 8410 section 7).
             let mut inner = Reader::new(private);
             let secret = inner.expect(tag::OCTET_STRING)?.value();

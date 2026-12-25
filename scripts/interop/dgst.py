@@ -742,8 +742,7 @@ def _rsa_cases() -> list[Case]:
         dd = (d,) if d else ()
         files = _rsa_files(d)
         # PKCS#1 v1.5 is deterministic: the signature is OpenSSL's. Where
-        # the digest is refused, `-sign -hex` below compares the refusal:
-        # OpenSSL creates `-out` before it, baldssl does not.
+        # the digest is refused, `-sign -hex` below compares the refusal.
         if d not in NOT_WITH_RSA:
             out.append(
                 Case(
@@ -825,6 +824,62 @@ def _rsa_cases() -> list[Case]:
     return out
 
 
+# The file the failures below name with `-out`.
+OUT = "out.bin"
+
+
+def _output_cases() -> list[Case]:
+    """`-out` once a check of the options has passed: OpenSSL opens it
+    (`bio_open_default` in `apps/dgst.c`) before it loads a key, so every
+    later failure leaves it, empty."""
+    files: dict[str, Input] = {
+        "ec.pem": Shared("ec.pem"),
+        "ed.pem": Shared("ed.pem"),
+    }
+    out = []
+    for args in (
+        ("dgst", "-sign", "missing.pem", "-out", OUT, "abc.txt"),
+        ("dgst", "-hmac", "k", "-sign", "ec.pem", "-out", OUT, "abc.txt"),
+        ("dgst", "-sha256", "-sign", "ed.pem", "-out", OUT, "abc.txt"),
+        ("dgst", "-sign", "ed.pem", "-out", OUT, "abc.txt"),
+    ):
+        named = {**INPUTS, **files}
+        out.append(
+            Case(
+                _name(args, "abc.txt"),
+                args,
+                (*SAME, SameFile(OUT)),
+                files={n: v for n, v in named.items() if n in args},
+            )
+        )
+    return out
+
+
+def _ed448_cases() -> list[Case]:
+    """Ed448, from a key OpenSSL made: signing (refused by 3.0, which signs
+    no key in one shot), verifying both tools' signatures, and the hex
+    output's label."""
+    files: dict[str, Input] = {
+        "ed448.pem": Shared("ed448.pem"),
+        "ed448pub.pem": Shared("ed448pub.pem"),
+    }
+    out = [
+        _case(args, files=files)
+        for args in (
+            ("dgst", "-sign", "ed448.pem", "-hex", "abc.txt"),
+            ("dgst", "-sign", "ed448.pem", "-out", "s.bin", "abc.txt"),
+            ("dgst", "-sha256", "-sign", "ed448.pem", "abc.txt"),
+        )
+    ]
+    out[1] = Case(
+        out[1].name,
+        out[1].args,
+        (*SAME, SameFile("s.bin")),
+        files=out[1].files,
+    )
+    return out
+
+
 def cases() -> list[Case]:
     """Digests and MACs, signatures with every key, one-shot inputs, and
     errors."""
@@ -838,6 +893,8 @@ def cases() -> list[Case]:
         *_one_shot_cases(),
         *_error_cases(),
         *_rsa_cases(),
+        *_output_cases(),
+        *_ed448_cases(),
     ]
 
 
@@ -907,6 +964,10 @@ def setup(s: SuiteSetup) -> None:
     (s.directory / "trail.sig").write_bytes(good + b"\0")
     # The SEQUENCE's length in BER's long form, which DER forbids.
     (s.directory / "ber.sig").write_bytes(b"\x30\x81" + good[1:])
+    # An Ed448 key, which the fixtures do not have: EdDSA is
+    # deterministic, so both sides still sign it to the same bytes.
+    s.openssl("genpkey", "-algorithm", "ED448", "-out", "ed448.pem")
+    s.openssl("pkey", "-in", "ed448.pem", "-pubout", "-out", "ed448pub.pem")
     rsa_setup(s)
 
 

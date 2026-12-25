@@ -419,11 +419,9 @@ fn ed25519_rules() {
 
 #[test]
 fn other_algorithms_are_unsupported() {
-    for (dotted, name) in [
-        ("1.2.840.113549.1.1.1", "RSA"),
-        ("1.3.101.113", "Ed448"),
-        ("1.2.3.4", "1.2.3.4"),
-    ] {
+    for (dotted, name) in
+        [("1.2.840.113549.1.1.1", "RSA"), ("1.2.3.4", "1.2.3.4")]
+    {
         let p8 = write::sequence(&[
             write::small_integer(0),
             write::sequence(&[oid(dotted)]),

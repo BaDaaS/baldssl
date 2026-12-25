@@ -26,6 +26,16 @@
       "verify": ["openssl pkey -in ed25519.pem -noout -check"]
     },
     {
+      "id": "genpkey-ed448",
+      "section": "tasks",
+      "title": "Create an Ed448 private key",
+      "explanation": "Ed448 (RFC 8032) signs with a 224-bit security level, against Ed25519's 128; its keys are 57 bytes.",
+      "status": "supported",
+      "deterministic": false,
+      "lines": ["openssl genpkey -algorithm ED448 \\", "  -out ed448.pem"],
+      "verify": ["openssl pkey -in ed448.pem -noout -check"]
+    },
+    {
       "id": "genpkey-secp256k1",
       "section": "tasks",
       "title": "Create a secp256k1 private key",

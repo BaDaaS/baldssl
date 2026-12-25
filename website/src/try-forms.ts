@@ -159,24 +159,27 @@ const KEY_TYPES = [
   { value: 'P-521', label: 'EC, curve P-521' },
   { value: 'secp256k1', label: 'EC, curve secp256k1 (Bitcoin and Ethereum)' },
   { value: 'ed25519', label: 'Ed25519' },
+  { value: 'ed448', label: 'Ed448' },
 ] as const;
 /** The key types `genpkey` also makes, which agree keys and cannot sign. */
 const AGREEMENT_KEY_TYPES = [
   { value: 'x25519', label: 'X25519 (key agreement only)' },
   { value: 'x448', label: 'X448 (key agreement only)' },
 ] as const;
-const ED25519 = 'ed25519';
+/** The EdDSA key types, which `-newkey` names alone and which take no digest. */
+const EDDSA: readonly string[] = ['ed25519', 'ed448'];
 /** The key types named by `-algorithm` alone, with no curve option. */
 const NAMED_ALGORITHMS: Record<string, string> = {
   ed25519: 'ED25519',
+  ed448: 'ED448',
   x25519: 'X25519',
   x448: 'X448',
 };
 
 /** `req -newkey`'s arguments for a key type. */
 const newKey = (type: string): string[] =>
-  type === ED25519
-    ? ['-newkey', ED25519]
+  EDDSA.includes(type)
+    ? ['-newkey', type]
     : ['-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${type}`];
 
 /**
@@ -339,7 +342,7 @@ const digest: ChoiceField = {
   id: 'digest',
   type: 'choice',
   label: 'Signature digest',
-  help: 'Not used with Ed25519, which hashes with SHA-512 itself.',
+  help: 'Not used with Ed25519 or Ed448, which hash with SHA-512 and SHAKE256 themselves.',
   options: [
     { value: 'sha256', label: 'SHA-256' },
     { value: 'sha384', label: 'SHA-384' },
@@ -349,7 +352,7 @@ const digest: ChoiceField = {
   advanced: true,
 };
 const digestArgs = (keyType: string, value: string): string[] =>
-  keyType === ED25519 ? [] : [`-${value}`];
+  EDDSA.includes(keyType) ? [] : [`-${value}`];
 
 const country: TextField = {
   id: 'country',

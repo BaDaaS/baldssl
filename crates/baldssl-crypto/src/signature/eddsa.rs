@@ -96,8 +96,8 @@ pub trait EddsaParameters: crate::sealed::Sealed + 'static {
     type Curve: TwistedEdwards;
     /// The hash $H$, of $2b$ bits.
     type Hash: Digest;
-    /// A secret key: $b$ bits.
-    type Seed: AsRef<[u8]>;
+    /// A secret key: $b$ bits, wiped through `AsMut`.
+    type Seed: AsRef<[u8]> + AsMut<[u8]>;
     /// $b$, the bit length of encodings and of secret keys.
     const B: usize;
     /// $c$, the base-2 logarithm of the cofactor.

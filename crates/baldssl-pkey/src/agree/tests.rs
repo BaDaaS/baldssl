@@ -122,8 +122,8 @@ fn refusals() {
         for peer in &keys {
             let peer_public = PublicKey::from(peer);
             let exp = match (key.algorithm(), peer.algorithm()) {
-                (Algorithm::Ed25519, _) => {
-                    Err(Refusal::Key(NotAgreeing::Signing(Algorithm::Ed25519)))
+                (own @ (Algorithm::Ed25519 | Algorithm::Ed448), _) => {
+                    Err(Refusal::Key(NotAgreeing::Signing(own)))
                 }
                 (
                     own @ (Algorithm::P256
@@ -179,6 +179,7 @@ fn type_names() {
         (Algorithm::P521, "EC"),
         (Algorithm::Secp256k1, "EC"),
         (Algorithm::Ed25519, "ED25519"),
+        (Algorithm::Ed448, "ED448"),
         (Algorithm::X25519, "X25519"),
         (Algorithm::X448, "X448"),
     ];

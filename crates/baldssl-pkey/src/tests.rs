@@ -148,7 +148,10 @@ fn der_forms() {
             | Algorithm::Secp256k1 => {
                 assert_ne!(traditional.expose(), pkcs8.expose());
             }
-            Algorithm::Ed25519 | Algorithm::X25519 | Algorithm::X448 => {
+            Algorithm::Ed25519
+            | Algorithm::Ed448
+            | Algorithm::X25519
+            | Algorithm::X448 => {
                 assert_eq!(traditional.expose(), pkcs8.expose());
             }
         }
@@ -418,12 +421,12 @@ fn ed25519_public_keys_are_32_bytes() {
     }
 }
 
-/// An X25519 and an X448 key OpenSSL 4.1.1 generated (`genpkey`), with
-/// the SubjectPublicKeyInfo `pkey -pubout -outform DER` wrote for each: the
-/// key reads, gives OpenSSL's public key, and re-encodes to OpenSSL's
-/// PKCS#8, byte for byte.
+/// An X25519, an X448 and an Ed448 key OpenSSL 4.1.1 generated
+/// (`genpkey`), with the SubjectPublicKeyInfo `pkey -pubout -outform DER`
+/// wrote for each: the key reads, gives OpenSSL's public key, and
+/// re-encodes to OpenSSL's PKCS#8, byte for byte.
 #[test]
-fn montgomery_keys_as_openssl() {
+fn curve_keys_as_openssl() {
     for (exp_algorithm, pkcs8, exp_spki) in [
         (
             Algorithm::X25519,
@@ -447,6 +450,19 @@ fn montgomery_keys_as_openssl() {
                 "3042300506032b656f033900bed8d87a0a95f96b3237fd92c630b9e9dc67906d",
                 "d67932c9b2d9e55b48ccb16a47e703c6e1c8458ea7c0f3be78d189b39dafdc77",
                 "893936bf",
+            ),
+        ),
+        (
+            Algorithm::Ed448,
+            concat!(
+                "3047020100300506032b6571043b0439c37e0672e668d131fea02643cba9c84f",
+                "c192be44624660da147058c23e0e779e76e4ac75689bf6ea77c3fac277668665",
+                "2d4009075cdc00cbc7",
+            ),
+            concat!(
+                "3043300506032b6571033a00056ef9b484b245237c330221563e2b66c977db3f",
+                "2fd0d8377e10c0cdbbfbcd6928128d0e74baab0094bffb7770cf880f3c8ec49d",
+                "70f532b480",
             ),
         ),
     ] {
