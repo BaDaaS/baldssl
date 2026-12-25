@@ -18,7 +18,7 @@
     {
       "title": "Output identical to OpenSSL",
       "what": "Commands print what OpenSSL prints, byte for byte; an input baldssl cannot print exactly is rejected as unsupported rather than printed differently.",
-      "check": "Golden files recorded from OpenSSL 3.0.22, 3.5.9 and 4.1.0, and a live differential test against OpenSSL 3.0.22, 3.5.9, 3.6.5, 4.0.3 and 4.1.0, in both directions."
+      "check": "Golden files recorded from OpenSSL 3.0.22, 3.5.9 and 4.1.0, and a live differential test against OpenSSL 3.0.22, 3.5.10, 3.6.5, 4.0.4 and 4.1.1, in both directions."
     },
     {
       "title": "Laws as property tests",

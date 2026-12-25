@@ -66,8 +66,8 @@ alone. Golden files exist per line (`golden/v30`, `v3`, `v4` in the fixtures,
 recorded from OpenSSL 3.0.22, 3.5.9 and 4.1.0; 3.6 prints certificates as 3.5
 does, and 4.0 as 4.1), and `make interop OPENSSL=...` builds baldssl for the
 line of the OpenSSL under test (`make build-for-openssl`). CI requires the
-releases of `scripts/setup/openssl-releases` (3.0.22, 3.5.9, 3.6.5, 4.0.3 and
-4.1.0) to pass; `make interop-release VERSION=3.0.22` builds one of them from
+releases of `scripts/setup/openssl-releases` (3.0.22, 3.5.10, 3.6.5, 4.0.4 and
+4.1.1) to pass; `make interop-release VERSION=3.0.22` builds one of them from
 its checksum-verified source, as CI does, and runs the suite against it, and
 `make interop-releases` runs them all. A case that cannot hold on a line is
 skipped there with its reason (OpenSSL 3.0's `x509` silently ignores unknown
@@ -146,8 +146,8 @@ verbatim with a copy button. `make website-examples OPENSSL=...` runs them all
 in order, in one directory: each must work with OpenSSL, tasks marked
 `supported` must give byte-identical output and files with baldssl in place of
 `openssl`, and a deterministic `not-yet` task fails the check once baldssl
-reproduces it, so its status gets updated. CI runs it against OpenSSL 3.5.9 and
-4.1.0, including the `cargo install` command.
+reproduces it, so its status gets updated. CI runs it against OpenSSL 3.5.10 and
+4.1.1, including the `cargo install` command.
 
 ## Engineering practices
 
@@ -177,7 +177,7 @@ The same list is on the website, rendered from `website/src/practices.json`;
   byte; an input baldssl cannot print exactly is rejected as unsupported rather
   than printed differently. Checked by: Golden files recorded from OpenSSL
   3.0.22, 3.5.9 and 4.1.0, and a live differential test against OpenSSL 3.0.22,
-  3.5.9, 3.6.5, 4.0.3 and 4.1.0, in both directions.
+  3.5.10, 3.6.5, 4.0.4 and 4.1.1, in both directions.
 - **Laws as property tests.** Each structure is a trait whose laws are stated in
   its documentation: the field and group axioms, the isomorphisms between curve
   models, the scalar multiplication as a module action, and the round trip and

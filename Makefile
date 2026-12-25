@@ -437,12 +437,14 @@ interop-releases: ## Interop against every listed OpenSSL release
 golden: fixtures ## Regenerate golden files from OpenSSL 3.0, 3.5 and 4.1
 	scripts/gen/golden.sh $(OPENSSL_30) $(OPENSSL_3) $(OPENSSL_4)
 
+# VERSION names the release the files were recorded from: a later patch
+# release that prints the same needs no new recording.
 .PHONY: check-golden
 check-golden: fixtures ## Fail if OpenSSL's output differs from the fixtures
 	rm -rf target/golden-pinned && mkdir -p target
 	cp -R tests/fixtures/golden target/golden-pinned
 	scripts/gen/golden.sh $(OPENSSL_30) $(OPENSSL_3) $(OPENSSL_4)
-	diff -r target/golden-pinned tests/fixtures/golden
+	diff -r -x VERSION target/golden-pinned tests/fixtures/golden
 
 .PHONY: objects
 objects: ## Regenerate the OID name table from OPENSSL_INCLUDE/obj_mac.h

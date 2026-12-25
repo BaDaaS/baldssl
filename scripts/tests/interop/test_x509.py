@@ -101,12 +101,7 @@ def test_the_cases_skipped_and_on_which_lines(
     assert skipped == {
         ("err/unknown-option", Line.V3_0),
         ("names/emails -email", Line.V3_0),
-    } | {
-        (f"checkend {offset}", line)
-        for offset in x509.OFFSETS_BEFORE_START
-        for line in (Line.V4_0, Line.V4_1)
     }
-    assert set(x509.END_OFFSETS) >= x509.OFFSETS_BEFORE_START
 
 
 def test_without_the_fixtures_one_case_names_what_is_missing(

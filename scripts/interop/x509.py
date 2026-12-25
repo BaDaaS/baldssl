@@ -126,21 +126,6 @@ END_OFFSETS = (
     "9223372036854775807",
     "-9223372036854775808",
 )
-# Those before the certificate starts, INT64_MAX by wrapping.
-OFFSETS_BEFORE_START = frozenset(
-    {
-        "-100000000",
-        "-9000000000000",
-        "9223372036854775807",
-        "-9223372036854775808",
-    }
-)
-ANSWERED_SINCE_404 = skip_on(
-    Line.V4_0,
-    Line.V4_1,
-    reason="OpenSSL 4.0.4 and 4.1.1 answer -checkend for a certificate not "
-    "valid yet, as baldssl does; the 4.x releases before them print nothing",
-)
 # Offsets OpenSSL does not read, each with its report.
 BAD_OFFSETS = ("", "abc", "1x", "09", "0xg", "9223372036854775808")
 # An uncompressed point is 04 || x || y, a compressed one 02 or 03 || x: the
@@ -446,11 +431,6 @@ def end_cases() -> list[Case]:
                 ("x509", "-in", CERT, "-noout", "-checkend", offset),
                 same,
                 files=files,
-                skips=(
-                    (ANSWERED_SINCE_404,)
-                    if offset in OFFSETS_BEFORE_START
-                    else ()
-                ),
             )
             for offset in END_OFFSETS
         ),

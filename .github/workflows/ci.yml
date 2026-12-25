@@ -590,7 +590,7 @@ jobs:
 
   # Differential tests against real OpenSSL builds, both directions (see
   # scripts/interop and scripts/*-interop.sh). Every listed release must
-  # pass; 3.0 runs with the 3.0 compatibility profile. On 3.5.9 and 4.1.0,
+  # pass; 3.0 runs with the 3.0 compatibility profile. On 3.5.10 and 4.1.1,
   # the same job also runs the interop harness against the WASI build,
   # through wasmtime, as the website's try page runs baldssl, and every
   # command on the website, as a reader would paste it: against OpenSSL,
@@ -610,15 +610,15 @@ jobs:
         include:
           # website: also runs the WASI build and the website's commands;
           # install: the website's commands install baldssl first.
-          - version: 3.5.9
+          - version: 3.5.10
             website: true
             install: '1'
-          - version: 4.1.0
+          - version: 4.1.1
             website: true
             install: ''
           - version: 3.0.22
           - version: 3.6.5
-          - version: 4.0.3
+          - version: 4.0.4
     env:
       INTEROP: ${{ needs.changes.outputs.interop }}
       EXAMPLES: ${{ needs.changes.outputs.website-examples }}
@@ -686,11 +686,11 @@ jobs:
       - id: v3
         uses: ./.github/actions/build-openssl
         with:
-          version: 3.5.9
+          version: 3.5.10
       - id: v4
         uses: ./.github/actions/build-openssl
         with:
-          version: 4.1.0
+          version: 4.1.1
       - name: Regenerate and compare
         env:
           OPENSSL_30: ${{ steps.v30.outputs.openssl }}
