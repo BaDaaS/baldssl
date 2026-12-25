@@ -103,7 +103,7 @@ pub use profile::{
     DuplicateExtensions, EcKeySize, FullNameEnd, OtherNameLabel, Profile,
     RepeatedFields, WithProfile,
 };
-pub use text::{Compat, TextLayout, serial_line, time_rfc822};
+pub use text::{Compat, DateFormat, OpensslTime, TextLayout, serial_line};
 pub use verify::{
     Callback, Failure, Reported, StopAtFirst, TrustStore, Verification,
     VerifyError,

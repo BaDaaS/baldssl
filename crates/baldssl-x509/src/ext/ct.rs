@@ -52,7 +52,7 @@ use crate::{
     error::{Error, Result},
     objects,
     oid::{ECDSA_WITH_SHA256, SHA256_WITH_RSA_ENCRYPTION},
-    text::time_rfc822_with_fraction,
+    text::{DateFormat, print_time},
 };
 
 /// `SCT_VERSION_V1`, the only version OpenSSL decodes ([RFC 6962 section
@@ -192,8 +192,10 @@ impl Text for SctTimestamp {
             return Ok(Vec::new());
         };
         let millis = timestamp % MS_PER_SECOND;
-        Ok(time_rfc822_with_fraction(&time, &format!(".{millis:03}"))
-            .into_bytes())
+        Ok(
+            print_time(&time, DateFormat::Rfc822, &format!(".{millis:03}"))
+                .into_bytes(),
+        )
     }
 }
 

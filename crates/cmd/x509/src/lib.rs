@@ -66,10 +66,10 @@ use baldssl_math::numeral::ToHex as _;
 use baldssl_os::Access;
 use baldssl_pkey::PkeyPublic;
 use baldssl_x509::{
-    Certificate, CertificateTemplate, Config, CopyExtensions,
+    Certificate, CertificateTemplate, Config, CopyExtensions, DateFormat,
     DuplicateExtensions, ExtensionFile, Extensions, Format, IssuedExtensions,
-    NameHash, Profile as _, SerialNumber, TextLayout, VerifyError,
-    certificate_der, fingerprint_line, serial_line, time_rfc822,
+    NameHash, OpensslTime as _, Profile as _, SerialNumber, TextLayout,
+    VerifyError, certificate_der, fingerprint_line, serial_line,
 };
 
 use baldssl_cli::{
@@ -934,13 +934,13 @@ fn printed(
                 out.extend_from_slice(serial_line(&cert.serial).as_bytes());
             }
             Print::StartDate => {
-                let t = time_rfc822(&cert.validity.not_before);
+                let t = cert.validity.not_before.to_openssl(DateFormat::Rfc822);
                 out.extend_from_slice(
                     format!("{}{t}\n", message::NOT_BEFORE).as_bytes(),
                 );
             }
             Print::EndDate => {
-                let t = time_rfc822(&cert.validity.not_after);
+                let t = cert.validity.not_after.to_openssl(DateFormat::Rfc822);
                 out.extend_from_slice(
                     format!("{}{t}\n", message::NOT_AFTER).as_bytes(),
                 );
