@@ -35,7 +35,7 @@ use baldssl_core::{
 
 use baldssl_crypto::hash::{Digest as _, Md5, Sha1};
 
-use crate::objects;
+use crate::objects::ObjectNames;
 
 mod oneline;
 
@@ -72,6 +72,32 @@ pub enum NameStyle {
     /// `X509_NAME_oneline` (`crypto/x509/x509_obj.c`), as
     /// `i2v_GENERAL_NAME` prints a directory name: `/C=BE/CN=x`.
     Slashed,
+}
+
+/// The layout of a name's text: its style, and the release line's object
+/// names, which name each attribute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NameLayout {
+    /// The style.
+    pub style: NameStyle,
+    /// The release line's object names ([`ObjectNames::of`]).
+    pub objects: ObjectNames,
+}
+
+impl NameLayout {
+    /// The layout of a name in the release line `P`: its style
+    /// ([`Profile::NAME_STYLE`](crate::Profile::NAME_STYLE)) and its object
+    /// names.
+    #[must_use]
+    pub const fn of<P>() -> Self
+    where
+        P: crate::Profile,
+    {
+        NameLayout {
+            style: P::NAME_STYLE,
+            objects: ObjectNames::of::<P>(),
+        }
+    }
 }
 
 /// `AttributeTypeAndValue`.
@@ -226,27 +252,34 @@ impl<'a> Name<'a> {
 /// in the [`NameStyle::Slashed`] style, for values OpenSSL's name decoding
 /// refuses (the `oneline` module documents which).
 impl Text for Name<'_> {
-    type Layout = NameStyle;
+    type Layout = NameLayout;
     type Error = Error;
 
-    fn to_text(&self, style: NameStyle) -> Result<Vec<u8>> {
+    fn to_text(&self, layout: NameLayout) -> Result<Vec<u8>> {
+        let NameLayout { style, objects } = layout;
         match style {
             NameStyle::Utf8 => {
-                self.separated_text(b"=", |value, out| value.utf8_into(out))
+                self.separated_text(objects, b"=", |value, out| {
+                    value.utf8_into(out)
+                })
             }
-            NameStyle::Oneline => self
-                .separated_text(b" = ", |value, out| value.escaped_into(out)),
-            NameStyle::Slashed => self.oneline(),
+            NameStyle::Oneline => {
+                self.separated_text(objects, b" = ", |value, out| {
+                    value.escaped_into(out)
+                })
+            }
+            NameStyle::Slashed => self.oneline(objects),
         }
     }
 }
 
 impl Name<'_> {
     /// The name with its RDNs joined by `", "`, a multi-valued RDN's
-    /// entries by `" + "`, each entry its short name, `equals` and its
-    /// value as `value` writes it.
+    /// entries by `" + "`, each entry its short name in `objects`, `equals`
+    /// and its value as `value` writes it.
     fn separated_text(
         &self,
+        objects: ObjectNames,
         equals: &[u8],
         value: fn(&Tlv<'_>, &mut Vec<u8>) -> Result<()>,
     ) -> Result<Vec<u8>> {
@@ -259,9 +292,7 @@ impl Name<'_> {
                 if j > 0 {
                     out.extend_from_slice(b" + ");
                 }
-                out.extend_from_slice(
-                    objects::short_name(&atv.oid)?.as_bytes(),
-                );
+                out.extend_from_slice(objects.short_name(&atv.oid)?.as_bytes());
                 out.extend_from_slice(equals);
                 value(&atv.value, &mut out)?;
             }
@@ -629,7 +660,11 @@ mod tests {
         r.finish().unwrap();
         for (style, text) in NAME_TEXTS {
             assert_eq!(
-                name.to_text(style).unwrap(),
+                name.to_text(NameLayout {
+                    style,
+                    objects: ObjectNames::TABLE
+                })
+                .unwrap(),
                 text.as_bytes(),
                 "{style:?}"
             );

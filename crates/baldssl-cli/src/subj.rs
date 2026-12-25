@@ -6,7 +6,7 @@
 use core::fmt;
 
 use baldssl_x509::{
-    AttributeName, AttributeTypeAndValue, DistinguishedName,
+    AttributeName, AttributeTypeAndValue, DistinguishedName, ObjectNames,
     RelativeDistinguishedName, StringTypes, ValueError,
 };
 
@@ -269,6 +269,7 @@ pub fn parse(
     encoding: InputEncoding,
     rdn_mode: RdnMode,
     mask: StringTypes,
+    objects: ObjectNames,
 ) -> Result<ParsedSubject, SubjError> {
     let Some(mut rest) = text.strip_prefix(b"/") else {
         return Err(SubjError::NotAName(
@@ -287,7 +288,10 @@ pub fn parse(
         } = member(rest, rdn_mode)?;
         let here = position;
         (rest, position) = (after, next);
-        let oid = match (AttributeName::lookup(&typestr), value.is_empty()) {
+        let oid = match (
+            AttributeName::lookup(&typestr, objects),
+            value.is_empty(),
+        ) {
             (AttributeName::Unknown, _) => {
                 warnings.push(SubjWarning::UnknownAttribute {
                     name: typestr,

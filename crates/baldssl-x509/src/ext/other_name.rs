@@ -37,11 +37,11 @@ use baldssl_core::{
     text::Text,
 };
 
-use super::{AnyValue, GeneralNameStyle, UNSUPPORTED_NAME};
+use super::{AnyValue, GeneralNameLayout, GeneralNameStyle, UNSUPPORTED_NAME};
 use crate::{
     OtherNameLabel,
     error::{Error, Result},
-    objects::ObjectText,
+    objects::{ObjectNames, ObjectText},
     oid::{
         ID_ON_DNS_SRV, ID_ON_NAI_REALM, ID_ON_SMTP_UTF8_MAILBOX,
         ID_ON_XMPP_ADDR, MS_UPN,
@@ -188,12 +188,14 @@ impl OtherNameLabel {
 /// [`baldssl_core::Error::Unsupported`] for a named type with the wrong
 /// string type or a NUL byte, where `i2v_GENERAL_NAME` fails.
 impl Text for OtherName<'_> {
-    type Layout = GeneralNameStyle;
+    type Layout = GeneralNameLayout;
     type Error = Error;
 
-    fn to_text(&self, style: GeneralNameStyle) -> Result<Vec<u8>> {
-        match style {
-            GeneralNameStyle::ConfValue(label) => self.conf_value_text(label),
+    fn to_text(&self, layout: GeneralNameLayout) -> Result<Vec<u8>> {
+        match layout.style {
+            GeneralNameStyle::ConfValue(label) => {
+                self.conf_value_text(label, layout.objects)
+            }
             GeneralNameStyle::Print => Ok(self.print_text()),
         }
     }
@@ -201,12 +203,16 @@ impl Text for OtherName<'_> {
 
 impl OtherName<'_> {
     /// The text of the `CONF_VALUE` `i2v_GENERAL_NAME` gives.
-    fn conf_value_text(&self, label: OtherNameLabel) -> Result<Vec<u8>> {
+    fn conf_value_text(
+        &self,
+        label: OtherNameLabel,
+        objects: ObjectNames,
+    ) -> Result<Vec<u8>> {
         let (name, value) =
             if let Some(known) = Known::from_oid_opt(&self.type_id) {
                 (known.label().to_owned(), self.named_value(known)?)
             } else {
-                self.unnamed_value()?
+                self.unnamed_value(objects)?
             };
         let mut out = label.label(&name).into_bytes();
         out.push(b':');
@@ -234,8 +240,8 @@ impl OtherName<'_> {
 
     /// The type's long name, cut to `OBJ_obj2txt`'s buffer, and the value:
     /// a UTF8String or IA5String without a NUL byte, else `<unsupported>`.
-    fn unnamed_value(&self) -> Result<(String, Vec<u8>)> {
-        let text = self.type_id.long_name_in(TYPE_TEXT_BUFFER)?;
+    fn unnamed_value(&self, objects: ObjectNames) -> Result<(String, Vec<u8>)> {
+        let text = self.type_id.long_name_in(objects, TYPE_TEXT_BUFFER)?;
         let printed = [tag::IA5_STRING, tag::UTF8_STRING]
             .into_iter()
             .find_map(|string| self.string_opt(string))

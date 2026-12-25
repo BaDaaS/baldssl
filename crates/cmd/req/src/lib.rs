@@ -74,7 +74,7 @@ use baldssl_os::Access;
 use baldssl_pkey::AnyPrivateKey;
 use baldssl_x509::{
     Certificate, CertificateTemplate, CertificationRequest, DistinguishedName,
-    Extension, Extensions, Format, TextLayout, UTF8_ONLY,
+    Extension, Extensions, Format, ObjectNames, TextLayout, UTF8_ONLY,
 };
 
 use baldssl_cli::{
@@ -455,6 +455,7 @@ fn subject(o: &Options, out: &mut Outputs) -> Result<DistinguishedName> {
         o.encoding,
         RdnMode::MultiValued,
         UTF8_ONLY,
+        ObjectNames::of::<Line>(),
     )
     .map_err(|e| Error::Usage(e.to_string()))?;
     for w in &warnings {

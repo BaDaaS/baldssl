@@ -11,6 +11,15 @@ use super::*;
 /// The indentation of the parameters under both signature lines.
 const INDENT: usize = 8;
 
+/// [`INDENT`] in the table's names: the hashes of these parameters have
+/// one identifier on every release line.
+fn at() -> Indented {
+    Indented {
+        indent: INDENT,
+        objects: crate::ObjectNames::TABLE,
+    }
+}
+
 /// A TLV.
 fn tlv(tag: u8, contents: &[u8]) -> Vec<u8> {
     RawTlv::from_tag_and_contents(tag, contents)
@@ -124,7 +133,7 @@ fn pss_texts() -> Vec<(Option<RawTlv>, String)> {
 fn pss_parameters() {
     for (parameters, exp_text) in pss_texts() {
         let text = PssSignature::try_from(parameters.as_ref())
-            .and_then(|parameters| parameters.to_text(INDENT))
+            .and_then(|parameters| parameters.to_text(at()))
             .unwrap();
         assert_eq!(String::from_utf8(text).unwrap(), exp_text);
     }
@@ -148,7 +157,7 @@ fn refused_pss_parameters() -> [RawTlv; 3] {
 fn refusals() {
     for parameters in refused_pss_parameters() {
         let text = PssSignature::try_from(Some(&parameters))
-            .and_then(|parameters| parameters.to_text(INDENT));
+            .and_then(|parameters| parameters.to_text(at()));
         assert!(text.is_err(), "{parameters:02x?}");
     }
 }

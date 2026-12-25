@@ -13,14 +13,16 @@ use super::{
     AttributeName, AttributeTypeAndValue, DistinguishedName, NAME, StringType,
     StringTypes, UTF8_ONLY, ValueError,
 };
-use crate::{Name, objects::find_by_name_opt};
+use crate::{Name, objects::ObjectNames};
 
 /// Every attribute of the string-type table is an object OpenSSL knows.
 #[test]
 fn rules_name_known_attributes() {
     for rule in super::RULES {
         assert!(
-            find_by_name_opt(rule.short_name).is_some(),
+            ObjectNames::TABLE
+                .find_by_name_opt(rule.short_name)
+                .is_some(),
             "{}",
             rule.short_name
         );
@@ -33,7 +35,9 @@ fn rules_name_known_attributes() {
 #[test]
 fn string_types() {
     let typed = |name: &str, value: &str, mask: StringTypes| {
-        let AttributeName::Known(oid) = AttributeName::lookup(name) else {
+        let AttributeName::Known(oid) =
+            AttributeName::lookup(name, ObjectNames::TABLE)
+        else {
             panic!("{name}");
         };
         let chars: Vec<char> = value.chars().collect();
@@ -55,16 +59,22 @@ fn string_types() {
 /// anything else, case-sensitively.
 #[test]
 fn attribute_names() {
-    let cn = find_by_name_opt("CN").unwrap();
+    let cn = ObjectNames::TABLE.find_by_name_opt("CN").unwrap();
     for text in ["CN", "commonName", "2.5.4.3"] {
         assert_eq!(
-            AttributeName::lookup(text),
+            AttributeName::lookup(text, ObjectNames::TABLE),
             AttributeName::Known(cn.clone())
         );
     }
-    assert_eq!(AttributeName::lookup("ISO"), AttributeName::Unencodable);
+    assert_eq!(
+        AttributeName::lookup("ISO", ObjectNames::TABLE),
+        AttributeName::Unencodable
+    );
     for text in ["cn", "XX", ""] {
-        assert_eq!(AttributeName::lookup(text), AttributeName::Unknown);
+        assert_eq!(
+            AttributeName::lookup(text, ObjectNames::TABLE),
+            AttributeName::Unknown
+        );
     }
 }
 

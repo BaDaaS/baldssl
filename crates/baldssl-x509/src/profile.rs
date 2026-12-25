@@ -118,6 +118,20 @@ pub enum DigestWithRsa {
     Refused,
 }
 
+/// The object identifier OpenSSL names `bf-cbc` (Blowfish in CBC mode,
+/// `crypto/objects/objects.txt`), [`Profile::BF_CBC`]. OpenSSL 3.5.10, 4.0.4
+/// and 4.1.1 moved it from `1.3.6.1.4.1.3029.1.2` to
+/// `1.3.6.1.4.1.3029.1.1.2`; 3.0.22 and 3.6.5, the latest releases of their
+/// lines, keep the first. The other identifier has no name, and prints dotted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BfCbcOid {
+    /// `1.3.6.1.4.1.3029.1.1.2`, where OpenSSL 3.5.10, 4.0.4 and 4.1.1
+    /// moved it.
+    Moved,
+    /// `1.3.6.1.4.1.3029.1.2`, as OpenSSL 3.0.22 and 3.6.5 have it.
+    Original,
+}
+
 /// What follows the names of a CRL distribution point's full name in
 /// `-text` ([`Profile::FULL_NAME_END`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -259,6 +273,10 @@ pub trait Profile: sealed::Sealed + 'static {
     /// OpenSSL 3.4, `othername: X:` before, which prints a double colon
     /// (`i2v_GENERAL_NAME` in `crypto/x509/v3_san.c`).
     const OTHER_NAME_LABEL: OtherNameLabel = OtherNameLabel::Bare;
+
+    /// The object identifier named `bf-cbc`, in printing and in parsing
+    /// (`crypto/objects/objects.txt` of the line's latest release).
+    const BF_CBC: BfCbcOid = BfCbcOid::Moved;
 }
 
 /// OpenSSL 3.0.
@@ -281,6 +299,7 @@ impl Profile for OpenSsl30 {
     const SM3_WITH_RSA: DigestWithRsa = DigestWithRsa::Refused;
     const FULL_NAME_END: FullNameEnd = FullNameEnd::Unterminated;
     const OTHER_NAME_LABEL: OtherNameLabel = OtherNameLabel::TrailingColon;
+    const BF_CBC: BfCbcOid = BfCbcOid::Original;
 }
 
 /// OpenSSL 3.2 to 3.5, measured on 3.5.
@@ -312,6 +331,7 @@ impl Profile for OpenSsl36 {
     const NAME: &'static str = "OpenSSL 3.6";
     const FEATURE: &'static str = "openssl-3-6";
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
+    const BF_CBC: BfCbcOid = BfCbcOid::Original;
 }
 
 /// OpenSSL 4.0.

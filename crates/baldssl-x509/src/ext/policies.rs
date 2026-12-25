@@ -18,11 +18,12 @@ use baldssl_core::{
     utils::c_string,
 };
 
-use super::{AnyValue, BMP_CHAR_OCTETS, integer_to_string, single_sequence};
+use super::{
+    AnyValue, BMP_CHAR_OCTETS, Indented, integer_to_string, single_sequence,
+};
 use crate::{
     cert::Extension,
     error::{Error, Result},
-    objects,
     oid::{ID_QT_CPS, ID_QT_UNOTICE},
 };
 
@@ -259,10 +260,11 @@ impl<'a> TryFrom<&Tlv<'a>> for PolicyQualifier<'a> {
 /// and the notice two spaces further in; for another identifier,
 /// `Unknown Qualifier: ` and its long name, two spaces further in.
 impl Text for PolicyQualifier<'_> {
-    type Layout = usize;
+    type Layout = Indented;
     type Error = Error;
 
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+    fn to_text(&self, at: Indented) -> Result<Vec<u8>> {
+        let Indented { indent, objects } = at;
         let further = indent.saturating_add(QUALIFIER_STEP);
         match self {
             PolicyQualifier::Cps(cps) => {
@@ -280,7 +282,7 @@ impl Text for PolicyQualifier<'_> {
             PolicyQualifier::Unknown(id) => {
                 let mut out = pad(further);
                 out.extend_from_slice(b"Unknown Qualifier: ");
-                out.extend_from_slice(objects::long_name(id)?.as_bytes());
+                out.extend_from_slice(objects.long_name(id)?.as_bytes());
                 Ok(out)
             }
         }
@@ -326,13 +328,14 @@ impl<'a> TryFrom<&Tlv<'a>> for PolicyInformation<'a> {
 /// then, when the qualifiers are present (even empty), a newline and the
 /// qualifiers two spaces further in, separated by newlines.
 impl Text for PolicyInformation<'_> {
-    type Layout = usize;
+    type Layout = Indented;
     type Error = Error;
 
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+    fn to_text(&self, at: Indented) -> Result<Vec<u8>> {
+        let Indented { indent, objects } = at;
         let mut out = pad(indent);
         out.extend_from_slice(b"Policy: ");
-        out.extend_from_slice(objects::long_name(&self.id)?.as_bytes());
+        out.extend_from_slice(objects.long_name(&self.id)?.as_bytes());
         if let Some(qualifiers) = &self.qualifiers {
             out.push(b'\n');
             let further = indent.saturating_add(QUALIFIER_STEP);
@@ -340,7 +343,10 @@ impl Text for PolicyInformation<'_> {
                 if i > 0 {
                     out.push(b'\n');
                 }
-                out.extend(qualifier.to_text(further)?);
+                out.extend(qualifier.to_text(Indented {
+                    indent: further,
+                    objects,
+                })?);
             }
         }
         Ok(out)
@@ -366,16 +372,16 @@ impl<'a> TryFrom<&'a [u8]> for CertificatePolicies<'a> {
 
 /// The text of the policies at `indent`, separated by newlines.
 impl Text for CertificatePolicies<'_> {
-    type Layout = usize;
+    type Layout = Indented;
     type Error = Error;
 
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+    fn to_text(&self, at: Indented) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         for (i, policy) in self.0.iter().enumerate() {
             if i > 0 {
                 out.push(b'\n');
             }
-            out.extend(policy.to_text(indent)?);
+            out.extend(policy.to_text(at)?);
         }
         Ok(out)
     }
@@ -385,9 +391,9 @@ impl Text for CertificatePolicies<'_> {
 /// its types, then their text (`i2r_certpol`).
 pub(super) fn certificate_policies(
     ext: &Extension<'_>,
-    indent: usize,
+    at: Indented,
 ) -> Result<Vec<u8>> {
-    CertificatePolicies::try_from(ext.value)?.to_text(indent)
+    CertificatePolicies::try_from(ext.value)?.to_text(at)
 }
 
 #[cfg(test)]

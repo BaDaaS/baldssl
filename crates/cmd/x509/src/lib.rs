@@ -68,8 +68,8 @@ use baldssl_pkey::PkeyPublic;
 use baldssl_x509::{
     Certificate, CertificateTemplate, Config, CopyExtensions, DateFormat,
     DuplicateExtensions, ExtensionFile, Extensions, Format, IssuedExtensions,
-    NameHash, OpensslTime as _, Profile as _, SerialNumber, TextLayout,
-    VerifyError, certificate_der, fingerprint_line, serial_line,
+    NameHash, NameLayout, OpensslTime as _, Profile as _, SerialNumber,
+    TextLayout, VerifyError, certificate_der, fingerprint_line, serial_line,
 };
 
 use baldssl_cli::{
@@ -823,8 +823,9 @@ where
     }
     out.diagnostic(message::REQUEST_OK);
     let mut subject = message::SUBJECT.as_bytes().to_vec();
-    subject
-        .extend_from_slice(&request.subject_name()?.to_text(Line::NAME_STYLE)?);
+    subject.extend_from_slice(
+        &request.subject_name()?.to_text(NameLayout::of::<Line>())?,
+    );
     out.diagnostic(subject);
     let ca_path = s
         .ca
@@ -972,12 +973,16 @@ fn printed(
         match p {
             Print::Issuer => {
                 out.extend_from_slice(message::ISSUER.as_bytes());
-                out.extend_from_slice(&cert.issuer.to_text(Line::NAME_STYLE)?);
+                out.extend_from_slice(
+                    &cert.issuer.to_text(NameLayout::of::<Line>())?,
+                );
                 out.push(b'\n');
             }
             Print::Subject => {
                 out.extend_from_slice(message::SUBJECT.as_bytes());
-                out.extend_from_slice(&cert.subject.to_text(Line::NAME_STYLE)?);
+                out.extend_from_slice(
+                    &cert.subject.to_text(NameLayout::of::<Line>())?,
+                );
                 out.push(b'\n');
             }
             Print::Serial => {
@@ -1209,8 +1214,8 @@ mod tests {
     };
     use baldssl_pkey::{Algorithm as KeyAlgorithm, AnyPrivateKey};
     use baldssl_x509::{
-        Compat, Extension, ExtensionValue, SignatureAlgorithm, UTF8_ONLY,
-        Validity,
+        Compat, Extension, ExtensionValue, ObjectNames, SignatureAlgorithm,
+        UTF8_ONLY, Validity,
     };
 
     use super::*;
@@ -1243,6 +1248,7 @@ mod tests {
             InputEncoding::Latin1,
             RdnMode::MultiValued,
             UTF8_ONLY,
+            ObjectNames::of::<Line>(),
         )
         .unwrap()
         .name;
@@ -1451,6 +1457,7 @@ Q@x\n\
             InputEncoding::Latin1,
             RdnMode::MultiValued,
             UTF8_ONLY,
+            ObjectNames::of::<Line>(),
         )
         .unwrap()
         .name;

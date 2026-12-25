@@ -2,7 +2,7 @@
 #![no_main]
 
 use baldssl_core::text::Text;
-use baldssl_x509::{Certificate, Compat, NameStyle, TextLayout};
+use baldssl_x509::{Certificate, Compat, TextLayout};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -11,9 +11,9 @@ fuzz_target!(|data: &[u8]| {
         for compat in Compat::ALL {
             if let Ok(layout) = TextLayout::try_from(compat) {
                 let _ = cert.to_text(layout);
+                let _ = cert.issuer.to_text(layout.name_layout());
+                let _ = cert.subject.to_text(layout.name_layout());
             }
         }
-        let _ = cert.issuer.to_text(NameStyle::Oneline);
-        let _ = cert.subject.to_text(NameStyle::Utf8);
     }
 });

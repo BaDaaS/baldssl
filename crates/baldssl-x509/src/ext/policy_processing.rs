@@ -25,13 +25,13 @@ use baldssl_core::{
 };
 
 use super::{
-    Value, bare, integer_to_string, line_text, named, single_sequence,
-    values_or_raw,
+    Indented, Value, bare, integer_to_string, line_text, named,
+    single_sequence, values_or_raw,
 };
 use crate::{
     cert::Extension,
     error::{Error, Result},
-    objects::ObjectText,
+    objects::{ObjectNames, ObjectText},
 };
 
 /// `PolicyConstraints`' fields, IMPLICIT INTEGERs: `requireExplicitPolicy
@@ -77,11 +77,11 @@ impl<'a> TryFrom<&Tlv<'a>> for MappingPolicy<'a> {
 /// `i2v_POLICY_MAPPINGS`' buffer, the long name or the dotted form, cut to
 /// 79 characters.
 impl Text for MappingPolicy<'_> {
-    type Layout = ();
+    type Layout = ObjectNames;
     type Error = Error;
 
-    fn to_text(&self, (): ()) -> Result<Vec<u8>> {
-        let text = self.0.long_name_in(MAPPING_POLICY_BUFFER)?;
+    fn to_text(&self, objects: ObjectNames) -> Result<Vec<u8>> {
+        let text = self.0.long_name_in(objects, MAPPING_POLICY_BUFFER)?;
         Ok(text.into_bytes())
     }
 }
@@ -116,13 +116,13 @@ impl<'a> TryFrom<&Tlv<'a>> for PolicyMapping<'a> {
 /// The text of a mapping, as `i2v_POLICY_MAPPINGS` gives it:
 /// `issuerDomainPolicy:subjectDomainPolicy`, each cut to 79 characters.
 impl Text for PolicyMapping<'_> {
-    type Layout = ();
+    type Layout = ObjectNames;
     type Error = Error;
 
-    fn to_text(&self, (): ()) -> Result<Vec<u8>> {
-        let mut out = self.issuer.to_text(())?;
+    fn to_text(&self, objects: ObjectNames) -> Result<Vec<u8>> {
+        let mut out = self.issuer.to_text(objects)?;
         out.push(b':');
-        out.extend(self.subject.to_text(())?);
+        out.extend(self.subject.to_text(objects)?);
         Ok(out)
     }
 }
@@ -154,14 +154,15 @@ impl<'a> TryFrom<&'a [u8]> for PolicyMappings<'a> {
 /// The text of Policy Mappings at `indent`: `i2v_POLICY_MAPPINGS`, the
 /// mappings on one line; the contents raw where there is none.
 impl Text for PolicyMappings<'_> {
-    type Layout = usize;
+    type Layout = Indented;
     type Error = Error;
 
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+    fn to_text(&self, at: Indented) -> Result<Vec<u8>> {
+        let Indented { indent, objects } = at;
         let values = self
             .mappings
             .iter()
-            .map(|m| Ok(bare(m.to_text(())?)))
+            .map(|m| Ok(bare(m.to_text(objects)?)))
             .collect::<Result<Vec<_>>>()?;
         Ok(values_or_raw(self.value, &values, indent))
     }
@@ -258,9 +259,9 @@ impl Text for SkipCerts {
 /// text.
 pub(super) fn policy_mappings(
     ext: &Extension<'_>,
-    indent: usize,
+    at: Indented,
 ) -> Result<Vec<u8>> {
-    PolicyMappings::try_from(ext.value)?.to_text(indent)
+    PolicyMappings::try_from(ext.value)?.to_text(at)
 }
 
 /// The text of Policy Constraints at `indent`: the value decoded, then its

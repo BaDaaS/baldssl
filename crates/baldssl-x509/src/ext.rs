@@ -84,8 +84,10 @@ use crate::{
             REGISTERED_ID, RFC822_NAME, URI, X400_ADDRESS,
         },
     },
-    name::{BMP_CHAR_OCTETS, Name, NameStyle, UNIVERSAL_CHAR_OCTETS},
-    objects::{self, ObjectText},
+    name::{
+        BMP_CHAR_OCTETS, Name, NameLayout, NameStyle, UNIVERSAL_CHAR_OCTETS,
+    },
+    objects::{ObjectNames, ObjectText},
 };
 
 /// A value of type ANY, as OpenSSL's template decoding sees it.
@@ -172,6 +174,49 @@ pub(crate) struct ExtensionLayout {
     pub(crate) indent: ExtensionIndent,
     /// The release line's layout.
     pub(crate) text: TextLayout,
+}
+
+/// The layout of a printer whose layout is otherwise its indentation:
+/// where it stands, and the release line's object names.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Indented {
+    /// The indentation, in spaces.
+    pub(crate) indent: usize,
+    /// The release line's object names.
+    pub(crate) objects: ObjectNames,
+}
+
+/// The layout of a `GeneralName`'s text: its printer, and the release
+/// line's object names (for a registered ID and a directory name).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GeneralNameLayout {
+    /// Which of OpenSSL's printers.
+    style: GeneralNameStyle,
+    /// The release line's object names.
+    objects: ObjectNames,
+}
+
+impl GeneralNameLayout {
+    /// The layout of `i2v_GENERAL_NAME` in a release line: its `otherName`
+    /// label and its object names.
+    fn conf_value(layout: TextLayout) -> Self {
+        GeneralNameLayout {
+            style: GeneralNameStyle::ConfValue(layout.other_name_label),
+            objects: layout.objects(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl GeneralNameLayout {
+    /// A printer in the table's names, for tests whose identifiers have one
+    /// form on every release line.
+    const fn table(style: GeneralNameStyle) -> Self {
+        GeneralNameLayout {
+            style,
+            objects: ObjectNames::TABLE,
+        }
+    }
 }
 
 /// What `i2v_GENERAL_NAME` prints for the name kinds it does not decode
@@ -442,10 +487,11 @@ enum GeneralNameStyle {
 /// style's form; `<unsupported>` for the kinds OpenSSL does not decode
 /// (`x400Address`, `ediPartyName`).
 impl Text for GeneralName<'_> {
-    type Layout = GeneralNameStyle;
+    type Layout = GeneralNameLayout;
     type Error = Error;
 
-    fn to_text(&self, style: GeneralNameStyle) -> Result<Vec<u8>> {
+    fn to_text(&self, layout: GeneralNameLayout) -> Result<Vec<u8>> {
+        let GeneralNameLayout { style, objects } = layout;
         let gn = &self.0;
         let string = |bytes: &[u8]| match style {
             GeneralNameStyle::ConfValue(_) => ia5_value(bytes),
@@ -454,7 +500,7 @@ impl Text for GeneralName<'_> {
         let (kind, value) = match gn.octet_opt() {
             Some(GN_OTHER_NAME) => {
                 return other_name::OtherName::try_from(gn.value())?
-                    .to_text(style);
+                    .to_text(layout);
             }
             Some(GN_RFC822_NAME) => ("email", string(gn.value())?),
             Some(GN_DNS_NAME) => ("DNS", string(gn.value())?),
@@ -467,7 +513,13 @@ impl Text for GeneralName<'_> {
                     GeneralNameStyle::ConfValue(_) => NameStyle::Slashed,
                     GeneralNameStyle::Print => NameStyle::Oneline,
                 };
-                ("DirName", name.to_text(name_style)?)
+                (
+                    "DirName",
+                    name.to_text(NameLayout {
+                        style: name_style,
+                        objects,
+                    })?,
+                )
             }
             Some(GN_EDI_PARTY_NAME) => {
                 edi_party_name(gn.value())?;
@@ -479,7 +531,7 @@ impl Text for GeneralName<'_> {
             }
             Some(GN_REGISTERED_ID) => {
                 let oid = Oid::parse(gn.value())?;
-                ("Registered ID", objects::long_name(&oid)?.into_bytes())
+                ("Registered ID", objects.long_name(&oid)?.into_bytes())
             }
             Some(other) => {
                 return Err(Error::invalid(format!(
@@ -504,11 +556,11 @@ impl Text for GeneralName<'_> {
 fn general_names(
     mut r: Reader<'_>,
     out: &mut Vec<Value>,
-    label: OtherNameLabel,
+    names: GeneralNameLayout,
 ) -> Result<()> {
     while !r.is_empty() {
         let name = GeneralName(r.read()?);
-        out.push(bare(name.to_text(GeneralNameStyle::ConfValue(label))?));
+        out.push(bare(name.to_text(names)?));
     }
     Ok(())
 }
@@ -563,7 +615,7 @@ fn subject_key_identifier(
 fn authority_key_identifier(
     ext: &Extension<'_>,
     indent: usize,
-    label: OtherNameLabel,
+    names: GeneralNameLayout,
 ) -> Result<Vec<u8>> {
     let mut seq = single_sequence(ext.value)?;
     let keyid = seq.optional(AKI_KEY_IDENTIFIER)?;
@@ -581,7 +633,7 @@ fn authority_key_identifier(
         });
     }
     if let Some(i) = issuer {
-        general_names(Reader::new(i.value()), &mut values, label)?;
+        general_names(Reader::new(i.value()), &mut values, names)?;
     }
     if let Some(s) = serial {
         let int = Integer::parse(s.value())?;
@@ -700,7 +752,11 @@ impl Text for KeyUsage {
 }
 
 /// Extended Key Usage: one long name per purpose.
-fn extended_key_usage(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
+fn extended_key_usage(
+    ext: &Extension<'_>,
+    indent: usize,
+    objects: ObjectNames,
+) -> Result<Vec<u8>> {
     let purposes = match ExtensionValue::try_from(ext)? {
         ExtensionValue::ExtendedKeyUsage(purposes) => purposes,
         // The decoding of an extKeyUsage value gives no other kind.
@@ -715,7 +771,7 @@ fn extended_key_usage(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
     };
     let values = purposes
         .iter()
-        .map(|oid| Ok(bare(objects::long_name(&oid.as_oid())?)))
+        .map(|oid| Ok(bare(objects.long_name(&oid.as_oid())?)))
         .collect::<Result<Vec<_>>>()?;
     Ok(value_list_text(&values, indent, ValueLayout::OneLine))
 }
@@ -724,10 +780,10 @@ fn extended_key_usage(ext: &Extension<'_>, indent: usize) -> Result<Vec<u8>> {
 fn alternative_name(
     ext: &Extension<'_>,
     indent: usize,
-    label: OtherNameLabel,
+    names: GeneralNameLayout,
 ) -> Result<Vec<u8>> {
     let mut values = Vec::new();
-    general_names(single_sequence(ext.value)?, &mut values, label)?;
+    general_names(single_sequence(ext.value)?, &mut values, names)?;
     Ok(value_list_text(&values, indent, ValueLayout::OneLine))
 }
 
@@ -747,7 +803,7 @@ const ACCESS_METHOD_BUFFER: usize = 80;
 fn information_access(
     ext: &Extension<'_>,
     indent: usize,
-    label: OtherNameLabel,
+    names: GeneralNameLayout,
 ) -> Result<Vec<u8>> {
     let mut r = single_sequence(ext.value)?;
     let mut values = Vec::new();
@@ -756,9 +812,10 @@ fn information_access(
         let method = Oid::parse(description.expect(tag::OID)?.value())?;
         let location = GeneralName(description.read()?);
         description.finish()?;
-        let method = method.long_name_in(ACCESS_METHOD_BUFFER)?;
+        let method =
+            method.long_name_in(names.objects, ACCESS_METHOD_BUFFER)?;
         let mut value = format!("{method} - ").into_bytes();
-        value.extend(location.to_text(GeneralNameStyle::ConfValue(label))?);
+        value.extend(location.to_text(names)?);
         values.push(bare(value));
     }
     Ok(value_list_text(&values, indent, ValueLayout::MultiLine))
@@ -859,7 +916,12 @@ fn edi_party_name(contents: &[u8]) -> Result<()> {
 /// `OSSL_GENERAL_NAMES_print` (`crypto/x509/v3_utl.c`) writes it: each
 /// name in the [`GeneralNameStyle::Print`] style, two spaces further in
 /// than `indent`, the names separated by newlines, none after the last.
-fn general_names_text(contents: &[u8], indent: usize) -> Result<Vec<u8>> {
+fn general_names_text(contents: &[u8], at: Indented) -> Result<Vec<u8>> {
+    let Indented { indent, objects } = at;
+    let layout = GeneralNameLayout {
+        style: GeneralNameStyle::Print,
+        objects,
+    };
     let pad = " ".repeat(indent.saturating_add(2));
     let mut out = Vec::new();
     let mut r = Reader::new(contents);
@@ -870,7 +932,7 @@ fn general_names_text(contents: &[u8], indent: usize) -> Result<Vec<u8>> {
         }
         first = false;
         out.extend_from_slice(pad.as_bytes());
-        out.extend(GeneralName(r.read()?).to_text(GeneralNameStyle::Print)?);
+        out.extend(GeneralName(r.read()?).to_text(layout)?);
     }
     Ok(out)
 }
@@ -886,9 +948,10 @@ fn general_names_text(contents: &[u8], indent: usize) -> Result<Vec<u8>> {
 /// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
 fn crl_distribution_points(
     ext: &Extension<'_>,
-    indent: usize,
+    at: Indented,
     full_name_end: FullNameEnd,
 ) -> Result<Vec<u8>> {
+    let Indented { indent, objects } = at;
     let pad = " ".repeat(indent);
     let inner = " ".repeat(indent.saturating_add(2));
     let mut points = single_sequence(ext.value)?;
@@ -912,7 +975,7 @@ fn crl_distribution_points(
             match choice.octet_opt() {
                 Some(DPN_FULL_NAME) => {
                     out.extend_from_slice(b"Full Name:\n");
-                    out.extend(general_names_text(choice.value(), indent)?);
+                    out.extend(general_names_text(choice.value(), at)?);
                     match full_name_end {
                         FullNameEnd::Newline => out.push(b'\n'),
                         FullNameEnd::Unterminated => {}
@@ -921,7 +984,10 @@ fn crl_distribution_points(
                 Some(DPN_RELATIVE_NAME) => {
                     out.extend_from_slice(b"Relative Name:\n");
                     out.extend_from_slice(inner.as_bytes());
-                    out.extend_from_slice(&relative_name(choice.value())?);
+                    out.extend_from_slice(&relative_name(
+                        choice.value(),
+                        objects,
+                    )?);
                     out.push(b'\n');
                 }
                 Some(_) | None => {
@@ -950,7 +1016,7 @@ fn crl_distribution_points(
         if let Some(issuer) = issuer {
             out.extend_from_slice(pad.as_bytes());
             out.extend_from_slice(b"CRL Issuer:\n");
-            out.extend(general_names_text(issuer.value(), indent)?);
+            out.extend(general_names_text(issuer.value(), at)?);
         }
     }
     Ok(out)
@@ -959,13 +1025,16 @@ fn crl_distribution_points(
 /// A `RelativeDistinguishedName`, from the contents of its SET, as
 /// `X509_NAME_print_ex` prints a name made of its entries with
 /// `XN_FLAG_ONELINE`: the attributes joined by `" + "`, nothing for none.
-fn relative_name(contents: &[u8]) -> Result<Vec<u8>> {
+fn relative_name(contents: &[u8], objects: ObjectNames) -> Result<Vec<u8>> {
     if contents.is_empty() {
         return Ok(Vec::new());
     }
     let set = RawTlv::from_tag_and_contents(tag::SET, contents);
     let name = Name::from_contents(set.as_bytes())?;
-    name.to_text(NameStyle::Oneline)
+    name.to_text(NameLayout {
+        style: NameStyle::Oneline,
+        objects,
+    })
 }
 
 /// The text of an extension's value at `indent`, by its kind: what its
@@ -976,12 +1045,15 @@ fn value_text(
     indent: usize,
     layout: TextLayout,
 ) -> Result<Vec<u8>> {
+    let objects = layout.objects();
+    let at = Indented { indent, objects };
+    let names = GeneralNameLayout::conf_value(layout);
     let Some(kind) = ExtensionKind::from_oid_opt(&ext.oid) else {
-        if objects::is_known(&ext.oid) {
+        if objects.is_known(&ext.oid) {
             return Err(Error::unsupported(format!(
                 "printing extension {} ({})",
                 ext.oid.to_dotted()?,
-                objects::long_name(&ext.oid)?
+                objects.long_name(&ext.oid)?
             )));
         }
         return Ok(raw_text(ext.value, indent));
@@ -991,31 +1063,33 @@ fn value_text(
             subject_key_identifier(ext, indent)
         }
         ExtensionKind::AuthorityKeyIdentifier => {
-            authority_key_identifier(ext, indent, layout.other_name_label)
+            authority_key_identifier(ext, indent, names)
         }
         ExtensionKind::BasicConstraints => basic_constraints(ext, indent),
         ExtensionKind::KeyUsage => {
             KeyUsage::try_from(ext.value)?.to_text(indent)
         }
-        ExtensionKind::ExtendedKeyUsage => extended_key_usage(ext, indent),
+        ExtensionKind::ExtendedKeyUsage => {
+            extended_key_usage(ext, indent, objects)
+        }
         ExtensionKind::SubjectAltName | ExtensionKind::IssuerAltName => {
-            alternative_name(ext, indent, layout.other_name_label)
+            alternative_name(ext, indent, names)
         }
         ExtensionKind::AuthorityInfoAccess
         | ExtensionKind::SubjectInfoAccess => {
-            information_access(ext, indent, layout.other_name_label)
+            information_access(ext, indent, names)
         }
         ExtensionKind::CrlDistributionPoints => {
-            crl_distribution_points(ext, indent, layout.full_name_end)
+            crl_distribution_points(ext, at, layout.full_name_end)
         }
         ExtensionKind::CertificatePolicies => {
-            policies::certificate_policies(ext, indent)
+            policies::certificate_policies(ext, at)
         }
         ExtensionKind::NameConstraints => {
-            name_constraints::name_constraints(ext, indent)
+            name_constraints::name_constraints(ext, at)
         }
         ExtensionKind::PolicyMappings => {
-            policy_processing::policy_mappings(ext, indent)
+            policy_processing::policy_mappings(ext, at)
         }
         ExtensionKind::PolicyConstraints => {
             policy_processing::policy_constraints(ext, indent)
@@ -1060,7 +1134,8 @@ impl Text for Extension<'_> {
     fn to_text(&self, layout: ExtensionLayout) -> Result<Vec<u8>> {
         let value_indent = layout.indent.spaces().saturating_add(VALUE_STEP);
         let mut out = " ".repeat(layout.indent.spaces()).into_bytes();
-        out.extend_from_slice(objects::long_name(&self.oid)?.as_bytes());
+        let objects = layout.text.objects();
+        out.extend_from_slice(objects.long_name(&self.oid)?.as_bytes());
         out.extend_from_slice(b": ");
         if self.critical {
             out.extend_from_slice(b"critical");
@@ -1300,7 +1375,9 @@ mod tests {
         for (der, exp_text) in CONF_VALUE_NAMES {
             let tlv = Reader::new(der).read().unwrap();
             let text = GeneralName(tlv)
-                .to_text(GeneralNameStyle::ConfValue(OtherNameLabel::Bare))
+                .to_text(GeneralNameLayout::table(GeneralNameStyle::ConfValue(
+                    OtherNameLabel::Bare,
+                )))
                 .unwrap();
             assert_eq!(text, exp_text, "{der:02x?}");
         }

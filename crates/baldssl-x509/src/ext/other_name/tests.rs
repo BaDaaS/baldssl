@@ -233,7 +233,7 @@ fn other_names() {
         .chain(printed_other_names())
     {
         let text = OtherName::try_from(contents.as_slice())
-            .and_then(|other| other.to_text(style))
+            .and_then(|other| other.to_text(GeneralNameLayout::table(style)))
             .unwrap();
         assert_eq!(text, exp_text, "{contents:02x?}");
     }
@@ -300,7 +300,7 @@ fn refused_other_names() -> Vec<(Vec<u8>, Refusal)> {
 fn refusals() {
     for (contents, exp_refusal) in refused_other_names() {
         let text = OtherName::try_from(contents.as_slice())
-            .and_then(|other| other.to_text(BARE));
+            .and_then(|other| other.to_text(GeneralNameLayout::table(BARE)));
         let refusal = match text {
             Err(Error::Core(baldssl_core::Error::Unsupported(_))) => {
                 Some(Refusal::Unsupported)
@@ -333,7 +333,7 @@ fn integers_must_be_minimal() {
         let integer = tlv(tag::INTEGER, contents);
         let other_name = other("1.2.3.4", &integer);
         let text = OtherName::try_from(other_name.as_slice())
-            .and_then(|other| other.to_text(BARE));
+            .and_then(|other| other.to_text(GeneralNameLayout::table(BARE)));
         assert_eq!(text.is_ok(), exp_minimal, "{contents:02x?}");
     }
 }

@@ -87,7 +87,8 @@ pub use issue::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
     IssuedExtensions, SelfSignedAuthorityKeyId, SerialNumber,
 };
-pub use name::{Name, NameHash, NameStyle};
+pub use name::{Name, NameHash, NameLayout, NameStyle};
+pub use objects::ObjectNames;
 #[cfg(feature = "openssl-4")]
 pub use profile::OpenSsl4;
 #[cfg(feature = "openssl-3-0")]
@@ -99,7 +100,7 @@ pub use profile::OpenSsl36;
 #[cfg(feature = "openssl-4-1")]
 pub use profile::OpenSsl41;
 pub use profile::{
-    AlgorithmPair, BnSignByte, CertificateTimes, DigestWithRsa,
+    AlgorithmPair, BfCbcOid, BnSignByte, CertificateTimes, DigestWithRsa,
     DuplicateExtensions, EcKeySize, FullNameEnd, OtherNameLabel, Profile,
     RepeatedFields, WithProfile,
 };

@@ -19,7 +19,7 @@ use baldssl_pkey::{ID_MGF1, PssParameters};
 use super::I2aText;
 use crate::{
     error::{Error, Result},
-    objects,
+    ext::Indented,
 };
 
 /// What OpenSSL prints in place of parameters it cannot use.
@@ -48,12 +48,14 @@ impl TryFrom<Option<&RawTlv>> for PssSignature {
 /// The text `rsa_sig_print` writes for RSASSA-PSS parameters after the
 /// algorithm's name (or after `Signature Value:`), at `indent`: the hash,
 /// the mask generation function, the salt length and the trailer field,
-/// with their defaults; or [`INVALID`].
+/// with their defaults; or [`INVALID`]. The hashes are named in the
+/// release line's object names, as `i2a_ASN1_OBJECT` names any identifier.
 impl Text for PssSignature {
-    type Layout = usize;
+    type Layout = Indented;
     type Error = Error;
 
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+    fn to_text(&self, at: Indented) -> Result<Vec<u8>> {
+        let Indented { indent, objects } = at;
         let pad = " ".repeat(indent);
         let fields = match &self.0 {
             PssParameters::Invalid => {
@@ -62,13 +64,13 @@ impl Text for PssSignature {
             PssParameters::Valid(fields) => fields,
         };
         let hash = match fields.hash_opt() {
-            Some(oid) => objects::long_name(&oid.as_oid())?,
+            Some(oid) => objects.long_name(&oid.as_oid())?,
             None => DEFAULT_HASH.to_string(),
         };
         let mask = match fields.mask_hash_opt() {
             Some(oid) => {
-                let mgf1 = objects::long_name(&ID_MGF1.as_oid())?;
-                let mask_hash = objects::long_name(&oid.as_oid())?;
+                let mgf1 = objects.long_name(&ID_MGF1.as_oid())?;
+                let mask_hash = objects.long_name(&oid.as_oid())?;
                 format!("{mgf1} with {mask_hash}")
             }
             None => DEFAULT_MASK.to_string(),

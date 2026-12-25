@@ -43,8 +43,8 @@ use std::ffi::{OsStr, OsString};
 use baldssl_cli::error::{Error, Result};
 use baldssl_core::{der::syntax::RawTlv, text::Text as _};
 use baldssl_x509::{
-    Callback, Certificate, Profile, Reported, TrustStore, Verification,
-    VerifyError, certificate_der, certificates_der,
+    Callback, Certificate, NameLayout, Profile, Reported, TrustStore,
+    Verification, VerifyError, certificate_der, certificates_der,
 };
 
 use baldssl_cli::{
@@ -415,7 +415,7 @@ where
                     // the certificate being verified.
                     let cert =
                         failure.chain.get(*depth).copied().unwrap_or(&target);
-                    report.extend(cert.subject.to_text(P::NAME_STYLE)?);
+                    report.extend(cert.subject.to_text(NameLayout::of::<P>())?);
                     report.extend_from_slice(
                         format!(
                             "\nerror {} at {depth} depth lookup: {}\n",

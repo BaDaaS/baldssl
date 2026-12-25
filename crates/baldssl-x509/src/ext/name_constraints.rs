@@ -18,8 +18,8 @@ use baldssl_core::{
 };
 
 use super::{
-    GN_IP_ADDRESS, GeneralName, GeneralNameStyle, IPV6_OCTETS, ip_to_string,
-    single_sequence,
+    GN_IP_ADDRESS, GeneralName, GeneralNameLayout, GeneralNameStyle,
+    IPV6_OCTETS, Indented, ip_to_string, single_sequence,
 };
 use crate::{
     cert::Extension,
@@ -100,19 +100,21 @@ impl<'a> TryFrom<&Tlv<'a>> for GeneralSubtree<'a> {
 /// [`GeneralNameStyle::Print`] style, but an IP address, which
 /// `print_nc_ipadd` writes with its mask.
 impl Text for GeneralSubtree<'_> {
-    type Layout = usize;
+    type Layout = Indented;
     type Error = Error;
 
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+    fn to_text(&self, at: Indented) -> Result<Vec<u8>> {
+        let Indented { indent, objects } = at;
         let mut out = " ".repeat(indent).into_bytes();
         if self.base.octet_opt() == Some(GN_IP_ADDRESS) {
             out.extend_from_slice(
                 nc_ip_to_string(self.base.value()).as_bytes(),
             );
         } else {
-            out.extend(
-                GeneralName(self.base).to_text(GeneralNameStyle::Print)?,
-            );
+            out.extend(GeneralName(self.base).to_text(GeneralNameLayout {
+                style: GeneralNameStyle::Print,
+                objects,
+            })?);
         }
         Ok(out)
     }
@@ -180,10 +182,11 @@ impl<'a> GeneralSubtrees<'a> {
 /// newline at `indent`, then each subtree two spaces further in, separated
 /// by newlines, none after the last; nothing for no subtrees.
 impl Text for GeneralSubtrees<'_> {
-    type Layout = usize;
+    type Layout = Indented;
     type Error = Error;
 
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+    fn to_text(&self, at: Indented) -> Result<Vec<u8>> {
+        let Indented { indent, objects } = at;
         let mut out = Vec::new();
         for (i, subtree) in self.subtrees.iter().enumerate() {
             if i == 0 {
@@ -193,7 +196,10 @@ impl Text for GeneralSubtrees<'_> {
             } else {
                 out.push(b'\n');
             }
-            out.extend(subtree.to_text(indent.saturating_add(SUBTREE_STEP))?);
+            out.extend(subtree.to_text(Indented {
+                indent: indent.saturating_add(SUBTREE_STEP),
+                objects,
+            })?);
         }
         Ok(out)
     }
@@ -230,16 +236,16 @@ impl<'a> TryFrom<&'a [u8]> for NameConstraints<'a> {
 /// writes it: each field present (even empty), separated by a newline, so
 /// that both fields give one between them even when either is empty.
 impl Text for NameConstraints<'_> {
-    type Layout = usize;
+    type Layout = Indented;
     type Error = Error;
 
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
+    fn to_text(&self, at: Indented) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         for (i, field) in self.0.iter().enumerate() {
             if i > 0 {
                 out.push(b'\n');
             }
-            out.extend(field.to_text(indent)?);
+            out.extend(field.to_text(at)?);
         }
         Ok(out)
     }
@@ -249,9 +255,9 @@ impl Text for NameConstraints<'_> {
 /// types, then their text.
 pub(super) fn name_constraints(
     ext: &Extension<'_>,
-    indent: usize,
+    at: Indented,
 ) -> Result<Vec<u8>> {
-    NameConstraints::try_from(ext.value)?.to_text(indent)
+    NameConstraints::try_from(ext.value)?.to_text(at)
 }
 
 #[cfg(test)]
