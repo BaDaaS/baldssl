@@ -155,18 +155,14 @@ impl RsaPrivateKey {
     }
 }
 
-/// The INTEGERs of an `RSAPrivateKey` of two primes: `modulus` to
-/// `coefficient`.
-const RSA_PARTS: usize = 8;
-
 /// An `RSAPrivateKey` as the DER holds it, before any check of the key (the
 /// record of the `RSA_PRIVATE_KEY` description): its version and its eight
-/// INTEGERs, as [`BigUint`]s, which are wiped on drop.
+/// INTEGERs, as the [`RsaParts`] a key holds, which are wiped on drop.
 pub struct RsaPrivateKeyRecord {
     /// `version`, 0 for two primes.
     version: u64,
-    /// The INTEGERs, in RFC 8017's order.
-    parts: [BigUint; RSA_PARTS],
+    /// The INTEGERs, `modulus` to `coefficient`.
+    parts: RsaParts,
 }
 
 impl RsaPrivateKeyRecord {
@@ -175,7 +171,16 @@ impl RsaPrivateKeyRecord {
     /// own, which are not wiped).
     #[must_use]
     pub fn to_der(&self) -> SecretBytes {
-        let [n, e, d, p, q, dp, dq, qinv] = &self.parts;
+        let RsaParts {
+            n,
+            e,
+            d,
+            p,
+            q,
+            dp,
+            dq,
+            qinv,
+        } = &self.parts;
         let nat = Natural::from;
         let record: RsaPrivateKeyValue = (
             self.version,
@@ -200,10 +205,9 @@ impl RsaPrivateKeyRecord {
 /// The version and the size of the modulus; the other parts are not shown.
 impl core::fmt::Debug for RsaPrivateKeyRecord {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let [n, ..] = &self.parts;
         f.debug_struct("RsaPrivateKeyRecord")
             .field("version", &self.version)
-            .field("modulus", n)
+            .field("modulus", &self.parts.n)
             .finish_non_exhaustive()
     }
 }
@@ -216,9 +220,19 @@ impl Decodable for RsaPrivateKeyRecord {
     fn decode(der: &[u8]) -> Result<Self> {
         let (version, (n, (e, (d, (p, (q, (dp, (dq, (qinv, ()))))))))) =
             decode(&RSA_PRIVATE_KEY, der)?;
+        let big = |v: &Natural| BigUint::from(v);
         Ok(RsaPrivateKeyRecord {
             version,
-            parts: [n, e, d, p, q, dp, dq, qinv].map(|v| BigUint::from(&v)),
+            parts: RsaParts {
+                n: big(&n),
+                e: big(&e),
+                d: big(&d),
+                p: big(&p),
+                q: big(&q),
+                dp: big(&dp),
+                dq: big(&dq),
+                qinv: big(&qinv),
+            },
         })
     }
 }
@@ -226,20 +240,9 @@ impl Decodable for RsaPrivateKeyRecord {
 /// The record a key is written as: version 0 and its parts.
 impl From<&RsaPrivateKey> for RsaPrivateKeyRecord {
     fn from(key: &RsaPrivateKey) -> Self {
-        let k = &key.pair;
         RsaPrivateKeyRecord {
             version: RSA_PRIVATE_KEY_VERSION,
-            parts: [
-                k.n(),
-                k.e(),
-                k.d(),
-                k.p(),
-                k.q(),
-                k.dp(),
-                k.dq(),
-                k.qinv(),
-            ]
-            .map(Clone::clone),
+            parts: key.pair.parts().clone(),
         }
     }
 }
@@ -257,18 +260,8 @@ impl TryFrom<&RsaPrivateKeyRecord> for RsaPrivateKey {
         if record.version != RSA_PRIVATE_KEY_VERSION {
             return Err(Error::unsupported("RSA keys of more than two primes"));
         }
-        let [n, e, d, p, q, dp, dq, qinv] = record.parts.clone();
-        let parts = RsaParts {
-            n,
-            e,
-            d,
-            p,
-            q,
-            dp,
-            dq,
-            qinv,
-        };
-        let pair = RsaKeyPair::from_parts(parts).map_err(check_error)?;
+        let pair = RsaKeyPair::from_parts(record.parts.clone())
+            .map_err(check_error)?;
         Ok(RsaPrivateKey { pair })
     }
 }

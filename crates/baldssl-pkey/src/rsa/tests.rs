@@ -183,6 +183,10 @@ fn openssl_encodings() {
     let record = RsaPrivateKeyRecord::decode(&hex(TRADITIONAL)).unwrap();
     assert_same(&RsaPrivateKey::try_from(&record).unwrap(), &key);
     assert_eq!(record.to_der().expose(), &hex(TRADITIONAL)[..]);
+    // The square: record, then key, then record, gives the same bytes.
+    let rewritten =
+        RsaPrivateKeyRecord::from(&RsaPrivateKey::try_from(&record).unwrap());
+    assert_eq!(rewritten.to_der().expose(), record.to_der().expose());
     let record = PrivateKeyRecord::decode(&hex(PKCS8)).unwrap();
     assert_same(&RsaPrivateKey::try_from(&record).unwrap(), &key);
     let traditional = pem::PemBlock {
