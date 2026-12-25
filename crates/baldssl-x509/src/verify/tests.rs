@@ -356,8 +356,85 @@ fn no_well_defined_expiration() {
     }
 }
 
+/// Whether a certificate has expired at a time, under a release line.
+struct HasExpired<'c, 'a>(&'c Certificate<'a>, i64);
+
+impl WithProfile for HasExpired<'_, '_> {
+    type Output = bool;
+
+    fn call<P>(self) -> bool
+    where
+        P: Profile,
+    {
+        self.0.has_expired_at::<P>(self.1)
+    }
+}
+
+/// Expiry and the start at the bounds of the validity, at the ends of the
+/// years 0 to 9999 and past them, for a certificate with no well-defined
+/// expiration, and for one that ends before it starts: `X509_cmp_time`'s
+/// answer (OpenSSL 3.0.22, 3.5.9 and 3.6.5), and the comparison of
+/// `time_t`s (4.1.1).
+#[test]
+fn expiry_and_start_by_line() {
+    let (from, to) = (1_577_836_800, 2_208_988_800);
+    let (first, last) = (-62_167_219_200, 253_402_300_799);
+    let k = key(1);
+    let bounded = root(&k, from, to);
+    let forever = root(&k, from, 253_402_300_799);
+    let reversed = root(&k, to, from);
+    let (from, to) = (i64::try_from(from).unwrap(), i64::try_from(to).unwrap());
+    // The certificate, the time, whether it has expired as OpenSSL 3 and as
+    // OpenSSL 4 compare, and whether it starts after the time.
+    for (der, at, asn1, posix, starts_after) in [
+        (&bounded, from - 1, false, false, true),
+        (&bounded, from, false, false, false),
+        (&bounded, to - 1, false, false, false),
+        (&bounded, to, true, false, false),
+        (&bounded, to + 1, true, true, false),
+        (&bounded, first - 1, false, false, true),
+        (&bounded, first, false, false, true),
+        (&bounded, last, true, true, false),
+        (&bounded, last + 1, false, true, false),
+        (&reversed, from - 1, false, false, true),
+        (&reversed, from + 1, true, true, true),
+        (&reversed, to + 1, true, true, false),
+        (&forever, last, true, false, false),
+        (&forever, last + 1, false, false, false),
+    ] {
+        let cert = Certificate::from_der(der).unwrap();
+        assert_eq!(cert.starts_after_seconds(at), starts_after, "at {at}");
+        for compat in lines() {
+            let expected = match times(compat) {
+                CertificateTimes::Asn1Compared => asn1,
+                CertificateTimes::PosixCompared => posix,
+            };
+            let found = compat.run(HasExpired(&cert, at)).unwrap();
+            assert_eq!(found, expected, "{compat:?} at {at}");
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
+
+    /// Expiry agrees with verification at the same time: the certificate
+    /// has expired exactly where the self-signed certificate fails as
+    /// expired, within the years 0 to 9999.
+    #[test]
+    fn expiry_is_verification_at_that_time(
+        start in 0u64..50,
+        length in 1u64..50,
+        now in 0i64..120,
+        compat in prop::sample::select(lines()),
+    ) {
+        let der = root(&key(1), start * DAY, (start + length) * DAY);
+        let cert = Certificate::from_der(&der).unwrap();
+        let now = now * i64::try_from(DAY).unwrap();
+        let errors = errors_as(&der, &[&der], &[], now, compat);
+        let found = compat.run(HasExpired(&cert, now)).unwrap();
+        prop_assert_eq!(errors.contains(&(10, 0)), found);
+    }
 
     /// A chain verifies exactly at the times in the intersection of its
     /// validity intervals, and otherwise fails with "not yet valid" or

@@ -19,7 +19,7 @@
 
 use std::{ffi::OsStr, path::Path};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use baldssl_crypto::randomness::Randomness;
 use baldssl_os::FileKind;
 #[allow(
@@ -41,8 +41,8 @@ pub trait ReadInput {
     ///
     /// # Errors
     ///
-    /// [`Error::NotFound`](crate::error::Error::NotFound) for a missing file,
-    /// with the path as given; [`Error::Io`](crate::error::Error::Io)
+    /// [`Error::NotFound`] for a missing file,
+    /// with the path as given; [`Error::Io`]
     /// otherwise.
     fn read_input(&mut self, path: Option<&OsStr>) -> Result<Vec<u8>>;
 
@@ -74,6 +74,18 @@ pub trait Clock {
     /// [`Error::Invalid`](baldssl_core::Error::Invalid) when the clock is
     /// before 1970, which no time baldssl writes or checks can start from.
     fn unix_now(&self) -> Result<u64>;
+
+    /// Now, as a `time_t`: seconds since the Unix epoch, signed.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Clock::unix_now`], and
+    /// [`Error::Invalid`](baldssl_core::Error::Invalid) when the clock is
+    /// past 64 bits.
+    fn posix_now(&self) -> Result<i64> {
+        i64::try_from(self.unix_now()?)
+            .map_err(|_| Error::invalid("the system clock is past 64 bits"))
+    }
 }
 
 /// The operating system: the world a binary runs in, through `baldssl-os`

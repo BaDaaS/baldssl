@@ -187,6 +187,13 @@ pub trait Apps: Profile {
     /// not find or decode".
     const LOAD_MESSAGE: LoadMessage = LoadMessage::Find;
 
+    /// What `openssl x509 -checkend` asks of the certificate
+    /// (`apps/x509.c`). OpenSSL 3.0 to 3.6 ask `X509_cmp_time` about the
+    /// notAfter alone. OpenSSL 4 asks `X509_check_certificate_times`, which
+    /// looks at the notBefore first: a certificate not valid yet will not
+    /// expire, whatever its notAfter.
+    const END_CHECK: EndCheck = EndCheck::NotAfter;
+
     /// Whether `load_cert` in `apps/lib/apps.c` follows a certificate it
     /// could not load with `Unable to load <desc>`: 3.0 does after every
     /// failure; from 3.2 it does only for a certificate fetched over HTTP.
@@ -322,6 +329,7 @@ impl Apps for baldssl_x509::OpenSsl36 {
 
 #[cfg(feature = "openssl-4")]
 impl Apps for baldssl_x509::OpenSsl4 {
+    const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
         SelfSignedAuthorityKeyId::Omitted;
     const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
@@ -336,6 +344,7 @@ impl Apps for baldssl_x509::OpenSsl4 {
 
 #[cfg(feature = "openssl-4-1")]
 impl Apps for baldssl_x509::OpenSsl41 {
+    const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
         SelfSignedAuthorityKeyId::Omitted;
     const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
@@ -480,6 +489,22 @@ pub enum LoadMessage {
     /// "Could not find or decode", otherwise as [`LoadMessage::Find`] (4.0
     /// and 4.1).
     FindOrDecode,
+}
+
+/// What `openssl x509 -checkend` asks of the certificate
+/// ([`Apps::END_CHECK`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum EndCheck {
+    /// Whether the notAfter has passed (`X509_cmp_time`, 3.0 to 3.6).
+    NotAfter,
+    /// Whether the certificate is valid yet, then whether the notAfter has
+    /// passed (`X509_check_certificate_times`, 4.0 and 4.1).
+    NotBeforeFirst,
 }
 
 /// Whether a certificate that does not load is followed by
