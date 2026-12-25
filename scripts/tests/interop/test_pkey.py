@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from interop import pkey
 from interop.cases import Shared
+from interop.tools import SetupError
 
 # The zero-led key in hexadecimal, as the Bash this suite replaced wrote it:
 # without its public key, and the head of the one with it.
@@ -50,9 +51,12 @@ def test_every_key_has_its_cases(keypairs: Path) -> None:
     cases = pkey.cases()
     names = [c.name for c in cases]
     # Each RSA key, in four forms with each argument set, and its public key
-    # in two forms with three; and the key with a composite factor.
+    # in two forms with three; the key with each other parameters, private
+    # and public, written and printed; and the key with a composite factor.
     rsa_cases = (
-        len(pkey.RSA_KEYS) * (4 * len(pkey.RSA_PRIVATE_ARGS) + 2 * 3) + 1
+        len(pkey.RSA_KEYS) * (4 * len(pkey.RSA_PRIVATE_ARGS) + 2 * 3)
+        + len(pkey.RSA_PARAMETERS) * 2 * 2
+        + 1
     )
     assert len(names) == len(set(names)) == 2 * PER_KEY + 3 + 6 + rsa_cases
     assert "P-256 1 PEM (none)" in names
@@ -73,3 +77,19 @@ def test_without_the_fixtures_one_case_names_what_is_missing(
     monkeypatch.setattr(pkey, "KEYPAIRS", tmp_path / "absent.txt")
     [case] = pkey.cases()
     assert case.files["keys"] == tmp_path / "absent.txt"
+
+
+def test_rsa_parameters_are_replaced_and_the_length_fits() -> None:
+    body = b"\x03\x03\x00\xab\xcd"
+    contents = pkey.RSA_ENCRYPTION_NULL + body
+    spki = pkey.der_tlv(0x30, contents)
+    for parameters in pkey.RSA_PARAMETERS.values():
+        changed = pkey.with_rsa_parameters(spki, parameters)
+        algorithm = pkey.der_tlv(0x30, pkey.RSA_ENCRYPTION_OID + parameters)
+        assert changed == pkey.der_tlv(0x30, algorithm + body)
+    long = pkey.der_tlv(0x30, contents + bytes(200))
+    assert long[1] == 0x81
+    assert pkey.contents_start(long) == 3
+    assert pkey.with_rsa_parameters(long, b"").endswith(bytes(200))
+    with pytest.raises(SetupError):
+        pkey.with_rsa_parameters(b"\x30\x00", b"")

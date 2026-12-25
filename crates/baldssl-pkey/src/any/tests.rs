@@ -121,15 +121,15 @@ fn rsa_public() {
     }
 }
 
-/// An RSA public key's reader is canonical, and refuses each departure from
-/// what its writer writes: parameters other than NULL, trailing bytes, a
-/// non-minimal and a negative modulus.
+/// An RSA public key's reader refuses each departure from what its writer
+/// writes but the parameters, which it reads whatever they are (see the
+/// RSA module's `is_rsa_encryption`): trailing bytes, a non-minimal and a
+/// negative modulus.
 #[test]
 fn rsa_public_refusals() {
     let der = hex(SPKI);
-    // Offsets in SPKI: the tag of the NULL parameters, and the zero byte
-    // that keeps the modulus, whose top bit is set, non-negative.
-    let null_tag = 15;
+    // The offset in SPKI of the zero byte that keeps the modulus, whose top
+    // bit is set, non-negative.
     let sign_byte = 24;
     let with = |at: usize, byte: u8| {
         let mut changed = der.clone();
@@ -137,7 +137,6 @@ fn rsa_public_refusals() {
         changed
     };
     let refused = [
-        with(null_tag, 0x04),
         with(sign_byte, 0x80),
         with(sign_byte + 1, 0x7f),
         [&der[..], &[0]].concat(),
