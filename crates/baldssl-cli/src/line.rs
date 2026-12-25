@@ -295,6 +295,18 @@ pub trait Apps: Profile {
     /// `EVP_PKEY_derive_set_peer`, which refuses it; 3.5 and later compare
     /// the types first, and name both.
     const PKEYUTL_PEER_TYPE: PeerTypeCheck = PeerTypeCheck::Named;
+
+    /// Whether `genpkey` reports the steps of a generation without
+    /// `-verbose` or `-quiet` (`verbose` in `apps/genpkey.c`): to 3.6 it
+    /// does (3.0's `genpkey_cb` unless `-quiet`, then `static int verbose =
+    /// 1`), from 4.0 it does not (`static int verbose = 0`).
+    const GENPKEY_PROGRESS: Verbosity = Verbosity::Verbose;
+
+    /// What a verbose `genpkey` writes before it generates: nothing to 3.6,
+    /// which passes `0 /* not verbose */` to `app_keygen`; from 4.0, which
+    /// passes `verbose`, `app_keygen` (`apps/lib/apps.c`) writes
+    /// `Generating <algorithm> key`, the algorithm as given.
+    const GENPKEY_ANNOUNCEMENT: Announcement = Announcement::Silent;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -340,6 +352,8 @@ impl Apps for baldssl_x509::OpenSsl4 {
     const EXTENSIONS_WITHOUT_FILE: ExtensionsWithoutFile =
         ExtensionsWithoutFile::DefaultConfiguration;
     const LOAD_MESSAGE: LoadMessage = LoadMessage::FindOrDecode;
+    const GENPKEY_PROGRESS: Verbosity = Verbosity::Quiet;
+    const GENPKEY_ANNOUNCEMENT: Announcement = Announcement::Named;
 }
 
 #[cfg(feature = "openssl-4-1")]
@@ -363,6 +377,33 @@ impl Apps for baldssl_x509::OpenSsl41 {
     const X509_DAYS: IntKind = IntKind::Positive;
     const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::MightVerify;
     const RAND_OPTIONS: RandOptions = RandOptions::NoNewline;
+    const GENPKEY_PROGRESS: Verbosity = Verbosity::Quiet;
+    const GENPKEY_ANNOUNCEMENT: Announcement = Announcement::Named;
+}
+
+/// Whether `genpkey` reports the steps of a generation
+/// ([`Apps::GENPKEY_PROGRESS`], `-verbose` and `-quiet`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verbosity {
+    /// It does not (`-quiet`).
+    Quiet,
+    /// It does (`-verbose`).
+    Verbose,
+}
+
+/// What a verbose `genpkey` writes before it generates
+/// ([`Apps::GENPKEY_ANNOUNCEMENT`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum Announcement {
+    /// Nothing (3.0 to 3.6).
+    Silent,
+    /// `Generating <algorithm> key` (4.0 and 4.1).
+    Named,
 }
 
 /// The options of `rand` a line declares beyond the ones they share

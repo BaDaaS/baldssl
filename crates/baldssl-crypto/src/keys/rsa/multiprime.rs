@@ -18,6 +18,11 @@
 //!    `lambda(n)` as on the FIPS 186-5 path, with no bound on `d` and no
 //!    pairwise test (the default provider passes `pairwise_test = 0`), then
 //!    the CRT parts.
+//!
+//! The steps go to a [`Progress`] where OpenSSL calls its callback: those
+//! of each prime's generation, a [`Step::Found`] for a prime drawn again
+//! for its `gcd` or for the size of `n`, and a [`Step::Prime`] for each
+//! prime kept.
 
 use baldssl_math::{
     algebra::{
@@ -29,6 +34,7 @@ use baldssl_math::{
         prime::{
             GenerateError, PrimeGenerationVartime, PrimeKind,
             fips186::RsaPrimesError,
+            progress::{Progress, Step},
         },
     },
 };
@@ -56,13 +62,15 @@ const MAX_RETRIES: usize = 4;
 /// [`RsaPrimesError::KeySizeTooSmall`] below 512 bits,
 /// [`RsaPrimesError::PubExponentOutOfRange`] for an even `e` or `e = 1`,
 /// in that order as OpenSSL checks them; and the randomness's error.
-pub(super) fn two_primes_vartime<F, E>(
+pub(super) fn two_primes_vartime<F, E, P>(
     bits: usize,
     e: &BigUint,
     fill: &mut F,
+    progress: &mut P,
 ) -> Result<RsaKeyPair, RsaKeyError<E>>
 where
     F: FnMut(&mut [u8]) -> Result<(), E>,
+    P: Progress,
 {
     if bits < MIN_BITS {
         return Err(RsaPrimesError::KeySizeTooSmall.into());
@@ -73,16 +81,19 @@ where
     let sizes = [bits.div_ceil(2), bits / 2];
     let [first, second] = sizes;
     let (p, q) = 'all: loop {
-        let p = coprime_prime(first, e, None, fill)?;
+        let p = coprime_prime(first, e, None, fill, progress)?;
+        progress.step(Step::Prime);
         let mut retries = 0;
         loop {
-            let q = coprime_prime(second, e, Some(&p), fill)?;
+            let q = coprime_prime(second, e, Some(&p), fill, progress)?;
             let top =
                 p.mul_vartime(&q).shr_vartime(bits.saturating_sub(TOP_BITS));
             let top = u128::try_from(&top).ok();
             if top.is_some_and(|t| (TOP_MIN..=TOP_MAX).contains(&t)) {
+                progress.step(Step::Prime);
                 break 'all (p, q);
             }
+            progress.step(Step::Found);
             if retries == MAX_RETRIES {
                 continue 'all;
             }
@@ -96,24 +107,30 @@ where
 
 /// A prime of `bits` bits other than `previous`, with `gcd(prime - 1, e) =
 /// 1`: the inner loop of `rsa_multiprime_keygen`.
-fn coprime_prime<F, E>(
+fn coprime_prime<F, E, P>(
     bits: usize,
     e: &BigUint,
     previous: Option<&BigUint>,
     fill: &mut F,
+    progress: &mut P,
 ) -> Result<BigUint, RsaKeyError<E>>
 where
     F: FnMut(&mut [u8]) -> Result<(), E>,
+    P: Progress,
 {
     let one = BigUint::one();
     loop {
-        let prime =
-            BigUint::generate_prime_vartime(bits, PrimeKind::Any, &mut *fill)
-                .map_err(|e| match e {
-                GenerateError::Random(e) => RsaPrimesError::Random(e),
-                // The halves of at least 512 bits have at least 256.
-                GenerateError::BitsTooSmall => RsaPrimesError::KeySizeTooSmall,
-            })?;
+        let prime = BigUint::generate_prime_vartime(
+            bits,
+            PrimeKind::Any,
+            &mut *fill,
+            progress,
+        )
+        .map_err(|e| match e {
+            GenerateError::Random(e) => RsaPrimesError::Random(e),
+            // The halves of at least 512 bits have at least 256.
+            GenerateError::BitsTooSmall => RsaPrimesError::KeySizeTooSmall,
+        })?;
         if previous == Some(&prime) {
             continue;
         }
@@ -123,5 +140,6 @@ where
         if coprime {
             return Ok(prime);
         }
+        progress.step(Step::Found);
     }
 }

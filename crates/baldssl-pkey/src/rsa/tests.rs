@@ -260,7 +260,8 @@ fn generation_errors_and_debug() {
     assert!(
         RsaPrivateKey::generate_vartime(
             &too_small,
-            &mut SeededRandomness::numbered(1)
+            &mut SeededRandomness::numbered(1),
+            &mut (),
         )
         .is_err_and(|err| err.to_string().contains("key size too small"))
     );
@@ -271,7 +272,8 @@ fn generation_errors_and_debug() {
     assert!(
         RsaPrivateKey::generate_vartime(
             &even,
-            &mut SeededRandomness::numbered(2)
+            &mut SeededRandomness::numbered(2),
+            &mut (),
         )
         .is_err_and(|err| {
             err.to_string().contains("pub exponent out of range")
@@ -299,6 +301,7 @@ fn generated_key_round_trips() {
     let key = RsaPrivateKey::generate_vartime(
         &parameters,
         &mut SeededRandomness::numbered(3),
+        &mut (),
     )
     .unwrap();
     assert_eq!(key.key_pair().n().bits(), 2048);
@@ -343,7 +346,7 @@ fn generation_is_a_function_of_the_seed() {
     };
     let key = |seed: u8| {
         let mut randomness = SeededRandomness::new(&[seed; 32]).unwrap();
-        RsaPrivateKey::generate_vartime(&parameters, &mut randomness)
+        RsaPrivateKey::generate_vartime(&parameters, &mut randomness, &mut ())
             .unwrap()
             .pkcs8()
     };

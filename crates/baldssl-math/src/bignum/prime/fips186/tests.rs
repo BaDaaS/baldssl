@@ -7,8 +7,8 @@ use core::convert::Infallible;
 use proptest::prelude::*;
 
 use super::{
-    Derived, Generation, INV_SQRT_2, PrimePair, RangeDraw, RsaPrimesError,
-    RsaPrimesVartime, Seeds,
+    AUX_PRIME_ROUNDS, Derived, Generation, INV_SQRT_2, KeySize, PRIME_ROUNDS,
+    PrimePair, RangeDraw, RsaPrimesError, RsaPrimesVartime, Seeds,
 };
 use crate::{
     algebra::{
@@ -19,7 +19,8 @@ use crate::{
         BigUint,
         prime::{
             Primality, PrimalityVartime,
-            tests::{bases, counter_seed},
+            progress::{Step, candidates_opt},
+            tests::{bases, counter_seed, split},
         },
     },
     ct::ChoiceVartime,
@@ -143,7 +144,7 @@ fn seeded_pair(
 ) -> Result<(Derived, Derived), RsaPrimesError<Infallible>> {
     let generation = Generation::new(NBITS, e)?;
     let mut fill = bases(counter_seed(counter));
-    generation.prime_pair(sp, sq, &mut fill)
+    generation.prime_pair(sp, sq, &mut fill, &mut ())
 }
 
 /// The known answer: from the vector's seeds, the auxiliary primes, the
@@ -195,7 +196,7 @@ fn errors() {
     let e = e();
     let generate = |nbits: usize, e: &BigUint| {
         let fill = bases(counter_seed(3));
-        PrimePair::generate_vartime(nbits, e, fill)
+        PrimePair::generate_vartime(nbits, e, fill, &mut ())
     };
     let result = generate(NBITS - 1, &e);
     assert_eq!(result, Err(RsaPrimesError::KeySizeTooSmall));
@@ -234,13 +235,13 @@ fn errors() {
         };
         let generation = Generation::new::<Infallible>(NBITS, &e).unwrap();
         generation
-            .prime_pair(&unseeded_x, &sq, &mut ones)
+            .prime_pair(&unseeded_x, &sq, &mut ones, &mut ())
             .map(|_| ())
     };
     assert_eq!(result, Err(RsaPrimesError::TooManyIterations));
     let result = {
         let failing = |_: &mut [u8]| Err::<(), _>("no entropy");
-        PrimePair::generate_vartime(NBITS, &e, failing)
+        PrimePair::generate_vartime(NBITS, &e, failing, &mut ())
     };
     assert_eq!(result, Err(RsaPrimesError::Random("no entropy")));
 }
@@ -274,7 +275,7 @@ fn generated_pair() {
     let one = BigUint::one();
     let PrimePair { p, q } = {
         let fill = bases(counter_seed(6));
-        PrimePair::generate_vartime(NBITS, &e, fill).unwrap()
+        PrimePair::generate_vartime(NBITS, &e, fill, &mut ()).unwrap()
     };
     for prime in [&p, &q] {
         assert_eq!(prime.bits(), NBITS / 2);
@@ -318,5 +319,46 @@ proptest! {
         let range = BigUint::from(range);
         let r = range.random_below(&mut bases(seed)).unwrap();
         prop_assert!(r < range);
+    }
+}
+
+/// The steps of a pair, as OpenSSL reports them: for each prime, its two
+/// auxiliary primes' searches each closed by a [`Step::Found`], then its
+/// own closed by a [`Step::Prime`]; the last candidate of each passes trial
+/// division and all of its rounds. Reporting changes nothing drawn.
+#[test]
+fn pair_steps() {
+    let e = e();
+    let mut steps = Vec::new();
+    let pair = PrimePair::generate_vartime(
+        NBITS,
+        &e,
+        bases(counter_seed(6)),
+        &mut steps,
+    )
+    .unwrap();
+    let unreported =
+        PrimePair::generate_vartime(NBITS, &e, bases(counter_seed(6)), &mut ())
+            .unwrap();
+    assert_eq!(pair, unreported);
+    let row = KeySize::of(NBITS);
+    let trial = 1;
+    let primes = split(&steps, |s| matches!(s, Step::Prime));
+    // p and q, then nothing after the last one's Step::Prime.
+    assert_eq!(primes.len(), 3);
+    assert_eq!(primes.last(), Some(&[].as_slice()));
+    for prime in primes.iter().take(2) {
+        let searches = split(prime, |s| matches!(s, Step::Found));
+        let [p1, p2, p] = searches.as_slice() else {
+            panic!("{} searches", searches.len());
+        };
+        for (search, rounds) in [
+            (p1, row.pick(AUX_PRIME_ROUNDS)),
+            (p2, row.pick(AUX_PRIME_ROUNDS)),
+            (p, row.pick(PRIME_ROUNDS)),
+        ] {
+            let passed = candidates_opt(search).unwrap();
+            assert_eq!(passed.last(), Some(&(trial + rounds)));
+        }
     }
 }

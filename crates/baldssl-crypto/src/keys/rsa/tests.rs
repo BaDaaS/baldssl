@@ -14,6 +14,8 @@ use baldssl_math::{
         prime::{
             Primality, PrimalityVartime, PrimeGenerationVartime, PrimeKind,
             fips186::{MIN_KEY_BITS, RsaPrimesError},
+            miller_rabin_rounds,
+            progress::{Step, candidates_opt},
         },
     },
     numeral::FromHex,
@@ -674,7 +676,7 @@ proptest! {
         let one = BigUint::one();
         let e = BigUint::from(65_537u64);
         let prime = |s: u64| {
-            BigUint::generate_prime_vartime(bits, PrimeKind::Any, bases(counter_seed(s)))
+            BigUint::generate_prime_vartime(bits, PrimeKind::Any, bases(counter_seed(s)), &mut ())
                 .unwrap()
         };
         let (a, b) = (prime(seed), prime(!seed));
@@ -740,4 +742,38 @@ fn wipe() {
         assert_eq!(*part, zero);
     }
     assert_eq!((key.n(), key.e()), (&n(35), &n(5)));
+}
+
+/// The steps of a key of two primes below 2048 bits, as
+/// `rsa_multiprime_keygen` reports them: each prime's searches (a prime
+/// drawn again closes one with a [`Step::Found`]), closed by a
+/// [`Step::Prime`]; the candidates are sieved, so the last one passes its
+/// rounds alone. Reporting changes nothing drawn.
+#[test]
+fn two_prime_steps() {
+    let parameters = RsaKeyParameters {
+        bits: 1024,
+        e: BigUint::from(65_537u64),
+    };
+    let mut steps = Vec::new();
+    let key = RsaKeyPair::generate_with_progress_vartime(
+        &parameters,
+        bases(counter_seed(4)),
+        &mut steps,
+    )
+    .unwrap();
+    let unreported =
+        RsaKeyPair::generate_vartime(&parameters, bases(counter_seed(4)))
+            .unwrap();
+    assert_eq!(key.n(), unreported.n());
+    let primes: Vec<&[Step]> =
+        steps.split(|s| matches!(s, Step::Prime)).collect();
+    assert_eq!(primes.len(), 3);
+    assert_eq!(primes.last(), Some(&[].as_slice()));
+    for prime in primes.iter().take(2) {
+        for search in prime.split(|s| matches!(s, Step::Found)) {
+            let passed = candidates_opt(search).unwrap();
+            assert_eq!(passed.last(), Some(&miller_rabin_rounds(512)));
+        }
+    }
 }
