@@ -18,7 +18,7 @@ use crate::{
     algebra::{
         curve::{Curve, TwistedEdwards},
         field::{PrimeField, Sqrt},
-        fp::{Fp, Modulus},
+        fp::{Fp, Modulus, kernel::Portable},
         model::ProjectiveModel,
     },
     ct::{Choice, CtOption},
@@ -32,6 +32,7 @@ impl Modulus<4> for Curve25519Base {
     const HEX: &'static str =
         "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed";
     const NAME: &'static str = "Curve25519 base";
+    type Kernel = Portable;
 }
 /// An element of the Curve25519 base field.
 pub type Field25519 = Fp<Curve25519Base, 4>;
@@ -44,6 +45,7 @@ impl Modulus<4> for Ed25519Scalar {
     const HEX: &'static str =
         "1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed";
     const NAME: &'static str = "Ed25519 scalar";
+    type Kernel = Portable;
 }
 /// An Ed25519 scalar.
 pub type ScalarEd25519 = Fp<Ed25519Scalar, 4>;

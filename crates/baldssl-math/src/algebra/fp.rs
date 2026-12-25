@@ -56,6 +56,10 @@ use crate::ct::{
     self, Choice, ConstantTime, CtEq, CtOption, CtSelect, Vartime,
 };
 
+pub mod kernel;
+
+use kernel::{MontgomeryKernel, MontgomeryParams};
+
 /// A prime modulus with `N` limbs.
 pub trait Modulus<const N: usize>: crate::sealed::Sealed + 'static {
     /// The prime in big-endian hexadecimal, as `openssl ecparam -text`
@@ -63,6 +67,9 @@ pub trait Modulus<const N: usize>: crate::sealed::Sealed + 'static {
     const HEX: &'static str;
     /// A name for messages and tests.
     const NAME: &'static str;
+    /// The kernel of the field's arithmetic: the implementation of
+    /// multiplication, addition and subtraction on the limbs.
+    type Kernel: MontgomeryKernel<N>;
 }
 
 /// `a + b + carry`, the sum and the carry out (0 or 1).
@@ -232,6 +239,8 @@ where
     };
     /// $-p^{-1} \bmod 2^{64}$, the factor of Montgomery reduction.
     const INV: u64 = neg_inv(Self::P[0]);
+    /// What the kernel needs of the modulus: $p$ and `INV`.
+    const PARAMS: MontgomeryParams<N> = MontgomeryParams::of::<M>();
     /// $R \bmod p$ with $R = 2^{64 N}$: one in Montgomery form.
     const R: [u64; N] = pow2_mod(64 * N, &Self::P);
     /// $R^2 \bmod p$, which a product by puts in Montgomery form.
@@ -276,52 +285,23 @@ where
         }
     }
 
+    /// The Montgomery form $a R \bmod p$, for the checks of the kernels'
+    /// laws.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) const fn mont(&self) -> &[u64; N] {
+        &self.mont
+    }
+
     /// The modulus, little-endian limbs.
     #[must_use]
     pub fn modulus() -> [u64; N] {
         Consts::<M, N>::P
     }
 
-    /// Montgomery multiplication $a b R^{-1} \bmod p$, by coarsely integrated
-    /// operand scanning (Koc, Acar and Kaliski, *Analyzing and comparing
-    /// [Montgomery multiplication algorithms*][kak], IEEE Micro 16 (1996)). The
-    /// running value stays below $2p < 2R$, so one conditional subtraction
-    /// finishes.
-    ///
-    /// [kak]: https://doi.org/10.1109/40.502403
+    /// Montgomery multiplication $a b R^{-1} \bmod p$, by the modulus's
+    /// kernel.
     fn mont_mul(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
-        let p = &Consts::<M, N>::P;
-        let mut t = [0u64; N];
-        let mut t_n: u64 = 0;
-        for &b_i in b {
-            let mut carry = 0;
-            for j in 0..N {
-                let (lo, hi) = mac(t[j], a[j], b_i, carry);
-                t[j] = lo;
-                carry = hi;
-            }
-            let (s, t_n1) = adc(t_n, carry, 0);
-            t_n = s;
-
-            let m = t[0].wrapping_mul(Consts::<M, N>::INV);
-            let (_, mut carry) = mac(t[0], m, p[0], 0);
-            for j in 1..N {
-                let (lo, hi) = mac(t[j], m, p[j], carry);
-                t[j - 1] = lo;
-                carry = hi;
-            }
-            let (s, c) = adc(t_n, carry, 0);
-            t[N - 1] = s;
-            t_n = t_n1 + c;
-        }
-        let (d, borrow) = sub_limbs(&t, p);
-        // Keep t only when t < p, that is, a borrow and no extra word.
-        let keep = Choice::from_bit(borrow & (t_n ^ 1));
-        let mut out = [0u64; N];
-        for i in 0..N {
-            out[i] = ct::select(d[i], t[i], keep);
-        }
-        out
+        M::Kernel::mul(&Consts::<M, N>::PARAMS, a, b)
     }
 
     /// The canonical value, little-endian limbs.
@@ -379,22 +359,14 @@ where
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self {
-        let p = &Consts::<M, N>::P;
-        let (s, carry) = add_limbs(&self.mont, &rhs.mont);
-        let (d, borrow) = sub_limbs(&s, p);
-        // s < p exactly when the subtraction borrows and the sum did not
-        // carry; then keep s, otherwise s - p.
-        let keep = Choice::from_bit(borrow & (carry ^ 1));
-        let mut out = [0u64; N];
-        for i in 0..N {
-            out[i] = ct::select(d[i], s[i], keep);
-        }
-        Self::from_mont(out)
+        Self::from_mont(M::Kernel::add(
+            &Consts::<M, N>::PARAMS,
+            &self.mont,
+            &rhs.mont,
+        ))
     }
 }
 
-// The `&` masks the add-back of p, the point of the operation.
-#[allow(clippy::suspicious_arithmetic_impl)]
 impl<M, const N: usize> Sub for Fp<M, N>
 where
     M: Modulus<N>,
@@ -402,14 +374,11 @@ where
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self {
-        let p = &Consts::<M, N>::P;
-        let (d, borrow) = sub_limbs(&self.mont, &rhs.mont);
-        let mask = Choice::from_bit(borrow).mask();
-        let mut add_back = [0u64; N];
-        for i in 0..N {
-            add_back[i] = p[i] & mask;
-        }
-        Self::from_mont(add_limbs(&d, &add_back).0)
+        Self::from_mont(M::Kernel::sub(
+            &Consts::<M, N>::PARAMS,
+            &self.mont,
+            &rhs.mont,
+        ))
     }
 }
 

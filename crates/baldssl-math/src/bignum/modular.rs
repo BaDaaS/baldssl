@@ -47,12 +47,18 @@
 
 use baldssl_core::num::{low_u64, u64_to_u128};
 
+use core::marker::PhantomData;
+
 use super::{BigUint, LIMB_BITS};
 use crate::{
     algebra::natural::NaturalVartime,
     ct::{Choice, ConstantTime, CtEq, CtSwap, Vartime, is_zero, select},
     secret::{Wipe, wipe},
 };
+
+pub mod kernel;
+
+use kernel::{Portable, ResidueKernel};
 
 /// The smallest modulus: below 3 there is no ring worth the name (`n = 1`
 /// is the zero ring, and `n = 2` is even).
@@ -109,8 +115,12 @@ impl From<ModulusMismatch> for baldssl_core::Error {
 /// exit. So a secret modulus, such as one of the primes of an RSA key, leaks
 /// through them. Only the operations of [`ResidueCt`] are constant time, and
 /// in the residues' values, not in `n`.
+///
+/// `K` is the kernel of the residues' arithmetic, [`Portable`] by default:
+/// [`Modulus::new`] makes one with it, [`Modulus::with_kernel`] with
+/// another.
 #[derive(Clone)]
-pub struct Modulus {
+pub struct Modulus<K = Portable> {
     /// `n`, little-endian, `k` limbs, the top one nonzero.
     n: Vec<u64>,
     /// $-n^{-1} \bmod 2^{64}$.
@@ -119,13 +129,15 @@ pub struct Modulus {
     r2: Vec<u64>,
     /// `n` as a number, for reductions.
     value: BigUint,
+    /// Marks the kernel `K`; holds no data.
+    _kernel: PhantomData<K>,
 }
 
 /// $a R \bmod n$ for a [`Modulus`] `n`: exactly its `k` limbs,
 /// little-endian, and the modulus they are a residue of.
-pub struct Residue<'m> {
+pub struct Residue<'m, K = Portable> {
     /// The modulus $n$.
-    modulus: &'m Modulus,
+    modulus: &'m Modulus<K>,
     /// $a R \bmod n$, `k` limbs, little-endian, less than $n$.
     limbs: Vec<u64>,
 }
@@ -172,8 +184,9 @@ fn reduce_once(t: &[u64], n: &[u64]) -> Vec<u64> {
 }
 
 impl Modulus {
-    /// The modulus `n`, with its constants: variable time in `n`, which
-    /// must be public (`R^2 mod n` is a division by `n`).
+    /// The modulus `n`, with its constants and the [`Portable`] kernel:
+    /// variable time in `n`, which must be public (`R^2 mod n` is a
+    /// division by `n`).
     ///
     /// # Errors
     ///
@@ -181,6 +194,23 @@ impl Modulus {
     /// for `n < 3`.
     #[must_use = "a modulus that is not checked may be an error"]
     pub fn new(n: &BigUint) -> Result<Self, ModulusError> {
+        Self::with_kernel(n)
+    }
+}
+
+impl<K> Modulus<K>
+where
+    K: ResidueKernel,
+{
+    /// The modulus `n`, with its constants and the kernel `K`: variable
+    /// time in `n`, as [`Modulus::new`].
+    ///
+    /// # Errors
+    ///
+    /// [`ModulusError::Even`] for an even `n`, [`ModulusError::TooSmall`]
+    /// for `n < 3`.
+    #[must_use = "a modulus that is not checked may be an error"]
+    pub fn with_kernel(n: &BigUint) -> Result<Self, ModulusError> {
         if *n < BigUint::from(MIN_MODULUS) {
             return Err(ModulusError::TooSmall);
         }
@@ -203,6 +233,7 @@ impl Modulus {
             n_prime,
             r2: r2_limbs,
             value: n.clone(),
+            _kernel: PhantomData,
         })
     }
 
@@ -213,7 +244,7 @@ impl Modulus {
     }
 
     /// The residue of these `k` limbs, already in Montgomery form.
-    fn residue_of(&self, limbs: Vec<u64>) -> Residue<'_> {
+    fn residue_of(&self, limbs: Vec<u64>) -> Residue<'_, K> {
         Residue {
             modulus: self,
             limbs,
@@ -226,59 +257,32 @@ impl Modulus {
         core::ptr::eq(self, other) || self.n == other.n
     }
 
-    /// $\mathrm{REDC}(a b) = a b R^{-1} \bmod n$, by CIOS (HAC Algorithm
-    /// 14.36), for `a` and `b` of `k` limbs: one limb of `a` at a time, add
-    /// its product with `b`, then a multiple of `n` that clears the low
-    /// limb, and shift. The result is below `2n` before the final,
-    /// branch-free subtraction.
+    /// $\mathrm{REDC}(a b) = a b R^{-1} \bmod n$, by the kernel, for `a`
+    /// and `b` of `k` limbs.
     fn mont_mul(&self, a: &[u64], b: &[u64]) -> Vec<u64> {
-        let k = self.n.len();
-        let mut t = vec![0u64; k + 2];
-        for &ai in a {
-            // t += ai b
-            let mut carry = 0u64;
-            for j in 0..k {
-                let s = u64_to_u128(t[j])
-                    + u64_to_u128(ai) * u64_to_u128(b[j])
-                    + u64_to_u128(carry);
-                t[j] = low_u64(s);
-                carry = low_u64(s >> LIMB_BITS);
-            }
-            let s = u64_to_u128(t[k]) + u64_to_u128(carry);
-            t[k] = low_u64(s);
-            t[k + 1] = low_u64(s >> LIMB_BITS);
-            // t += m n with m = t[0] n' mod 2^64, which makes t[0] zero.
-            let m = t[0].wrapping_mul(self.n_prime);
-            let s = u64_to_u128(t[0]) + u64_to_u128(m) * u64_to_u128(self.n[0]);
-            let mut carry = low_u64(s >> LIMB_BITS);
-            for j in 1..k {
-                let s = u64_to_u128(t[j])
-                    + u64_to_u128(m) * u64_to_u128(self.n[j])
-                    + u64_to_u128(carry);
-                t[j - 1] = low_u64(s);
-                carry = low_u64(s >> LIMB_BITS);
-            }
-            let s = u64_to_u128(t[k]) + u64_to_u128(carry);
-            t[k - 1] = low_u64(s);
-            let s = u64_to_u128(t[k + 1]) + (s >> LIMB_BITS);
-            t[k] = low_u64(s);
-            t[k + 1] = 0;
-        }
-        let out = reduce_once(&t[..=k], &self.n);
-        wipe(&mut t);
-        out
+        K::mul(&self.n, self.n_prime, a, b)
     }
 }
 
-impl<'m> Residue<'m> {
+impl<'m, K> Residue<'m, K>
+where
+    K: ResidueKernel,
+{
     /// The modulus this is a residue of.
     #[must_use]
-    pub fn modulus(&self) -> &'m Modulus {
+    pub fn modulus(&self) -> &'m Modulus<K> {
         self.modulus
     }
 
+    /// The Montgomery form's limbs, the modulus's limbs and
+    /// $-n^{-1} \bmod 2^{64}$, for the checks of the kernels' laws.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn kernel_inputs(&self) -> (&[u64], &[u64], u64) {
+        (&self.limbs, &self.modulus.n, self.modulus.n_prime)
+    }
+
     /// The modulus of `self` and `other`, when they share one.
-    fn common(&self, other: &Self) -> Result<&'m Modulus, ModulusMismatch> {
+    fn common(&self, other: &Self) -> Result<&'m Modulus<K>, ModulusMismatch> {
         if self.modulus.same_as(other.modulus) {
             Ok(self.modulus)
         } else {
@@ -344,19 +348,27 @@ pub trait ResidueCt:
 /// The operations of a [`Modulus`] that branch on their operands, for
 /// public values only: the modulus itself is public (see [`Modulus`]).
 pub trait ModulusVartime: crate::sealed::Sealed + Vartime {
+    /// The kernel of the residues' arithmetic.
+    type Kernel: ResidueKernel;
+
     /// $a R \bmod n$: `a` reduced modulo `n` by division, variable time in
     /// `a` and in `n`, then into Montgomery form by
     /// $\mathrm{REDC}(a \cdot R^2)$.
     #[must_use]
-    fn residue_vartime(&self, a: &BigUint) -> Residue<'_>;
+    fn residue_vartime(&self, a: &BigUint) -> Residue<'_, Self::Kernel>;
 }
 
-impl crate::sealed::Sealed for Modulus {}
+impl<K> crate::sealed::Sealed for Modulus<K> where K: ResidueKernel {}
 
-impl Vartime for Modulus {}
+impl<K> Vartime for Modulus<K> where K: ResidueKernel {}
 
-impl ModulusVartime for Modulus {
-    fn residue_vartime(&self, a: &BigUint) -> Residue<'_> {
+impl<K> ModulusVartime for Modulus<K>
+where
+    K: ResidueKernel,
+{
+    type Kernel = K;
+
+    fn residue_vartime(&self, a: &BigUint) -> Residue<'_, K> {
         // The modulus is at least 3, so the division cannot fail.
         let reduced = a.rem_vartime(&self.value).unwrap_or_default();
         let mut limbs = reduced.limbs.clone();
@@ -381,13 +393,16 @@ pub trait ResidueVartime: crate::sealed::Sealed + Vartime + Sized {
     fn to_biguint_vartime(&self) -> BigUint;
 }
 
-impl crate::sealed::Sealed for Residue<'_> {}
+impl<K> crate::sealed::Sealed for Residue<'_, K> where K: ResidueKernel {}
 
-impl ConstantTime for Residue<'_> {}
+impl<K> ConstantTime for Residue<'_, K> where K: ResidueKernel {}
 
-impl Vartime for Residue<'_> {}
+impl<K> Vartime for Residue<'_, K> where K: ResidueKernel {}
 
-impl ResidueCt for Residue<'_> {
+impl<K> ResidueCt for Residue<'_, K>
+where
+    K: ResidueKernel,
+{
     fn one(&self) -> Self {
         // REDC(1 R^2) = R, without a division.
         let mut one = vec![0u64; self.limbs.len()];
@@ -398,31 +413,12 @@ impl ResidueCt for Residue<'_> {
 
     fn add_ct(&self, rhs: &Self) -> Result<Self, ModulusMismatch> {
         let m = self.common(rhs)?;
-        let mut sum = Vec::with_capacity(self.limbs.len() + 1);
-        let mut carry = 0u64;
-        for (&x, &y) in self.limbs.iter().zip(&rhs.limbs) {
-            let s = u64_to_u128(x) + u64_to_u128(y) + u64_to_u128(carry);
-            sum.push(low_u64(s));
-            carry = low_u64(s >> LIMB_BITS);
-        }
-        sum.push(carry);
-        let out = reduce_once(&sum, &m.n);
-        wipe(&mut sum);
-        Ok(m.residue_of(out))
+        Ok(m.residue_of(K::add(&m.n, &self.limbs, &rhs.limbs)))
     }
 
     fn sub_ct(&self, rhs: &Self) -> Result<Self, ModulusMismatch> {
         let m = self.common(rhs)?;
-        let (mut d, borrowed) = sub_limbs(&self.limbs, &rhs.limbs);
-        let mask = borrowed.mask();
-        let mut carry = 0u64;
-        for (limb, &n) in d.iter_mut().zip(&m.n) {
-            let s =
-                u64_to_u128(*limb) + u64_to_u128(n & mask) + u64_to_u128(carry);
-            *limb = low_u64(s);
-            carry = low_u64(s >> LIMB_BITS);
-        }
-        Ok(m.residue_of(d))
+        Ok(m.residue_of(K::sub(&m.n, &self.limbs, &rhs.limbs)))
     }
 
     fn mul_ct(&self, rhs: &Self) -> Result<Self, ModulusMismatch> {
@@ -452,7 +448,10 @@ impl ResidueCt for Residue<'_> {
     }
 }
 
-impl ResidueVartime for Residue<'_> {
+impl<K> ResidueVartime for Residue<'_, K>
+where
+    K: ResidueKernel,
+{
     fn pow_vartime(&self, e: &BigUint) -> Self {
         let mut acc = self.one();
         for i in (0..e.bits()).rev() {
@@ -473,7 +472,10 @@ impl ResidueVartime for Residue<'_> {
 
 /// Exchanges the limbs under a mask, in place. Both residues must be of one
 /// modulus, as the ladder's two are; the trait is internal to the crate.
-impl CtSwap for Residue<'_> {
+impl<K> CtSwap for Residue<'_, K>
+where
+    K: ResidueKernel,
+{
     fn swap_ct(&mut self, other: &mut Self, choice: Choice) {
         let mask = choice.mask();
         for (x, y) in self.limbs.iter_mut().zip(other.limbs.iter_mut()) {
@@ -487,7 +489,10 @@ impl CtSwap for Residue<'_> {
 /// Equal when of the same modulus and the same value; the limbs are
 /// compared without a branch on them, the moduli (public) in variable
 /// time.
-impl CtEq for Residue<'_> {
+impl<K> CtEq for Residue<'_, K>
+where
+    K: ResidueKernel,
+{
     fn ct_eq(&self, other: &Self) -> Choice {
         if self.common(other).is_err() {
             return Choice::FALSE;
@@ -502,28 +507,31 @@ impl CtEq for Residue<'_> {
 }
 
 /// A copy of the residue, of the same modulus.
-impl Clone for Residue<'_> {
+impl<K> Clone for Residue<'_, K> {
     fn clone(&self) -> Self {
-        self.modulus.residue_of(self.limbs.clone())
+        Residue {
+            modulus: self.modulus,
+            limbs: self.limbs.clone(),
+        }
     }
 }
 
 /// Nothing of the value, which may be a secret.
-impl core::fmt::Debug for Residue<'_> {
+impl<K> core::fmt::Debug for Residue<'_, K> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "Residue({} limbs)", self.limbs.len())
     }
 }
 
 /// Overwrites the limbs (best effort, as [`crate::secret`] explains).
-impl Wipe for Residue<'_> {
+impl<K> Wipe for Residue<'_, K> {
     fn wipe(&mut self) {
         wipe(&mut self.limbs);
     }
 }
 
 /// Wipes the value (`Wipe`).
-impl Drop for Residue<'_> {
+impl<K> Drop for Residue<'_, K> {
     fn drop(&mut self) {
         self.wipe();
     }
