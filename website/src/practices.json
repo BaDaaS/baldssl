@@ -72,7 +72,7 @@
     },
     {
       "title": "Small reviewed steps",
-      "what": "Features land as stacked pull requests, one primitive each, with CI green before the next. Each pull request updates the website, and each planned item is tracked by an issue.",
+      "what": "Features land as stacked pull requests, one primitive each, with `make ci` passing before the next; CI runs each once its base is main. Each pull request updates the website, and each planned item is tracked by an issue.",
       "check": "Branch protection and review."
     }
   ]

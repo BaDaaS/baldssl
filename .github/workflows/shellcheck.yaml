@@ -8,7 +8,11 @@ on:
       - '**.sh'
       - Makefile
       - .github/workflows/shellcheck.yaml
+  # Only a pull request into main, as in ci.yml: a stacked one runs when
+  # its base becomes main (an `edited` event).
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
     paths:
       - '**.sh'
       - Makefile
@@ -19,6 +23,8 @@ permissions:
 
 jobs:
   shellcheck:
+    # An edited pull request runs only when its base changed (to main).
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

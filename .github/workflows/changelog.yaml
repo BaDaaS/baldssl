@@ -1,14 +1,19 @@
 name: Changelog
 
+# Only a pull request into main, as in ci.yml: a stacked one runs when its
+# base becomes main (an `edited` event).
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
 
 jobs:
   check-changelog-commit:
+    # An edited pull request runs only when its base changed (to main).
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

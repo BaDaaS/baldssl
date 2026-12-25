@@ -223,9 +223,9 @@ The same list is on the website, rendered from `website/src/practices.json`;
   pinned Aeneas library. Checked by: make check-aeneas and the Lean build, in
   CI.
 - **Small reviewed steps.** Features land as stacked pull requests, one
-  primitive each, with CI green before the next. Each pull request updates the
-  website, and each planned item is tracked by an issue. Checked by: Branch
-  protection and review.
+  primitive each, with `make ci` passing before the next; CI runs each once its
+  base is `main`. Each pull request updates the website, and each planned item
+  is tracked by an issue. Checked by: Branch protection and review.
 
 ## license
 
