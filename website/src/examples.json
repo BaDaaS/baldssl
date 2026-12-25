@@ -246,7 +246,7 @@
       "section": "tasks",
       "title": "Check that a key matches a certificate",
       "explanation": "A certificate and a key belong together when their public keys are equal. Writes both public keys and prints match when they are identical; any failing step stops the command.",
-      "status": "not-yet",
+      "status": "supported",
       "deterministic": true,
       "lines": [
         "openssl x509 -in cert.crt \\",

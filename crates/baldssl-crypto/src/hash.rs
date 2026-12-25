@@ -283,6 +283,13 @@ impl Algorithm {
         self.with(Hashing(data))
     }
 
+    /// The length of its output in bytes, `H::OUTPUT_LEN` of the hash it
+    /// names (OpenSSL's `EVP_MD_get_size`).
+    #[must_use]
+    pub fn output_len(self) -> usize {
+        self.with(OutputLen)
+    }
+
     /// Runs `computation` on the hash this name names, when it has an
     /// object identifier ([`HashOid`]); `None` for the BLAKE2 digests. The
     /// restriction of [`Algorithm::with`] to the hashes that implement
@@ -460,6 +467,20 @@ impl WithHash for Hashing<'_> {
         H: DrbgHash,
     {
         H::digest(self.0)
+    }
+}
+
+/// The output length, of any hash.
+struct OutputLen;
+
+impl WithHash for OutputLen {
+    type Output = usize;
+
+    fn run<H>(self) -> usize
+    where
+        H: DrbgHash,
+    {
+        H::OUTPUT_LEN
     }
 }
 
@@ -647,6 +668,20 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    /// The run-time length is the typed one: it is the length of a digest
+    /// made through the same name, for every algorithm.
+    #[test]
+    fn output_len_is_the_digests_length() {
+        for algorithm in Algorithm::ALL {
+            assert_eq!(
+                algorithm.output_len(),
+                algorithm.digest(b"").len(),
+                "{}",
+                algorithm.name()
+            );
+        }
+    }
 
     /// The identifiers RFC 8017 does not list, as OpenSSL gives them: the
     /// SHA-3 digests' (obj_mac.h, `OBJ_nist_hashalgs` 7 to 10, beside

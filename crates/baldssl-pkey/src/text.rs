@@ -21,23 +21,21 @@ use baldssl_core::{
     num::BITS_PER_BYTE,
     text::Text,
 };
-use baldssl_crypto::{
-    agreement::{Montgomery, X448, X25519},
-    hash::Algorithm as Hash,
-};
+use baldssl_crypto::agreement::{Montgomery, X448, X25519};
 use baldssl_math::{
     algebra::natural::NaturalVartime,
     models::weierstrass::{COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED},
 };
 
 use crate::{
-    AnyPrivateKey, ED448_KEY_LEN, ED25519_KEY_LEN, PssParameters, PublicKey,
-    RsaPrivateKey, RsaPublicKey,
+    AnyPrivateKey, ED448_KEY_LEN, ED25519_KEY_LEN, PublicKey, RsaPrivateKey,
+    RsaPublicKey,
     asn1::{
         ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519, ID_RSASSA_PSS, ID_X448,
         ID_X25519, OTHER_ALGORITHMS, PRIME256V1, RSA_ENCRYPTION, SECP256K1,
         SECP384R1, SECP521R1, SubjectPublicKeyInfo,
     },
+    rsa_pss::PssRestrictions,
 };
 
 /// How much further in than its header a key's hex dump is
@@ -404,209 +402,6 @@ impl Text for RsaKeyParts {
         bn_print(&mut out, "Modulus:", &self.n, layout.indent, layout);
         bn_print(&mut out, "Exponent:", &self.e, layout.indent, layout);
         Ok(out)
-    }
-}
-
-/// The digests `ossl_rsa_oaeppss_nid2name` names (`oaeppss_name_nid_map`,
-/// `crypto/rsa/rsa_schemes.c`); OpenSSL prints any other as a null
-/// string, which differs between release lines.
-const PSS_DIGESTS: [Hash; 7] = [
-    Hash::Sha1,
-    Hash::Sha224,
-    Hash::Sha256,
-    Hash::Sha384,
-    Hash::Sha512,
-    Hash::Sha512_224,
-    Hash::Sha512_256,
-];
-
-/// RFC 8017's default hash and MGF1 hash.
-const DEFAULT_PSS_DIGEST: Hash = Hash::Sha1;
-/// RFC 8017's default salt length.
-const DEFAULT_SALT_LENGTH: i32 = 20;
-/// RFC 8017's default trailer field.
-const DEFAULT_TRAILER_FIELD: i32 = 1;
-/// What OpenSSL appends to a restriction equal to its default.
-const DEFAULT_MARK: &str = " (default)";
-/// `SN_mgf1`, the name `ossl_rsa_mgf_nid2name` gives MGF1.
-const MGF1_NAME: &str = "MGF1";
-
-/// A digest an RSA-PSS key is restricted to: one of [`PSS_DIGESTS`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PssDigest(Hash);
-
-impl TryFrom<Option<&ObjectId>> for PssDigest {
-    type Error = Error;
-
-    /// The digest `oid` names among [`PSS_DIGESTS`], RFC 8017's default for
-    /// none.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Unsupported`] for a digest OpenSSL does not name.
-    fn try_from(oid: Option<&ObjectId>) -> Result<Self> {
-        let Some(oid) = oid else {
-            return Ok(PssDigest(DEFAULT_PSS_DIGEST));
-        };
-        Hash::from_oid_opt(oid)
-            .filter(|hash| PSS_DIGESTS.contains(hash))
-            .map(PssDigest)
-            .ok_or_else(|| {
-                Error::unsupported(
-                    "RSA-PSS key restricted to a digest OpenSSL does not name",
-                )
-            })
-    }
-}
-
-/// A salt length or trailer field as `ASN1_INTEGER_get` gives it to an
-/// `int`, `DEFAULT` when absent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PssNumber<const DEFAULT: i32>(i32);
-
-/// The minimum salt length.
-type SaltLength = PssNumber<DEFAULT_SALT_LENGTH>;
-/// The trailer field.
-type TrailerField = PssNumber<DEFAULT_TRAILER_FIELD>;
-
-impl<const DEFAULT: i32> TryFrom<Option<&Integer>> for PssNumber<DEFAULT> {
-    type Error = Error;
-
-    /// The number, `DEFAULT` for none.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Unsupported`] for a number past an `int`.
-    fn try_from(int: Option<&Integer>) -> Result<Self> {
-        let Some(int) = int else {
-            return Ok(PssNumber(DEFAULT));
-        };
-        int.to_i64_opt()
-            .and_then(|n| i32::try_from(n).ok())
-            .map(PssNumber)
-            .ok_or_else(|| {
-                Error::unsupported("RSA-PSS key restriction past an int")
-            })
-    }
-}
-
-/// A restriction OpenSSL marks when it equals RFC 8017's default.
-trait Restriction {
-    /// Whether the restriction is the default.
-    fn is_default(&self) -> bool;
-
-    /// The suffix of the restriction: [`DEFAULT_MARK`] for the default.
-    fn default_mark(&self) -> &'static str {
-        if self.is_default() { DEFAULT_MARK } else { "" }
-    }
-}
-
-impl Restriction for PssDigest {
-    fn is_default(&self) -> bool {
-        self.0 == DEFAULT_PSS_DIGEST
-    }
-}
-
-impl<const DEFAULT: i32> Restriction for PssNumber<DEFAULT> {
-    fn is_default(&self) -> bool {
-        self.0 == DEFAULT
-    }
-}
-
-/// The restrictions of an RSA-PSS key, from the parameters of its
-/// algorithm: none without parameters, or each restriction with its
-/// default filled in.
-enum PssRestrictions {
-    /// No parameters.
-    None,
-    /// The restrictions.
-    Restricted {
-        /// The hash.
-        hash: PssDigest,
-        /// MGF1's hash.
-        mask_hash: PssDigest,
-        /// The minimum salt length.
-        salt: SaltLength,
-        /// The trailer field.
-        trailer: TrailerField,
-    },
-}
-
-impl TryFrom<Option<&RawTlv>> for PssRestrictions {
-    type Error = Error;
-
-    /// Decodes the parameters as OpenSSL loads a key's ([`PssParameters`]).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Unsupported`] for parameters OpenSSL cannot load, a digest
-    /// it does not name, a number past an `int`, or a negative trailer
-    /// field.
-    fn try_from(parameters: Option<&RawTlv>) -> Result<Self> {
-        if parameters.is_none() {
-            return Ok(PssRestrictions::None);
-        }
-        let fields = match PssParameters::try_from(parameters)? {
-            PssParameters::Valid(fields) => fields,
-            PssParameters::Invalid => {
-                return Err(Error::unsupported(
-                    "RSA-PSS key parameters OpenSSL cannot load",
-                ));
-            }
-        };
-        let trailer = TrailerField::try_from(fields.trailer_opt())?;
-        if trailer.0 < 0 {
-            return Err(Error::unsupported(
-                "RSA-PSS key with a negative trailer field",
-            ));
-        }
-        Ok(PssRestrictions::Restricted {
-            hash: PssDigest::try_from(fields.hash_opt())?,
-            mask_hash: PssDigest::try_from(fields.mask_hash_opt())?,
-            salt: SaltLength::try_from(fields.salt_opt())?,
-            trailer,
-        })
-    }
-}
-
-/// The lines `rsa_to_text` prints after an RSA-PSS key's exponent, at
-/// `indent`: none of the restrictions, or each, named as the providers
-/// name digests (`SHA2-256`), in decimal, marked when it is the default.
-impl Text for PssRestrictions {
-    type Layout = usize;
-    type Error = Error;
-
-    fn to_text(&self, indent: usize) -> Result<Vec<u8>> {
-        let pad = " ".repeat(indent);
-        let text = match *self {
-            PssRestrictions::None => {
-                format!("{pad}No PSS parameter restrictions\n")
-            }
-            PssRestrictions::Restricted {
-                hash,
-                mask_hash,
-                salt,
-                trailer,
-            } => {
-                let hash_name = hash.0.fetched_name();
-                let hash_mark = hash.default_mark();
-                let mask_name = mask_hash.0.fetched_name();
-                let mask_mark = mask_hash.default_mark();
-                let salt_length = salt.0;
-                let salt_mark = salt.default_mark();
-                let trailer_field = trailer.0;
-                let trailer_mark = trailer.default_mark();
-                format!(
-                    "{pad}PSS parameter restrictions:\n\
-                     {pad}  Hash Algorithm: {hash_name}{hash_mark}\n\
-                     {pad}  Mask Algorithm: {MGF1_NAME} with \
-                     {mask_name}{mask_mark}\n\
-                     {pad}  Minimum Salt Length: {salt_length}{salt_mark}\n\
-                     {pad}  Trailer Field: 0x{trailer_field:x}{trailer_mark}\n"
-                )
-            }
-        };
-        Ok(text.into_bytes())
     }
 }
 

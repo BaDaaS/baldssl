@@ -14,9 +14,9 @@ use baldssl_core::{
         BitString, DerError, Integer, Oid, Reader, Time, TimeKind, Tlv,
         parse_bool, tag,
     },
-    encoding::Encodable,
+    encoding::{Decodable, Encodable},
 };
-use baldssl_pkey::{AnyPrivateKey, PublicKey};
+use baldssl_pkey::{AnyPrivateKey, PkeyPublic, PublicKey};
 
 use crate::{
     algorithm::{AlgorithmIdentifier, algorithm_identifier},
@@ -248,8 +248,8 @@ pub struct Certificate<'a> {
     pub(crate) subject_der: &'a [u8],
     /// `subjectPublicKeyInfo`.
     pub(crate) spki: SubjectPublicKeyInfo<'a>,
-    /// The DER of `subjectPublicKeyInfo`.
-    pub(crate) spki_der: &'a [u8],
+    /// The `subjectPublicKeyInfo` element, as it is.
+    pub(crate) spki_tlv: Tlv<'a>,
     /// `extensions`, empty when absent.
     pub(crate) extensions: ExtensionViews<'a>,
     /// The DER of the `TBSCertificate`, as signed.
@@ -274,11 +274,31 @@ impl<'a> Certificate<'a> {
         self.extensions.has_duplicates()
     }
 
+    /// The `SubjectPublicKeyInfo` ([RFC 5280 section 4.1]), as the
+    /// certificate holds it: a compressed point stays compressed.
+    ///
+    /// [RFC 5280 section 4.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1
+    #[must_use]
+    pub fn public_key_info(&self) -> Tlv<'a> {
+        self.spki_tlv
+    }
+
+    /// The subject's public key, as OpenSSL's `X509_get0_pubkey` gives it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`PkeyPublic`]'s decoding, as [`Error::Core`]:
+    /// [`baldssl_core::Error::Unsupported`] for a key of a type baldssl does
+    /// not read, and another variant for a malformed key.
+    pub fn public_key(&self) -> Result<PkeyPublic> {
+        Ok(PkeyPublic::decode(self.spki_tlv.encoded())?)
+    }
+
     /// Whether `key` is the private key of this certificate's public key,
     /// as OpenSSL's `X509_check_private_key` asks.
     #[must_use]
     pub fn matches_private_key(&self, key: &AnyPrivateKey) -> bool {
-        PublicKey::from(key).encode() == self.spki_der
+        PublicKey::from(key).encode() == self.spki_tlv.encoded()
     }
 
     /// The contents of the subject key identifier extension
@@ -358,7 +378,7 @@ impl<'a> Certificate<'a> {
             subject,
             subject_der: subject_tlv.encoded(),
             spki,
-            spki_der: spki_tlv.encoded(),
+            spki_tlv,
             extensions,
             tbs_der: tbs_tlv.encoded(),
             signature_algorithm,

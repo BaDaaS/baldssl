@@ -1,7 +1,8 @@
 //! Keys of any type baldssl reads, as `openssl pkey` takes them: OpenSSL's
 //! `EVP_PKEY`, the sum of the discrete-logarithm keys ([`AnyPrivateKey`],
 //! [`PublicKey`], typed by their algorithm) and the RSA keys
-//! ([`RsaPrivateKey`], [`RsaPublicKey`]).
+//! ([`RsaPrivateKey`], [`RsaPublicKey`], and [`RsaPssPublicKey`], an RSA
+//! key restricted to RSASSA-PSS).
 //!
 //! The two are kept apart rather than merged into one typed hierarchy: a
 //! discrete-logarithm key is a secret of a fixed length on a named group,
@@ -21,8 +22,10 @@ use baldssl_math::{numeral::BigEndianBytes, secret::SecretBytes};
 
 use crate::{
     Algorithm, AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey,
-    RsaPrivateKey, RsaPublicKey, SignatureCheck,
-    asn1::{PrivateKeyRecord, RSA_ENCRYPTION, SubjectPublicKeyInfo},
+    RsaPrivateKey, RsaPssPublicKey, RsaPublicKey, SignatureCheck,
+    asn1::{
+        ID_RSASSA_PSS, PrivateKeyRecord, RSA_ENCRYPTION, SubjectPublicKeyInfo,
+    },
     parse::PrivateKeyLabel,
     rsa::RsaPrivateKeyRecord,
 };
@@ -43,6 +46,8 @@ pub enum PkeyPublic {
     Typed(PublicKey),
     /// An RSA key.
     Rsa(RsaPublicKey),
+    /// An RSA-PSS key.
+    RsaPss(RsaPssPublicKey),
 }
 
 /// A key's type, as OpenSSL names it (`EVP_PKEY_get0_type_name`).
@@ -56,6 +61,8 @@ pub enum PkeyType {
     Ed448,
     /// An RSA key.
     Rsa,
+    /// An RSA-PSS key.
+    RsaPss,
     /// An X25519 key.
     X25519,
     /// An X448 key.
@@ -73,6 +80,7 @@ impl PkeyType {
             PkeyType::Ed25519 => "ED25519",
             PkeyType::Ed448 => "ED448",
             PkeyType::Rsa => "RSA",
+            PkeyType::RsaPss => "RSA-PSS",
             PkeyType::X25519 => "X25519",
             PkeyType::X448 => "X448",
         }
@@ -258,7 +266,9 @@ impl PkeyPublic {
     }
 
     /// Whether `algorithm` is one of this key's: ECDSA for an EC key,
-    /// EdDSA for an EdDSA key, and both RSA schemes for an RSA key.
+    /// EdDSA for an EdDSA key, both RSA schemes for an RSA key, and
+    /// RSASSA-PSS for an RSA-PSS key, whatever its restrictions, as
+    /// OpenSSL's `check_sig_alg_match` compares types only.
     #[must_use]
     pub fn signs_with(&self, algorithm: SignatureAlgorithm) -> bool {
         match (self, algorithm) {
@@ -267,10 +277,18 @@ impl PkeyPublic {
                 PkeyPublic::Rsa(_),
                 SignatureAlgorithm::RsaPkcs1v15(_)
                 | SignatureAlgorithm::RsaPss(_),
-            ) => true,
+            )
+            | (PkeyPublic::RsaPss(_), SignatureAlgorithm::RsaPss(_)) => true,
             (
                 PkeyPublic::Rsa(_),
                 SignatureAlgorithm::Ecdsa(_)
+                | SignatureAlgorithm::Ed25519
+                | SignatureAlgorithm::Ed448,
+            )
+            | (
+                PkeyPublic::RsaPss(_),
+                SignatureAlgorithm::RsaPkcs1v15(_)
+                | SignatureAlgorithm::Ecdsa(_)
                 | SignatureAlgorithm::Ed25519
                 | SignatureAlgorithm::Ed448,
             ) => false,
@@ -283,6 +301,7 @@ impl PkeyPublic {
         match self {
             PkeyPublic::Typed(k) => PkeyType::from(k.algorithm()),
             PkeyPublic::Rsa(_) => PkeyType::Rsa,
+            PkeyPublic::RsaPss(_) => PkeyType::RsaPss,
         }
     }
 
@@ -296,6 +315,7 @@ impl PkeyPublic {
         match self {
             PkeyPublic::Typed(k) => k.max_signature_len(),
             PkeyPublic::Rsa(k) => Ok(k.key().n().byte_len()),
+            PkeyPublic::RsaPss(k) => Ok(k.key().n().byte_len()),
         }
     }
 
@@ -306,7 +326,8 @@ impl PkeyPublic {
     ///
     /// # Errors
     ///
-    /// [`Error::Invalid`] when the algorithm is not one of the key's.
+    /// [`Error::Invalid`] when the algorithm is not one of the key's, or
+    /// is RSASSA-PSS with parameters an RSA-PSS key's restrictions refuse.
     pub fn check_signature(
         &self,
         algorithm: SignatureAlgorithm,
@@ -330,6 +351,40 @@ impl PkeyPublic {
                     SignatureCheck::Failed
                 })
             }
+            PkeyPublic::RsaPss(k) => {
+                if !self.allows(algorithm) {
+                    return Err(Error::invalid(
+                        "the signature algorithm does not match the key",
+                    ));
+                }
+                let verified = k.key().verify(algorithm, message, signature);
+                Ok(if verified {
+                    SignatureCheck::Verified
+                } else {
+                    SignatureCheck::Failed
+                })
+            }
+        }
+    }
+
+    /// Whether the key takes `algorithm`: one of its
+    /// ([`PkeyPublic::signs_with`]), with parameters its restrictions take
+    /// ([`RsaPssPublicKey::allows`]) for an RSA-PSS key.
+    fn allows(&self, algorithm: SignatureAlgorithm) -> bool {
+        match (self, algorithm) {
+            (PkeyPublic::RsaPss(k), SignatureAlgorithm::RsaPss(parameters)) => {
+                k.allows(&parameters)
+            }
+            (
+                PkeyPublic::RsaPss(_),
+                SignatureAlgorithm::RsaPkcs1v15(_)
+                | SignatureAlgorithm::Ecdsa(_)
+                | SignatureAlgorithm::Ed25519
+                | SignatureAlgorithm::Ed448,
+            ) => false,
+            (PkeyPublic::Typed(_) | PkeyPublic::Rsa(_), algorithm) => {
+                self.signs_with(algorithm)
+            }
         }
     }
 
@@ -345,6 +400,10 @@ impl PkeyPublic {
         match self {
             PkeyPublic::Typed(k) => k.verify(algorithm, message, signature),
             PkeyPublic::Rsa(k) => k.key().verify(algorithm, message, signature),
+            PkeyPublic::RsaPss(k) => {
+                self.allows(algorithm)
+                    && k.key().verify(algorithm, message, signature)
+            }
         }
     }
 }
@@ -362,6 +421,7 @@ impl Encodable for PkeyPublic {
         match self {
             PkeyPublic::Typed(k) => k.encode(),
             PkeyPublic::Rsa(k) => k.encode(),
+            PkeyPublic::RsaPss(k) => k.encode(),
         }
     }
 }
@@ -378,6 +438,9 @@ impl Decodable for PkeyPublic {
         let spki = SubjectPublicKeyInfo::decode(der)?;
         if spki.algorithm.0 == RSA_ENCRYPTION {
             return Ok(PkeyPublic::Rsa(RsaPublicKey::try_from(&spki)?));
+        }
+        if spki.algorithm.0 == ID_RSASSA_PSS {
+            return Ok(PkeyPublic::RsaPss(RsaPssPublicKey::try_from(&spki)?));
         }
         Ok(PkeyPublic::Typed(PublicKey::try_from(spki)?))
     }
@@ -396,6 +459,7 @@ impl Text for PkeyPublic {
         match self {
             PkeyPublic::Typed(k) => k.to_text(layout),
             PkeyPublic::Rsa(k) => k.to_text(layout),
+            PkeyPublic::RsaPss(k) => k.to_text(layout),
         }
     }
 }
