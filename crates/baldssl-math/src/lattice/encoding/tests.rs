@@ -52,6 +52,31 @@ fn rejections() {
     );
 }
 
+/// The lenient reader takes each 5-bit value modulo 17 where the canonical
+/// one refuses a value of 17 or more, and checks the length as it does.
+#[test]
+fn reduced_where_canonical_refuses() {
+    let bytes = [0x11, 0x1f, 0, 0, 0];
+    assert_eq!(
+        Poly::<Fp<Q17, 1>, 8>::decode(&bytes),
+        Err(EncodingError::OutOfRange)
+    );
+    let lenient = Poly::<Fp<Q17, 1>, 8>::decode_reduced(&bytes);
+    // Bits 0 to 4 are 17, so 0; bits 5 to 9 are the first byte's top three
+    // (0) and the second's low two (3), 24, so 7; bits 10 to 14 are 7.
+    let mut expected = [Fp::<Q17, 1>::from_u64(0); 8];
+    expected[1] = Fp::from_u64(7);
+    expected[2] = Fp::from_u64(7);
+    assert_eq!(lenient, Ok(Poly::from(expected)));
+    assert_eq!(
+        Poly::<Fp<Q17, 1>, 8>::decode_reduced(&[0; 4]),
+        Err(EncodingError::Length {
+            expected: 5,
+            actual: 4
+        })
+    );
+}
+
 proptest! {
     /// The encoding of $\mathbb{Z}_{12289}\[X\]/(X^{512} + 1)$ at 14 bits is
     /// canonical: decode inverts encode, and every accepted encoding encodes
@@ -63,7 +88,9 @@ proptest! {
     ) {
         let f = Poly::<Fp<Q12289, 1>, 512>::from(core::array::from_fn(|i| Fp::from_u64(c[i])));
         prop_assert_eq!(Poly::<Fp<Q12289, 1>, 512>::decode(&f.encode()), Ok(f));
+        prop_assert_eq!(Poly::<Fp<Q12289, 1>, 512>::decode_reduced(&f.encode()), Ok(f));
         if let Ok(g) = Poly::<Fp<Q12289, 1>, 512>::decode(&bytes) {
+            prop_assert_eq!(Poly::<Fp<Q12289, 1>, 512>::decode_reduced(&bytes), Ok(g));
             prop_assert_eq!(g.encode(), bytes);
         }
     }

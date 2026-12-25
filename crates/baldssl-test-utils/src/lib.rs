@@ -16,6 +16,7 @@
 use std::path::PathBuf;
 
 pub mod cavp;
+pub mod json;
 #[cfg(feature = "proptest")]
 pub mod strategies;
 

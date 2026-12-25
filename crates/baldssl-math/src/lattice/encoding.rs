@@ -32,6 +32,7 @@ use baldssl_core::{
 };
 
 use super::{
+    ntt::{NttParams, NttPoly},
     poly::Poly,
     rounding::{Compressed, low_u16},
 };
@@ -218,6 +219,81 @@ where
             return Err(EncodingError::OutOfRange);
         }
         Ok(Poly::from(values.map(Fp::<M, 1>::from_u64)))
+    }
+}
+
+impl<M, const N: usize> Poly<Fp<M, 1>, N>
+where
+    M: Modulus<1>,
+{
+    /// The lenient reader of the encoding: each $B$-bit value taken modulo
+    /// $q$, where [`Decodable::decode`] refuses a value of $q$ or more. Only
+    /// the length is checked. It is $\mathrm{ByteDecode}_{12}$ of [FIPS 203]
+    /// (Algorithm 6, which reduces modulo $q$), which ML-KEM applies to the
+    /// secret part of a decapsulation key: section 7.3 checks that key's
+    /// hash and length, not its coefficients. On the canonical encodings the
+    /// two readers agree.
+    ///
+    /// # Errors
+    ///
+    /// [`EncodingError::Length`] when `bytes` is not [`Poly::BYTES`] long.
+    ///
+    /// [FIPS 203]: https://csrc.nist.gov/pubs/fips/203/final
+    pub fn decode_reduced(bytes: &[u8]) -> Result<Self, EncodingError> {
+        if bytes.len() != Self::BYTES {
+            return Err(EncodingError::Length {
+                expected: Self::BYTES,
+                actual: bytes.len(),
+            });
+        }
+        let values = unpack::<N>(bytes, Self::COEFFICIENT_BITS);
+        Ok(Poly::from(values.map(Fp::<M, 1>::from_u64)))
+    }
+}
+
+impl<P, const N: usize> NttPoly<P, N>
+where
+    P: NttParams<N>,
+{
+    /// The lenient reader of the encoding, as [`Poly::decode_reduced`]: each
+    /// value modulo $q$, only the length checked.
+    ///
+    /// # Errors
+    ///
+    /// [`EncodingError::Length`] when `bytes` has the wrong length.
+    pub fn decode_reduced(bytes: &[u8]) -> Result<Self, EncodingError> {
+        let poly = Poly::<Fp<P::Modulus, 1>, N>::decode_reduced(bytes)?;
+        Ok(NttPoly::from(*poly.coefficients()))
+    }
+}
+
+/// The residues' canonical values at $B$ bits each, as a polynomial's
+/// coefficients are encoded: ML-KEM's keys encode $\hat{\mathbf{t}}$ and
+/// $\hat{\mathbf{s}}$ in the transform's image ([FIPS 203] Algorithms 13
+/// and 16).
+///
+/// [FIPS 203]: https://csrc.nist.gov/pubs/fips/203/final
+impl<P, const N: usize> Encodable for NttPoly<P, N>
+where
+    P: NttParams<N>,
+{
+    type Bytes = Vec<u8>;
+
+    fn encode(&self) -> Vec<u8> {
+        Poly::from(*self.coefficients()).encode()
+    }
+}
+
+/// Canonical, as for a polynomial: a residue of $q$ or more is refused.
+impl<P, const N: usize> Decodable for NttPoly<P, N>
+where
+    P: NttParams<N>,
+{
+    type Error = EncodingError;
+
+    fn decode(bytes: &[u8]) -> Result<Self, EncodingError> {
+        let poly = Poly::<Fp<P::Modulus, 1>, N>::decode(bytes)?;
+        Ok(NttPoly::from(*poly.coefficients()))
     }
 }
 
