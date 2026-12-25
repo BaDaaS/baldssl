@@ -13,6 +13,7 @@ VERBOSE ?= 0
 export VERBOSE
 FUZZ_TARGET ?= x509
 FUZZ_SECONDS ?= 60
+FUZZ_ARGS ?=
 SHELL_SCRIPTS := $(wildcard scripts/*/*.sh)
 
 .PHONY: help
@@ -368,7 +369,7 @@ check-fuzz: ## Compile the fuzz targets (stable is enough to check them)
 fuzz: ## Fuzz a target: make fuzz FUZZ_TARGET=x509 FUZZ_SECONDS=60
 	mkdir -p fuzz/corpus/$(FUZZ_TARGET)
 	cd fuzz && cargo +$(NIGHTLY_RUST_VERSION) fuzz run $(FUZZ_TARGET) \
-		corpus/$(FUZZ_TARGET) seeds/$(FUZZ_TARGET) \
+		corpus/$(FUZZ_TARGET) seeds/$(FUZZ_TARGET) $(FUZZ_ARGS) \
 		-- -max_total_time=$(FUZZ_SECONDS)
 
 # The interop harness (scripts/interop): INTEROP_ARGS passes it more

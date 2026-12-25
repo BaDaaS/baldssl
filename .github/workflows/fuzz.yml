@@ -35,7 +35,8 @@ jobs:
           restore-keys: fuzz-corpus-${{ matrix.target }}-
       - env:
           FUZZ_TARGET: ${{ matrix.target }}
-        run: make fuzz FUZZ_TARGET="$FUZZ_TARGET" FUZZ_SECONDS=300
+        # cargo-fuzz may be a musl binary; its default target is its own build target.
+        run: make fuzz FUZZ_TARGET="$FUZZ_TARGET" FUZZ_SECONDS=300 FUZZ_ARGS="--target x86_64-unknown-linux-gnu"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
