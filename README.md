@@ -120,6 +120,15 @@ make test-wasm    # needs wasmtime
 scripts/platforms/wasmtime-baldssl.sh x509 -in cert.crt -noout -text
 ```
 
+One limit of the WASI build: a file it writes has the runtime's default
+permissions, as WASI preview 1 has no way to set them
+([`path_open`](https://github.com/WebAssembly/WASI/blob/v0.2.0/legacy/preview1/docs.md#path_open)
+takes none). A private key that `genpkey -out` or `pkey -out` writes there is
+therefore not readable by its owner only, as OpenSSL makes it, but has the mode
+the runtime gives every file (0644 under a usual umask). Write keys to standard
+output, or set the mode afterwards. The website's in-memory host has no file
+modes, so it is not affected.
+
 ## website
 
 The website (`website/`, plain HTML and Tailwind CSS, built with Vite) is the
