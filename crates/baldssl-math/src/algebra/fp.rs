@@ -292,10 +292,14 @@ where
         &self.mont
     }
 
+    /// The modulus, little-endian limbs, as a constant for `const` code:
+    /// `MODULUS == modulus()`.
+    pub const MODULUS: [u64; N] = Consts::<M, N>::P;
+
     /// The modulus, little-endian limbs.
     #[must_use]
     pub fn modulus() -> [u64; N] {
-        Consts::<M, N>::P
+        Self::MODULUS
     }
 
     /// Montgomery multiplication $a b R^{-1} \bmod p$, by the modulus's
@@ -477,6 +481,19 @@ where
 impl<M, const N: usize> ConstantTime for Fp<M, N> where M: Modulus<N> {}
 
 impl<M, const N: usize> Vartime for Fp<M, N> where M: Modulus<N> {}
+
+/// The canonical value of an element of a field of one limb: its residue in
+/// $[0, p)$, which a word always holds. Total. Explicit, as for every
+/// representation of a value that may be secret.
+impl<M> From<&Fp<M, 1>> for u64
+where
+    M: Modulus<1>,
+{
+    fn from(x: &Fp<M, 1>) -> u64 {
+        let [value] = x.canonical();
+        value
+    }
+}
 
 /// An exponent of a field of `N` limbs: a natural number below
 /// $2^{64 N}$, stored as `N` **little-endian** 64-bit limbs.
