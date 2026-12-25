@@ -9,16 +9,16 @@ name: CI
 #
 # Only a pull request into main runs: a stacked pull request, whose base is
 # the branch of the one below it, cannot merge, so its run decides nothing,
-# and a stack would run CI once per pull request on every rebase. It runs
-# when its base becomes main, which GitHub reports as an `edited` event;
-# an edit that does not change the base (a title, a description) runs
-# nothing (the `changes` job, which every job needs, is skipped).
+# and a stack would run CI once per pull request on every rebase. It runs on
+# its first push once its base is main: its rebase onto main when the one
+# below merges. A change of base alone (an `edited` event) runs nothing,
+# because a run on `edited` would also run, all skipped, on every edit of a
+# title or a description, and its skipped checks would hide the real ones.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited]
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
@@ -28,13 +28,9 @@ permissions:
 
 # A new push to a pull request cancels its older run; a run on main is never
 # cancelled, so every merged commit gets a full run and a failure can be
-# traced to its commit. An edit that does not change the base runs nothing,
-# so it takes a group of its own (its run's id) and cancels no real run.
+# traced to its commit.
 concurrency:
-  group: >-
-    ${{ github.workflow }}-${{ github.ref }}${{
-    github.event.action == 'edited' && !github.event.changes.base
-    && format('-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -48,8 +44,6 @@ jobs:
   # first parent of the merge commit CI checks out); any other event runs
   # every job. `full` says whether to run the full set as well.
   changes:
-    # An edited pull request runs only when its base changed (to main).
-    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
