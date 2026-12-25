@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from interop import pkey
 from interop.cases import Shared
+from interop.keypairs import Algorithm
 from interop.tools import SetupError
 
 # The zero-led key in hexadecimal, as the Bash this suite replaced wrote it:
@@ -46,7 +47,12 @@ def test_the_zero_led_key_is_the_bashs() -> None:
 
 def test_keys_are_read_from_the_last_column(keypairs: Path) -> None:
     del keypairs
-    assert pkey.keys() == [("P-256", b"\x30\x01"), ("ED25519", b"\x30\x02")]
+    pairs = pkey.keys()
+    found = [(k.algorithm, k.pkcs8) for k in pairs]
+    assert found == [
+        (Algorithm.P256, b"\x30\x01"),
+        (Algorithm.ED25519, b"\x30\x02"),
+    ]
 
 
 def test_every_key_has_its_cases(keypairs: Path) -> None:

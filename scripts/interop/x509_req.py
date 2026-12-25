@@ -18,6 +18,7 @@ The CAs, requests and keys are OpenSSL's, made in the suite's setup.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import override
 
 from .arguments import Arg, ByLine, Command
@@ -39,11 +40,10 @@ from .checks import (
     Succeeds,
     without_trailing_newlines,
 )
+from .keypairs import KEYPAIRS, Algorithm, KeyPair, read
 from .lines import Line
 from .observe import Observation
-from .tools import ROOT
 
-KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 # The validity of the certificates issued, and the fields compared: OpenSSL
 # 3.0's x509 has no -not_before, so there a 30-day validity, without the
 # dates among the fields.
@@ -143,22 +143,27 @@ NOT_ON_30 = skip_on(
 )
 
 
-def keys() -> list[tuple[str, bytes]]:
-    out = []
-    for line in KEYPAIRS.read_text().splitlines():
-        if line.startswith("#") or not line.strip():
-            continue
-        fields = line.split()
-        out.append((fields[0], bytes.fromhex(fields[-1])))
-    return out
+def keys() -> list[KeyPair]:
+    """Each key of keypairs.txt."""
+    return read(KEYPAIRS)
 
 
-def authorities() -> list[tuple[str, int]]:
-    """The CAs: the first key of each curve, in the order of the file."""
-    seen: dict[str, int] = {}
-    for n, (curve, _) in enumerate(keys(), 1):
-        seen.setdefault(curve, n)
-    return list(seen.items())
+@dataclass(frozen=True)
+class Authority:
+    """A CA of the suite: the algorithm of its key, and the key's number
+    (from 1) in keypairs.txt."""
+
+    algorithm: Algorithm
+    number: int
+
+
+def authorities() -> list[Authority]:
+    """The CAs: the first key of each algorithm, in the order of the
+    file."""
+    seen: dict[Algorithm, int] = {}
+    for n, key in enumerate(keys(), 1):
+        seen.setdefault(key.algorithm, n)
+    return [Authority(algorithm, n) for algorithm, n in seen.items()]
 
 
 class SerialFileIsTheCertificates(Check):
@@ -206,13 +211,14 @@ def cases() -> list[Case]:
     count = len(keys())
     out = []
     args: tuple[Arg, ...]
-    for ca_curve, ca in authorities():
+    for ca_key in authorities():
+        ca_curve, ca = ca_key.algorithm.label, ca_key.number
         authority: dict[str, Input] = {
             "ca.crt": Shared(f"ca/{ca}.crt"),
             "ca.der": Shared(f"keys/{ca}.der"),
         }
-        for n, (curve, _) in enumerate(keys(), 1):
-            label = f"CA {ca_curve}, {curve} {n}"
+        for n, key in enumerate(keys(), 1):
+            label = f"CA {ca_curve}, {key.algorithm.label} {n}"
             files = {**authority, "r.csr": Shared(f"requests/{n}.csr")}
             args = (
                 "x509",
@@ -251,7 +257,7 @@ def cases() -> list[Case]:
                 ),
             ]
             fields = (SameSeenByOpenSSL(["x509", "-in", "out.pem", FIELDS]),)
-            if ca_curve == "ED25519":
+            if ca_key.algorithm.is_eddsa():
                 out += [
                     Case(
                         f"{label}: identical",
@@ -517,8 +523,8 @@ def setup(s: SuiteSetup) -> None:
     openssl = s.openssl
     for sub in ("keys", "requests", "ca"):
         (d / sub).mkdir()
-    for n, (_, der) in enumerate(keys(), 1):
-        (d / "keys" / f"{n}.der").write_bytes(der)
+    for n, key in enumerate(keys(), 1):
+        (d / "keys" / f"{n}.der").write_bytes(key.pkcs8)
         openssl(
             "req",
             "-new",
@@ -544,7 +550,7 @@ def setup(s: SuiteSetup) -> None:
     bad = bytearray((d / "requests" / f"{count}.der").read_bytes())
     bad[-1] ^= 1
     (d / "requests" / f"{count}-bad.der").write_bytes(bytes(bad))
-    for _, ca in authorities():
+    for ca in (a.number for a in authorities()):
         openssl(
             "req",
             "-x509",
@@ -560,8 +566,8 @@ def setup(s: SuiteSetup) -> None:
             "-out",
             f"ca/{ca}.crt",
         )
-    ed = next(n for n, (c, _) in enumerate(keys(), 1) if c == "ED25519")
-    (d / "edca.der").write_bytes(keys()[ed - 1][1])
+    ed = next(k for k in keys() if k.algorithm is Algorithm.ED25519)
+    (d / "edca.der").write_bytes(ed.pkcs8)
     openssl(
         "req",
         "-x509",

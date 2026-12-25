@@ -50,12 +50,11 @@ from .checks import (
     Side,
     Succeeds,
 )
+from .keypairs import KEYPAIRS, Algorithm, KeyPair, read
 from .lines import Line
 from .observe import Observation
-from .tools import ROOT
 from .wasi import NO_FILE_MODES, UTF8_ARGUMENTS
 
-KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 SUBJECTS = (
     "/CN=test.example",
     "/C=BE/O=Org/CN=x",
@@ -298,18 +297,16 @@ class SameValidity(Check):
         )
 
 
-def keys() -> list[tuple[str, bytes]]:
-    out = []
-    for line in KEYPAIRS.read_text().splitlines():
-        if line.startswith("#") or not line.strip():
-            continue
-        fields = line.split()
-        out.append((fields[0], bytes.fromhex(fields[-1])))
-    return out
+def keys() -> list[KeyPair]:
+    """Each key of keypairs.txt."""
+    return read(KEYPAIRS)
 
 
 def first_ed25519() -> int:
-    return next(n for n, (c, _) in enumerate(keys(), 1) if c == "ED25519")
+    """The number (from 1) of the first Ed25519 key."""
+    return next(
+        n for n, k in enumerate(keys(), 1) if k.algorithm is Algorithm.ED25519
+    )
 
 
 def _needed(files: dict[str, Input], args: tuple[str, ...]) -> dict[str, Input]:
@@ -326,8 +323,10 @@ def _case(
     return Case(name, args, checks, files=_needed(files, args), skips=skips)
 
 
-def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
-    label = f"{curve} {n} {subject}"
+def _key_cases(
+    n: int, algorithm: Algorithm, s: int, subject: str
+) -> list[Case]:
+    label = f"{algorithm.label} {n} {subject}"
     k = f"keys/{n}"
     files: dict[str, Input] = {
         "key.der": Shared(f"{k}/key.der"),
@@ -345,7 +344,7 @@ def _key_cases(n: int, curve: str, s: int, subject: str) -> list[Case]:
         "-subj",
         subject,
     )
-    ed = curve == "ED25519"
+    ed = algorithm.is_eddsa()
     out = [
         _case(
             f"{label}: OpenSSL verifies baldssl's",
@@ -1064,9 +1063,9 @@ def cases() -> list[Case]:
             Case("fixtures", ("req",), (SameExit(),), files={"keys": KEYPAIRS})
         ]
     out = []
-    for n, (curve, _) in enumerate(keys(), 1):
+    for n, key in enumerate(keys(), 1):
         for s, subject in enumerate(SUBJECTS):
-            out += _key_cases(n, curve, s, subject)
+            out += _key_cases(n, key.algorithm, s, subject)
     return [
         *out,
         *_addext_cases(),
@@ -1084,10 +1083,10 @@ def setup(s: SuiteSetup) -> None:
     ECDSA key, OpenSSL's SHA-3 requests and certificates, and the SHA-3 CA
     certificates baldssl issues."""
     openssl, d = s.pair.openssl, s.directory
-    for n, (_, der) in enumerate(keys(), 1):
+    for n, key in enumerate(keys(), 1):
         k = d / "keys" / str(n)
         k.mkdir(parents=True)
-        (k / "key.der").write_bytes(der)
+        (k / "key.der").write_bytes(key.pkcs8)
         for i, subject in enumerate(SUBJECTS):
             (k / str(i)).mkdir()
             p = f"keys/{n}/{i}"
@@ -1117,7 +1116,7 @@ def setup(s: SuiteSetup) -> None:
             bad = bytearray((d / p / "o.der").read_bytes())
             bad[-1] ^= 1
             (d / p / "bad.der").write_bytes(bytes(bad))
-    (d / "ed.der").write_bytes(keys()[first_ed25519() - 1][1])
+    (d / "ed.der").write_bytes(keys()[first_ed25519() - 1].pkcs8)
     (d / "addext").mkdir()
     for i, line in enumerate(ADDEXTS):
         s.run(

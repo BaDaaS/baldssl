@@ -50,10 +50,8 @@ from .checks import (
     ThroughFirst,
     without_error_stack,
 )
+from .keypairs import KEYPAIRS, Algorithm, KeyPair, read
 from .lines import Line
-from .tools import ROOT
-
-KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 
 # The report: standard error through the line saying verification failed;
 # on OpenSSL's side, without its error stack (removed after).
@@ -181,24 +179,15 @@ LAST_RSA = len(RSA_SIGNATURES) - 1
 NAMESAKES = ("rsa", "ec", "ed25519")
 
 
-def keys() -> list[bytes]:
-    """The PKCS#8 DER of each key of keypairs.txt."""
-    return [
-        bytes.fromhex(line.split()[-1])
-        for line in KEYPAIRS.read_text().splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
+def keys() -> list[KeyPair]:
+    """Each key of keypairs.txt."""
+    return read(KEYPAIRS)
 
 
 def ed25519() -> int:
     """The number (from 1) of the first Ed25519 key."""
-    lines = [
-        line
-        for line in KEYPAIRS.read_text().splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
     return next(
-        i for i, line in enumerate(lines, 1) if line.startswith("ED25519")
+        n for n, k in enumerate(keys(), 1) if k.algorithm is Algorithm.ED25519
     )
 
 
@@ -681,8 +670,8 @@ def setup(s: SuiteSetup) -> None:
     d = s.directory
     for name, content in CONFIGS.items():
         (d / name).write_bytes(content)
-    for n, der in enumerate(keys(), 1):
-        (d / f"k{n}.der").write_bytes(der)
+    for n, key in enumerate(keys(), 1):
+        (d / f"k{n}.der").write_bytes(key.pkcs8)
     days = ("-days", DAYS)
     for i in ROOTS:
         o.root(f"k{i}.der", f"/CN=Root {i}", f"root{i}.pem", *days)

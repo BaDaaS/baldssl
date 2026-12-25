@@ -157,3 +157,11 @@ def test_every_algorithm_has_its_name_and_arguments() -> None:
 def test_the_algorithms_are_the_certificates_curves_and_eddsa() -> None:
     assert {a.value for a in Algorithm if not a.is_eddsa()} == set(Weierstrass)
     assert [a.value for a in Algorithm if a.is_eddsa()] == [Eddsa.ED25519]
+
+
+def test_only_the_ec_keys_have_point_forms() -> None:
+    for algorithm in Algorithm:
+        assert algorithm.has_point_forms() == isinstance(
+            algorithm.value, Weierstrass
+        ), algorithm
+    assert not Algorithm.ED25519.has_point_forms()

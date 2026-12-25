@@ -101,6 +101,17 @@ class Algorithm(Enum):
         with no digest."""
         return isinstance(self.value, Eddsa)
 
+    def has_point_forms(self) -> bool:
+        """Whether the key's public point has a compressed form beside the
+        uncompressed one (SEC 1, section 2.3.3): an EC key; an EdDSA key has
+        one encoding."""
+        match self.value:
+            case Weierstrass():
+                return True
+            case Eddsa():
+                return False
+        raise AssertionError(self.value)
+
     def genpkey(self) -> tuple[str, ...]:
         """The `genpkey` arguments that make a key of this algorithm."""
         match self.value:
