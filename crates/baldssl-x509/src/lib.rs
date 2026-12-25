@@ -73,7 +73,7 @@ mod verify;
 mod version;
 
 pub use baldssl_crypto::signature::SignatureAlgorithm;
-pub use cert::{Certificate, Validity};
+pub use cert::{Certificate, OcspHashes, Validity};
 pub use conf::{ConfValue, Config};
 pub use csr::CertificationRequest;
 pub use dn::{

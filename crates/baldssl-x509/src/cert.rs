@@ -16,13 +16,17 @@ use baldssl_core::{
     },
     encoding::{Decodable, Encodable},
 };
+use baldssl_crypto::hash::{Digest as _, Sha1};
 use baldssl_pkey::{AnyPrivateKey, PkeyPublic, PublicKey};
 
 use crate::{
     algorithm::{AlgorithmIdentifier, algorithm_identifier},
+    ext::rfc822_names,
     extension::ExtensionValue,
     name::Name,
-    oid::ID_CE_SUBJECT_KEY_IDENTIFIER,
+    oid::{
+        EMAIL_ADDRESS, ID_CE_SUBJECT_ALT_NAME, ID_CE_SUBJECT_KEY_IDENTIFIER,
+    },
     version::{Version, version_field},
 };
 
@@ -226,6 +230,19 @@ impl TryFrom<Tlv<'_>> for Validity {
     }
 }
 
+/// The hashes of an issuer in an OCSP request's `CertID` ([RFC 6960 section
+/// 4.1.1]), with SHA-1, as `X509_ocspid_print` prints them.
+///
+/// [RFC 6960 section 4.1.1]: https://www.rfc-editor.org/rfc/rfc6960#section-4.1.1
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OcspHashes {
+    /// `issuerNameHash`: of the DER of the subject.
+    pub name: Vec<u8>,
+    /// `issuerKeyHash`: of the public key's bits, without the BIT STRING's
+    /// tag, length and count of unused bits.
+    pub key: Vec<u8>,
+}
+
 /// A decoded X.509 certificate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Certificate<'a> {
@@ -292,6 +309,64 @@ impl<'a> Certificate<'a> {
     /// not read, and another variant for a malformed key.
     pub fn public_key(&self) -> Result<PkeyPublic> {
         Ok(PkeyPublic::decode(self.spki_tlv.encoded())?)
+    }
+
+    /// The e-mail addresses of the certificate, as `X509_get1_email`
+    /// (`crypto/x509/v3_utl.c`) lists them: the `emailAddress` attributes of
+    /// the subject, then the `rfc822Name`s of its `subjectAltName`, each
+    /// once, where it comes first.
+    ///
+    /// Left out, as OpenSSL leaves them out: an attribute that is not an
+    /// IA5String, an empty address, and one with a NUL. The addresses are
+    /// bytes, since nothing checks that they are ASCII.
+    #[must_use]
+    pub fn emails(&self) -> Vec<&[u8]> {
+        let subject = self
+            .subject
+            .rdns
+            .iter()
+            .flatten()
+            .filter(|a| {
+                a.oid == EMAIL_ADDRESS
+                    && a.value.octet_opt() == Some(tag::IA5_STRING)
+            })
+            .map(|a| a.value.value());
+        let mut out: Vec<&[u8]> = Vec::new();
+        for email in subject.chain(self.alternative_emails()) {
+            let left_out = email.is_empty() || email.contains(&0);
+            if !left_out && !out.contains(&email) {
+                out.push(email);
+            }
+        }
+        out
+    }
+
+    /// The `rfc822Name`s of the `subjectAltName`: none when there is no such
+    /// extension, when there are two, or when it does not decode, the cases
+    /// where OpenSSL's `X509_get_ext_d2i` gives nothing.
+    fn alternative_emails(&self) -> Vec<&'a [u8]> {
+        let mut found = self
+            .extensions
+            .iter()
+            .filter(|e| e.oid == ID_CE_SUBJECT_ALT_NAME);
+        match (found.next(), found.next()) {
+            (Some(names), None) => {
+                rfc822_names(names.value).unwrap_or_default()
+            }
+            (None, _) | (Some(_), Some(_)) => Vec::new(),
+        }
+    }
+
+    /// The hashes by which an OCSP (Online Certificate Status Protocol, [RFC
+    /// 6960]) request names a certificate this one issued.
+    ///
+    /// [RFC 6960]: https://www.rfc-editor.org/rfc/rfc6960#section-4.1.1
+    #[must_use]
+    pub fn ocsp_hashes(&self) -> OcspHashes {
+        OcspHashes {
+            name: Sha1::digest(self.subject_der),
+            key: Sha1::digest(self.spki.public_key.bytes()),
+        }
     }
 
     /// Whether `key` is the private key of this certificate's public key,

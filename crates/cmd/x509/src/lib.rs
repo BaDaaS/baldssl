@@ -57,6 +57,7 @@ use std::ffi::{OsStr, OsString};
 
 use baldssl_cli::error::{Error, Result};
 use baldssl_core::{
+    hex,
     pem::{self, Pem as _},
     text::Text as _,
 };
@@ -131,6 +132,10 @@ mod message {
     pub(super) const WILL_EXPIRE: &str = "Certificate will expire\n";
     /// See [`WILL_EXPIRE`].
     pub(super) const WILL_NOT_EXPIRE: &str = "Certificate will not expire\n";
+    /// Before the hash of the subject (`-ocspid`).
+    pub(super) const OCSP_NAME: &str = "        Subject OCSP hash: ";
+    /// Before the hash of the public key (`-ocspid`).
+    pub(super) const OCSP_KEY: &str = "        Public key OCSP hash: ";
     /// Before the modulus (`-modulus`).
     pub(super) const MODULUS: &str = "Modulus=";
     /// In place of the modulus, for a key that is not RSA.
@@ -313,6 +318,16 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         help: "Print the hash of the issuer before OpenSSL 1.0.0 (MD5)",
     },
     Spec {
+        name: "email",
+        kind: Kind::Flag(Opt::Print(Print::Email)),
+        help: "Print the e-mail addresses",
+    },
+    Spec {
+        name: "ocspid",
+        kind: Kind::Flag(Opt::Print(Print::OcspId)),
+        help: "Print the hashes OCSP names the subject and its key by",
+    },
+    Spec {
         name: "req",
         kind: Kind::Flag(Opt::Req),
         help: "Input is a certificate request, to sign with -CA",
@@ -457,6 +472,10 @@ pub(crate) enum Print {
     IssuerHash,
     /// `-issuer_hash_old`.
     IssuerHashOld,
+    /// `-email`.
+    Email,
+    /// `-ocspid`.
+    OcspId,
 }
 
 /// The digest of `-fingerprint`, and its name as typed, which OpenSSL
@@ -867,6 +886,15 @@ fn hash_line(hash: NameHash) -> Vec<u8> {
     format!("{hash}\n").into_bytes()
 }
 
+/// The lines of `-ocspid` (`X509_ocspid_print` in
+/// `crypto/x509/t_x509.c`).
+fn ocsp_lines(cert: &Certificate<'_>) -> String {
+    let hashes = cert.ocsp_hashes();
+    let name = hex::plain(&hashes.name, hex::Case::Upper);
+    let key = hex::plain(&hashes.key, hex::Case::Upper);
+    format!("{}{name}\n{}{key}\n", message::OCSP_NAME, message::OCSP_KEY)
+}
+
 /// The line of `-modulus`: the modulus of an RSA or RSA-PSS key as
 /// `BN_print` writes it (upper-case hexadecimal, no leading zero), or that
 /// there is none (`apps/x509.c` asks `EVP_PKEY_is_a` for both types).
@@ -966,6 +994,15 @@ fn printed(
             }
             Print::IssuerHashOld => {
                 out.extend_from_slice(&hash_line(cert.issuer.hash_old()));
+            }
+            Print::Email => {
+                for email in cert.emails() {
+                    out.extend_from_slice(email);
+                    out.push(b'\n');
+                }
+            }
+            Print::OcspId => {
+                out.extend_from_slice(ocsp_lines(cert).as_bytes());
             }
         }
     }
@@ -1244,6 +1281,34 @@ Modulus=No modulus for this public key type\n\
     /// <https://www.secg.org/sec1-v2.pdf>).
     const P256_COORDINATE_LEN: usize = 32;
 
+    /// A certificate with e-mail addresses in its subject and in its
+    /// `subjectAltName`, two of them twice, made by OpenSSL 3.5.10.
+    const EMAIL_CERTIFICATE: &str = "\
+-----BEGIN CERTIFICATE-----\n\
+MIIBvzCCAXGgAwIBAgIUK9Rxzp/s+Us785+WoP15NV/+AyUwBQYDK2VwMEgxEjAQ\n\
+BgkqhkiG9w0BCQEWA3FAeDEKMAgGA1UEAwwBeTESMBAGCSqGSIb3DQEJARYDYkB4\n\
+MRIwEAYJKoZIhvcNAQkBFgNxQHgwHhcNMjYxMjIxMTc0MzQ5WhcNMzYxMjE4MTc0\n\
+MzQ5WjBIMRIwEAYJKoZIhvcNAQkBFgNxQHgxCjAIBgNVBAMMAXkxEjAQBgkqhkiG\n\
+9w0BCQEWA2JAeDESMBAGCSqGSIb3DQEJARYDcUB4MCowBQYDK2VwAyEAbMNJlVCx\n\
+QY7skJ5BItZvV1kT/RwbbKfrHZ01t4gj/aGjbTBrMB0GA1UdDgQWBBSaC0OGnklY\n\
+HjkpWjQpoMHMJEvyszAfBgNVHSMEGDAWgBSaC0OGnklYHjkpWjQpoMHMJEvyszAP\n\
+BgNVHRMBAf8EBTADAQH/MBgGA1UdEQQRMA+BA2JAeIEDYUB4gQNRQHgwBQYDK2Vw\n\
+A0EAtf6zPS2yZg1igsiSkIoZNzLLjzlKbyK0odOdK8d09C6Fj7ReE7ZDzkdTkuml\n\
+Jzbak2SuiBptFN7DzJMbv3/8BA==\n\
+-----END CERTIFICATE-----\n\
+";
+
+    /// What OpenSSL 3.5.9 to 4.1.1 print for `-email -ocspid` on
+    /// [`EMAIL_CERTIFICATE`].
+    const EMAIL_ANSWERS: &str = "\
+q@x\n\
+b@x\n\
+a@x\n\
+Q@x\n\
+\x20       Subject OCSP hash: C0BDB847CE60BF78A5A3BB69B718C8C2C3808ACF\n\
+\x20       Public key OCSP hash: 9A0B43869E49581E39295A3429A0C1CC244BF2B3\n\
+";
+
     /// What `args` print for the certificate `der`, and what is recorded.
     fn print(der: &[u8], args: &[&str]) -> (Result<Vec<u8>>, Outputs) {
         let cert = Certificate::from_der(der).unwrap();
@@ -1268,6 +1333,31 @@ Modulus=No modulus for this public key type\n\
             let (result, _) = print(&der, &args);
             assert_eq!(String::from_utf8(result.unwrap()).unwrap(), expected);
         }
+    }
+
+    /// `-email` and `-ocspid`, and what of the addresses is left out: with
+    /// the subject's as UTF8Strings, one with a NUL, or a `subjectAltName`
+    /// of an unknown kind of name (as 3.5.9 to 4.1.1 answer for each).
+    #[test]
+    fn emails_and_ocsp_hashes() {
+        let der = certificate_der(EMAIL_CERTIFICATE.as_bytes(), None).unwrap();
+        let (result, _) = print(&der, &["-email", "-ocspid"]);
+        assert_eq!(String::from_utf8(result.unwrap()).unwrap(), EMAIL_ANSWERS);
+        let changed = |from: &[u8], to: &[u8]| {
+            let mut der = der.clone();
+            while let Some(at) = der.windows(from.len()).position(|w| w == from)
+            {
+                der.splice(at..at + from.len(), to.iter().copied());
+            }
+            let (result, _) = print(&der, &["-email"]);
+            String::from_utf8(result.unwrap()).unwrap()
+        };
+        let utf8 = changed(b"\x16\x03q@x", b"\x0c\x03q@x");
+        assert_eq!(utf8, "b@x\na@x\nQ@x\n");
+        let nul = changed(b"\x81\x03a@x", b"\x81\x03\0@x");
+        assert_eq!(nul, "q@x\nb@x\nQ@x\n");
+        let unknown = changed(b"\x81\x03Q@x", b"\x89\x03Q@x");
+        assert_eq!(unknown, "q@x\nb@x\n");
     }
 
     /// A point off its curve: OpenSSL's message and exit code, and none of
