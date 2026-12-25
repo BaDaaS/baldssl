@@ -44,9 +44,13 @@ impl Agreeing for X25519 {
         match peer {
             PublicKey::X25519(key) => Some(key),
             PublicKey::P256(_)
+            | PublicKey::P256Compressed(_)
             | PublicKey::P384(_)
+            | PublicKey::P384Compressed(_)
             | PublicKey::P521(_)
+            | PublicKey::P521Compressed(_)
             | PublicKey::Secp256k1(_)
+            | PublicKey::Secp256k1Compressed(_)
             | PublicKey::Ed25519(_)
             | PublicKey::Ed448(_)
             | PublicKey::X448(_) => None,
@@ -66,9 +70,13 @@ impl Agreeing for X448 {
         match peer {
             PublicKey::X448(key) => Some(key),
             PublicKey::P256(_)
+            | PublicKey::P256Compressed(_)
             | PublicKey::P384(_)
+            | PublicKey::P384Compressed(_)
             | PublicKey::P521(_)
+            | PublicKey::P521Compressed(_)
             | PublicKey::Secp256k1(_)
+            | PublicKey::Secp256k1Compressed(_)
             | PublicKey::Ed25519(_)
             | PublicKey::Ed448(_)
             | PublicKey::X25519(_) => None,
@@ -154,9 +162,13 @@ impl AnyPrivateKey {
                 Err(NotAgreeing::Signing(self.algorithm()))
             }
             AnyPrivateKey::P256(_)
+            | AnyPrivateKey::P256Compressed(_)
             | AnyPrivateKey::P384(_)
+            | AnyPrivateKey::P384Compressed(_)
             | AnyPrivateKey::P521(_)
-            | AnyPrivateKey::Secp256k1(_) => {
+            | AnyPrivateKey::P521Compressed(_)
+            | AnyPrivateKey::Secp256k1(_)
+            | AnyPrivateKey::Secp256k1Compressed(_) => {
                 Err(NotAgreeing::Unsupported(self.algorithm()))
             }
         }

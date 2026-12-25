@@ -23,6 +23,9 @@ PER_KEY = (
     + 1
     + len(pkey.MODE_ARGS)
 )
+# What an EC key has more: its compressed form, with every argument set of
+# the private key and of the public key.
+PER_EC_KEY = len(pkey.PRIVATE_ARGS) + len(pkey.PUBLIC_ARGS)
 
 
 @pytest.fixture
@@ -58,8 +61,12 @@ def test_every_key_has_its_cases(keypairs: Path) -> None:
         + len(pkey.RSA_PARAMETERS) * 2 * 2
         + 1
     )
-    assert len(names) == len(set(names)) == 2 * PER_KEY + 3 + 6 + rsa_cases
+    total = 2 * PER_KEY + PER_EC_KEY + 3 + 6 + rsa_cases
+    assert len(names) == len(set(names)) == total
     assert "P-256 1 PEM (none)" in names
+    assert "P-256 1 compressed -pubout -outform DER" in names
+    assert "P-256 1 compressed -pubin -text -noout" in names
+    assert not any(n.startswith("ED25519 2 compressed") for n in names)
     assert "RSA 1025 traditional DER -check -noout" in names
     assert (
         "RSA 2048 -pkeyopt rsa_keygen_pubexp:3 -pubin PEM -text -noout" in names

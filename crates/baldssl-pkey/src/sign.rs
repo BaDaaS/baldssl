@@ -30,13 +30,18 @@ use baldssl_crypto::{
     },
 };
 use baldssl_math::{
-    algebra::{curve::Curve, encoding::Decodable, field::PrimeField as _},
+    algebra::{
+        curve::Curve,
+        encoding::{Decodable, Encodable},
+        field::PrimeField as _,
+    },
     instances::{P256, P384, P521, Secp256k1},
 };
 
 use crate::{
-    Algorithm, AnyPrivateKey, EdwardsKeys, EdwardsPublicKey, KeyAlgorithm,
-    NamedCurve, PrivateKey, PublicKey,
+    Algorithm, AnyPrivateKey, Compressed, Ec, EcPublicKey, EdwardsKeys,
+    EdwardsPublicKey, KeyAlgorithm, NamedCurve, PointForm, PrivateKey,
+    PublicKey, Uncompressed,
 };
 
 /// How keys of an algorithm sign: the choice a key leaves open, and the
@@ -94,10 +99,13 @@ pub trait Signing: KeyAlgorithm {
     ) -> bool;
 }
 
-/// ECDSA with any hash, on every named curve.
-impl<C> Signing for C
+/// ECDSA with any hash, on every named curve, whatever the form of the
+/// key's point.
+impl<C, F> Signing for Ec<C, F>
 where
     C: NamedCurve,
+    F: PointForm,
+    EcPublicKey<C, F>: Encodable<Bytes = Vec<u8>> + Decodable<Error = Error>,
 {
     type Choice = Hash;
 
@@ -138,7 +146,7 @@ where
         message: &[u8],
         signature: &[u8],
     ) -> bool {
-        verify_with_hash(hash, key, message, signature)
+        verify_with_hash(hash, key.key(), message, signature)
     }
 }
 
@@ -315,9 +323,13 @@ impl AnyPrivateKey {
     {
         match self {
             AnyPrivateKey::P256(k) => Ok(computation.run(k)),
+            AnyPrivateKey::P256Compressed(k) => Ok(computation.run(k)),
             AnyPrivateKey::P384(k) => Ok(computation.run(k)),
+            AnyPrivateKey::P384Compressed(k) => Ok(computation.run(k)),
             AnyPrivateKey::P521(k) => Ok(computation.run(k)),
+            AnyPrivateKey::P521Compressed(k) => Ok(computation.run(k)),
             AnyPrivateKey::Secp256k1(k) => Ok(computation.run(k)),
+            AnyPrivateKey::Secp256k1Compressed(k) => Ok(computation.run(k)),
             AnyPrivateKey::Ed25519(k) => Ok(computation.run(k)),
             AnyPrivateKey::Ed448(k) => Ok(computation.run(k)),
             AnyPrivateKey::X25519(_) => Err(does_not_sign(Algorithm::X25519)),
@@ -339,10 +351,30 @@ impl PublicKey {
         W: WithVerifyingKey,
     {
         match self {
-            PublicKey::P256(q) => Ok(computation.run::<P256>(q)),
-            PublicKey::P384(q) => Ok(computation.run::<P384>(q)),
-            PublicKey::P521(q) => Ok(computation.run::<P521>(q)),
-            PublicKey::Secp256k1(q) => Ok(computation.run::<Secp256k1>(q)),
+            PublicKey::P256(q) => {
+                Ok(computation.run::<Ec<P256, Uncompressed>>(q))
+            }
+            PublicKey::P256Compressed(q) => {
+                Ok(computation.run::<Ec<P256, Compressed>>(q))
+            }
+            PublicKey::P384(q) => {
+                Ok(computation.run::<Ec<P384, Uncompressed>>(q))
+            }
+            PublicKey::P384Compressed(q) => {
+                Ok(computation.run::<Ec<P384, Compressed>>(q))
+            }
+            PublicKey::P521(q) => {
+                Ok(computation.run::<Ec<P521, Uncompressed>>(q))
+            }
+            PublicKey::P521Compressed(q) => {
+                Ok(computation.run::<Ec<P521, Compressed>>(q))
+            }
+            PublicKey::Secp256k1(q) => {
+                Ok(computation.run::<Ec<Secp256k1, Uncompressed>>(q))
+            }
+            PublicKey::Secp256k1Compressed(q) => {
+                Ok(computation.run::<Ec<Secp256k1, Compressed>>(q))
+            }
             PublicKey::Ed25519(key) => Ok(computation.run::<Ed25519>(key)),
             PublicKey::Ed448(key) => Ok(computation.run::<Ed448>(key)),
             PublicKey::X25519(_) => Err(does_not_sign(Algorithm::X25519)),

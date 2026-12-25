@@ -11,12 +11,12 @@ use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
 use baldssl_crypto::signature::eddsa::Ed25519;
-use baldssl_math::instances::{P256, P384, P521};
+use baldssl_math::instances::{P256, P384, P521, Secp256k1};
 
 use super::{
-    Algorithm, AnyPrivateKey, ED25519_KEY_LEN, KeyAlgorithm, PrivateKey,
-    PrivateKeyDer, PublicKey, PublicKeyField, Signing, WithKeyAlgorithm,
-    sign::WithSigningKey,
+    Algorithm, AnyPrivateKey, Compressed, ED25519_KEY_LEN, Ec, KeyAlgorithm,
+    NamedCurve, PrivateKey, PrivateKeyDer, PublicKey, PublicKeyField, Signing,
+    Uncompressed, WithKeyAlgorithm, sign::WithSigningKey,
 };
 use crate::asn1::{
     CURVE_PRIVATE_KEY, EC_PRIVATE_KEY, ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519,
@@ -85,9 +85,10 @@ where
 
 #[test]
 fn generated_keys_are_valid_and_distinct() {
-    check_generated::<P256>();
-    check_generated::<P384>();
-    check_generated::<P521>();
+    check_generated::<Ec<P256, Uncompressed>>();
+    check_generated::<Ec<P384, Uncompressed>>();
+    check_generated::<Ec<P521, Uncompressed>>();
+    check_generated::<Ec<P256, Compressed>>();
     check_generated::<Ed25519>();
 }
 
@@ -167,10 +168,22 @@ fn der_forms() {
 fn invalid_secrets() {
     let range = Some(Error::invalid("private scalar not in [1, n - 1]"));
     let length = Some(Error::invalid("private key length"));
-    assert_eq!(PrivateKey::<P256>::from_secret(&[0u8; 32]).err(), range);
-    assert_eq!(PrivateKey::<P256>::from_secret(&[0xffu8; 32]).err(), range);
-    assert_eq!(PrivateKey::<P256>::from_secret(&[1u8; 31]).err(), length);
-    assert_eq!(PrivateKey::<P256>::from_secret(&[1u8; 33]).err(), length);
+    assert_eq!(
+        PrivateKey::<Ec<P256, Uncompressed>>::from_secret(&[0u8; 32]).err(),
+        range
+    );
+    assert_eq!(
+        PrivateKey::<Ec<P256, Uncompressed>>::from_secret(&[0xffu8; 32]).err(),
+        range
+    );
+    assert_eq!(
+        PrivateKey::<Ec<P256, Uncompressed>>::from_secret(&[1u8; 31]).err(),
+        length
+    );
+    assert_eq!(
+        PrivateKey::<Ec<P256, Uncompressed>>::from_secret(&[1u8; 33]).err(),
+        length
+    );
     assert_eq!(PrivateKey::<Ed25519>::from_secret(&[1u8; 31]).err(), length);
     assert_eq!(
         AnyPrivateKey::from_secret(Algorithm::P384, &[0u8; 48]).err(),
@@ -178,7 +191,10 @@ fn invalid_secrets() {
     );
     let mut one = vec![0u8; 66];
     one[65] = 1;
-    assert!(PrivateKey::<P521>::from_secret(&one).is_ok(), "d = 1");
+    assert!(
+        PrivateKey::<Ec<P521, Uncompressed>>::from_secret(&one).is_ok(),
+        "d = 1"
+    );
 }
 
 /// The PKCS#8 written reads back, with the descriptions, to records that
@@ -359,17 +375,27 @@ impl WithKeyAlgorithm for Laws<'_> {
         assert_eq!(A::public_key(&again), A::public_key(&pair));
         assert_eq!(A::secret(&pair).expose(), self.0);
         // pkcs8 decodes, and re-encodes to the same bytes, its public key
-        // written or not; the public key is the secret's either way.
-        let pkcs8 = A::pkcs8(&pair, PublicKeyField::Included);
-        records_round_trip(pkcs8.expose());
-        for field in [PublicKeyField::Included, PublicKeyField::Omitted] {
+        // written or not; the public key is the secret's either way, and an
+        // EC key written with its point reads back in its form, its type.
+        for field in PublicKeyField::ALL {
             let pkcs8 = A::pkcs8(&pair, field);
             let read = AnyPrivateKey::decode(pkcs8.expose()).unwrap();
             assert_eq!(read.algorithm(), A::ALGORITHM);
-            assert_eq!(
-                PublicKey::from(&read),
-                A::public_into_any(A::subject_public_key(&pair))
-            );
+            let public = A::public_into_any(A::subject_public_key(&pair));
+            match field {
+                PublicKeyField::Included => {
+                    records_round_trip(pkcs8.expose());
+                    assert_eq!(PublicKey::from(&read), public);
+                }
+                // Read without its point, a key is uncompressed: the same
+                // point, as its own uncompressed type.
+                PublicKeyField::Omitted => assert_eq!(
+                    PublicKey::from(&read).public_key_bytes(),
+                    AnyPrivateKey::from_secret(A::ALGORITHM, self.0)
+                        .unwrap()
+                        .public_key_bytes()
+                ),
+            }
             assert_eq!(read.pkcs8().expose(), pkcs8.expose());
             // traditional_opt round-trips through SEC 1, in DER and in PEM,
             // to the key whose PKCS#8 is pkcs8.
@@ -387,9 +413,14 @@ impl WithKeyAlgorithm for Laws<'_> {
                 assert_eq!(from_pem.pkcs8().expose(), pkcs8.expose());
             }
         }
-        // The key a SubjectPublicKeyInfo holds reads back to itself.
+        // The key a SubjectPublicKeyInfo holds reads back to itself, in its
+        // type, and as a run-time key.
         let public = A::subject_public_key(&pair);
         assert_eq!(A::read_public(&public.encode()).unwrap(), public);
+        assert_eq!(
+            A::read_public_any(&public.encode()).unwrap(),
+            A::public_into_any(public)
+        );
         Some(())
     }
 }
@@ -407,7 +438,26 @@ proptest! {
             let laws = alg.with(Laws(secret));
             prop_assert_eq!(laws, alg.with(Agrees(secret)));
         }
+        // The compressed EC types obey the laws too, for the same secrets.
+        compressed_laws::<P256>(&bytes[..32])?;
+        compressed_laws::<P384>(&bytes[..48])?;
+        compressed_laws::<P521>(&bytes)?;
+        compressed_laws::<Secp256k1>(&bytes[..32])?;
     }
+}
+
+/// The laws for the curve `C`'s compressed type, which no run-time
+/// algorithm names (keys of it come from their encodings): they hold
+/// exactly for the secrets they hold for in the uncompressed type.
+fn compressed_laws<C>(secret: &[u8]) -> Result<(), TestCaseError>
+where
+    C: NamedCurve,
+{
+    prop_assert_eq!(
+        Laws(secret).run::<Ec<C, Compressed>>(),
+        Laws(secret).run::<Ec<C, Uncompressed>>()
+    );
+    Ok(())
 }
 
 /// Every Ed25519 public key a typed key gives is `ED25519_KEY_LEN` bytes,

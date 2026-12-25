@@ -238,11 +238,24 @@ def pem_der(pem: bytes) -> bytes:
     return base64.b64decode(b"".join(lines[1:-1]))
 
 
+# The EC curves of keypairs.txt: the keys whose public point has a
+# compressed form (SEC 1, section 2.3.3). The others (Ed25519) have one
+# encoding.
+EC_CURVES = frozenset({"P-256", "P-384", "P-521", "secp256k1"})
+
+
+def is_ec(curve: str) -> bool:
+    """Whether a key of keypairs.txt is an EC key, whose public point has a
+    compressed form."""
+    return curve in EC_CURVES
+
+
 def setup(s: SuiteSetup) -> None:
     """With the OpenSSL under test: each key in PEM, and its public key in
-    PEM and DER; the zero-led key's public point, and the key in PEM with
-    and without it."""
-    for n, (_, der) in enumerate(keys(), 1):
+    PEM and DER; each EC key with its point compressed, and that public key;
+    the zero-led key's public point, and the key in PEM with and without
+    it."""
+    for n, (curve, der) in enumerate(keys(), 1):
         d = s.directory / str(n)
         d.mkdir()
         (d / "k.der").write_bytes(der)
@@ -252,6 +265,12 @@ def setup(s: SuiteSetup) -> None:
         s.openssl(
             "pkey", *base, "-pubout", "-outform", "DER", "-out", f"{n}/p.der"
         )
+        if is_ec(curve):
+            compressed = ("-conv_form", "compressed")
+            s.openssl("ec", *base, *compressed, "-out", f"{n}/kc.pem")
+            s.openssl(
+                "ec", *base, *compressed, "-pubout", "-out", f"{n}/pc.pem"
+            )
     (s.directory / "zero0.der").write_bytes(ZERO_NO_PUBLIC)
     public = s.openssl(
         "pkey",
@@ -361,6 +380,29 @@ def cases() -> list[Case]:
                     *("-pubin", "-in", "p.der", "-inform", "DER", *extra),
                 )
             )
+        # The key with its point compressed: OpenSSL keeps the form in every
+        # encoding of the key, and in -text.
+        if is_ec(curve):
+            compressed: dict[str, Input] = {
+                "kc.pem": Shared(f"{n}/kc.pem"),
+                "pc.pem": Shared(f"{n}/pc.pem"),
+            }
+            out += [
+                _case(
+                    f"{curve} {n} compressed {args or '(none)'}",
+                    compressed,
+                    *("-in", "kc.pem", *args.split()),
+                )
+                for args in PRIVATE_ARGS
+            ]
+            out += [
+                _case(
+                    f"{curve} {n} compressed -pubin {args or '(none)'}",
+                    compressed,
+                    *("-pubin", "-in", "pc.pem", *args.split()),
+                )
+                for args in PUBLIC_ARGS
+            ]
         # A private key written with -out: OpenSSL's bytes, and its mode.
         out += [
             Case(
