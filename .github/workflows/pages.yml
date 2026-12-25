@@ -11,11 +11,10 @@ on:
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
-  # Only a pull request into main, as in ci.yml: a stacked one runs when
-  # its base becomes main (an `edited` event).
+  # Only a pull request into main, as in ci.yml: a stacked one runs on its
+  # first push once its base is main.
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited]
     paths:
       - website/**
       - .github/workflows/pages.yml
@@ -30,13 +29,8 @@ permissions: {}
 
 # A deploy is never cancelled half-way; a new push to a pull request cancels
 # its older build.
-# An edit that does not change the base runs nothing, and takes a group of
-# its own so that it cancels no real run.
 concurrency:
-  group: >-
-    pages-${{ github.ref }}${{
-    github.event.action == 'edited' && !github.event.changes.base
-    && format('-{0}', github.run_id) || '' }}
+  group: pages-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -44,8 +38,6 @@ jobs:
   # the WASI modules' compilations. A push, which deploys, uses no cache: a
   # cache a pull request could write must not reach the published site.
   build:
-    # An edited pull request runs only when its base changed (to main).
-    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
