@@ -51,14 +51,18 @@
 //! 2. **CRT:** `m1 = c'^dP mod p` and `m2 = c'^dQ mod q` with the
 //!    constant-time Montgomery ladder over the bits of `p` and `q`, then
 //!    `h = qInv (m1 - m2) mod p` and `s' = m2 + h q` (Garner's
-//!    recombination, section 5.1.2, step 2.b).
+//!    recombination, section 5.1.2, step 2.b); for each further prime
+//!    `r_i`, with `R` the product of the primes before it, `m_i = c'^d_i
+//!    mod r_i`, `h = (m_i - s') t_i mod r_i` and `s' = s' + R h` (step
+//!    2.b.iv).
 //! 3. **Fault check:** `s'^e = c' mod n`, or `s'` is computed again as
 //!    `c'^d mod n` without the CRT, as OpenSSL does when the check fails (a
 //!    fault in the CRT reveals a factor of `n`: Boneh, DeMillo and Lipton,
 //!    [*On the importance of checking cryptographic protocols for
 //!    faults*][bdl], EUROCRYPT 1997).
 //! 4. **Unblinding:** `s = s' r^-1 mod n`, the inverse computed as `r^(phi(n)
-//!    - 1)` with the constant-time ladder, not by Euclid.
+//!    - 1)` with the constant-time ladder, not by Euclid, `phi(n)` the
+//!    product of every `r_i - 1`.
 //!
 //! The exponentiations with secret exponents and the arithmetic modulo `p`
 //! and `q` are constant time. The reductions of `c'` modulo `p` and `q` are
@@ -511,10 +515,12 @@ fn blinding_opt<'m>(
     .ok()?;
     let n = key.n();
     let one = BigUint::one();
-    let phi_minus_1 = key
-        .p()
-        .sub_vartime_opt(&one)?
-        .mul_vartime(&key.q().sub_vartime_opt(&one)?)
+    let primes = [key.p(), key.q()]
+        .into_iter()
+        .chain(key.others().iter().map(|other| &other.r));
+    let phi_minus_1 = primes
+        .map(|r| r.sub_vartime_opt(&one))
+        .try_fold(one.clone(), |phi, r1| Some(phi.mul_vartime(&r1?)))?
         .sub_vartime_opt(&one)?;
     let mut block = SecretBytes::filled(0, n.byte_len());
     loop {
@@ -578,10 +584,23 @@ where
         let h = p
             .residue_vartime(key.qinv())
             .mul_ct(&m1.sub_ct(&p.residue_vartime(&m2_value))?)?;
-        let crt = h
+        let mut crt = h
             .to_biguint_vartime()
             .mul_vartime(key.q())
             .add_vartime(&m2_value);
+        // The further primes, R the product of those before.
+        let mut before = key.p().mul_vartime(key.q());
+        for other in key.others() {
+            let r =
+                Modulus::new(&other.r).map_err(|_| SigningError::InvalidKey)?;
+            let m =
+                r.residue_vartime(&c_value).pow_ct(&other.d, other.r.bits());
+            let h = r
+                .residue_vartime(&other.t)
+                .mul_ct(&m.sub_ct(&r.residue_vartime(&crt))?)?;
+            crt = crt.add_vartime(&before.mul_vartime(&h.to_biguint_vartime()));
+            before = before.mul_vartime(&other.r);
+        }
         let mut s = n.residue_vartime(&crt);
         // The fault check, and OpenSSL's fallback without the CRT; whether
         // it falls back is public, as in OpenSSL.

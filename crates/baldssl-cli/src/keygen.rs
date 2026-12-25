@@ -7,7 +7,9 @@ use std::{
 };
 
 use baldssl_core::{der::syntax::RawTlv, num::low_i32_of_u64, pem};
-use baldssl_crypto::keys::rsa::{Generation, RsaKeyParameters};
+use baldssl_crypto::keys::rsa::{
+    Generation, RsaKeyParameters, TWO_PRIMES, max_primes,
+};
 use baldssl_math::{
     algebra::{
         natural::{NaturalVartime, SemiringVartime},
@@ -162,23 +164,6 @@ const ONE_WORDS: usize = 1;
 /// Bits in a BIGNUM word on LP64 (`BN_BITS2`).
 const BN_BITS2: usize = 64;
 
-/// The most primes `rsa_multiprime_keygen` takes below each size
-/// (`ossl_rsa_multip_cap`, `crypto/rsa/rsa_mp.c`): two below 1024 bits,
-/// three below 4096, four below 8192.
-const MULTIPRIME_CAPS: [(i32, i32); 3] = [(1024, 2), (4096, 3), (8192, 4)];
-/// The most primes of any key, `RSA_MAX_PRIME_NUM` (`include/crypto/rsa.h`),
-/// from 8192 bits.
-const RSA_MAX_PRIME_NUM: i32 = 5;
-
-/// The most primes `rsa_multiprime_keygen` takes for a key of `bits` bits
-/// (`ossl_rsa_multip_cap`).
-fn multiprime_cap(bits: i32) -> i32 {
-    MULTIPRIME_CAPS
-        .into_iter()
-        .find_map(|(below, cap)| (bits < below).then_some(cap))
-        .unwrap_or(RSA_MAX_PRIME_NUM)
-}
-
 /// The radix of `BN_asc2bn`'s numbers after `0x` or `0X`.
 const HEX_RADIX: u32 = 16;
 /// The radix of `BN_asc2bn`'s other numbers.
@@ -287,8 +272,15 @@ impl RsaOptions {
         let odd = e.bit_vartime(0) && *e != BigUint::one();
         // A negative size is below 512 bits on either path.
         let size = usize::try_from(bits).ok();
+        // A negative count is refused below; as 0 it takes the other
+        // generation, as any count but two does.
+        let count = usize::try_from(primes).unwrap_or(0);
         let generation = size.map(|bits| {
-            Generation::of(&RsaKeyParameters { bits, e: e.clone() })
+            Generation::of(&RsaKeyParameters {
+                bits,
+                e: e.clone(),
+                primes: count,
+            })
         });
         match (primes == RSA_TWO_PRIMES, generation) {
             (true, Some(Generation::Fips186)) => {
@@ -305,14 +297,17 @@ impl RsaOptions {
                 Ok(RsaKeyParameters {
                     bits: size,
                     e: e.clone(),
+                    primes: TWO_PRIMES,
                 })
             }
             (_, Some(Generation::Multiprime) | None)
             | (false, Some(Generation::Fips186)) => {
+                // The size is one from 512 bits, so the fallback is not
+                // read.
                 let refused = bits < low_i32_of_u64(RSA_MIN_BITS)
                     || !odd
                     || primes < RSA_TWO_PRIMES
-                    || primes > multiprime_cap(bits);
+                    || count > max_primes(size.unwrap_or_default());
                 if refused {
                     return Err(Report::GeneratingRsa.into());
                 }
@@ -325,15 +320,10 @@ impl RsaOptions {
                 if size.div_ceil(2).div_ceil(BN_BITS2) > BN_MAX_WORDS {
                     return Err(Report::GeneratingRsa.into());
                 }
-                if primes != RSA_TWO_PRIMES {
-                    return Err(Error::unsupported(
-                        "RSA keys of more than two primes",
-                    )
-                    .into());
-                }
                 Ok(RsaKeyParameters {
                     bits: size,
                     e: e.clone(),
+                    primes: count,
                 })
             }
         }

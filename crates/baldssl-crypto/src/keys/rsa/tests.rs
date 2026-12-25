@@ -25,7 +25,8 @@ use proptest::prelude::*;
 
 use super::{
     Derivation, ExponentModulus, FactorPrimalityVartime, Generation,
-    RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
+    MAX_PRIMES, OtherPrime, RsaKeyCheck, RsaKeyError, RsaKeyPair,
+    RsaKeyParameters, RsaParts, TWO_PRIMES, max_primes,
 };
 use crate::{
     keys::KeyPair,
@@ -289,7 +290,7 @@ fn derive(p: &BigUint, q: &BigUint, e: &BigUint, nbits: usize) -> Derivation {
 
 fn key(d: Derivation) -> RsaKeyPair {
     match d {
-        Derivation::Key(k) => k,
+        Derivation::Key(k) => *k,
         Derivation::SmallExponent => panic!("d too small"),
     }
 }
@@ -349,6 +350,7 @@ fn edges() {
         &RsaKeyParameters {
             bits: 2047,
             e: n(65_537),
+            primes: TWO_PRIMES,
         },
         bases(counter_seed(1)),
     )
@@ -381,6 +383,7 @@ fn generated_key() {
         &RsaKeyParameters {
             bits: MIN_KEY_BITS,
             e: e.clone(),
+            primes: TWO_PRIMES,
         },
         bases(counter_seed(2)),
     )
@@ -418,6 +421,7 @@ fn parts(k: &Key) -> RsaParts {
         dp: from_hex(k.dp),
         dq: from_hex(k.dq),
         qinv: from_hex(k.qinv),
+        others: Vec::new(),
     }
 }
 
@@ -484,6 +488,7 @@ fn factor_primality() {
         dp: BigUint::from(dp),
         dq: BigUint::from(dq),
         qinv: BigUint::from(qinv),
+        others: Vec::new(),
     };
     let cases = [
         (parts(&OPENSSL_3_5_9), Primality::ProbablyPrime),
@@ -582,9 +587,14 @@ fn multiprime_openssl_keys() {
     for k in [MULTIPRIME_777, MULTIPRIME_1024_E3] {
         let (p, q, e) = (from_hex(k.p), from_hex(k.q), from_hex(k.e));
         assert!(p > q);
-        let key =
-            RsaKeyPair::derive::<Infallible>(p, q, &e, ExponentModulus::Euler)
-                .unwrap();
+        let key = RsaKeyPair::derive::<Infallible>(
+            p,
+            q,
+            Vec::new(),
+            &e,
+            ExponentModulus::Euler,
+        )
+        .unwrap();
         assert_eq!(*key.n(), from_hex(k.n));
         assert_eq!(*key.d(), from_hex(k.d));
         assert_eq!(*key.dp(), from_hex(k.dp));
@@ -603,6 +613,7 @@ fn generation_choice() {
         Generation::of(&RsaKeyParameters {
             bits,
             e: BigUint::from(e),
+            primes: TWO_PRIMES,
         })
     };
     assert_eq!(of(2048, 65_537), Generation::Fips186);
@@ -618,7 +629,11 @@ fn multiprime_errors() {
     let n = BigUint::from;
     let generate = |bits, e| {
         RsaKeyPair::generate_vartime(
-            &RsaKeyParameters { bits, e },
+            &RsaKeyParameters {
+                bits,
+                e,
+                primes: TWO_PRIMES,
+            },
             bases(counter_seed(1)),
         )
     };
@@ -683,7 +698,7 @@ proptest! {
     fn multiprime_laws(bits in 512usize..=600, small in any::<bool>(), seed in any::<u64>()) {
         let one = BigUint::one();
         let e = BigUint::from(if small { 3u64 } else { 65_537 });
-        let parameters = RsaKeyParameters { bits, e: e.clone() };
+        let parameters = RsaKeyParameters { bits, e: e.clone(), primes: TWO_PRIMES };
         prop_assert_eq!(Generation::of(&parameters), Generation::Multiprime);
         let k = RsaKeyPair::generate_vartime(&parameters, bases(counter_seed(seed))).unwrap();
         prop_assert_eq!(k.n().bits(), bits);
@@ -728,6 +743,7 @@ fn two_prime_steps() {
     let parameters = RsaKeyParameters {
         bits: 1024,
         e: BigUint::from(65_537u64),
+        primes: TWO_PRIMES,
     };
     let mut steps = Vec::new();
     let key = RsaKeyPair::generate_with_progress_vartime(
@@ -750,4 +766,226 @@ fn two_prime_steps() {
             assert_eq!(passed.last(), Some(&miller_rabin_rounds(512)));
         }
     }
+}
+
+/// A 1024-bit key of three primes `openssl genpkey -algorithm RSA -pkeyopt
+/// rsa_keygen_bits:1024 -pkeyopt rsa_keygen_primes:3` generated (3.5.10),
+/// its INTEGERs as its traditional encoding holds them.
+const OPENSSL_3_5_10_THREE_PRIMES: Key = Key {
+    n: concat!(
+        "b5325929970ffd98ceb2effa9600b0d7bfa0f58b421af964f2c06cd3a3d43ce1",
+        "25303593d03ea274cf0708bbbbe79dba4ea07a9d671eba0be1d2c67cad54eea5",
+        "c346cfc7c7f699f12b6fd8baf13cf6403a74fb3a971a18138a15daab0bfc635b",
+        "a82b9aa0537280f167d5754b4eec3f89f8351aeae0555653c357ae135ce11ca7",
+    ),
+    e: "010001",
+    d: concat!(
+        "79a988bca835906d5dbc3feddd72314b6bdbc382f1abf2f0991e22f427f885b8",
+        "16a43c1537aa16a29faf6ab0f8ac25e3dcc0f957e31a20e56ca8f0ec37819b0b",
+        "54323852cb375ae05897d3e40b815be4d0b8b20669af23fe3c9406cc73563a8a",
+        "a60b5d9d714df1243defa4aafa4efb6146870b0d3138a830d3c1d9324e63c901",
+    ),
+    p: concat!(
+        "3a64b2ab0bfc1b1e72935a9c9bad22e95c43d8c3d88f42d3c996882ae5244f85",
+        "8641f2aea48f8debf06e69",
+    ),
+    q: concat!(
+        "1b3ea585f2f5990220a3417990bef61df88f49048c31e02c231d24963b49b09f",
+        "ab436e1a76ba400ba165f5",
+    ),
+    dp: concat!(
+        "37e08e5c416eb0a0b5312e7f383538782873402540c0ee48edd99f59b4c5c756",
+        "d57f9bf3e4c2fe22ed8329",
+    ),
+    dq: concat!(
+        "0902d36456537ce4033f7bec653f83cfade2565836b6585ac0d266c379a089d6",
+        "85a2abcbfcf0e535f38ff1",
+    ),
+    qinv: concat!(
+        "295f937d4ba49a3f81543115ae4751b3abfb29f3a2e7524c8e36d623d8a69072",
+        "b5cc6e2e968158f495e694",
+    ),
+};
+/// That key's third prime, its exponent and its coefficient.
+const OPENSSL_3_5_10_OTHER_PRIMES: [[&str; 3]; 1] = [[
+    concat!(
+        "1d2838a96b8dc826ad83f79ad2e1867015d75b8979a1f6b0ba87fa155cc47259",
+        "9e81da7edc27256fbae5f3",
+    ),
+    concat!(
+        "037cb1fa2130ddc5326f5c079a3cfab52107969d047d0861ee8d20adb9608d44",
+        "869e852132f74394ef475d",
+    ),
+    concat!(
+        "022172f84036406f07cb8bf7d3b9610122f5ac93ef6b26c6c6a418ff0e1963f5",
+        "8c65e244089684c2d98307",
+    ),
+]];
+
+/// The parts of [`OPENSSL_3_5_10_THREE_PRIMES`] with its other prime.
+fn three_prime_parts() -> RsaParts {
+    let mut parts = parts(&OPENSSL_3_5_10_THREE_PRIMES);
+    parts.others = OPENSSL_3_5_10_OTHER_PRIMES
+        .iter()
+        .map(|[r, d, t]| OtherPrime {
+            r: from_hex(r),
+            d: from_hex(d),
+            t: from_hex(t),
+        })
+        .collect();
+    parts
+}
+
+/// OpenSSL's key of three primes, for the signature's tests.
+pub(crate) fn three_primes() -> RsaKeyPair {
+    RsaKeyPair::from_parts(three_prime_parts()).unwrap()
+}
+
+/// The most primes by size, as `ossl_rsa_multip_cap` allows them.
+#[test]
+fn most_primes() {
+    for (bits, expected) in [
+        (0, 2),
+        (1023, 2),
+        (1024, 3),
+        (4095, 3),
+        (4096, 4),
+        (8191, 4),
+        (8192, MAX_PRIMES),
+        (usize::MAX, MAX_PRIMES),
+    ] {
+        assert_eq!(max_primes(bits), expected, "{bits}");
+    }
+}
+
+/// OpenSSL's key of three primes reads, its primes are prime, and from its
+/// primes and `e` every other part is OpenSSL's: `d` modulo `phi(n)`, the
+/// CRT parts, and the third prime's exponent and coefficient.
+#[test]
+fn three_primes_known_answers() {
+    let read = three_primes();
+    assert_eq!(
+        read.check_factors_vartime(bases(counter_seed(5))),
+        Ok(Primality::ProbablyPrime)
+    );
+    let expected = three_prime_parts();
+    let derived = RsaKeyPair::derive::<Infallible>(
+        expected.p.clone(),
+        expected.q.clone(),
+        expected.others.iter().map(|o| o.r.clone()).collect(),
+        &expected.e,
+        ExponentModulus::Euler,
+    )
+    .unwrap();
+    assert_eq!(parts_of(&derived), parts_of(&read));
+    let [other] = derived.others() else {
+        panic!("{} other primes", derived.others().len());
+    };
+    let [known] = expected.others.as_slice() else {
+        panic!("{} other primes", expected.others.len());
+    };
+    assert_eq!(
+        (&other.r, &other.d, &other.t),
+        (&known.r, &known.d, &known.t)
+    );
+}
+
+/// Each check of the other primes, by one part broken, with OpenSSL's
+/// reason string; too many primes for the size comes first.
+#[test]
+fn other_prime_checks() {
+    let one = BigUint::one();
+    let with = |change: &dyn Fn(&mut RsaParts)| {
+        let mut parts = three_prime_parts();
+        change(&mut parts);
+        parts
+    };
+    let bump = |v: &BigUint| v.add_vartime(&one);
+    let cases: [(RsaParts, RsaKeyCheck, &str); 5] = [
+        (
+            with(&|p| {
+                let extra = p.others[0].clone();
+                p.others.push(extra);
+            }),
+            RsaKeyCheck::InvalidMultiPrimeKey,
+            "invalid multi-prime key",
+        ),
+        (
+            with(&|p| p.others[0].r = one.clone()),
+            RsaKeyCheck::MpRNotPrime,
+            "mp r not prime",
+        ),
+        (
+            with(&|p| p.n = bump(&p.n)),
+            RsaKeyCheck::NDoesNotEqualProductOfPrimes,
+            "n does not equal product of primes",
+        ),
+        (
+            with(&|p| p.others[0].d = bump(&p.others[0].d)),
+            RsaKeyCheck::MpExponentNotCongruentToD,
+            "mp exponent not congruent to d",
+        ),
+        // An inverse plus r: right modulo r, but not reduced.
+        (
+            with(&|p| {
+                p.others[0].t = p.others[0].t.add_vartime(&p.others[0].r);
+            }),
+            RsaKeyCheck::MpCoefficientNotInverseOfR,
+            "mp coefficient not inverse of r",
+        ),
+    ];
+    for (broken, check, message) in cases {
+        assert_eq!(RsaKeyPair::from_parts(broken).err(), Some(check));
+        assert_eq!(check.to_string(), message);
+    }
+}
+
+/// Keys of three and four primes, as `rsa_multiprime_keygen` generates
+/// them: their parts agree as `from_parts` checks, every prime is prime,
+/// each prime kept reports a [`Step::Prime`]; and the counts OpenSSL
+/// refuses, with its reason.
+#[test]
+fn more_primes() {
+    let e = BigUint::from(65_537u64);
+    for (bits, primes, seed) in [(1024, 3, 6), (4096, 4, 7)] {
+        let parameters = RsaKeyParameters {
+            bits,
+            e: e.clone(),
+            primes,
+        };
+        let mut steps = Vec::new();
+        let key = RsaKeyPair::generate_with_progress_vartime(
+            &parameters,
+            bases(counter_seed(seed)),
+            &mut steps,
+        )
+        .unwrap();
+        assert_eq!(key.n().bits(), bits);
+        assert_eq!(key.others().len(), primes - TWO_PRIMES);
+        assert!(key.p() > key.q());
+        let checked = RsaKeyPair::from_parts(key.parts().clone()).unwrap();
+        assert_eq!(parts_of(&checked), parts_of(&key));
+        assert_eq!(
+            key.check_factors_vartime(bases(counter_seed(8))),
+            Ok(Primality::ProbablyPrime)
+        );
+        // At least one per prime: those kept before all are drawn again
+        // report one too, as in OpenSSL.
+        let kept = steps.iter().filter(|s| matches!(s, Step::Prime)).count();
+        assert!(kept >= primes, "{kept} for {primes}");
+    }
+    for (bits, primes) in [(1024, 1), (1024, 4), (512, 3), (8192, 6)] {
+        let parameters = RsaKeyParameters {
+            bits,
+            e: e.clone(),
+            primes,
+        };
+        let refused =
+            RsaKeyPair::generate_vartime(&parameters, bases(counter_seed(9)));
+        assert_eq!(refused.err(), Some(RsaKeyError::KeyPrimeNumInvalid));
+    }
+    assert_eq!(
+        RsaKeyError::<Infallible>::KeyPrimeNumInvalid.to_string(),
+        "key prime num invalid"
+    );
 }

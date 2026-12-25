@@ -21,7 +21,10 @@ use baldssl_core::{
     num::BITS_PER_BYTE,
     text::Text,
 };
-use baldssl_crypto::agreement::{Montgomery, X448, X25519};
+use baldssl_crypto::{
+    agreement::{Montgomery, X448, X25519},
+    keys::rsa::TWO_PRIMES,
+};
 use baldssl_math::{
     algebra::natural::NaturalVartime,
     models::weierstrass::{COMPRESSED_EVEN, COMPRESSED_ODD, UNCOMPRESSED},
@@ -585,15 +588,13 @@ impl Text for RsaPublicKey {
     }
 }
 
-/// The primes of a key of two primes, as the header counts them.
-const RSA_TWO_PRIMES: usize = 2;
-
 /// `openssl pkey -text` of an RSA private key, by release line, as the
 /// provider's `rsa_to_text` writes it
 /// (`providers/implementations/encode_decode/encode_key2text.c`): `Private-Key:
-/// (N bit, 2 primes)`, then each part of RFC 8017's `RSAPrivateKey` under
-/// its field name, through `ASN1_bn_print`. The text holds
-/// the secret parts in memory that is not wiped.
+/// (N bit, K primes)`, then each part of RFC 8017's `RSAPrivateKey` under
+/// its field name, through `ASN1_bn_print`, and for each prime from the
+/// third, numbered from 3, `primeI:`, `exponentI:` and `coefficientI:`. The
+/// text holds the secret parts in memory that is not wiped.
 ///
 /// # Errors
 ///
@@ -608,9 +609,10 @@ impl Text for RsaPrivateKey {
         let mut out = Vec::new();
         out.extend_from_slice(
             format!(
-                "{}Private-Key: ({} bit, {RSA_TWO_PRIMES} primes)\n",
+                "{}Private-Key: ({} bit, {} primes)\n",
                 " ".repeat(indent),
                 k.n().bits(),
+                k.others().len().saturating_add(TWO_PRIMES),
             )
             .as_bytes(),
         );
@@ -625,6 +627,24 @@ impl Text for RsaPrivateKey {
             ("coefficient:", k.qinv()),
         ] {
             bn_print(&mut out, label, &Integer::from(part), indent, layout);
+        }
+        // The primes from the third are numbered from 3.
+        for (number, other) in (TWO_PRIMES.saturating_add(1)..).zip(k.others())
+        {
+            for (label, part) in [
+                ("prime", &other.r),
+                ("exponent", &other.d),
+                ("coefficient", &other.t),
+            ] {
+                let label = format!("{label}{number}:");
+                bn_print(
+                    &mut out,
+                    &label,
+                    &Integer::from(part),
+                    indent,
+                    layout,
+                );
+            }
         }
         Ok(out)
     }

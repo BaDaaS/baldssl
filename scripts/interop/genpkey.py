@@ -10,10 +10,11 @@ OpenSSL's for a private key, readable by its owner only (`bio_open_owner`,
 apps/lib/apps.c).
 
 What a generation writes on standard error, by the release line's default
-and -verbose and -quiet, is compared with each line of progress (one
-character per step, `progress_cb` in apps/lib/s_cb.c) replaced by
-`PROGRESS_TOKEN`, when it has the shape of OpenSSL's: the number of each
-step is random.
+and -verbose and -quiet, is compared with each run of lines of progress
+(one character per step, `progress_cb` in apps/lib/s_cb.c) replaced by
+`PROGRESS_TOKEN`, when each line has the shape of OpenSSL's: the number of
+each step is random, and so is the number of lines, as a key of more than
+two primes may draw all of them again.
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ KEYS = (
     ("ED448", None),
     ("X25519", None),
     ("X448", None),
+    ("RSA", "rsa_keygen_primes:3"),
 )
 PEM = "key.pem"
 DER = "key.der"
@@ -67,14 +69,15 @@ VERBOSE_NOT_ON_30 = skip_on(
     Line.V3_0, reason="OpenSSL 3.0's genpkey has -quiet but no -verbose"
 )
 
-# A line of progress: the searches of a prime, each a candidate (`.`) with
-# the rounds it passed (`+`), separated by an auxiliary prime found or a
-# prime drawn again (`*`), up to the end of the prime (the newline).
-PROGRESS_LINE = re.compile(rb"^(?:\.\+*)+(?:\*(?:\.\+*)+)*$", re.M)
-PROGRESS_TOKEN = b"<progress>"
-PROGRESS = Mask(PROGRESS_LINE, PROGRESS_TOKEN)
-"""Each line of progress replaced by `PROGRESS_TOKEN`, which holds no step,
-so that the replacement is idempotent."""
+# A run of lines of progress, each the searches of a prime: a candidate
+# (`.`) with the rounds it passed (`+`), separated by an auxiliary prime
+# found or a prime drawn again (`*`), up to the end of the prime (the
+# newline).
+PROGRESS_LINES = re.compile(rb"^(?:(?:\.\+*)+(?:\*(?:\.\+*)+)*\n)+", re.M)
+PROGRESS_TOKEN = b"<progress>\n"
+PROGRESS = Mask(PROGRESS_LINES, PROGRESS_TOKEN)
+"""Each run of lines of progress replaced by `PROGRESS_TOKEN`, which holds
+no step, so that the replacement is idempotent."""
 
 
 # An `asn1parse` line's offset, header length and length, before its depth

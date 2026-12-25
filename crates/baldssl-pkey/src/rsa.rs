@@ -1,4 +1,5 @@
-//! RSA private keys of two primes, in the forms OpenSSL writes them: the
+//! RSA private keys of two primes or more, in the forms OpenSSL writes them:
+//! the
 //! traditional `RSAPrivateKey` of PKCS#1 ([RFC 8017] appendix A.1.2, what
 //! `openssl pkey -outform DER` and `-traditional` write), and PKCS#8 around
 //! it (`PrivateKeyInfo` with `rsaEncryption` and NULL parameters, [RFC
@@ -37,7 +38,8 @@ use baldssl_core::{
 };
 use baldssl_crypto::{
     keys::rsa::{
-        RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters, RsaParts,
+        OtherPrime, RsaKeyCheck, RsaKeyError, RsaKeyPair, RsaKeyParameters,
+        RsaParts,
     },
     randomness::{Randomness, RandomnessError},
     signature::rsa::PublicKey as RsaVerifyingKey,
@@ -53,14 +55,16 @@ use baldssl_math::{
 use crate::{
     PublicKey,
     asn1::{
-        AlgorithmIdentifierValue, PRIVATE_KEY_INFO_VERSION, PrivateKeyRecord,
-        RSA_ENCRYPTION, RSA_PRIVATE_KEY, RSA_PRIVATE_KEY_VERSION,
-        RSA_PUBLIC_KEY, RsaPrivateKeyValue, SubjectPublicKeyInfo,
+        AlgorithmIdentifierValue, OtherPrimeInfoValue,
+        PRIVATE_KEY_INFO_VERSION, PrivateKeyRecord, RSA_ENCRYPTION,
+        RSA_PRIVATE_KEY, RSA_PRIVATE_KEY_MULTI_VERSION,
+        RSA_PRIVATE_KEY_VERSION, RSA_PUBLIC_KEY, RsaPrivateKeyValue,
+        SubjectPublicKeyInfo,
     },
     parse::PrivateKeyLabel,
 };
 
-/// An RSA private key of two primes; see the module documentation.
+/// An RSA private key; see the module documentation.
 #[derive(Debug, Clone)]
 pub struct RsaPrivateKey {
     /// The key pair, whose parts agree.
@@ -122,11 +126,14 @@ fn generate_error(e: RsaKeyError<RandomnessError>) -> Error {
             | RsaPrimesError::SeedFailed,
         )
         | RsaKeyError::NoInverse
-        | RsaKeyError::PairwiseTestFailure) => {
-            Error::invalid(other.to_string())
-        }
+        | RsaKeyError::PairwiseTestFailure
+        | RsaKeyError::KeyPrimeNumInvalid) => Error::invalid(other.to_string()),
     }
 }
+
+/// What an `otherPrimeInfos` of no prime is refused with: RFC 8017 gives it
+/// at least one (`SIZE(1..MAX)`, appendix A.1.2).
+const EMPTY_OTHER_PRIMES: &str = "RSA key: otherPrimeInfos without a prime";
 
 /// A key whose parts disagree, as invalid input with OpenSSL's reason
 /// string.
@@ -156,12 +163,16 @@ impl RsaPrivateKey {
 }
 
 /// An `RSAPrivateKey` as the DER holds it, before any check of the key (the
-/// record of the `RSA_PRIVATE_KEY` description): its version and its eight
-/// INTEGERs, as the [`RsaParts`] a key holds, which are wiped on drop.
+/// record of the `RSA_PRIVATE_KEY` description): its version, its eight
+/// INTEGERs and its other primes, as the [`RsaParts`] a key holds, which
+/// are wiped on drop. `otherPrimeInfos` is absent exactly when there are no
+/// other primes: RFC 8017 gives it at least one (`SIZE(1..MAX)`), so the
+/// reader refuses an empty one, and the record is written back to the same
+/// bytes.
 pub struct RsaPrivateKeyRecord {
-    /// `version`, 0 for two primes.
+    /// `version`: 0 for two primes, 1 for more.
     version: u64,
-    /// The INTEGERs, `modulus` to `coefficient`.
+    /// The INTEGERs, `modulus` to `coefficient`, and `otherPrimeInfos`.
     parts: RsaParts,
 }
 
@@ -180,8 +191,17 @@ impl RsaPrivateKeyRecord {
             dp,
             dq,
             qinv,
+            others,
         } = &self.parts;
         let nat = Natural::from;
+        let others = (!others.is_empty()).then(|| {
+            others
+                .iter()
+                .map(|other| {
+                    (nat(&other.r), (nat(&other.d), (nat(&other.t), ())))
+                })
+                .collect::<Vec<OtherPrimeInfoValue>>()
+        });
         let record: RsaPrivateKeyValue = (
             self.version,
             (
@@ -192,7 +212,10 @@ impl RsaPrivateKeyRecord {
                         nat(d),
                         (
                             nat(p),
-                            (nat(q), (nat(dp), (nat(dq), (nat(qinv), ())))),
+                            (
+                                nat(q),
+                                (nat(dp), (nat(dq), (nat(qinv), (others, ())))),
+                            ),
                         ),
                     ),
                 ),
@@ -218,9 +241,25 @@ impl Decodable for RsaPrivateKeyRecord {
     type Error = Error;
 
     fn decode(der: &[u8]) -> Result<Self> {
-        let (version, (n, (e, (d, (p, (q, (dp, (dq, (qinv, ()))))))))) =
-            decode(&RSA_PRIVATE_KEY, der)?;
+        let (
+            version,
+            (n, (e, (d, (p, (q, (dp, (dq, (qinv, (others, ()))))))))),
+        ) = decode(&RSA_PRIVATE_KEY, der)?;
         let big = |v: &Natural| BigUint::from(v);
+        let others = match others {
+            None => Vec::new(),
+            Some(others) if others.is_empty() => {
+                return Err(Error::invalid(EMPTY_OTHER_PRIMES));
+            }
+            Some(others) => others
+                .iter()
+                .map(|(r, (d, (t, ())))| OtherPrime {
+                    r: big(r),
+                    d: big(d),
+                    t: big(t),
+                })
+                .collect(),
+        };
         Ok(RsaPrivateKeyRecord {
             version,
             parts: RsaParts {
@@ -232,18 +271,23 @@ impl Decodable for RsaPrivateKeyRecord {
                 dp: big(&dp),
                 dq: big(&dq),
                 qinv: big(&qinv),
+                others,
             },
         })
     }
 }
 
-/// The record a key is written as: version 0 and its parts.
+/// The record a key is written as: its parts, and version 0 for two
+/// primes or 1 for more.
 impl From<&RsaPrivateKey> for RsaPrivateKeyRecord {
     fn from(key: &RsaPrivateKey) -> Self {
-        RsaPrivateKeyRecord {
-            version: RSA_PRIVATE_KEY_VERSION,
-            parts: key.pair.parts().clone(),
-        }
+        let parts = key.pair.parts().clone();
+        let version = if parts.others.is_empty() {
+            RSA_PRIVATE_KEY_VERSION
+        } else {
+            RSA_PRIVATE_KEY_MULTI_VERSION
+        };
+        RsaPrivateKeyRecord { version, parts }
     }
 }
 
@@ -251,14 +295,27 @@ impl From<&RsaPrivateKey> for RsaPrivateKeyRecord {
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] for a version other than 0; [`Error::Invalid`]
-/// for parts that disagree, with OpenSSL's reason.
+/// [`Error::Unsupported`] for a version other than 0 and 1;
+/// [`Error::Invalid`] for other primes without version 1, or version 1
+/// without them (OpenSSL's reader refuses the latter, and its check the
+/// former), and for parts that disagree, with OpenSSL's reason.
 impl TryFrom<&RsaPrivateKeyRecord> for RsaPrivateKey {
     type Error = Error;
 
     fn try_from(record: &RsaPrivateKeyRecord) -> Result<Self> {
-        if record.version != RSA_PRIVATE_KEY_VERSION {
-            return Err(Error::unsupported("RSA keys of more than two primes"));
+        let two_primes = record.parts.others.is_empty();
+        match (record.version, two_primes) {
+            (RSA_PRIVATE_KEY_VERSION, true)
+            | (RSA_PRIVATE_KEY_MULTI_VERSION, false) => {}
+            (RSA_PRIVATE_KEY_VERSION, false)
+            | (RSA_PRIVATE_KEY_MULTI_VERSION, true) => {
+                return Err(check_error(RsaKeyCheck::InvalidMultiPrimeKey));
+            }
+            (version, _) => {
+                return Err(Error::unsupported(format!(
+                    "RSA private keys of version {version}"
+                )));
+            }
         }
         let pair = RsaKeyPair::from_parts(record.parts.clone())
             .map_err(check_error)?;

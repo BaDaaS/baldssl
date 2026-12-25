@@ -19,8 +19,8 @@ use baldssl_core::{
         DerError,
         syntax::{
             Any, BitString, Explicit, Natural, ObjectId, ObjectIdentifier,
-            OctetString, Optional, OptionalLast, RawTlv, Sequence, Small,
-            Unsigned, decode, encode,
+            OctetString, Optional, OptionalLast, RawTlv, Sequence, SequenceOf,
+            Small, Unsigned, decode, encode,
         },
     },
     encoding::{Decodable, Encodable},
@@ -228,17 +228,33 @@ pub(crate) const EC_PRIVATE_KEY: EcPrivateKey = Sequence((
 pub(crate) const CURVE_PRIVATE_KEY: OctetString = OctetString;
 
 /// `RSAPrivateKey`'s version for two primes, `two-prime(0)` ([RFC 8017]
-/// appendix A.1.2); `multi(1)` keys are not supported.
+/// appendix A.1.2).
 ///
 /// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
 pub(crate) const RSA_PRIVATE_KEY_VERSION: u64 = 0;
+
+/// `RSAPrivateKey`'s version for more primes, `multi(1)`, with
+/// `otherPrimeInfos` ([RFC 8017] appendix A.1.2).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
+pub(crate) const RSA_PRIVATE_KEY_MULTI_VERSION: u64 = 1;
+
+/// `OtherPrimeInfo ::= SEQUENCE { prime INTEGER, exponent INTEGER,
+/// coefficient INTEGER }` ([RFC 8017] appendix A.1.2).
+///
+/// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
+pub(crate) type OtherPrimeInfoSyntax =
+    Sequence<(Unsigned, (Unsigned, (Unsigned, ())))>;
+
+/// The value of an [`OtherPrimeInfoSyntax`]: `r_i`, `d_i`, `t_i`.
+pub(crate) type OtherPrimeInfoValue = (Natural, (Natural, (Natural, ())));
 
 /// `RSAPrivateKey ::= SEQUENCE { version Version, modulus INTEGER,
 /// publicExponent INTEGER, privateExponent INTEGER, prime1 INTEGER, prime2
 /// INTEGER, exponent1 INTEGER, exponent2 INTEGER, coefficient INTEGER,
 /// otherPrimeInfos OtherPrimeInfos OPTIONAL }` ([RFC 8017] appendix
-/// A.1.2), of two primes, so without `otherPrimeInfos`; every INTEGER
-/// non-negative.
+/// A.1.2), every INTEGER non-negative; `otherPrimeInfos` is a SEQUENCE OF
+/// [`OtherPrimeInfoSyntax`].
 ///
 /// [RFC 8017]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
 pub(crate) type RsaPrivateKeySyntax = Sequence<(
@@ -249,7 +265,27 @@ pub(crate) type RsaPrivateKeySyntax = Sequence<(
             Unsigned,
             (
                 Unsigned,
-                (Unsigned, (Unsigned, (Unsigned, (Unsigned, (Unsigned, ()))))),
+                (
+                    Unsigned,
+                    (
+                        Unsigned,
+                        (
+                            Unsigned,
+                            (
+                                Unsigned,
+                                (
+                                    Unsigned,
+                                    (
+                                        Optional<
+                                            SequenceOf<OtherPrimeInfoSyntax>,
+                                        >,
+                                        (),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
             ),
         ),
     ),
@@ -264,14 +300,35 @@ pub(crate) const RSA_PRIVATE_KEY: RsaPrivateKeySyntax = Sequence((
             Unsigned,
             (
                 Unsigned,
-                (Unsigned, (Unsigned, (Unsigned, (Unsigned, (Unsigned, ()))))),
+                (
+                    Unsigned,
+                    (
+                        Unsigned,
+                        (
+                            Unsigned,
+                            (
+                                Unsigned,
+                                (
+                                    Unsigned,
+                                    (
+                                        Optional(SequenceOf(Sequence((
+                                            Unsigned,
+                                            (Unsigned, (Unsigned, ())),
+                                        )))),
+                                        (),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
             ),
         ),
     ),
 ));
 
 /// The value of an [`RSA_PRIVATE_KEY`]: the version, then `n`, `e`, `d`,
-/// `p`, `q`, `dP`, `dQ`, `qInv`.
+/// `p`, `q`, `dP`, `dQ`, `qInv`, and the other primes when present.
 pub(crate) type RsaPrivateKeyValue = (
     u64,
     (
@@ -280,7 +337,22 @@ pub(crate) type RsaPrivateKeyValue = (
             Natural,
             (
                 Natural,
-                (Natural, (Natural, (Natural, (Natural, (Natural, ()))))),
+                (
+                    Natural,
+                    (
+                        Natural,
+                        (
+                            Natural,
+                            (
+                                Natural,
+                                (
+                                    Natural,
+                                    (Option<Vec<OtherPrimeInfoValue>>, ()),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
             ),
         ),
     ),

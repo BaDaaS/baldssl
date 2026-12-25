@@ -1,7 +1,8 @@
-//! RSA key pairs of two primes, as OpenSSL generates them for keys of at
+//! RSA key pairs, as OpenSSL generates them: of two primes for keys of at
 //! least 2048 bits with a public exponent above `2^16`
 //! (`ossl_rsa_sp800_56b_generate_key`, `crypto/rsa/rsa_sp800_56b_gen.c`;
-//! [SP 800-56B Rev. 2][sp800-56b], section 6.3.1.1).
+//! [SP 800-56B Rev. 2][sp800-56b], section 6.3.1.1), and otherwise of two
+//! to five primes by `rsa_multiprime_keygen` (see "More primes").
 //!
 //! # The structure
 //!
@@ -25,6 +26,17 @@
 //! [`FactorPrimalityVartime`] does, on its own. A key read
 //! keeps its parts as written: `d` modulo `phi(n)` or with `p < q`, as other
 //! tools may write them, is accepted and written back unchanged.
+//!
+//! # More primes
+//!
+//! A key of `k` primes `r_1 = p`, `r_2 = q`, `r_3`, ..., `r_k` (RFC 8017
+//! section 3.2, with `otherPrimeInfos`) has `n = r_1 ... r_k`, `e d = 1 mod
+//! lambda(n)` where `lambda(n) = lcm(r_1 - 1, ..., r_k - 1)`, and for each
+//! prime from the third an [`OtherPrime`]: its exponent `d_i = d mod (r_i -
+//! 1)` and its coefficient `t_i = (r_1 ... r_(i-1))^-1 mod r_i`. OpenSSL
+//! generates them by `rsa_multiprime_keygen`, with `d` modulo `phi(n) =
+//! (r_1 - 1) ... (r_k - 1)`, and at most [`max_primes`] of them for the
+//! size of `n` (`ossl_rsa_multip_cap`).
 //!
 //! # Secrets and time
 //!
@@ -75,6 +87,9 @@ pub enum RsaKeyError<E> {
     NoInverse,
     /// `(2^e)^d != 2 mod n` (`RSA_R_PAIRWISE_TEST_FAILURE`).
     PairwiseTestFailure,
+    /// A number of primes below two or above [`max_primes`] for the size
+    /// (`RSA_R_KEY_PRIME_NUM_INVALID`).
+    KeyPrimeNumInvalid,
 }
 
 impl<E> core::fmt::Display for RsaKeyError<E>
@@ -90,6 +105,9 @@ where
             RsaKeyError::PairwiseTestFailure => {
                 f.write_str("pairwise test failure")
             }
+            RsaKeyError::KeyPrimeNumInvalid => {
+                f.write_str("key prime num invalid")
+            }
         }
     }
 }
@@ -100,7 +118,7 @@ impl<E> From<RsaPrimesError<E>> for RsaKeyError<E> {
     }
 }
 
-/// An RSA key pair of two primes; see the module documentation.
+/// An RSA key pair, of two primes or more; see the module documentation.
 #[derive(Clone)]
 pub struct RsaKeyPair {
     /// Its parts, which agree as [`RsaKeyPair::from_parts`] checks: `e d =
@@ -120,14 +138,41 @@ impl core::fmt::Debug for RsaKeyPair {
     }
 }
 
-/// What an RSA key's generation takes: its size and its public exponent,
-/// OpenSSL's `rsa_keygen_bits` and `rsa_keygen_pubexp`.
+/// What an RSA key's generation takes: its size, its public exponent and
+/// its number of primes, OpenSSL's `rsa_keygen_bits`, `rsa_keygen_pubexp`
+/// and `rsa_keygen_primes`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RsaKeyParameters {
     /// The size of `n`, in bits.
     pub bits: usize,
     /// The public exponent `e`.
     pub e: BigUint,
+    /// The number of primes, [`TWO_PRIMES`] by default.
+    pub primes: usize,
+}
+
+/// The primes of a key by default, and the only number of the FIPS 186-5
+/// generation (`RSA_DEFAULT_PRIME_NUM`, `include/crypto/rsa.h`).
+pub const TWO_PRIMES: usize = 2;
+
+/// The most primes of any key (`RSA_MAX_PRIME_NUM`, `include/crypto/rsa.h`).
+pub const MAX_PRIMES: usize = 5;
+
+/// The sizes from which a key may have one more prime, in bits:
+/// `ossl_rsa_multip_cap` (`crypto/rsa/rsa_mp.c`) allows three from 1024
+/// bits, four from 4096 and five from 8192.
+const MORE_PRIMES_FROM_BITS: [usize; 3] = [1024, 4096, 8192];
+
+/// The most primes of a key whose modulus has `bits` bits, as
+/// `ossl_rsa_multip_cap` allows: two below 1024 bits, then one more from
+/// each of 1024, 4096 and 8192 bits, up to [`MAX_PRIMES`].
+#[must_use]
+pub fn max_primes(bits: usize) -> usize {
+    let more = MORE_PRIMES_FROM_BITS
+        .iter()
+        .filter(|from| bits >= **from)
+        .count();
+    TWO_PRIMES.saturating_add(more).min(MAX_PRIMES)
 }
 
 impl crate::sealed::Sealed for RsaKeyPair {}
@@ -149,16 +194,17 @@ pub enum Generation {
     /// `ossl_rsa_sp800_56b_generate_key`: FIPS 186-5 primes, `d` modulo
     /// `lambda(n)` above `2^(nbits/2)`, the pairwise test.
     Fips186,
-    /// `rsa_multiprime_keygen` with two primes: `d` modulo `phi(n)`.
+    /// `rsa_multiprime_keygen`, for every other key: `d` modulo `phi(n)`.
     Multiprime,
 }
 
 impl Generation {
-    /// The generation OpenSSL uses: [`Generation::Fips186`] from
-    /// [`FIPS_MIN_BITS`] bits with `e` above `2^16`.
+    /// The generation OpenSSL uses: [`Generation::Fips186`] for two primes
+    /// from [`FIPS_MIN_BITS`] bits with `e` above `2^16`.
     #[must_use]
     pub fn of(parameters: &RsaKeyParameters) -> Self {
-        if parameters.bits >= FIPS_MIN_BITS
+        if parameters.primes == TWO_PRIMES
+            && parameters.bits >= FIPS_MIN_BITS
             && parameters.e.bits() > SMALL_E_BITS
         {
             Generation::Fips186
@@ -168,8 +214,8 @@ impl Generation {
     }
 }
 
-/// A key of two primes, of `parameters.bits` bits and public exponent
-/// `parameters.e`, as OpenSSL's `rsa_keygen` chooses (`crypto/rsa/rsa_gen.c`,
+/// A key of `parameters.primes` primes, of `parameters.bits` bits and
+/// public exponent `parameters.e`, as OpenSSL's `rsa_keygen` chooses (`crypto/rsa/rsa_gen.c`,
 /// the same in 3.5 and 4.x): from [`FIPS_MIN_BITS`] bits with `e` above
 /// `2^16`, as `ossl_rsa_sp800_56b_generate_key` generates it (the FIPS 186-5
 /// primes ordered `p > q`, `d` modulo `lambda(n)`, new primes while `d` is
@@ -211,12 +257,12 @@ impl RsaKeyPair {
         F: FnMut(&mut [u8]) -> Result<(), E>,
         P: Progress,
     {
-        let RsaKeyParameters { bits, e } = parameters;
+        let RsaKeyParameters { bits, e, primes } = parameters;
         match Generation::of(parameters) {
             Generation::Fips186 => fips_vartime(*bits, e, &mut fill, progress),
-            Generation::Multiprime => {
-                multiprime::two_primes_vartime(*bits, e, &mut fill, progress)
-            }
+            Generation::Multiprime => multiprime::primes_vartime(
+                *bits, e, *primes, &mut fill, progress,
+            ),
         }
     }
 }
@@ -240,7 +286,7 @@ where
             (pair.p, pair.q)
         };
         match RsaKeyPair::from_primes(p, q, e, bits)? {
-            Derivation::Key(key) => break key,
+            Derivation::Key(key) => break *key,
             Derivation::SmallExponent => {}
         }
     };
@@ -248,7 +294,7 @@ where
     Ok(key)
 }
 
-/// The parts of an RSA private key of two primes, RFC 8017's
+/// The parts of an RSA private key, RFC 8017's
 /// `RSAPrivateKey` fields ([appendix A.1.2][rfc8017-a.1.2]) in their order:
 /// what [`RsaKeyPair::from_parts`] checks and an [`RsaKeyPair`] holds, and
 /// what a key's encoding writes. It is wiped when dropped (`Wipe`), so it
@@ -273,6 +319,24 @@ pub struct RsaParts {
     pub dq: BigUint,
     /// `coefficient`.
     pub qinv: BigUint,
+    /// `otherPrimeInfos`: the primes from the third, in order; empty for a
+    /// key of two primes (`version` 0).
+    pub others: Vec<OtherPrime>,
+}
+
+/// A prime of a key from the third, RFC 8017's `OtherPrimeInfo`
+/// ([appendix A.1.2][rfc8017-a.1.2]), in its order. It is wiped when
+/// dropped.
+///
+/// [rfc8017-a.1.2]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.2
+#[derive(Clone)]
+pub struct OtherPrime {
+    /// `prime`, `r_i`.
+    pub r: BigUint,
+    /// `exponent`, `d_i = d mod (r_i - 1)`.
+    pub d: BigUint,
+    /// `coefficient`, `t_i = (r_1 ... r_(i-1))^-1 mod r_i`.
+    pub t: BigUint,
 }
 
 /// Which check of the parts failed ([`RsaKeyPair::from_parts`]): the
@@ -296,6 +360,19 @@ pub enum RsaKeyCheck {
     Dmq1NotCongruentToD,
     /// `qInv != q^-1 mod p` (`RSA_R_IQMP_NOT_INVERSE_OF_Q`).
     IqmpNotInverseOfQ,
+    /// More primes than [`max_primes`] allows for the size of `n`
+    /// (`RSA_R_INVALID_MULTI_PRIME_KEY`).
+    InvalidMultiPrimeKey,
+    /// A prime from the third is below 2 (`RSA_R_MP_R_NOT_PRIME`).
+    MpRNotPrime,
+    /// `n` is not the product of the primes, for more than two
+    /// (`RSA_R_N_DOES_NOT_EQUAL_PRODUCT_OF_PRIMES`).
+    NDoesNotEqualProductOfPrimes,
+    /// `d_i != d mod (r_i - 1)` (`RSA_R_MP_EXPONENT_NOT_CONGRUENT_TO_D`).
+    MpExponentNotCongruentToD,
+    /// `t_i != (r_1 ... r_(i-1))^-1 mod r_i`
+    /// (`RSA_R_MP_COEFFICIENT_NOT_INVERSE_OF_R`).
+    MpCoefficientNotInverseOfR,
 }
 
 impl core::fmt::Display for RsaKeyCheck {
@@ -310,12 +387,24 @@ impl core::fmt::Display for RsaKeyCheck {
             RsaKeyCheck::Dmp1NotCongruentToD => "dmp1 not congruent to d",
             RsaKeyCheck::Dmq1NotCongruentToD => "dmq1 not congruent to d",
             RsaKeyCheck::IqmpNotInverseOfQ => "iqmp not inverse of q",
+            RsaKeyCheck::InvalidMultiPrimeKey => "invalid multi-prime key",
+            RsaKeyCheck::MpRNotPrime => "mp r not prime",
+            RsaKeyCheck::NDoesNotEqualProductOfPrimes => {
+                "n does not equal product of primes"
+            }
+            RsaKeyCheck::MpExponentNotCongruentToD => {
+                "mp exponent not congruent to d"
+            }
+            RsaKeyCheck::MpCoefficientNotInverseOfR => {
+                "mp coefficient not inverse of r"
+            }
         })
     }
 }
 
-/// `lcm(p - 1, q - 1) = (p - 1)(q - 1) / gcd(p - 1, q - 1)`, Carmichael's
-/// `lambda(pq)`, from `p - 1` and `q - 1`; `None` when both are zero.
+/// `lcm(a, b) = a b / gcd(a, b)`; `None` when both are zero. With `a = p -
+/// 1` and `b = q - 1`, Carmichael's `lambda(pq)`; folded over every `r_i -
+/// 1`, `lambda` of a key of more primes.
 fn carmichael_opt(p1: &BigUint, q1: &BigUint) -> Option<BigUint> {
     p1.mul_vartime(q1)
         .div_rem_vartime(&p1.gcd_vartime(q1))
@@ -341,16 +430,20 @@ pub(crate) enum ExponentModulus {
 #[must_use]
 #[derive(Debug, Clone)]
 pub(crate) enum Derivation {
-    /// The key.
-    Key(RsaKeyPair),
+    /// The key, boxed: it is far larger than the other variant.
+    Key(Box<RsaKeyPair>),
     /// `d` is too small.
     SmallExponent,
 }
 
 impl RsaKeyPair {
     /// The key of primes `p` and `q` (in that order, `p > q` as OpenSSL puts
-    /// them) and `e`: `n = p q`, `d = e^-1` modulo `modulus`, `dP = d mod (p -
-    /// 1)`, `dQ = d mod (q - 1)` and `qInv = q^-1 mod p`. The arithmetic on
+    /// them), the `others` after them, and `e`: `n` their product, `d = e^-1`
+    /// modulo `modulus`, `dP = d mod (p - 1)`, `dQ = d mod (q - 1)`, `qInv =
+    /// q^-1 mod p`, and each other prime's exponent and coefficient
+    /// ([`OtherPrime`]), as `ossl_rsa_multiprime_derive` computes them.
+    /// [`ExponentModulus::Carmichael`] is for two primes, OpenSSL's FIPS
+    /// 186-5 path. The arithmetic on
     /// the secrets is constant time ([`Fixed`]): `lambda(n)` as `phi(n) /
     /// gcd(p - 1, q - 1)`, the inverses by the binary extended Euclidean
     /// algorithm in fixed steps, the reductions bit by bit; whether the
@@ -367,13 +460,25 @@ impl RsaKeyPair {
     pub(crate) fn derive<E>(
         p: BigUint,
         q: BigUint,
+        others: Vec<BigUint>,
         e: &BigUint,
         modulus: ExponentModulus,
     ) -> Result<RsaKeyPair, RsaKeyError<E>> {
         let one = BigUint::one();
-        let p1 = p.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
-        let q1 = q.sub_vartime_opt(&one).ok_or(RsaKeyError::NoInverse)?;
-        let n = p.mul_vartime(&q);
+        let minus_one = |x: &BigUint| {
+            x.sub_vartime_opt(&one)
+                .filter(|x1| !x1.is_zero().to_bool_vartime())
+                .ok_or(RsaKeyError::NoInverse)
+        };
+        let p1 = minus_one(&p)?;
+        let q1 = minus_one(&q)?;
+        let others_minus_one = others
+            .iter()
+            .map(&minus_one)
+            .collect::<Result<Vec<_>, _>>()?;
+        let n = others
+            .iter()
+            .fold(p.mul_vartime(&q), |n, r| n.mul_vartime(r));
         // A width every value fits, with the spare limb the constant-time
         // operations need: the modulus's limbs and one.
         let width = n.bits().div_ceil(LIMB_BITS).saturating_add(1);
@@ -382,10 +487,11 @@ impl RsaKeyPair {
         };
         let (fp, fq, fp1, fq1) =
             (fixed(&p)?, fixed(&q)?, fixed(&p1)?, fixed(&q1)?);
-        if p1.is_zero().to_bool_vartime() || q1.is_zero().to_bool_vartime() {
-            return Err(RsaKeyError::NoInverse);
-        }
-        let phi = fixed(&p1.mul_vartime(&q1))?;
+        let phi = fixed(
+            &others_minus_one
+                .iter()
+                .fold(p1.mul_vartime(&q1), |phi, r1| phi.mul_vartime(r1)),
+        )?;
         let m = match modulus {
             ExponentModulus::Carmichael => {
                 phi.div_exact_ct(&Fixed::gcd_ct(&fp1, &fq1))
@@ -394,8 +500,26 @@ impl RsaKeyPair {
         };
         let (d, d_exists) = Fixed::inverse_ct(&fixed(e)?.rem_ct(&m), &m);
         let (qinv, qinv_exists) = Fixed::inverse_ct(&fq.rem_ct(&fp), &fp);
+        let mut exists = d_exists & qinv_exists;
+        // Each other prime's exponent and coefficient, R the product of the
+        // primes before it.
+        let mut before = p.mul_vartime(&q);
+        let mut derived = Vec::with_capacity(others.len());
+        for (r, r1) in others.into_iter().zip(&others_minus_one) {
+            let fr = fixed(&r)?;
+            let (t, t_exists) =
+                Fixed::inverse_ct(&fixed(&before)?.rem_ct(&fr), &fr);
+            exists = exists & t_exists;
+            let exponent = d.rem_ct(&fixed(r1)?).to_biguint();
+            before = before.mul_vartime(&r);
+            derived.push(OtherPrime {
+                r,
+                d: exponent,
+                t: t.to_biguint(),
+            });
+        }
         // Whether the key exists is the one decision made in the open.
-        if !(d_exists & qinv_exists).to_bool_vartime() {
+        if !exists.to_bool_vartime() {
             return Err(RsaKeyError::NoInverse);
         }
         let dp = d.rem_ct(&fp1).to_biguint();
@@ -410,6 +534,7 @@ impl RsaKeyPair {
                 dp,
                 dq,
                 qinv: qinv.to_biguint(),
+                others: derived,
             },
         })
     }
@@ -427,11 +552,12 @@ impl RsaKeyPair {
         e: &BigUint,
         nbits: usize,
     ) -> Result<Derivation, RsaKeyError<E>> {
-        let key = Self::derive(p, q, e, ExponentModulus::Carmichael)?;
+        let key =
+            Self::derive(p, q, Vec::new(), e, ExponentModulus::Carmichael)?;
         if key.parts.d.bits() <= nbits / 2 {
             return Ok(Derivation::SmallExponent);
         }
-        Ok(Derivation::Key(key))
+        Ok(Derivation::Key(Box::new(key)))
     }
 
     /// The key with these parts, once they are checked to agree as
@@ -454,25 +580,40 @@ impl RsaKeyPair {
             dp,
             dq,
             qinv,
+            others,
         } = &parts;
+        if others.len().saturating_add(TWO_PRIMES) > max_primes(n.bits()) {
+            return Err(RsaKeyCheck::InvalidMultiPrimeKey);
+        }
         let one = BigUint::one();
         if !e.bit_vartime(0) || *e == one {
             return Err(RsaKeyCheck::BadE);
         }
         let positive = |x: &BigUint| !x.is_zero().to_bool_vartime();
-        let p1 = p
-            .sub_vartime_opt(&one)
-            .filter(positive)
-            .ok_or(RsaKeyCheck::PNotPrime)?;
-        let q1 = q
-            .sub_vartime_opt(&one)
-            .filter(positive)
-            .ok_or(RsaKeyCheck::QNotPrime)?;
-        if p.mul_vartime(q) != *n {
-            return Err(RsaKeyCheck::NDoesNotEqualPq);
+        let minus_one = |x: &BigUint| x.sub_vartime_opt(&one).filter(positive);
+        let p1 = minus_one(p).ok_or(RsaKeyCheck::PNotPrime)?;
+        let q1 = minus_one(q).ok_or(RsaKeyCheck::QNotPrime)?;
+        let others_minus_one = others
+            .iter()
+            .map(|other| minus_one(&other.r).ok_or(RsaKeyCheck::MpRNotPrime))
+            .collect::<Result<Vec<_>, _>>()?;
+        let product = others.iter().fold(p.mul_vartime(q), |product, other| {
+            product.mul_vartime(&other.r)
+        });
+        if product != *n {
+            return Err(if others.is_empty() {
+                RsaKeyCheck::NDoesNotEqualPq
+            } else {
+                RsaKeyCheck::NDoesNotEqualProductOfPrimes
+            });
         }
-        let lambda =
+        // lambda(n), the lcm of every r_i - 1.
+        let mut lambda =
             carmichael_opt(&p1, &q1).ok_or(RsaKeyCheck::DeNotCongruentTo1)?;
+        for r1 in &others_minus_one {
+            lambda = carmichael_opt(&lambda, r1)
+                .ok_or(RsaKeyCheck::DeNotCongruentTo1)?;
+        }
         let ed = e.mul_vartime(d).rem_vartime(&lambda);
         if ed != one.rem_vartime(&lambda) {
             return Err(RsaKeyCheck::DeNotCongruentTo1);
@@ -484,8 +625,20 @@ impl RsaKeyPair {
             return Err(RsaKeyCheck::Dmq1NotCongruentToD);
         }
         let inverse = q.mul_vartime(qinv).rem_vartime(p);
-        if qinv >= p || inverse != Ok(one) {
+        if qinv >= p || inverse != Ok(one.clone()) {
             return Err(RsaKeyCheck::IqmpNotInverseOfQ);
+        }
+        // R_i, the product of the primes before r_i.
+        let mut before = p.mul_vartime(q);
+        for (other, r1) in others.iter().zip(&others_minus_one) {
+            if d.rem_vartime(r1).as_ref() != Ok(&other.d) {
+                return Err(RsaKeyCheck::MpExponentNotCongruentToD);
+            }
+            let inverse = before.mul_vartime(&other.t).rem_vartime(&other.r);
+            if other.t >= other.r || inverse != Ok(one.clone()) {
+                return Err(RsaKeyCheck::MpCoefficientNotInverseOfR);
+            }
+            before = before.mul_vartime(&other.r);
         }
         Ok(RsaKeyPair { parts })
     }
@@ -562,6 +715,12 @@ impl RsaKeyPair {
         &self.parts.qinv
     }
 
+    /// The primes from the third, empty for a key of two.
+    #[must_use]
+    pub fn others(&self) -> &[OtherPrime] {
+        &self.parts.others
+    }
+
     /// The parts, in RFC 8017's order, as an encoding writes them.
     #[must_use]
     pub fn parts(&self) -> &RsaParts {
@@ -574,9 +733,9 @@ impl RsaKeyPair {
 /// `crypto/rsa/rsa_chk.c`) that [`RsaKeyPair::from_parts`] leaves out.
 /// Variable time in the factors, as OpenSSL's.
 pub trait FactorPrimalityVartime: crate::sealed::Sealed + Vartime {
-    /// [`Primality::ProbablyPrime`] when `p` and `q` both are, by
-    /// [`PrimalityVartime::check_prime_vartime`]; `q` is not tested when
-    /// `p` is composite.
+    /// [`Primality::ProbablyPrime`] when every prime of the key is, by
+    /// [`PrimalityVartime::check_prime_vartime`], in their order (`p`, `q`,
+    /// then the others); none is tested after a composite.
     ///
     /// # Errors
     ///
@@ -593,10 +752,15 @@ impl FactorPrimalityVartime for RsaKeyPair {
     where
         F: FnMut(&mut [u8]) -> Result<(), E>,
     {
-        match self.parts.p.check_prime_vartime(&mut fill)? {
-            Primality::Composite => Ok(Primality::Composite),
-            Primality::ProbablyPrime => self.parts.q.check_prime_vartime(fill),
+        let RsaParts { p, q, others, .. } = &self.parts;
+        let primes = [p, q].into_iter().chain(others.iter().map(|o| &o.r));
+        for prime in primes {
+            match prime.check_prime_vartime(&mut fill)? {
+                Primality::Composite => return Ok(Primality::Composite),
+                Primality::ProbablyPrime => {}
+            }
         }
+        Ok(Primality::ProbablyPrime)
     }
 }
 
@@ -612,10 +776,31 @@ impl Wipe for RsaParts {
             dp,
             dq,
             qinv,
+            others,
         } = self;
         for part in [d, p, q, dp, dq, qinv] {
             part.wipe();
         }
+        for other in others {
+            other.wipe();
+        }
+    }
+}
+
+/// Overwrites the prime, its exponent and its coefficient.
+impl Wipe for OtherPrime {
+    fn wipe(&mut self) {
+        let OtherPrime { r, d, t } = self;
+        for part in [r, d, t] {
+            part.wipe();
+        }
+    }
+}
+
+/// Wipes the value (`Wipe`).
+impl Drop for OtherPrime {
+    fn drop(&mut self) {
+        self.wipe();
     }
 }
 
@@ -643,4 +828,4 @@ impl Drop for RsaKeyPair {
 mod multiprime;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -724,6 +724,7 @@ def _rsa_files(digest: str) -> dict[str, Input]:
             "rsapub.pem",
             "rsa.der",
             "rsa512.pem",
+            "rsa3.pem",
             "rsashort.sig",
             "ec.pem",
             *(f"{sig}.sig" for sig in RSA_SIGNATURES),
@@ -788,6 +789,8 @@ def _rsa_cases() -> list[Case]:
         ("dgst", "-sign", "rsa.pem", "-signature", "pkcs1.sig"),
         ("dgst", "-sha512", "-sign", "rsa512.pem"),
         ("dgst", "-sha256", "-sign", "rsa512.pem", "-hex"),
+        ("dgst", "-sha256", "-sign", "rsa3.pem", "-hex"),
+        ("dgst", "-sha256", "-prverify", "rsa3.pem", "-signature", "pkcs1.sig"),
     ):
         out.append(_case((*args, "abc.txt"), files=files, prefix=prefix))
     for sigopts in SIGOPTS:
@@ -987,6 +990,12 @@ def rsa_setup(s: SuiteSetup) -> None:
         "rsa_keygen_bits:512",
         "-out",
         "rsa512.pem",
+    )
+    # A key of three primes (multi(1)), which signs with the CRT over all
+    # three.
+    s.openssl(
+        *("genpkey", "-quiet", "-algorithm", "RSA"),
+        *("-pkeyopt", "rsa_keygen_primes:3", "-out", "rsa3.pem"),
     )
     s.openssl(
         "dgst", "-sha256", "-sign", "rsa.pem", "-out", "pkcs1.sig", "abc.txt"

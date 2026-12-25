@@ -12,17 +12,16 @@
 //! ([`Apps::PRIVATE_KEY_DER`](baldssl_cli::line::Apps::PRIVATE_KEY_DER)). As in OpenSSL, the check's
 //! "Key is valid" comes first, then the key, then the text, all on the
 //! output; a private key written to a file is created readable by its
-//! owner only (`bio_open_owner`). RSA keys of two primes are read, written
-//! and printed as the others; `-check` of an RSA private key also tests
-//! that its primes are probable primes, as OpenSSL's `RSA_check_key` does,
-//! and writes "Key is invalid" otherwise.
+//! owner only (`bio_open_owner`). RSA keys, of two primes or more, are
+//! read, written and printed as the others; `-check` of an RSA private key
+//! also tests that its primes are probable primes, as OpenSSL's
+//! `RSA_check_key` does, and writes "Key is invalid" otherwise.
 //!
 //! The keys baldssl reads are checked as they are read (a point on its
 //! curve, a scalar in range, the public key derived from the secret), so a
 //! key that reads is valid. Not supported, and reported as such: encrypted
-//! keys (`-passin`, `-passout`, a cipher), `-traditional`, the check of an
-//! RSA public key (`-pubcheck`, or `-check` with `-pubin`), and RSA keys of
-//! more than two primes.
+//! keys (`-passin`, `-passout`, a cipher), `-traditional`, and the check
+//! of an RSA public key (`-pubcheck`, or `-check` with `-pubin`).
 //!
 //! Terms: PKCS#8 (Public-Key Cryptography Standards #8, private keys,
 //! [RFC 5958]); PEM (Privacy-Enhanced Mail, [RFC 7468]) and DER

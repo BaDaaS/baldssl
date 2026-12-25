@@ -9,10 +9,10 @@
 //! with `e` above `2^16` and by OpenSSL's `rsa_multiprime_keygen` otherwise,
 //! as OpenSSL chooses; the options' and the generation's errors are
 //! OpenSSL's lines and exit code, including its truncation of the size to
-//! 32 bits after checking it (see `keygen`'s `RsaOptions::spec`). Not
-//! supported: RSA keys of more than two primes, and the progress OpenSSL
-//! 3.5 prints on standard error while it generates an RSA key (`-verbose`,
-//! `-quiet`);
+//! 32 bits after checking it (see `keygen`'s `RsaOptions::spec`), and up
+//! to five primes as the size allows (`rsa_keygen_primes`). The progress of
+//! an RSA generation goes to standard error as each release line writes it
+//! (`-verbose`, `-quiet`);
 //! `-out`, `-outform PEM|DER` (in DER, the form
 //! [`Apps::GENERATED_KEY_DER`](baldssl_cli::line::Apps::GENERATED_KEY_DER)
 //! names for the release line), and `-text`, which follows the key with its
@@ -600,18 +600,22 @@ mod tests {
             assert!(matches!(err, Error::Reported { .. }), "{pkeyopt}");
             assert_eq!(out.stderr_bytes(), line.as_bytes(), "{pkeyopt}");
         }
-        // More than two primes are not supported.
-        let err = run_to_outputs(&[
+        // Three primes from 1024 bits: the key reads back with them.
+        let out = run_to_outputs(&[
             "-algorithm",
             "RSA",
             "-pkeyopt",
+            "rsa_keygen_bits:1024",
+            "-pkeyopt",
             "rsa_keygen_primes:3",
+            "-quiet",
         ])
-        .unwrap_err();
-        assert!(
-            matches!(err, Error::Library(baldssl_core::Error::Unsupported(_))),
-            "{err:?}"
-        );
+        .unwrap();
+        let pem = out.stdout_bytes();
+        let block =
+            baldssl_core::pem::decode_first(&pem, &["PRIVATE KEY"]).unwrap();
+        let key = RsaPrivateKey::try_from(&block).unwrap();
+        assert_eq!(key.key_pair().others().len(), 1);
     }
 
     #[test]

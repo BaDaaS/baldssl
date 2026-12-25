@@ -4,9 +4,10 @@ and its public key (`-pubin`), and writing, printing (`-text`, `-text_pub`)
 and checking them, under the release line of the OpenSSL tested. A private
 key written with `-out` is readable by its owner only, as OpenSSL creates
 it. Then a secret whose first byte is zero, which no fixture key has, with
-and without its public key. Then RSA keys of two primes, which the OpenSSL
-tested generates in the setup by both of its generations (FIPS 186-5 at
-2048 bits, rsa_multiprime_keygen below 2048 bits or with e = 3), each read
+and without its public key. Then RSA keys, which the OpenSSL tested
+generates in the setup by both of its generations (FIPS 186-5 at 2048 bits,
+rsa_multiprime_keygen below 2048 bits, with e = 3, or with three or four
+primes, `multi(1)` with otherPrimeInfos), each read
 as PKCS#8 and in its traditional form (RSA PRIVATE KEY), PEM and DER, and
 its public key; and an RSA key whose parts agree and whose first factor is
 composite, which reads and which `-check` refuses. The check of an RSA
@@ -20,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .cases import Case, Input, Shared, Suite, SuiteSetup
+from .cases import Case, Input, Shared, Skip, Suite, SuiteSetup, skip_on
 from .checks import (
     BothSucceed,
     Fails,
@@ -32,6 +33,7 @@ from .checks import (
     SameStdout,
     Side,
 )
+from .lines import Line
 from .tools import ROOT
 from .wasi import NO_FILE_MODES
 
@@ -67,12 +69,13 @@ SAME = (BothSucceed(), SameStdout())
 
 @dataclass(frozen=True)
 class RsaKey:
-    """An RSA key the setup generates: its directory, its size in bits, and
-    genpkey's further options."""
+    """An RSA key the setup generates: its directory, its size in bits,
+    genpkey's further options, and its number of primes."""
 
     directory: str
     bits: int
     options: tuple[str, ...] = ()
+    primes: int = 2
 
     def label(self) -> str:
         """The key in the names of its cases."""
@@ -94,6 +97,23 @@ RSA_KEYS = (
     RsaKey("rsa1024", 1024),
     RsaKey("rsa1025", 1025),
     RsaKey("rsa2048e3", 2048, ("-pkeyopt", "rsa_keygen_pubexp:3")),
+    RsaKey("rsa2048p3", 2048, ("-pkeyopt", "rsa_keygen_primes:3"), 3),
+    RsaKey("rsa4096p4", 4096, ("-pkeyopt", "rsa_keygen_primes:4"), 4),
+)
+# The key of the traditional PEM form, from four primes: OpenSSL's
+# `pkey -traditional` writes the other primes in reverse order
+# (`ossl_rsa_set0_all_params` pops them off the end of their list), each
+# with its coefficient for its original place, so the coefficients
+# disagree with their primes. OpenSSL reads such a key; baldssl checks the
+# parts of every key it reads, and refuses it.
+REVERSED_FROM_PRIMES = 4
+REVERSED_OTHER_PRIMES = skip_on(
+    *Line,
+    reason=(
+        "OpenSSL's pkey -traditional reverses the other primes of a key of "
+        "four or more, whose coefficients then disagree; baldssl refuses "
+        "such a key as it reads it"
+    ),
 )
 # The arguments an RSA private key is read with, and its public key.
 RSA_PRIVATE_ARGS = (
@@ -221,8 +241,13 @@ def _setup_rsa(s: SuiteSetup, key: RsaKey) -> None:
     s.openssl(*read, "-pubout", *der, "-out", f"{d}/rp.der")
 
 
-def _case(name: str, files: dict[str, Input], *args: str) -> Case:
-    return Case(name, ("pkey", *args), SAME, files=files)
+def _case(
+    name: str,
+    files: dict[str, Input],
+    *args: str,
+    skips: tuple[Skip, ...] = (),
+) -> Case:
+    return Case(name, ("pkey", *args), SAME, files=files, skips=skips)
 
 
 def cases() -> list[Case]:
@@ -355,12 +380,17 @@ def _rsa_cases(key: RsaKey) -> list[Case]:
         files: dict[str, Input] = {
             form.file: Shared(f"{key.directory}/{form.file}")
         }
+        reversed_primes = (
+            form.file == "rt.pem" and key.primes >= REVERSED_FROM_PRIMES
+        )
+        skips = (REVERSED_OTHER_PRIMES,) if reversed_primes else ()
         for args in RSA_PRIVATE_ARGS:
             out.append(
                 _case(
                     f"{key.label()} {form.name} {args or '(none)'}",
                     files,
                     *("-in", form.file, *form.inform, *args.split()),
+                    skips=skips,
                 )
             )
     for form in RSA_PUBLIC_FORMS:

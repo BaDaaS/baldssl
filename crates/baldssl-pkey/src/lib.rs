@@ -116,7 +116,7 @@
 //! ## RSA keys
 //!
 //! [`Pkey`] and [`PkeyPublic`] read a key of any type: those above, and RSA
-//! keys of two primes ([`RsaPrivateKey`], [`RsaPublicKey`]), which the
+//! keys of two to five primes ([`RsaPrivateKey`], [`RsaPublicKey`]), which the
 //! typed readers refuse.
 //!
 //! # Structure
