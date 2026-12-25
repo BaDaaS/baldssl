@@ -66,10 +66,10 @@ use baldssl_math::numeral::ToHex as _;
 use baldssl_os::Access;
 use baldssl_pkey::PkeyPublic;
 use baldssl_x509::{
-    Certificate, CertificateTemplate, Config, CopyExtensions,
+    Certificate, CertificateTemplate, Config, CopyExtensions, DateFormat,
     DuplicateExtensions, ExtensionFile, Extensions, Format, IssuedExtensions,
-    NameHash, Profile as _, SerialNumber, TextLayout, VerifyError,
-    certificate_der, fingerprint_line, serial_line, time_rfc822,
+    NameHash, OpensslTime as _, Profile as _, SerialNumber, TextLayout,
+    VerifyError, certificate_der, fingerprint_line, serial_line,
 };
 
 use baldssl_cli::{
@@ -128,6 +128,8 @@ mod message {
     pub(super) const NOT_BEFORE: &str = "notBefore=";
     /// Before the end of validity (`-enddate`).
     pub(super) const NOT_AFTER: &str = "notAfter=";
+    /// Before a `-dateopt` value that names no format.
+    pub(super) const INVALID_DATE_FORMAT: &str = "Invalid date format: ";
     /// The answers of `-checkend`.
     pub(super) const WILL_EXPIRE: &str = "Certificate will expire\n";
     /// See [`WILL_EXPIRE`].
@@ -167,6 +169,8 @@ pub(crate) enum Opt {
     Print(Print),
     /// `-dates`: `-startdate -enddate`.
     Dates,
+    /// `-dateopt`.
+    DateFormat(OsString),
     /// `-checkend`.
     CheckEnd(OsString),
     /// `-req`.
@@ -271,6 +275,12 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         name: "dates",
         kind: Kind::Flag(Opt::Dates),
         help: "Print both dates",
+    },
+    Spec {
+        name: "dateopt",
+        kind: Kind::Value(Opt::DateFormat),
+        help: "Datetime format used for printing. (rfc_822/iso_8601). \
+               Default is rfc_822.",
     },
     Spec {
         name: "checkend",
@@ -518,6 +528,9 @@ struct Options {
     /// `-checkend`: whether the certificate will have expired this many
     /// seconds from now.
     check_end: Option<i64>,
+    /// `-dateopt`: how `-startdate` and `-enddate` print a time, the last
+    /// one given wherever it is (`-text` always prints RFC 822).
+    date_format: DateFormat,
     /// The digest of `-fingerprint`, set by the last `-<digest>` option;
     /// SHA-256 by default.
     fingerprint: Fingerprint,
@@ -573,6 +586,11 @@ fn expand_fingerprint_value(args: &[OsString]) -> Vec<OsString> {
 }
 
 /// The options; `None` for `-help`.
+///
+/// # Errors
+///
+/// Those of the values given, and [`Error::Reported`] for a `-dateopt`
+/// that names no format, after OpenSSL's message on `out`.
 fn parse_options(
     raw: &[OsString],
     out: &mut Outputs,
@@ -600,6 +618,7 @@ fn parse_options(
                 o.mark(Print::StartDate);
                 o.mark(Print::EndDate);
             }
+            Opt::DateFormat(v) => o.date_format = date_format(&v, out)?,
             Opt::CheckEnd(v) => {
                 o.check_end = Some(args::intmax(COMMAND, &v)?);
             }
@@ -687,6 +706,37 @@ fn serial_source(s: &Signing) -> SerialSource {
         (None, None, Some(_), MissingSerialFile::Refused)
         | (None, None, None, _) => SerialSource::Random,
     }
+}
+
+/// The names `-dateopt` takes, in any case, and the layout each chooses
+/// (`set_dateopt`, `apps/lib/apps.c`).
+const DATE_FORMATS: [(&str, DateFormat); 2] = [
+    ("rfc_822", DateFormat::Rfc822),
+    ("iso_8601", DateFormat::Iso8601),
+];
+
+/// `-dateopt` ([`DATE_FORMATS`]).
+///
+/// # Errors
+///
+/// [`Error::Reported`] for any other value, after `apps/x509.c`'s message
+/// naming it, byte for byte, on `outputs`.
+fn date_format(value: &OsStr, outputs: &mut Outputs) -> Result<DateFormat> {
+    let named = value.to_str().and_then(|v| {
+        DATE_FORMATS
+            .into_iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(v))
+            .map(|(_, format)| format)
+    });
+    named.ok_or_else(|| {
+        let mut line = message::INVALID_DATE_FORMAT.as_bytes().to_vec();
+        line.extend_from_slice(value.as_encoded_bytes());
+        outputs.diagnostic(line);
+        Error::Reported {
+            code: X509_FAILED,
+            output: Vec::new(),
+        }
+    })
 }
 
 /// `-copy_extensions` (see the `FromStr` of [`CopyExtensions`]).
@@ -934,13 +984,13 @@ fn printed(
                 out.extend_from_slice(serial_line(&cert.serial).as_bytes());
             }
             Print::StartDate => {
-                let t = time_rfc822(&cert.validity.not_before);
+                let t = cert.validity.not_before.to_openssl(o.date_format);
                 out.extend_from_slice(
                     format!("{}{t}\n", message::NOT_BEFORE).as_bytes(),
                 );
             }
             Print::EndDate => {
-                let t = time_rfc822(&cert.validity.not_after);
+                let t = cert.validity.not_after.to_openssl(o.date_format);
                 out.extend_from_slice(
                     format!("{}{t}\n", message::NOT_AFTER).as_bytes(),
                 );
@@ -1489,6 +1539,59 @@ Q@x\n\
             Compat::V30 | Compat::V3 | Compat::V36 | Compat::V4 => None,
         };
         assert_eq!(check_error_opt(&cert), expected);
+    }
+
+    /// `-dateopt` sets how `-startdate` and `-enddate` print, wherever it
+    /// is, the last one winning; `-text` keeps RFC 822; any other value
+    /// fails with OpenSSL's message, which names it.
+    #[test]
+    fn date_formats() {
+        assert_eq!(options(&[]).date_format, DateFormat::Rfc822);
+        for (args, expected) in [
+            (&["-dateopt", "ISO_8601", "-dates"][..], DateFormat::Iso8601),
+            (&["-startdate", "-dateopt", "iso_8601"], DateFormat::Iso8601),
+            (
+                &["-dateopt", "iso_8601", "-dateopt", "Rfc_822"],
+                DateFormat::Rfc822,
+            ),
+        ] {
+            assert_eq!(options(args).date_format, expected, "{args:?}");
+        }
+
+        let der =
+            certificate_der(COMPRESSED_CERTIFICATE.as_bytes(), None).unwrap();
+        let cert = Certificate::from_der(&der).unwrap();
+        let validity = &cert.validity;
+        let (dates, _) = print(&der, &["-enddate", "-dateopt", "iso_8601"]);
+        assert_eq!(
+            dates.unwrap(),
+            format!(
+                "{}{}\n",
+                message::NOT_AFTER,
+                validity.not_after.to_openssl(DateFormat::Iso8601)
+            )
+            .as_bytes()
+        );
+        let (text, _) = print(&der, &["-dateopt", "iso_8601", "-text"]);
+        let text = String::from_utf8(text.unwrap()).unwrap();
+        let rfc822 = validity.not_before.to_openssl(DateFormat::Rfc822);
+        assert!(text.contains(&format!("Not Before: {rfc822}\n")));
+
+        let mut out = Outputs::default();
+        let refused = parse_options(&os(&["-dateopt", "bogus"]), &mut out);
+        assert!(matches!(
+            refused,
+            Err(Error::Reported {
+                code: X509_FAILED,
+                ref output,
+            }) if output.is_empty()
+        ));
+        assert_eq!(out.stderr_bytes(), b"Invalid date format: bogus\n");
+        // Only the two names, whole: no other spelling.
+        for bad in ["", "rfc822", "iso8601", "iso_8601 ", "utc"] {
+            let refused = date_format(OsStr::new(bad), &mut Outputs::default());
+            assert!(matches!(refused, Err(Error::Reported { .. })), "{bad:?}");
+        }
     }
 
     #[test]

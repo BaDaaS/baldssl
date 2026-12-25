@@ -239,38 +239,75 @@ const MONTHS: [&str; 12] = [
     "Nov", "Dec",
 ];
 
-/// `ASN1_TIME_print` ([RFC 822 section 5] style, the default `-dateopt`).
-///
-/// [RFC 822 section 5]: https://www.rfc-editor.org/rfc/rfc822#section-5
-#[must_use]
-pub fn time_rfc822(t: &Time) -> String {
-    let frac = if t.kind() == TimeKind::Generalized && !t.fraction().is_empty()
-    {
-        format!(".{}", t.fraction())
-    } else {
-        String::new()
-    };
-    time_rfc822_with_fraction(t, &frac)
+/// The two layouts `ASN1_TIME_print_ex` (`crypto/asn1/a_time.c`) writes a
+/// time in, by its flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DateFormat {
+    /// `ASN1_DTFLGS_RFC822`, `ASN1_TIME_print`'s, the default:
+    /// `Mar  5 08:09:10 2050 GMT`, in the style of [RFC 822 section 5].
+    ///
+    /// [RFC 822 section 5]: https://www.rfc-editor.org/rfc/rfc822#section-5
+    #[default]
+    Rfc822,
+    /// `ASN1_DTFLGS_ISO8601`: `2050-03-05 08:09:10Z`, ISO 8601 as [RFC 3339
+    /// section 5.6] profiles it, with a space between the date and the
+    /// time, which its note allows; a year below 1000 is padded with spaces
+    /// to four characters (`%4d`).
+    ///
+    /// [RFC 3339 section 5.6]: https://www.rfc-editor.org/rfc/rfc3339#section-5.6
+    Iso8601,
 }
 
-/// `ASN1_TIME_print` of `t` with the fraction of a second `frac` (empty,
-/// or a `.` and its digits) after the seconds, as it prints a
-/// GeneralizedTime that has one.
-pub(crate) fn time_rfc822_with_fraction(t: &Time, frac: &str) -> String {
-    // A `Time` holds a month from 1 to 12 (`Time::parse` refuses others),
-    // so the lookup always finds one and the fallback is never printed.
-    let month = MONTHS
-        .get(usize::from(t.month().saturating_sub(1)))
-        .copied()
-        .unwrap_or("???");
-    format!(
-        "{month} {:2} {:02}:{:02}:{:02}{frac} {} GMT",
-        t.day(),
-        t.hour(),
-        t.minute(),
-        t.second(),
-        t.year()
-    )
+/// A time as OpenSSL prints it.
+pub trait OpensslTime {
+    /// `ASN1_TIME_print_ex` with `format`: the fraction of a second of a
+    /// GeneralizedTime, when it has one, follows the seconds.
+    fn to_openssl(&self, format: DateFormat) -> String;
+}
+
+impl OpensslTime for Time {
+    fn to_openssl(&self, format: DateFormat) -> String {
+        let fraction = match self.kind() {
+            TimeKind::Generalized if !self.fraction().is_empty() => {
+                format!(".{}", self.fraction())
+            }
+            TimeKind::Generalized | TimeKind::Utc => String::new(),
+        };
+        print_time(self, format, &fraction)
+    }
+}
+
+/// `ASN1_TIME_print_ex` of `t` in `format`, with the fraction of a second
+/// `fraction` (empty, or a `.` and its digits) after the seconds: a
+/// GeneralizedTime's own, or the milliseconds an SCT's timestamp carries.
+pub(crate) fn print_time(
+    t: &Time,
+    format: DateFormat,
+    fraction: &str,
+) -> String {
+    let (hour, minute, second) = (t.hour(), t.minute(), t.second());
+    match format {
+        DateFormat::Rfc822 => {
+            // A `Time` holds a month from 1 to 12 (`Time::parse` refuses
+            // others), so the lookup always finds one and the fallback is
+            // never printed.
+            let month = MONTHS
+                .get(usize::from(t.month().saturating_sub(1)))
+                .copied()
+                .unwrap_or("???");
+            format!(
+                "{month} {:2} {hour:02}:{minute:02}:{second:02}{fraction} {} GMT",
+                t.day(),
+                t.year()
+            )
+        }
+        DateFormat::Iso8601 => format!(
+            "{:4}-{:02}-{:02} {hour:02}:{minute:02}:{second:02}{fraction}Z",
+            t.year(),
+            t.month(),
+            t.day()
+        ),
+    }
 }
 
 /// The text of the serial number lines of `X509_print_ex`.
@@ -398,10 +435,18 @@ impl Text for Certificate<'_> {
         out.extend(self.issuer.to_text(layout.name_style)?);
         out.extend_from_slice(b"\n        Validity\n            Not Before: ");
         out.extend_from_slice(
-            time_rfc822(&self.validity.not_before).as_bytes(),
+            self.validity
+                .not_before
+                .to_openssl(DateFormat::Rfc822)
+                .as_bytes(),
         );
         out.extend_from_slice(b"\n            Not After : ");
-        out.extend_from_slice(time_rfc822(&self.validity.not_after).as_bytes());
+        out.extend_from_slice(
+            self.validity
+                .not_after
+                .to_openssl(DateFormat::Rfc822)
+                .as_bytes(),
+        );
         out.extend_from_slice(b"\n        Subject: ");
         out.extend(self.subject.to_text(layout.name_style)?);
         out.push(b'\n');
@@ -636,13 +681,49 @@ mod tests {
         }
     }
 
+    /// Both formats, for a UTCTime and a GeneralizedTime, with and
+    /// without a fraction of a second, and of a year below 1000, as
+    /// OpenSSL 3.5.10 and 4.1.1 print them (`x509 -dateopt`).
     #[test]
     fn times() {
-        let t = Time::parse(TimeKind::Utc, b"260301090807Z").unwrap();
-        assert_eq!(time_rfc822(&t), "Mar  1 09:08:07 2026 GMT");
-        let t =
-            Time::parse(TimeKind::Generalized, b"20500101000000.25Z").unwrap();
-        assert_eq!(time_rfc822(&t), "Jan  1 00:00:00.25 2050 GMT");
+        let cases = [
+            (
+                TimeKind::Utc,
+                "200305080910Z",
+                "Mar  5 08:09:10 2020 GMT",
+                "2020-03-05 08:09:10Z",
+            ),
+            (
+                TimeKind::Utc,
+                "500305080910Z",
+                "Mar  5 08:09:10 1950 GMT",
+                "1950-03-05 08:09:10Z",
+            ),
+            (
+                TimeKind::Generalized,
+                "20501231235959.25Z",
+                "Dec 31 23:59:59.25 2050 GMT",
+                "2050-12-31 23:59:59.25Z",
+            ),
+            (
+                TimeKind::Generalized,
+                "09990305080910Z",
+                "Mar  5 08:09:10 999 GMT",
+                " 999-03-05 08:09:10Z",
+            ),
+            (
+                TimeKind::Generalized,
+                "99991231235959.123456789Z",
+                "Dec 31 23:59:59.123456789 9999 GMT",
+                "9999-12-31 23:59:59.123456789Z",
+            ),
+        ];
+        for (kind, der, rfc822, iso8601) in cases {
+            let t = Time::parse(kind, der.as_bytes()).unwrap();
+            assert_eq!(t.to_openssl(DateFormat::Rfc822), rfc822, "{der}");
+            assert_eq!(t.to_openssl(DateFormat::Iso8601), iso8601, "{der}");
+        }
+        assert_eq!(DateFormat::default(), DateFormat::Rfc822);
     }
 
     /// Each release line compiled in gives its key layout: OpenSSL 3

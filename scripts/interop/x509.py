@@ -148,6 +148,30 @@ BAD_OFFSETS = ("", "abc", "1x", "09", "0xg", "9223372036854775808")
 # STRING of 34 bytes, none of its last bits unused.
 P256_COORDINATE = 32
 COMPRESSED_POINT_HEADER = b"\x03\x22\x00"
+# -dateopt: each format, in any case, before and after the dates it
+# applies to, the last one winning, and -text, which it leaves alone.
+DATE_ARGUMENTS = (
+    ("-dateopt", "iso_8601", "-dates"),
+    ("-startdate", "-dateopt", "ISO_8601", "-enddate"),
+    ("-dateopt", "iso_8601", "-dateopt", "Rfc_822", "-dates"),
+    ("-dateopt", "iso_8601", "-text"),
+)
+# Validities whose times print differently: UTCTime on both sides of 2000,
+# GeneralizedTime with and without a fraction of a second, and a year below
+# 1000, which ISO 8601 pads with spaces (`%4d` in `crypto/asn1/a_time.c`).
+TIMES = {
+    "utc": (b"200305080910Z", b"500305080910Z"),
+    "generalized": (b"19500101000000Z", b"20491231235959Z"),
+    "fraction": (b"20500305080910Z", b"20501231235959.25Z"),
+    "extremes": (b"09990305080910Z", b"99991231235959.123456789Z"),
+}
+BAD_DATE_FORMATS = ("bogus", "", "rfc822", "iso_8601 ")
+# The DER tags of a SEQUENCE, a UTCTime and a GeneralizedTime (X.680, 8.4).
+SEQUENCE, UTC_TIME, GENERALIZED_TIME = 0x30, 0x17, 0x18
+# The length of a UTCTime's contents: YYMMDDHHMMSSZ (RFC 5280, 4.1.2.5.1).
+UTC_TIME_LENGTH = 13
+# A context-specific constructed tag 0: the version of a TBSCertificate.
+EXPLICIT_VERSION = 0xA0
 
 
 def generated() -> list[str]:
@@ -194,6 +218,7 @@ def setup(s: SuiteSetup) -> None:
         s.openssl(*args, "-out", str(der))
     _make_keys(s)
     _make_names(s)
+    _make_times(s)
 
 
 def off_curve(der: bytes) -> bytes:
@@ -204,6 +229,64 @@ def off_curve(der: bytes) -> bytes:
         raise SetupError("no compressed P-256 point in the certificate")
     sign, rest = tail[:1], tail[1 + P256_COORDINATE :]
     return head + header + sign + b"\xff" * P256_COORDINATE + rest
+
+
+def der_element(data: bytes, i: int) -> tuple[int, int]:
+    """Where the contents of the DER element at `i` start and end in
+    `data`: its length is one byte, or 0x80 plus the number of big-endian
+    length bytes that follow (X.690, 8.1.3)."""
+    length = data[i + 1]
+    start = i + 2
+    if length & 0x80:
+        n = length & 0x7F
+        length = int.from_bytes(data[start : start + n], "big")
+        start += n
+    return start, start + length
+
+
+def der_tlv(tag: int, contents: bytes) -> bytes:
+    """The DER element of `tag` and `contents`, its length in the shortest
+    form (X.690, 10.1)."""
+    n = len(contents)
+    if n < 0x80:
+        return bytes([tag, n]) + contents
+    size = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(size)]) + size + contents
+
+
+def der_time(text: bytes) -> bytes:
+    """A UTCTime of 13 characters, a GeneralizedTime otherwise."""
+    tag = UTC_TIME if len(text) == UTC_TIME_LENGTH else GENERALIZED_TIME
+    return der_tlv(tag, text)
+
+
+def with_validity(der: bytes, not_before: bytes, not_after: bytes) -> bytes:
+    """The certificate `der` with its validity replaced, and its signature
+    kept: printing does not check it."""
+    certificate, certificate_end = der_element(der, 0)
+    tbs, tbs_end = der_element(der, certificate)
+    fields = []
+    i = tbs
+    while i < tbs_end:
+        _, end = der_element(der, i)
+        fields.append(der[i:end])
+        i = end
+    validity = 4 if fields[0][0] == EXPLICIT_VERSION else 3
+    fields[validity] = der_tlv(
+        SEQUENCE, der_time(not_before) + der_time(not_after)
+    )
+    rest = der[tbs_end:certificate_end]
+    return der_tlv(SEQUENCE, der_tlv(SEQUENCE, b"".join(fields)) + rest)
+
+
+def _make_times(s: SuiteSetup) -> None:
+    """Makes a certificate of each validity of `TIMES`."""
+    base = (s.directory / "keys" / "compressed.der").read_bytes()
+    times = s.directory / "times"
+    times.mkdir(exist_ok=True)
+    for name, (not_before, not_after) in TIMES.items():
+        der = with_validity(base, not_before, not_after)
+        (times / f"{name}.der").write_bytes(der)
 
 
 def _make_keys(s: SuiteSetup) -> None:
@@ -268,7 +351,9 @@ def _certificate_cases(source: str, name: str, cert: Input) -> list[Case]:
         )
         for case, args in argument_sets()
     ]
-    out += _printing_cases(prefix, cert, (*KEY_ARGUMENTS, *HASH_ARGUMENTS))
+    out += _printing_cases(
+        prefix, cert, (*KEY_ARGUMENTS, *HASH_ARGUMENTS, *DATE_ARGUMENTS)
+    )
     out += [
         Case(
             f"{prefix}/der-explicit",
@@ -435,6 +520,20 @@ def cases() -> list[Case]:
             skips=(EMAILS_SORTED,),
         )
     )
+    for name in TIMES:
+        time = Shared(f"times/{name}.der")
+        out += _printing_cases(
+            f"times/{name}", time, (("-dates",), *DATE_ARGUMENTS)
+        )
+    out += [
+        Case(
+            f"err/dateopt {value!r}",
+            ("x509", "-in", CERT, "-noout", "-dateopt", value, "-dates"),
+            (SameExit(), SameStdout(), SameStderr()),
+            files=first,
+        )
+        for value in BAD_DATE_FORMATS
+    ]
     out += end_cases()
     out += [
         Case(
