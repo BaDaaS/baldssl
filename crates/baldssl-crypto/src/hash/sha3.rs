@@ -221,6 +221,45 @@ where
     }
 }
 
+/// An extendable-output function with its output length fixed at `LEN`
+/// bytes, as a [`Digest`]: `SHAKE256(x, 114)`, Ed448's hash
+/// ([RFC 8032 section 5.2][rfc8032-5.2]), is `FixedLength<Shake256, 114>`.
+/// Its block length is the function's rate.
+///
+/// Law: its digest of `data` is `X::digest_xof(data, LEN)`, so a
+/// `FixedLength` of a longer `LEN` extends it, as [`Xof`] states.
+///
+/// [rfc8032-5.2]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2
+#[derive(Debug, Clone)]
+pub struct FixedLength<X, const LEN: usize>(X)
+where
+    X: Xof;
+
+impl<X, const LEN: usize> crate::sealed::Sealed for FixedLength<X, LEN> where
+    X: Xof
+{
+}
+
+impl<X, const LEN: usize> super::Digest for FixedLength<X, LEN>
+where
+    X: Xof,
+{
+    const OUTPUT_LEN: usize = LEN;
+    const BLOCK_LEN: usize = X::RATE;
+
+    fn new() -> Self {
+        FixedLength(X::new())
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+
+    fn finalize(self) -> Vec<u8> {
+        self.0.finalize_xof(LEN)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

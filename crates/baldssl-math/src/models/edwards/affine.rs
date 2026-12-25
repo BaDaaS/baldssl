@@ -249,6 +249,13 @@ pub enum DecodingRules {
     /// encodings then denote one point; only verification uses it, to give
     /// OpenSSL's verdicts.
     OpenSsl,
+    /// What OpenSSL accepts for an Ed448 public key and $R$
+    /// (`ossl_curve448_point_decode_like_eddsa_and_mul_by_ratio` in
+    /// `crypto/ec/curve448/curve448.c`): a canonical $y$, as its
+    /// `gf_deserialize` refuses $y \geq p$, and $x \neq 0$, as its `gf_isr`
+    /// fails on $1 - y^2 = 0$. The identity and the point of order 2 are
+    /// refused.
+    OpenSslEd448,
 }
 
 impl<C> Affine<C>
@@ -296,6 +303,7 @@ where
         let valid = match rules {
             DecodingRules::Rfc8032 => canonical & is_square & !bad_sign,
             DecodingRules::OpenSsl => is_square,
+            DecodingRules::OpenSslEd448 => canonical & is_square & !x.is_zero(),
         };
         valid
             .to_bool_vartime()
