@@ -41,6 +41,7 @@ CI_ONLY = {
     "test-os-rng-android": "runs in an Android emulator",
     "fuzz": "needs nightly and runs for minutes; check-fuzz compiles it",
     "mutants": "runs for hours",
+    "platform-versions": "reads every upstream and needs Android's SDK",
 }
 
 

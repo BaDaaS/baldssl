@@ -278,6 +278,15 @@ ANDROID_RUN_API ?= 28
 platform-matrix: ## The os-rng CI matrices, from website/src/platforms.json
 	python3 scripts/ci/platform_matrix.py
 
+# Reads every upstream over the network and lists Android's images with the
+# SDK under ANDROID_HOME (or SDKMANAGER=). PUBLISH=owner/name also opens or
+# updates the monitor's issue there.
+.PHONY: platform-versions
+platform-versions: ## Platform versions upstream newer than or gone from CI
+	python3 -m scripts.platform_versions \
+		$(if $(SDKMANAGER),--sdkmanager "$(SDKMANAGER)") \
+		$(if $(PUBLISH),--publish "$(PUBLISH)")
+
 # A target run under QEMU also names its linker, its sysroot and the QEMU
 # version; a native one (32-bit x86) names none of them.
 CROSS_EMULATION = $(if $(CROSS_LINKER),"$(CROSS_LINKER)" "$(CROSS_SYSROOT)" \

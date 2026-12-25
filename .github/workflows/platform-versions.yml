@@ -1,0 +1,54 @@
+name: Platform versions
+
+# Weekly: compares website/src/platforms.json with what each upstream offers
+# (scripts/platform_versions), and opens or updates one issue listing the
+# releases to add and those gone. It never edits the file: adding a version
+# is a reviewed change, since a new release can fail. With nothing new it
+# touches no issue; an upstream it cannot read fails the run, which opens an
+# issue of its own.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: platform-versions
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: compare with upstream
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's Android SDK, under ANDROID_HOME, lists the images.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: make platform-versions PUBLISH="$REPOSITORY"
+
+  # A failed scheduled run opens an issue, or comments on the one still
+  # open: a failure must not read as nothing new.
+  report:
+    name: report a failed run
+    needs: monitor
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/report-failure
+        with:
+          title: "platform versions: the weekly run failed"
