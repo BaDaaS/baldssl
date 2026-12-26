@@ -69,7 +69,7 @@ use baldssl_crypto::{
 };
 use baldssl_math::bignum::prime::Primality;
 use baldssl_os::Access;
-use baldssl_pkey::{Form, Pkey, PkeyPublic, PublicKeyField};
+use baldssl_pkey::{EcParameters, Form, Pkey, PkeyPublic, PublicKeyField};
 use baldssl_x509::{Format, TextLayout};
 
 use baldssl_cli::{
@@ -107,9 +107,6 @@ const PUBLIC_KEY_DESC: &str = "public key";
 /// The name OpenSSL's loader gives standard input in its messages
 /// (`load_key_certs_crls`, `apps/lib/apps.c`).
 const STDIN_LABEL: &str = "<stdin>";
-/// The PEM label of `ECParameters` (`PEM_STRING_ECPARAMETERS`,
-/// `include/openssl/pem.h`).
-const EC_PARAMETERS_LABEL: &str = "EC PARAMETERS";
 /// The exit code of `apps/ec.c` after a failure: `ret = 1`.
 const FAILED: u8 = 1;
 
@@ -625,7 +622,7 @@ impl Key {
         match (structure, self, format) {
             (Structure::Parameters, _, Format::Pem) => {
                 self.ec_parameters_opt().map(|p| {
-                    pem::encode(EC_PARAMETERS_LABEL, p.as_bytes()).into_bytes()
+                    pem::encode(EcParameters::LABEL, p.as_bytes()).into_bytes()
                 })
             }
             (Structure::Parameters, _, Format::Der) => {
