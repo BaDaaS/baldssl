@@ -144,6 +144,9 @@ def setup(s: SuiteSetup) -> None:
         )
     for name, options in OTHER_KEYS:
         _generate(s, name, name, options)
+    pkcs1 = ("rsa", "-in", "RSA/k.pem", "-RSAPublicKey_out")
+    s.openssl(*pkcs1, "-out", "RSA/r.pem")
+    s.openssl(*pkcs1, "-outform", "DER", "-out", "RSA/r.der")
 
 
 def files_of(name: str) -> dict[str, Input]:
@@ -200,8 +203,9 @@ def ec_cases() -> list[Case]:
 
 
 def other_cases() -> list[Case]:
-    """Each key that is not EC."""
-    return [
+    """Each key that is not EC, and an RSA public key file in PKCS#1, which
+    OpenSSL's decoders read too."""
+    out = [
         Case(
             f"{name} {args or '(none)'}",
             ("ec", "-in", "k.pem", *args.split()),
@@ -211,6 +215,20 @@ def other_cases() -> list[Case]:
         for name, _ in OTHER_KEYS
         for args in OTHER_ARGS
     ]
+    pkcs1: dict[str, Input] = {
+        "r.pem": Shared("RSA/r.pem"),
+        "r.der": Shared("RSA/r.der"),
+    }
+    for args in (("r.pem",), ("r.der", "-inform", "DER")):
+        out.append(
+            Case(
+                f"RSA -pubin PKCS#1 {' '.join(args)}",
+                ("ec", "-pubin", "-in", *args),
+                EXACT,
+                files=pkcs1,
+            )
+        )
+    return out
 
 
 def file_cases() -> list[Case]:

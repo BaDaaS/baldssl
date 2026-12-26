@@ -715,6 +715,8 @@ def _rsa_files(digest: str) -> dict[str, Input]:
         for name in (
             "rsa.pem",
             "rsapub.pem",
+            "rsapkcs1.pem",
+            "rsapkcs1.der",
             "rsa.der",
             "rsa512.pem",
             "rsa3.pem",
@@ -770,6 +772,12 @@ def _rsa_cases() -> list[Case]:
         # PKCS#1 v1.5 under the wrong digest is one of the -sigopt cases.
         ("dgst", "-verify", "rsapub.pem", "-signature", "rsashort.sig"),
         ("dgst", "-verify", "rsa.pem", "-signature", "pkcs1.sig"),
+        # A public key file in PKCS#1, which OpenSSL's decoders read too.
+        ("dgst", "-verify", "rsapkcs1.pem", "-signature", "pkcs1.sig"),
+        (
+            *("dgst", "-keyform", "DER", "-verify", "rsapkcs1.der"),
+            *("-signature", "pkcs1.sig"),
+        ),
         (
             "dgst",
             "-keyform",
@@ -977,6 +985,9 @@ def rsa_setup(s: SuiteSetup) -> None:
     a truncated one, and its PSS signatures."""
     s.openssl("genpkey", "-quiet", "-algorithm", "RSA", "-out", "rsa.pem")
     s.openssl("pkey", "-in", "rsa.pem", "-pubout", "-out", "rsapub.pem")
+    public_pkcs1 = ("rsa", "-in", "rsa.pem", "-RSAPublicKey_out")
+    s.openssl(*public_pkcs1, "-out", "rsapkcs1.pem")
+    s.openssl(*public_pkcs1, "-outform", "DER", "-out", "rsapkcs1.der")
     s.openssl("pkey", "-in", "rsa.pem", "-outform", "DER", "-out", "rsa.der")
     s.openssl(
         "genpkey",

@@ -20,6 +20,7 @@ use baldssl_core::{
     },
     encoding::Encodable,
     num::BITS_PER_BYTE,
+    pem::Pem,
     text::Text,
 };
 use baldssl_crypto::{
@@ -34,7 +35,7 @@ use baldssl_math::{
 };
 
 use crate::{
-    KeyLayout, PssParameters,
+    KeyLayout, PssParameters, PublicKey,
     asn1::{
         ALGORITHM_IDENTIFIER, AlgorithmIdentifierValue, ID_MGF1, ID_RSASSA_PSS,
         SubjectPublicKeyInfo,
@@ -161,6 +162,11 @@ impl Encodable for RsaPssPublicKey {
     fn encode(&self) -> Vec<u8> {
         SubjectPublicKeyInfo::from(self).encode()
     }
+}
+
+/// `PUBLIC KEY`, as OpenSSL writes it.
+impl Pem for RsaPssPublicKey {
+    const LABEL: &'static str = PublicKey::LABEL;
 }
 
 /// `openssl pkey -pubin -text`: the modulus, the exponent and the
@@ -446,4 +452,4 @@ impl Text for PssRestrictions {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -60,6 +60,8 @@ enum Command {
     Rand,
     /// `req`.
     Req,
+    /// `rsa`.
+    Rsa,
     /// `verify`.
     Verify,
     /// `version`.
@@ -76,7 +78,7 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 
 impl Command {
     /// Every command but the digest shortcuts.
-    const NAMED: [Command; 15] = [
+    const NAMED: [Command; 16] = [
         Command::Enc(baldssl_cmd_enc::Name::Base64),
         Command::Dgst,
         Command::Ec,
@@ -89,6 +91,7 @@ impl Command {
         Command::Prime,
         Command::Rand,
         Command::Req,
+        Command::Rsa,
         Command::Verify,
         Command::Version,
         Command::X509,
@@ -110,6 +113,7 @@ impl Command {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::NAME,
             Command::Ec => baldssl_cmd_ec::Ec::NAME,
+            Command::Rsa => baldssl_cmd_rsa::Rsa::NAME,
             Command::Enc(baldssl_cmd_enc::Name::Enc) => {
                 baldssl_cmd_enc::Enc::NAME
             }
@@ -136,6 +140,7 @@ impl Command {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::ABOUT.into(),
             Command::Ec => baldssl_cmd_ec::Ec::ABOUT.into(),
+            Command::Rsa => baldssl_cmd_rsa::Rsa::ABOUT.into(),
             Command::Enc(baldssl_cmd_enc::Name::Base64) => {
                 baldssl_cmd_enc::Base64::ABOUT.into()
             }
@@ -175,6 +180,7 @@ impl Command {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::run(args, world, out),
             Command::Ec => baldssl_cmd_ec::Ec::run(args, world, out),
+            Command::Rsa => baldssl_cmd_rsa::Rsa::run(args, world, out),
             Command::Enc(baldssl_cmd_enc::Name::Enc) => {
                 baldssl_cmd_enc::Enc::run(args, world, out)
             }

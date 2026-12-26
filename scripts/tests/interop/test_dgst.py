@@ -50,16 +50,17 @@ def test_case_names_are_unique_and_count_as_expected(keypairs: Path) -> None:
     assert (
         "key 1 P-256: [dgst -sign key.pem abc.txt abc.txt] < abc.txt" in names
     )
-    # RSA: six cases per digest, eight others (the refusals, the 512-bit
-    # key's signatures, the key of three primes'), the -sigopt placements,
-    # and every signature under every -sigopt combination with each digest.
+    # RSA: six cases per digest, ten others (the refusals, the 512-bit
+    # key's signatures, the key of three primes', a public key in PKCS#1),
+    # the -sigopt placements, and every signature under every -sigopt
+    # combination with each digest.
     rsa = [n for n in names if n.startswith(("RSA ", "RSA:"))]
     sigopt_cases = (
         len(dgst.SIGOPTS) * len(dgst.RSA_SIGNATURES) * len(dgst.PSS_DIGESTS)
     )
     # The digests OpenSSL refuses on every line have no signature to compare.
     per_digest = len(dgst.RSA_DIGESTS) * 6 - len(dgst.NOT_WITH_RSA)
-    assert len(rsa) == per_digest + 8 + sigopt_cases + 6
+    assert len(rsa) == per_digest + 10 + sigopt_cases + 6
     assert (
         "RSA: [dgst -sha256 -verify rsapub.pem -sigopt rsa_padding_mode:pss "
         "-sigopt rsa_pss_saltlen:32abc -signature pss-max.sig abc.txt] "

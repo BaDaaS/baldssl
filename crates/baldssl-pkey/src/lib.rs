@@ -167,7 +167,7 @@ mod sign;
 mod text;
 
 pub use agree::{Agreeing, AgreeingKey, AgreementError, NotAgreeing};
-pub use any::{Pkey, PkeyPublic, PkeyType};
+pub use any::{Pkey, PkeyPublic, PkeyType, RSA_PSS_PUBLIC_KEY_LABEL};
 pub use asn1::{ID_MGF1, PrivateKeyRecord};
 pub use parse::{Ed25519PublicKey, EdwardsPublicKey, PublicKey};
 use point::WithForm;
@@ -176,7 +176,8 @@ pub use pss::{
     AlgorithmParameters, PssFields, PssParameters, PssParams, pss_params,
 };
 pub use rsa::{
-    RsaGenerationVartime, RsaPrivateKey, RsaPrivateKeyRecord, RsaPublicKey,
+    Pkcs1PublicKey, RsaGenerationVartime, RsaPrivateKey, RsaPrivateKeyRecord,
+    RsaPublicKey,
 };
 pub use rsa_pss::RsaPssPublicKey;
 pub use sign::{SignatureCheck, Signing};

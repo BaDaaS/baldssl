@@ -17,11 +17,12 @@ use baldssl_crypto::{
 };
 use baldssl_test_utils::hex;
 
-use super::{Pkey, PkeyPublic};
+use super::{Pkey, PkeyPublic, RSA_PSS_PUBLIC_KEY_LABEL};
 use crate::{
-    Algorithm, AnyPrivateKey, PrivateKeyDer, PublicKey, RsaPublicKey,
-    SignatureCheck,
+    Algorithm, AnyPrivateKey, Pkcs1PublicKey, PrivateKeyDer, PublicKey,
+    RsaPublicKey, SignatureCheck,
     rsa::tests::{LAYOUT_3_5, LAYOUT_4_1, assert_same, key},
+    rsa_pss::tests::RESTRICTED as RSA_PSS_RESTRICTED,
 };
 
 /// The `SubjectPublicKeyInfo` of the 512-bit key of `rsa`'s tests, as
@@ -155,6 +156,150 @@ fn rsa_public_refusals() {
         let read = RsaPublicKey::decode(&changed);
         assert_eq!(read.err(), Some(Error::Der(error)), "{changed:02x?}");
     }
+}
+
+/// The `RSAPublicKey` of the 512-bit key of `rsa`'s tests, as `openssl rsa
+/// -RSAPublicKey_out -outform DER` writes it (3.5.10).
+const PKCS1: &str = concat!(
+    "3048024100a53f97337150de096cc71601a2bf8253955a91eaac6954eb7ff43e8a",
+    "e0234a4477dc7aeb8ae29751c5681510c17e81cca1ad245088647c7cf1f1ff7d4b",
+    "ef238d0203010001",
+);
+
+/// The same in PEM, as `openssl rsa -RSAPublicKey_out` writes it (3.5.10).
+const PKCS1_PEM: &str = "-----BEGIN RSA PUBLIC KEY-----
+MEgCQQClP5czcVDeCWzHFgGiv4JTlVqR6qxpVOt/9D6K4CNKRHfceuuK4pdRxWgV
+EMF+gcyhrSRQiGR8fPHx/31L7yONAgMBAAE=
+-----END RSA PUBLIC KEY-----
+";
+
+/// The `RSAPublicKey` of the restricted RSA-PSS key of `rsa_pss`'s tests,
+/// as `openssl rsa -pubin -RSAPublicKey_out` writes it in PEM (3.5.10).
+const PSS_PKCS1_PEM: &str = "-----BEGIN RSA-PSS PUBLIC KEY-----
+MIGJAoGBAPBtmZMltyvot4h/vq/UWs1jfYqkgjmKKJ3MdTpc4pERtbe6RMgA4I68
+YlKhduwRkVqvB6KmE3GDFyu2yG8qsFgsV3QwpPwzfPPtpPH3/ira27Gmd7LElXBQ
+maAHLmuFLVlI/ta4PIECmR4GmzQysFCIKf86yptt1S2LP0aaaP8nAgMBAAE=
+-----END RSA-PSS PUBLIC KEY-----
+";
+
+/// An RSA key's `RSAPublicKey`: OpenSSL's bytes, in DER and in PEM, and a
+/// public key file in either form, or a SubjectPublicKeyInfo, is read as
+/// the same key.
+#[test]
+fn rsa_pkcs1_public() {
+    let exp_der = hex(PKCS1);
+    let public = Pkey::Rsa(key()).public();
+    let PkeyPublic::Rsa(rsa) = &public else {
+        panic!("not RSA: {public:?}");
+    };
+
+    let pkcs1 = Pkcs1PublicKey::from(rsa);
+    let read = [
+        PkeyPublic::read_der(&exp_der),
+        PkeyPublic::read_der(&hex(SPKI)),
+        PkeyPublic::read_pem(PKCS1_PEM.as_bytes()),
+        PkeyPublic::read_pem(public.to_pem().as_bytes()),
+        PkeyPublic::from_pkcs1(&exp_der),
+    ];
+
+    assert_eq!(pkcs1.encode(), exp_der);
+    assert_eq!(pkcs1.to_pem(), PKCS1_PEM);
+    assert_eq!(RsaPublicKey::from(pkcs1), *rsa);
+    for read in read {
+        assert_eq!(read.unwrap(), public);
+    }
+}
+
+/// An RSA-PSS key's `RSAPublicKey` leaves its restrictions out, and OpenSSL
+/// writes it under its own label.
+#[test]
+fn rsa_pss_pkcs1_public() {
+    let pss = PkeyPublic::decode(&hex(RSA_PSS_RESTRICTED)).unwrap();
+    let PkeyPublic::RsaPss(pss) = pss else {
+        panic!("not RSA-PSS: {pss:?}");
+    };
+
+    let pkcs1 = Pkcs1PublicKey::from(pss.key()).encode();
+    let pem = pem::encode(RSA_PSS_PUBLIC_KEY_LABEL, &pkcs1);
+
+    assert_eq!(pem, PSS_PKCS1_PEM);
+}
+
+/// A 512-bit RSA-PSS private key without restrictions, as `openssl genpkey
+/// -algorithm RSA-PSS` makes it (3.5.10).
+const RSA_PSS_PRIVATE: &str = "-----BEGIN PRIVATE KEY-----
+MIIBUwIBADALBgkqhkiG9w0BAQoEggE/MIIBOwIBAAJBALMKucDqQIsW3sMaNJQY
+LQ0h8ceNQSXCEmWN+2M9pLFeaq1Ax6pqy50WkiVXp6VOfhDmW7nF1Dv+cR8YHR5V
+9XkCAwEAAQJAX3NZYmLAdCaGLid7XnShF/4/wu4ojDOx0RhnrBnCAph6E20+CsYs
+9wqvyG9jQ7TF2Ea8PLdtq7hH/89vMAAiPQIhANwwlu4l0lqder7imrjcE/5eCL+b
+VXZa03ur7RqXfMSnAiEA0Cj6lUQspc2PZHtnesENHkreVrp2tYgz+v7rzKPxGN8C
+IQC1dwn8TIlXCrANPv3aWe3UVbUKDD9bojDmnGN05eH6wwIgcxs19fSM++J/uIDE
+6Ax4xJeB+1OA8UEv/UuZ+L9vQuECIQCEqyuhH9gtiDtLu2nEyamlMlc6w/9uYM1z
+Ce6pBSfLVg==
+-----END PRIVATE KEY-----
+";
+
+/// An RSA-PSS private key, in PEM or DER, is reported unsupported, not as
+/// a key that does not decode.
+#[test]
+fn rsa_pss_private_keys_are_unsupported() {
+    let block = pem::decode_first(RSA_PSS_PRIVATE.as_bytes(), &["PRIVATE KEY"])
+        .unwrap();
+    let exp = Some(Error::unsupported("RSA-PSS private keys"));
+
+    let from_pem = Pkey::from_pem(RSA_PSS_PRIVATE.as_bytes());
+    let from_der = Pkey::decode(&block.contents);
+
+    assert_eq!(from_pem.err(), exp);
+    assert_eq!(from_der.err(), exp);
+}
+
+/// `RSAPublicKey`'s reader is the inverse of its writer on what it writes
+/// and refuses each departure: trailing bytes, a non-minimal and a negative
+/// modulus; a public key file that is neither form keeps the
+/// SubjectPublicKeyInfo's reason.
+#[test]
+fn rsa_pkcs1_public_refusals() {
+    let der = hex(PKCS1);
+    // The offset of the zero byte that keeps the modulus non-negative.
+    let sign_byte = 4;
+    let with = |at: usize, byte: u8| {
+        let mut changed = der.clone();
+        changed[at] = byte;
+        changed
+    };
+    let refused = [
+        (
+            with(sign_byte, 0x80),
+            baldssl_core::der::DerError::UnexpectedValue,
+        ),
+        (
+            with(sign_byte + 1, 0x7f),
+            baldssl_core::der::DerError::InvalidInteger,
+        ),
+        (
+            [&der[..], &[0]].concat(),
+            baldssl_core::der::DerError::TrailingData,
+        ),
+    ];
+
+    let round_trip = Pkcs1PublicKey::decode(&der).unwrap().encode();
+    let neither = PkeyPublic::read_der(&[0x30, 0x00]);
+    let no_block = PkeyPublic::read_pem(b"no key here");
+
+    assert_eq!(round_trip, der);
+    for (changed, error) in refused {
+        let read = Pkcs1PublicKey::decode(&changed);
+        assert_eq!(read.err(), Some(Error::Der(error)), "{changed:02x?}");
+    }
+    assert_eq!(
+        neither.err(),
+        Some(Error::Der(baldssl_core::der::DerError::UnexpectedEnd))
+    );
+    assert_eq!(
+        no_block.err(),
+        Some(Error::Pem(baldssl_core::pem::PemError::NoBlock))
+    );
 }
 
 /// A traditional key under a PKCS#8 label is not one, and an EC key's label

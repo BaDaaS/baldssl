@@ -799,8 +799,8 @@ fn private_key(bytes: &[u8], format: Format) -> Result<Pkey> {
 /// RSA-PSS key, which `dgst` does not verify with.
 fn public_key(bytes: &[u8], format: Format) -> Result<PkeyPublic> {
     let key = match format {
-        Format::Pem => PkeyPublic::from_pem(bytes)?,
-        Format::Der => PkeyPublic::decode(bytes)?,
+        Format::Pem => PkeyPublic::read_pem(bytes)?,
+        Format::Der => PkeyPublic::read_der(bytes)?,
     };
     match key {
         PkeyPublic::RsaPss(_) => Err(Error::unsupported("RSA-PSS keys")),

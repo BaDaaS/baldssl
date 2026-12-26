@@ -353,7 +353,12 @@ pub trait Apps: Profile {
     /// The options of `ec` that only some lines declare (`ec_options`,
     /// `apps/ec.c`): `-engine` in the 3.x lines (3.0.22, 3.5.10, 3.6.5),
     /// which 4.0 removed with the engines (4.1.1).
-    const EC_OPTIONS: EcOptions = EcOptions::Engine;
+    const EC_OPTIONS: EngineOption = EngineOption::Engine;
+
+    /// The options of `rsa` that only some lines declare (`rsa_options`,
+    /// `apps/rsa.c`): `-engine` in the 3.x lines (3.0.22, 3.5.10, 3.6.5),
+    /// which 4.0 removed with the engines (4.1.1).
+    const RSA_OPTIONS: EngineOption = EngineOption::Engine;
 
     /// What `ec` says on standard error as it goes (`apps/ec.c`): "read EC
     /// key" before it loads the key and "writing EC key" before it writes
@@ -403,7 +408,8 @@ impl Apps for baldssl_x509::OpenSsl36 {
 
 #[cfg(feature = "openssl-4")]
 impl Apps for baldssl_x509::OpenSsl4 {
-    const EC_OPTIONS: EcOptions = EcOptions::Base;
+    const EC_OPTIONS: EngineOption = EngineOption::Base;
+    const RSA_OPTIONS: EngineOption = EngineOption::Base;
     const EC_PROGRESS: EcProgress = EcProgress::Silent;
     const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
@@ -426,7 +432,8 @@ impl Apps for baldssl_x509::OpenSsl4 {
 
 #[cfg(feature = "openssl-4-1")]
 impl Apps for baldssl_x509::OpenSsl41 {
-    const EC_OPTIONS: EcOptions = EcOptions::Base;
+    const EC_OPTIONS: EngineOption = EngineOption::Base;
+    const RSA_OPTIONS: EngineOption = EngineOption::Base;
     const EC_PROGRESS: EcProgress = EcProgress::Silent;
     const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
@@ -512,15 +519,16 @@ pub enum NonPositiveBits {
     Said,
 }
 
-/// The options of `ec` a line declares beyond the ones they share
-/// ([`Apps::EC_OPTIONS`]).
+/// Whether a command's options include `-engine`, which the 3.x lines
+/// declare and 4.0 removed with the engines ([`Apps::EC_OPTIONS`],
+/// [`Apps::RSA_OPTIONS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(
     dead_code,
     reason = "a build imitates one release line, which constructs only its \
               own variant"
 )]
-pub enum EcOptions {
+pub enum EngineOption {
     /// `-engine`, which baldssl does not implement (3.x).
     Engine,
     /// None (4.0 and 4.1).

@@ -114,7 +114,7 @@ lint: ## Run clippy, warnings as errors
 # The OpenSSL release lines, one Cargo feature each (see baldssl-x509's
 # profile module).
 # The command crates, each built and tested per release line.
-COMMAND_CRATES := baldssl-cmd-verify baldssl-cmd-genpkey baldssl-cmd-pkey baldssl-cmd-dgst baldssl-cmd-req baldssl-cmd-x509 baldssl-cmd-enc baldssl-cmd-rand baldssl-cmd-pkeyutl baldssl-cmd-prime baldssl-cmd-genrsa baldssl-cmd-ec
+COMMAND_CRATES := baldssl-cmd-verify baldssl-cmd-genpkey baldssl-cmd-pkey baldssl-cmd-dgst baldssl-cmd-req baldssl-cmd-x509 baldssl-cmd-enc baldssl-cmd-rand baldssl-cmd-pkeyutl baldssl-cmd-prime baldssl-cmd-genrsa baldssl-cmd-ec baldssl-cmd-rsa
 
 PROFILES := openssl-3-0 openssl-3-5 openssl-3-6 openssl-4 openssl-4-1
 
