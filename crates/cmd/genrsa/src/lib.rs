@@ -292,7 +292,10 @@ fn without_hint(e: Error, out: &mut Outputs) -> Error {
             let line = message.lines().next().unwrap_or_default();
             out.fail(FAILED, format!("{COMMAND}: {line}"))
         }
-        other => other,
+        other @ (Error::Reported { .. }
+        | Error::NotFound { .. }
+        | Error::Io { .. }
+        | Error::Library(_)) => other,
     }
 }
 
@@ -315,6 +318,116 @@ fn bn2hex(e: &BigUint) -> String {
     } else {
         hex
     }
+}
+
+/// The size the operands give: [`DEFAULT_BITS`] without one, the size one
+/// gives (with OpenSSL's warning above [`MAX_RECOMMENDED_BITS`]), and the
+/// refusal of a second, `extra` from 3.5 (`opt_check_rest_arg`).
+///
+/// # Errors
+///
+/// A size `opt_int` cannot read, a size of 0 or fewer, and a second
+/// operand, each as the release line reports it.
+fn size(
+    operands: &[OsString],
+    extra: Result<()>,
+    out: &mut Outputs,
+) -> Result<i32> {
+    Ok(match operands {
+        [] => DEFAULT_BITS,
+        [operand] => {
+            let bits = bits_of(operand, out)?;
+            if bits <= 0 {
+                return Err(match Line::GENRSA_NONPOSITIVE_BITS {
+                    NonPositiveBits::Silent => Error::Reported {
+                        code: FAILED,
+                        output: Vec::new(),
+                    },
+                    NonPositiveBits::Said => out.fail(
+                        FAILED,
+                        format!("{COMMAND}: {INVALID_BITS} {bits}"),
+                    ),
+                });
+            }
+            if bits > MAX_RECOMMENDED_BITS {
+                let (before, after) = LARGE_KEY_WARNING;
+                out.diagnostic(format!("{before}{bits}{after}"));
+            }
+            bits
+        }
+        [_, _, ..] => {
+            return Err(match Line::GENRSA_EXTRA_OPERANDS {
+                GenrsaExtraOperands::Said => args::opthelp_after(
+                    COMMAND,
+                    out,
+                    EXTRA_ARGUMENTS.as_bytes(),
+                ),
+                GenrsaExtraOperands::Named => {
+                    extra.err().unwrap_or_else(|| args::opthelp(COMMAND, None))
+                }
+            });
+        }
+    })
+}
+
+/// Generates the key of `parameters`, reporting it as `verbosity` asks,
+/// and writes it in `form`.
+///
+/// # Errors
+///
+/// The generation's refusals, which OpenSSL reports, and the randomness's
+/// failure.
+fn generate<W>(
+    parameters: &KeyParameters,
+    bits: i32,
+    e: u32,
+    verbosity: Verbosity,
+    form: Form,
+    world: &mut W,
+    out: &mut Outputs,
+) -> Result<Vec<u8>>
+where
+    W: World,
+{
+    // `app_keygen` announces the generation before it runs, and the
+    // generation is what refuses the options the setters took.
+    if verbosity == Verbosity::Verbose {
+        out.stderr(format!("{ANNOUNCEMENT}{bits}{ANNOUNCEMENT_END}"));
+    }
+    let KeySpec::Rsa(rsa) = parameters
+        .key_spec(world)
+        .map_err(|e| e.report(COMMAND, out))?
+    else {
+        // KeyParameters named RSA above, so its key is an RSA key.
+        return Err(Error::unsupported(format!(
+            "{COMMAND}: a key of another type"
+        )));
+    };
+    let mut progress = ProgressCharacters {
+        verbosity,
+        written: Vec::new(),
+    };
+    let key = RsaPrivateKey::generate_vartime(
+        &rsa,
+        world.randomness(),
+        &mut progress,
+    );
+    // What was written before a failure stays written, as OpenSSL's.
+    if !progress.written.is_empty() {
+        out.stderr(progress.written);
+    }
+    let key = key?;
+    if verbosity == Verbosity::Verbose {
+        let e = BigUint::from(e);
+        out.stderr(format!("e is {} (0x{})\n", e.to_decimal(), bn2hex(&e)));
+    }
+    Ok(match form {
+        Form::Pkcs8 => baldssl_core::pem::Pem::to_pem(&key),
+        Form::Traditional => {
+            pem::encode("RSA PRIVATE KEY", key.traditional().expose())
+        }
+    }
+    .into_bytes())
 }
 
 /// Runs `genrsa` with `raw` in `world`.
@@ -361,42 +474,7 @@ where
             }
         }
     }
-    // One optional operand, the size.
-    let bits = match operands.as_slice() {
-        [] => DEFAULT_BITS,
-        [operand] => {
-            let bits = bits_of(operand, out)?;
-            if bits <= 0 {
-                return Err(match Line::GENRSA_NONPOSITIVE_BITS {
-                    NonPositiveBits::Silent => Error::Reported {
-                        code: FAILED,
-                        output: Vec::new(),
-                    },
-                    NonPositiveBits::Said => out.fail(
-                        FAILED,
-                        format!("{COMMAND}: {INVALID_BITS} {bits}"),
-                    ),
-                });
-            }
-            if bits > MAX_RECOMMENDED_BITS {
-                let (before, after) = LARGE_KEY_WARNING;
-                out.diagnostic(format!("{before}{bits}{after}"));
-            }
-            bits
-        }
-        [_, _, ..] => {
-            return Err(match Line::GENRSA_EXTRA_OPERANDS {
-                GenrsaExtraOperands::Said => args::opthelp_after(
-                    COMMAND,
-                    out,
-                    EXTRA_ARGUMENTS.as_bytes(),
-                ),
-                GenrsaExtraOperands::Named => {
-                    extra.err().unwrap_or_else(|| args::opthelp(COMMAND, None))
-                }
-            });
-        }
-    };
+    let bits = size(&operands, extra, out)?;
     // The cipher, which baldssl does not encrypt with, refused as OpenSSL
     // refuses an unknown one.
     // `opt_cipher` fails to `end`, after its line.
@@ -424,45 +502,8 @@ where
             .pkeyopt(COMMAND, OsStr::new(&option))
             .map_err(|e| e.report(COMMAND, out))?;
     }
-    // `app_keygen` announces the generation before it runs, and the
-    // generation is what refuses the options the setters took.
-    if verbosity == Verbosity::Verbose {
-        out.stderr(format!("{ANNOUNCEMENT}{bits}{ANNOUNCEMENT_END}"));
-    }
-    let KeySpec::Rsa(rsa) = parameters
-        .key_spec(world)
-        .map_err(|e| e.report(COMMAND, out))?
-    else {
-        // KeyParameters named RSA above, so its key is an RSA key.
-        return Err(Error::unsupported(format!(
-            "{COMMAND}: a key of another type"
-        )));
-    };
-    let mut progress = ProgressCharacters {
-        verbosity,
-        written: Vec::new(),
-    };
-    let key = RsaPrivateKey::generate_vartime(
-        &rsa,
-        world.randomness(),
-        &mut progress,
-    );
-    // What was written before a failure stays written, as OpenSSL's.
-    if !progress.written.is_empty() {
-        out.stderr(progress.written);
-    }
-    let key = key?;
-    if verbosity == Verbosity::Verbose {
-        let e = BigUint::from(e);
-        out.stderr(format!("e is {} (0x{})\n", e.to_decimal(), bn2hex(&e)));
-    }
-    let pem = match form {
-        Form::Pkcs8 => baldssl_core::pem::Pem::to_pem(&key),
-        Form::Traditional => {
-            pem::encode("RSA PRIVATE KEY", key.traditional().expose())
-        }
-    };
-    out.output(output.as_deref(), Access::OwnerOnly, pem.into_bytes());
+    let pem = generate(&parameters, bits, e, verbosity, form, world, out)?;
+    out.output(output.as_deref(), Access::OwnerOnly, pem);
     Ok(())
 }
 
