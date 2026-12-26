@@ -249,15 +249,19 @@ fn object_identifiers() {
     }
 }
 
-/// Names parse as OpenSSL spells them, in any case; `secp256r1` does not.
+/// Names parse as OpenSSL spells them: short names in any case, NIST names
+/// exactly (OpenSSL 3.0.22, 3.5.10 and 4.1.1 refuse `p-256` in
+/// `ec_paramgen_curve`); `secp256r1` does not.
 #[test]
 fn algorithm_names() {
     for (name, algorithm) in [
         ("P-256", Algorithm::P256),
         ("prime256v1", Algorithm::P256),
         ("PRIME256V1", Algorithm::P256),
-        ("p-384", Algorithm::P384),
+        ("P-384", Algorithm::P384),
         ("secp384r1", Algorithm::P384),
+        ("SECP384R1", Algorithm::P384),
+        ("Secp256k1", Algorithm::Secp256k1),
         ("P-521", Algorithm::P521),
         ("secp521r1", Algorithm::P521),
         ("ED25519", Algorithm::Ed25519),
@@ -265,7 +269,7 @@ fn algorithm_names() {
     ] {
         assert_eq!(name.parse::<Algorithm>().unwrap(), algorithm, "{name}");
     }
-    for name in ["secp256r1", "P256", "ec", ""] {
+    for name in ["secp256r1", "P256", "p-256", "p-384", "p-521", "ec", ""] {
         assert_eq!(
             name.parse::<Algorithm>().err(),
             Some(Error::unsupported(format!("key algorithm {name}")))

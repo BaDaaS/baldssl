@@ -362,16 +362,17 @@ impl Algorithm {
     }
 
     /// The names OpenSSL accepts for the algorithm, in lower case.
-    fn names(self) -> &'static [&'static str] {
-        self.with(Names)
+    fn names(self) -> Names {
+        self.with(Names::default())
     }
 }
 
-/// The algorithm a name gives, as OpenSSL spells it, ignoring case: a curve
-/// by its NIST name or its OpenSSL short name (`P-256` or `prime256v1`,
-/// `P-384` or `secp384r1`, `P-521` or `secp521r1`), `secp256k1`,
-/// `ED25519`, `X25519` or `X448`. OpenSSL does not accept `secp256r1` for
-/// P-256 in `ec_paramgen_curve`, so neither does this.
+/// The algorithm a name gives, as OpenSSL spells it: a curve by its NIST
+/// name, exactly (`P-256`, `P-384`, `P-521`: `EC_curve_nist2nid` compares
+/// with `strcmp`), or by its OpenSSL short name, ignoring case
+/// (`prime256v1`, `secp384r1`, `secp521r1`, `secp256k1`); `ED25519`,
+/// `ED448`, `X25519` or `X448`, ignoring case. OpenSSL does not accept
+/// `secp256r1` for P-256 in `ec_paramgen_curve`, so neither does this.
 ///
 /// # Errors
 ///
@@ -383,7 +384,11 @@ impl core::str::FromStr for Algorithm {
         let lower = name.to_ascii_lowercase();
         Algorithm::ALL
             .into_iter()
-            .find(|a| a.names().contains(&lower.as_str()))
+            .find(|a| {
+                let names = a.names();
+                names.nist == Some(name)
+                    || names.short.contains(&lower.as_str())
+            })
             .ok_or_else(|| Error::unsupported(format!("key algorithm {name}")))
     }
 }
@@ -445,16 +450,25 @@ impl WithKeyAlgorithm for SecretLen {
 }
 
 /// [`KeyAlgorithm::NAMES`].
-struct Names;
+#[derive(Debug, Default)]
+struct Names {
+    /// [`KeyAlgorithm::NIST_NAME`].
+    nist: Option<&'static str>,
+    /// [`KeyAlgorithm::NAMES`].
+    short: &'static [&'static str],
+}
 
 impl WithKeyAlgorithm for Names {
-    type Output = &'static [&'static str];
+    type Output = Names;
 
-    fn run<A>(self) -> &'static [&'static str]
+    fn run<A>(self) -> Names
     where
         A: KeyAlgorithm,
     {
-        A::NAMES
+        Names {
+            nist: A::NIST_NAME,
+            short: A::NAMES,
+        }
     }
 }
 
@@ -544,8 +558,12 @@ impl WithKeyAlgorithm for ReadPublic<'_> {
 pub trait KeyAlgorithm: sealed::Sealed + Sized + 'static {
     /// The algorithm's run-time name.
     const ALGORITHM: Algorithm;
-    /// The names OpenSSL accepts for the algorithm, in lower case.
+    /// The names OpenSSL accepts for the algorithm, ignoring case, in lower
+    /// case.
     const NAMES: &'static [&'static str];
+    /// The curve's NIST name, which OpenSSL accepts exactly; `None` for an
+    /// algorithm without one.
+    const NIST_NAME: Option<&'static str> = None;
     /// The algorithm's object identifier in an AlgorithmIdentifier.
     const OID: ObjectId;
     /// The curve's object identifier, the AlgorithmIdentifier's parameter,
@@ -663,8 +681,12 @@ pub trait KeyAlgorithm: sealed::Sealed + Sized + 'static {
 pub trait NamedCurve: ShortWeierstrass + sealed::Sealed + Sized {
     /// The algorithm's run-time name.
     const ALGORITHM: Algorithm;
-    /// The names OpenSSL accepts for the curve, in lower case.
+    /// The OpenSSL short names of the curve, which OpenSSL accepts ignoring
+    /// case, in lower case.
     const NAMES: &'static [&'static str];
+    /// The curve's NIST name (FIPS 186-5's `P-256`), which OpenSSL accepts
+    /// exactly; `None` for a curve NIST does not name.
+    const NIST_NAME: Option<&'static str>;
     /// The curve's object identifier (`namedCurve`, [RFC 5480, section
     /// 2.1.1.1][rfc5480]).
     ///
@@ -692,7 +714,8 @@ pub trait NamedCurve: ShortWeierstrass + sealed::Sealed + Sized {
 
 impl NamedCurve for P256 {
     const ALGORITHM: Algorithm = Algorithm::P256;
-    const NAMES: &'static [&'static str] = &["p-256", "prime256v1"];
+    const NAMES: &'static [&'static str] = &["prime256v1"];
+    const NIST_NAME: Option<&'static str> = Some("P-256");
     const OID: ObjectId = PRIME256V1;
 
     fn private_into_any(
@@ -720,7 +743,8 @@ impl NamedCurve for P256 {
 
 impl NamedCurve for P384 {
     const ALGORITHM: Algorithm = Algorithm::P384;
-    const NAMES: &'static [&'static str] = &["p-384", "secp384r1"];
+    const NAMES: &'static [&'static str] = &["secp384r1"];
+    const NIST_NAME: Option<&'static str> = Some("P-384");
     const OID: ObjectId = SECP384R1;
 
     fn private_into_any(
@@ -748,7 +772,8 @@ impl NamedCurve for P384 {
 
 impl NamedCurve for P521 {
     const ALGORITHM: Algorithm = Algorithm::P521;
-    const NAMES: &'static [&'static str] = &["p-521", "secp521r1"];
+    const NAMES: &'static [&'static str] = &["secp521r1"];
+    const NIST_NAME: Option<&'static str> = Some("P-521");
     const OID: ObjectId = SECP521R1;
 
     fn private_into_any(
@@ -777,6 +802,7 @@ impl NamedCurve for P521 {
 impl NamedCurve for Secp256k1 {
     const ALGORITHM: Algorithm = Algorithm::Secp256k1;
     const NAMES: &'static [&'static str] = &["secp256k1"];
+    const NIST_NAME: Option<&'static str> = None;
     const OID: ObjectId = SECP256K1;
 
     fn private_into_any(
@@ -865,6 +891,7 @@ where
 {
     const ALGORITHM: Algorithm = <C as NamedCurve>::ALGORITHM;
     const NAMES: &'static [&'static str] = <C as NamedCurve>::NAMES;
+    const NIST_NAME: Option<&'static str> = <C as NamedCurve>::NIST_NAME;
     const OID: ObjectId = ID_EC_PUBLIC_KEY;
     const CURVE: Option<ObjectId> = Some(<C as NamedCurve>::OID);
     const SECRET_LEN: usize = C::Scalar::BYTES;
