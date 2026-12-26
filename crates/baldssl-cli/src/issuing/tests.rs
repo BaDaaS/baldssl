@@ -43,7 +43,13 @@ fn days() {
     assert_eq!(days("365", IntKind::Positive), Ok(365));
     assert_eq!(days("-1", IntKind::Any), Ok(-1));
     assert_eq!(days("0", IntKind::Any), Ok(0));
-    assert!(days("0", IntKind::Positive).is_err());
+    assert_eq!(
+        days("0", IntKind::Positive),
+        Err(Error::Usage(String::from(
+            "Non-positive number \"0\" for option -days\n\
+             x509: Use -help for summary."
+        )))
+    );
     assert_eq!(
         days("-2", IntKind::Any),
         Err(Error::Usage(DAYS_TOO_SMALL.into()))
