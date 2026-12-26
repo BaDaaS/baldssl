@@ -149,6 +149,8 @@
     "dgst": [16],
     "dgst-sign": [362],
     "dgst-verify": [362],
+    "prime-test": [210],
+    "prime-generate": [210],
     "rand": [15],
     "enc": [42],
     "dec": [42],
