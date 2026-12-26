@@ -215,14 +215,14 @@ const REFUSED_ORGANIZATIONS: [(u8, &[u8]); 9] = [
 
 /// The refusal of an attribute value of ASN.1 type `tag`: a type
 /// OpenSSL does not print as text, or a string it cannot convert to UTF-8.
-fn refusal(tag: u8) -> Option<Error> {
+fn refusal(tag: u8) -> Error {
     let reason = match tag {
         tag::BMP_STRING | tag::UNIVERSAL_STRING | tag::UTF8_STRING => {
             "DirName attribute value OpenSSL cannot convert to UTF-8".into()
         }
         other => format!("DirName attribute value of ASN.1 type 0x{other:02x}"),
     };
-    Some(Error::Core(baldssl_core::Error::unsupported(reason)))
+    Error::Core(baldssl_core::Error::unsupported(reason))
 }
 
 #[test]
@@ -231,7 +231,7 @@ fn refusals() {
         let rdns = [rdn(&[attribute(O, tag, value)])];
         let text = Name::from_contents(&rdns.concat())
             .and_then(|name| name.to_text(SLASHED));
-        assert_eq!(text.err(), refusal(tag), "{tag:02x} {value:02x?}");
+        assert_eq!(text.err(), Some(refusal(tag)), "{tag:02x} {value:02x?}");
     }
     // A refused value past the cut is still refused.
     let past_the_cut = [
@@ -240,7 +240,7 @@ fn refusals() {
     ];
     let text = Name::from_contents(&past_the_cut.concat())
         .and_then(|name| name.to_text(SLASHED));
-    assert_eq!(text.err(), refusal(tag::VISIBLE_STRING));
+    assert_eq!(text.err(), Some(refusal(tag::VISIBLE_STRING)));
 }
 
 proptest! {
