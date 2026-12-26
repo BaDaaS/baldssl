@@ -11,7 +11,11 @@ use crate::{
 use baldssl_test_utils::hex;
 use proptest::prelude::*;
 
-use super::{affine::Affine as AffineOf, d, extended::Extended as ExtendedOf};
+use super::{
+    affine::{Affine as AffineOf, DecodingRules},
+    d,
+    extended::Extended as ExtendedOf,
+};
 use crate::{
     algebra::{
         curve::Curve,
@@ -380,4 +384,200 @@ proptest! {
             prop_assert!(p.is_on_curve().to_bool_vartime());
         }
     }
+}
+
+/// The public keys of [RFC 8032, section 7.1][rfc8032-7.1] (TEST 1, 2, 3,
+/// 1024 and SHA(abc)), little-endian: each decodes to a point of the prime
+/// subgroup and re-encodes to the same bytes.
+///
+/// [rfc8032-7.1]: https://www.rfc-editor.org/rfc/rfc8032#section-7.1
+const RFC8032_PUBLIC_KEYS: [&str; 5] = [
+    "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+    "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+    "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+    "278117fc144c72340f67d0f2316e8386ceffbf2b2428c9c51fef7c597f1d426e",
+    "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+];
+
+#[test]
+fn rfc8032_public_keys() {
+    for key in RFC8032_PUBLIC_KEYS {
+        let point = Affine::decode(&hex(key)).expect(key);
+        assert!(point.is_in_prime_subgroup().to_bool_vartime(), "{key}");
+        assert_eq!(point.encode(), hex(key), "re-encodes");
+    }
+}
+
+/// The cofactor of edwards25519: $E(\mathbb{F}_p) \cong G \oplus T$ with $T$
+/// cyclic of order 8.
+const COFACTOR: u8 = 8;
+
+/// A generator of the torsion $T$: $[\ell] Q$ for the first point $Q$, by
+/// increasing $y$, whose $[\ell] Q$ has order 8. $[\ell]$ kills $G$, so
+/// $[\ell] Q$ lies in $T$.
+fn torsion_generator() -> Extended {
+    let ell = ScalarEd25519::modulus_be();
+    for y in 2..u8::MAX {
+        let mut bytes = vec![0u8; 32];
+        bytes[0] = y;
+        let Ok(q) = Affine::decode(&bytes) else {
+            continue;
+        };
+        let t = Edwards25519::scalar_mul_bytes(&Extended::from(q), &ell);
+        if !Edwards25519::scalar_mul_bytes(&t, &[4])
+            .is_zero()
+            .to_bool_vartime()
+        {
+            return t;
+        }
+    }
+    panic!("no point of order 8 below y = 255");
+}
+
+/// The order of a point of the torsion: the least $n$ in 1, 2, 4, 8 with
+/// $[n] P = O$.
+fn torsion_order(p: &Extended) -> u8 {
+    [1u8, 2, 4, COFACTOR]
+        .into_iter()
+        .find(|&n| {
+            Edwards25519::scalar_mul_bytes(p, &[n])
+                .is_zero()
+                .to_bool_vartime()
+        })
+        .unwrap()
+}
+
+/// The eight small-order points, each with both sign bits, against
+/// [RFC 8032, section 5.1.3][rfc8032-5.1.3]: the decoding accepts every
+/// point of the curve, so each small-order point decodes to itself and,
+/// with the sign bit flipped, to its negative; the two with $x = 0$ (the
+/// identity and $(0, -1)$) are their own negatives, and with the sign bit
+/// set they are the one non-canonical sign, rejected. None is in $G$ but
+/// the identity. The mixed-order points $B + T$ decode too, outside $G$,
+/// and $[\ell] (B + T) = [\ell] T$ recovers their torsion part.
+///
+/// [rfc8032-5.1.3]: https://www.rfc-editor.org/rfc/rfc8032#section-5.1.3
+#[test]
+fn small_order_points() {
+    let generator = torsion_generator();
+    let ell = ScalarEd25519::modulus_be();
+    let mut point = Extended::zero();
+    let mut orders = Vec::new();
+    for _ in 0..COFACTOR {
+        let affine = point.to_affine();
+        let encoding = affine.encode();
+        assert_eq!(Affine::decode(&encoding), Ok(affine));
+        let mut flipped = encoding.clone();
+        flipped[31] ^= 0x80;
+        let (x, _) = affine.coordinates_opt().unwrap();
+        if x.is_zero().to_bool_vartime() {
+            assert_eq!(Affine::decode(&flipped), Err(InvalidEncoding));
+        } else {
+            assert_eq!(Affine::decode(&flipped), Ok(-affine));
+        }
+        let order = torsion_order(&point);
+        assert_eq!(
+            point.is_in_prime_subgroup().to_bool_vartime(),
+            order == 1,
+            "only the identity of T is in G"
+        );
+        orders.push(order);
+        let mixed = (Extended::generator() + point).to_affine();
+        let decoded = Affine::decode(&mixed.encode()).expect("B + T decodes");
+        assert_eq!(
+            decoded.is_in_prime_subgroup().to_bool_vartime(),
+            order == 1
+        );
+        let torsion_part =
+            Edwards25519::scalar_mul_bytes(&Extended::from(decoded), &ell);
+        assert_eq!(
+            torsion_part,
+            Edwards25519::scalar_mul_bytes(&point, &ell),
+            "[l] (B + T) = [l] T"
+        );
+        point = point + generator;
+    }
+    orders.sort_unstable();
+    // A cyclic group of order 8: phi(d) elements of each order d | 8.
+    assert_eq!(orders, [1, 2, 4, 4, 8, 8, 8, 8]);
+    assert!(point.is_zero().to_bool_vartime(), "[8] T = O");
+}
+
+/// Every non-canonical $y$, the 19 values $p, \dots, p + 18$ below $2^{255}$,
+/// with both sign bits: [RFC 8032, section 5.1.3][rfc8032-5.1.3] rejects
+/// each ("if the resulting value is >= p, decoding fails"), and OpenSSL's
+/// rules read it as $y - p$, the point of $y - p$ when there is one.
+///
+/// [rfc8032-5.1.3]: https://www.rfc-editor.org/rfc/rfc8032#section-5.1.3
+#[test]
+fn non_canonical_y() {
+    let p_le =
+        hex("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+    for k in 0..=18u8 {
+        for sign in [0, 0x80] {
+            let mut bytes = p_le.clone();
+            bytes[0] += k;
+            bytes[31] |= sign;
+            let mut reduced = vec![0u8; 32];
+            reduced[0] = k;
+            reduced[31] |= sign;
+            assert_eq!(
+                Affine::decode(&bytes),
+                Err(InvalidEncoding),
+                "y = p + {k}"
+            );
+            assert_eq!(
+                Affine::decode_with(&bytes, DecodingRules::OpenSsl),
+                Affine::decode_with(&reduced, DecodingRules::OpenSsl),
+                "y = p + {k} read as {k}"
+            );
+        }
+    }
+}
+
+/// The length of the extended encoding: four coordinates of 32 bytes.
+const EXTENDED_LEN: usize = 128;
+
+/// The decoding of the extended coordinates: the encoding of $B$ and of a
+/// rescaled $B$ decode; a coordinate of $p$ or more, $Z = 0$ (with every
+/// other equation holding, as $(0 : 0 : 0 : 0)$ does), $T \neq XY/Z$ and a
+/// wrong length are rejected.
+#[test]
+fn extended_decoding() {
+    let b = Extended::generator();
+    let encoding = b.encode();
+    assert_eq!(encoding.len(), EXTENDED_LEN);
+    assert_eq!(Extended::decode(&encoding), Ok(b));
+    let (x, y) = Affine::generator().coordinates_opt().unwrap();
+    let lambda = f(3);
+    let scaled = Extended::new(lambda * x, lambda * y, lambda, lambda * x * y);
+    let decoded = Extended::decode(&scaled.encode()).expect("rescaled");
+    assert_eq!(decoded.to_affine(), Affine::generator());
+
+    let p_be = Field25519::modulus_be();
+    for coordinate in 0..4 {
+        let mut bytes = encoding.clone();
+        bytes[coordinate * 32..(coordinate + 1) * 32].copy_from_slice(&p_be);
+        assert_eq!(
+            Extended::decode(&bytes),
+            Err(InvalidEncoding),
+            "coordinate {coordinate} = p"
+        );
+    }
+    let zero = Field25519::ZERO;
+    for (name, point) in [
+        ("(0 : 0 : 0 : 0)", Extended::new(zero, zero, zero, zero)),
+        ("T != XY/Z", Extended::new(x, y, Field25519::ONE, y)),
+    ] {
+        assert_eq!(
+            Extended::decode(&point.encode()),
+            Err(InvalidEncoding),
+            "{name}"
+        );
+    }
+    assert_eq!(Extended::decode(&encoding[1..]), Err(InvalidEncoding));
+    assert_eq!(
+        Extended::decode(&[encoding.as_slice(), &[0]].concat()),
+        Err(InvalidEncoding)
+    );
 }

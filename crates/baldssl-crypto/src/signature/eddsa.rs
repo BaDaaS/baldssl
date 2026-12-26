@@ -583,3 +583,5 @@ pub type Ed448 = EdDSA<Ed448Parameters>;
 mod tests;
 #[cfg(test)]
 mod tests448;
+#[cfg(test)]
+mod tests_wycheproof;

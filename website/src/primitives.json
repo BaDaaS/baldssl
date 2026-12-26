@@ -39,7 +39,7 @@
     {
       "id": "ed25519",
       "name": "Ed25519",
-      "purpose": "The Edwards curve of Ed25519, point encoding and decoding with a prime-order subgroup check, and the derivation of a public key from a private key (RFC 8032).",
+      "purpose": "The Edwards curve of Ed25519, point encoding and decoding with a prime-order subgroup check, and the derivation of a public key from a private key (RFC 8032). Decoding is tested on the RFC's public keys, every small-order and non-canonical encoding, and Wycheproof's Ed25519 vectors.",
       "status": "implemented",
       "link": "https://github.com/BaDaaS/baldssl/pull/8"
     },
