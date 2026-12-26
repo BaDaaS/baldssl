@@ -351,6 +351,59 @@ impl WithPublicKey for KeyBytes {
 }
 
 impl PublicKey {
+    /// The same public key, its point in `form` (`ec -conv_form`); a key
+    /// that is not an EC key, whose point has one form, as it is.
+    #[must_use]
+    pub fn in_form(self, form: Form) -> Self {
+        match (self, form) {
+            (PublicKey::P256(k), Form::Compressed) => {
+                PublicKey::P256Compressed(k.into())
+            }
+            (PublicKey::P256Compressed(k), Form::Uncompressed) => {
+                PublicKey::P256(k.into())
+            }
+            (PublicKey::P384(k), Form::Compressed) => {
+                PublicKey::P384Compressed(k.into())
+            }
+            (PublicKey::P384Compressed(k), Form::Uncompressed) => {
+                PublicKey::P384(k.into())
+            }
+            (PublicKey::P521(k), Form::Compressed) => {
+                PublicKey::P521Compressed(k.into())
+            }
+            (PublicKey::P521Compressed(k), Form::Uncompressed) => {
+                PublicKey::P521(k.into())
+            }
+            (PublicKey::Secp256k1(k), Form::Compressed) => {
+                PublicKey::Secp256k1Compressed(k.into())
+            }
+            (PublicKey::Secp256k1Compressed(k), Form::Uncompressed) => {
+                PublicKey::Secp256k1(k.into())
+            }
+            (
+                key @ (PublicKey::P256(_)
+                | PublicKey::P384(_)
+                | PublicKey::P521(_)
+                | PublicKey::Secp256k1(_)),
+                Form::Uncompressed,
+            )
+            | (
+                key @ (PublicKey::P256Compressed(_)
+                | PublicKey::P384Compressed(_)
+                | PublicKey::P521Compressed(_)
+                | PublicKey::Secp256k1Compressed(_)),
+                Form::Compressed,
+            )
+            | (
+                key @ (PublicKey::Ed25519(_)
+                | PublicKey::Ed448(_)
+                | PublicKey::X25519(_)
+                | PublicKey::X448(_)),
+                _,
+            ) => key,
+        }
+    }
+
     /// Runs `computation` on the typed public key this value holds: the only
     /// place a run-time public key becomes a typed one, the inverse of
     /// [`KeyAlgorithm::public_into_any`].

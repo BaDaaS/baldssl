@@ -14,9 +14,10 @@ use baldssl_crypto::signature::eddsa::Ed25519;
 use baldssl_math::instances::{P256, P384, P521, Secp256k1};
 
 use super::{
-    Algorithm, AnyPrivateKey, Compressed, ED25519_KEY_LEN, Ec, KeyAlgorithm,
-    NamedCurve, PrivateKey, PrivateKeyDer, PublicKey, PublicKeyField, Signing,
-    Uncompressed, WithKeyAlgorithm, sign::WithSigningKey,
+    Algorithm, AnyPrivateKey, Compressed, ED25519_KEY_LEN, Ec, Form,
+    KeyAlgorithm, NamedCurve, PrivateKey, PrivateKeyDer, PublicKey,
+    PublicKeyField, Signing, Uncompressed, WithKeyAlgorithm,
+    sign::WithSigningKey,
 };
 use crate::asn1::{
     CURVE_PRIVATE_KEY, EC_PRIVATE_KEY, ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519,
@@ -525,4 +526,62 @@ fn curve_keys_as_openssl() {
         assert_eq!(spki, hex(exp_spki), "{exp_algorithm:?}");
         assert_eq!(encoded, exp_pkcs8, "{exp_algorithm:?}");
     }
+}
+
+/// `in_form` re-expresses an EC key's point and nothing else: there and
+/// back gives the key's encodings, the compressed public key is the SEC 1
+/// compression of the point (its x-coordinate after the parity of y), and
+/// the public key commutes with the change of form; a key that is not EC
+/// comes back as it was. `with_public_key_field` leaves the key and only
+/// drops the public key from its encodings.
+#[test]
+fn point_forms_and_the_public_key_field() {
+    let mut randomness = SeededRandomness::numbered(7);
+    for algorithm in Algorithm::ALL {
+        let key = AnyPrivateKey::generate(algorithm, &mut randomness).unwrap();
+        let pkcs8 = key.pkcs8().expose().to_vec();
+        let point = key.public_key_bytes();
+        let public = PublicKey::from(&key);
+        let compressed =
+            AnyPrivateKey::from_secret(algorithm, key.secret().expose())
+                .unwrap()
+                .in_form(Form::Compressed);
+        assert_eq!(
+            PublicKey::from(&compressed),
+            public.clone().in_form(Form::Compressed),
+            "{algorithm:?}: the public key commutes with the form"
+        );
+        let short = compressed.public_key_bytes();
+        if algorithm.ec_parameters_opt().is_none() {
+            assert_eq!(compressed.pkcs8().expose(), pkcs8.as_slice());
+            assert_eq!(public.clone().in_form(Form::Compressed), public);
+            continue;
+        }
+        let width = (point.len() - 1) / 2;
+        assert_eq!(short.len(), 1 + width, "{algorithm:?}");
+        assert_eq!(short[0], 0x02 | (point[2 * width] & 1), "{algorithm:?}");
+        assert_eq!(short[1..], point[1..=width], "{algorithm:?}");
+        let back = compressed.in_form(Form::Uncompressed);
+        assert_eq!(back.pkcs8().expose(), pkcs8.as_slice(), "{algorithm:?}");
+        let without = back.with_public_key_field(PublicKeyField::Omitted);
+        assert_eq!(without.public_key_field(), PublicKeyField::Omitted);
+        assert_eq!(without.public_key_bytes(), point, "{algorithm:?}");
+        let sec1 = without.der(PrivateKeyDer::Traditional);
+        let read = AnyPrivateKey::decode(sec1.expose()).unwrap();
+        assert_eq!(read.public_key_field(), PublicKeyField::Omitted);
+    }
+}
+
+/// The ECParameters of a curve as `openssl ec -param_out` writes them in
+/// DER: P-256's is its OID, `BggqhkjOPQMBBw==` in OpenSSL 3.5.10's PEM; a
+/// key that is not EC has none.
+#[test]
+fn ec_parameters() {
+    assert_eq!(
+        Algorithm::P256
+            .ec_parameters_opt()
+            .map(|p| p.as_bytes().to_vec()),
+        Some(hex("06082a8648ce3d030107"))
+    );
+    assert_eq!(Algorithm::Ed25519.ec_parameters_opt(), None);
 }

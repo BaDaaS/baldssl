@@ -335,6 +335,18 @@ impl Algorithm {
         self.with(CurveOid)
     }
 
+    /// The `ECParameters` of an EC key's curve, as `openssl ec -param_out`
+    /// writes them in DER ([RFC 5480, section 2.1.1][rfc5480-2.1.1]): the
+    /// named curve's OID, OpenSSL's default encoding; `None` for a key that
+    /// is not EC.
+    ///
+    /// [rfc5480-2.1.1]: https://www.rfc-editor.org/rfc/rfc5480#section-2.1.1
+    #[must_use]
+    pub fn ec_parameters_opt(self) -> Option<RawTlv> {
+        self.curve_oid_opt()
+            .map(|curve| RawTlv::encode(&ObjectIdentifier, &curve))
+    }
+
     /// The AlgorithmIdentifier of the key type, as OpenSSL writes it: the
     /// algorithm, and the curve as parameter for EC.
     pub(crate) fn algorithm_identifier(self) -> AlgorithmIdentifierValue {
@@ -1464,6 +1476,22 @@ where
 /// read of a secret goes through its `expose`). This is for writing the key
 /// out at once (a file, PEM text); [`PrivateKey::pkcs8`] gives the same
 /// bytes in memory that is wiped.
+impl<A> PrivateKey<A>
+where
+    A: KeyAlgorithm,
+{
+    /// The same key, its encodings carrying the public key or not as
+    /// `public` says (`ec -no_public`, `OSSL_PKEY_PARAM_EC_INCLUDE_PUBLIC`).
+    /// The key itself is unchanged: only its encodings follow `public`.
+    #[must_use]
+    pub fn with_public_key_field(self, public: PublicKeyField) -> Self {
+        PrivateKey {
+            pair: self.pair,
+            public,
+        }
+    }
+}
+
 /// The same key, its point written compressed in every encoding.
 impl<C> From<PrivateKey<Ec<C, Uncompressed>>> for PrivateKey<Ec<C, Compressed>>
 where
@@ -1688,6 +1716,107 @@ impl AnyPrivateKey {
             AnyPrivateKey::Ed448(k) => computation.run(k),
             AnyPrivateKey::X25519(k) => computation.run(k),
             AnyPrivateKey::X448(k) => computation.run(k),
+        }
+    }
+
+    /// The same key, its point in `form` in every encoding
+    /// (`ec -conv_form`, `OSSL_PKEY_PARAM_EC_POINT_CONVERSION_FORMAT`); a key
+    /// that is not an EC key, whose point has one form, as it is, as OpenSSL
+    /// leaves the parameter to the EC keys.
+    #[must_use]
+    pub fn in_form(self, form: Form) -> Self {
+        match (self, form) {
+            (AnyPrivateKey::P256(k), Form::Compressed) => {
+                AnyPrivateKey::P256Compressed(k.into())
+            }
+            (AnyPrivateKey::P256Compressed(k), Form::Uncompressed) => {
+                AnyPrivateKey::P256(k.into())
+            }
+            (AnyPrivateKey::P384(k), Form::Compressed) => {
+                AnyPrivateKey::P384Compressed(k.into())
+            }
+            (AnyPrivateKey::P384Compressed(k), Form::Uncompressed) => {
+                AnyPrivateKey::P384(k.into())
+            }
+            (AnyPrivateKey::P521(k), Form::Compressed) => {
+                AnyPrivateKey::P521Compressed(k.into())
+            }
+            (AnyPrivateKey::P521Compressed(k), Form::Uncompressed) => {
+                AnyPrivateKey::P521(k.into())
+            }
+            (AnyPrivateKey::Secp256k1(k), Form::Compressed) => {
+                AnyPrivateKey::Secp256k1Compressed(k.into())
+            }
+            (AnyPrivateKey::Secp256k1Compressed(k), Form::Uncompressed) => {
+                AnyPrivateKey::Secp256k1(k.into())
+            }
+            (
+                key @ (AnyPrivateKey::P256(_)
+                | AnyPrivateKey::P384(_)
+                | AnyPrivateKey::P521(_)
+                | AnyPrivateKey::Secp256k1(_)),
+                Form::Uncompressed,
+            )
+            | (
+                key @ (AnyPrivateKey::P256Compressed(_)
+                | AnyPrivateKey::P384Compressed(_)
+                | AnyPrivateKey::P521Compressed(_)
+                | AnyPrivateKey::Secp256k1Compressed(_)),
+                Form::Compressed,
+            )
+            | (
+                key @ (AnyPrivateKey::Ed25519(_)
+                | AnyPrivateKey::Ed448(_)
+                | AnyPrivateKey::X25519(_)
+                | AnyPrivateKey::X448(_)),
+                _,
+            ) => key,
+        }
+    }
+
+    /// The same key, its encodings carrying the public key or not
+    /// ([`PrivateKey::with_public_key_field`]).
+    #[must_use]
+    pub fn with_public_key_field(self, public: PublicKeyField) -> Self {
+        match self {
+            AnyPrivateKey::P256(k) => {
+                AnyPrivateKey::P256(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::P256Compressed(k) => {
+                AnyPrivateKey::P256Compressed(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::P384(k) => {
+                AnyPrivateKey::P384(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::P384Compressed(k) => {
+                AnyPrivateKey::P384Compressed(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::P521(k) => {
+                AnyPrivateKey::P521(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::P521Compressed(k) => {
+                AnyPrivateKey::P521Compressed(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::Secp256k1(k) => {
+                AnyPrivateKey::Secp256k1(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::Secp256k1Compressed(k) => {
+                AnyPrivateKey::Secp256k1Compressed(
+                    k.with_public_key_field(public),
+                )
+            }
+            AnyPrivateKey::Ed25519(k) => {
+                AnyPrivateKey::Ed25519(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::Ed448(k) => {
+                AnyPrivateKey::Ed448(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::X25519(k) => {
+                AnyPrivateKey::X25519(k.with_public_key_field(public))
+            }
+            AnyPrivateKey::X448(k) => {
+                AnyPrivateKey::X448(k.with_public_key_field(public))
+            }
         }
     }
 

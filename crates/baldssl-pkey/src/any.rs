@@ -175,6 +175,33 @@ impl Pkey {
         }
     }
 
+    /// The key in its algorithm's own form, DER, as OpenSSL's
+    /// `type-specific` encoders write it (`openssl ec`): SEC 1's
+    /// `ECPrivateKey` for EC, PKCS#1's `RSAPrivateKey` for RSA; `None` for
+    /// a key that has no such form (Ed25519, Ed448, X25519, X448), for
+    /// which OpenSSL has no encoder.
+    #[must_use]
+    pub fn traditional_opt(&self) -> Option<SecretBytes> {
+        match self {
+            Pkey::Typed(k) => k.traditional_opt(),
+            Pkey::Rsa(k) => Some(k.traditional()),
+        }
+    }
+
+    /// [`Pkey::traditional_opt`] in PEM, under its label: `EC PRIVATE KEY`
+    /// ([RFC 5915, section 4][rfc5915-4]) or `RSA PRIVATE KEY`.
+    ///
+    /// [rfc5915-4]: https://www.rfc-editor.org/rfc/rfc5915#section-4
+    #[must_use]
+    pub fn to_traditional_pem_opt(&self) -> Option<String> {
+        let label = match self {
+            Pkey::Typed(_) => PrivateKeyLabel::Sec1,
+            Pkey::Rsa(_) => PrivateKeyLabel::Rsa,
+        };
+        self.traditional_opt()
+            .map(|der| pem::encode(label.label(), der.expose()))
+    }
+
     /// The key in PEM: PKCS#8, as `openssl pkey` writes it.
     #[must_use]
     pub fn to_pem(&self) -> String {
