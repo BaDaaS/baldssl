@@ -450,7 +450,55 @@ where
     fn invert(&self) -> Self {
         self.pow_vartime(&Exponent::from(Consts::<M, N>::P_MINUS_2))
     }
+
+    type Exponent = Exponent<N>;
+
+    /// By fixed windows of four bits, from the most significant: for each
+    /// window, four squarings, then a multiplication by $a^d$ for the
+    /// window's digit $d$, read from a table of $a^0, \dots, a^{15}$ by a
+    /// selection over every entry. The number of operations and the entries
+    /// read are the same for every $a$ and $e$.
+    fn pow_ct(&self, exponent: &Exponent<N>) -> Self {
+        let mut table = [Self::ONE; WINDOW_ENTRIES];
+        let mut power = Self::ONE;
+        for entry in &mut table {
+            *entry = power;
+            power = power * *self;
+        }
+        let mut acc = Self::ONE;
+        for &limb in exponent.0.iter().rev() {
+            for window in (0..WINDOWS_PER_LIMB).rev() {
+                for _ in 0..WINDOW_BITS {
+                    acc = acc.square();
+                }
+                let digit = (limb >> (window * WINDOW_BITS)) & WINDOW_MASK;
+                let mut chosen = Self::ONE;
+                for (entry, index) in table.iter().zip(0u64..) {
+                    chosen = Self::select(
+                        &chosen,
+                        entry,
+                        ct::is_zero(digit ^ index),
+                    );
+                }
+                acc = acc * chosen;
+            }
+        }
+        acc
+    }
 }
+
+/// The width of a window of [`Fp`]'s constant-time exponentiation, in bits:
+/// four, so that a 64-bit limb is 16 windows and the table 16 powers.
+const WINDOW_BITS: u32 = 4;
+
+/// The windows in a 64-bit limb.
+const WINDOWS_PER_LIMB: u32 = u64::BITS / WINDOW_BITS;
+
+/// The entries of the table of powers, $2^{\text{WINDOW\_BITS}}$.
+const WINDOW_ENTRIES: usize = 1 << WINDOW_BITS;
+
+/// The mask of a window's digit, $2^{\text{WINDOW\_BITS}} - 1$.
+const WINDOW_MASK: u64 = (1 << WINDOW_BITS) - 1;
 
 impl<M, const N: usize> Zero for Fp<M, N>
 where
@@ -500,8 +548,9 @@ where
 ///
 /// Exponentiation is the action of the monoid $(\mathbb{N}, +, 0)$ on the
 /// multiplicative monoid of a field, $a^{e + f} = a^e a^f$ and $a^0 = 1$;
-/// this is the part of $\mathbb{N}$ the exponentiation of [`Fp`] takes. An
-/// exponent is public: [`FieldVartime::pow_vartime`] branches on its bits.
+/// this is the part of $\mathbb{N}$ the exponentiation of [`Fp`] takes.
+/// [`Field::pow_ct`] takes any exponent; [`FieldVartime::pow_vartime`]
+/// branches on its bits, so its exponent must be public.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Exponent<const N: usize>([u64; N]);
 
@@ -517,8 +566,6 @@ impl<M, const N: usize> FieldVartime for Fp<M, N>
 where
     M: Modulus<N>,
 {
-    type Exponent = Exponent<N>;
-
     fn pow_vartime(&self, exponent: &Exponent<N>) -> Self {
         let mut acc = Self::ONE;
         for &limb in exponent.0.iter().rev() {
