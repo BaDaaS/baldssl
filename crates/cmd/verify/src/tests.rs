@@ -30,26 +30,30 @@ fn help_and_refusals() {
             .contains(" -CAfile")
     );
     for option in ["-CApath", "-CAstore"] {
-        assert!(
-            matches!(
-                run(
-                    &os(&[option, "x"]),
-                    &mut Fixture::default(),
-                    &mut Outputs::default()
-                ),
-                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-            ),
+        assert_eq!(
+            run(
+                &os(&[option, "x"]),
+                &mut Fixture::default(),
+                &mut Outputs::default()
+            )
+            .err(),
+            Some(Error::Library(baldssl_core::Error::unsupported(format!(
+                "verify {option}"
+            )))),
             "{option}"
         );
     }
-    assert!(matches!(
+    assert_eq!(
         run(
             &os(&["-purpose", "sslserver"]),
             &mut Fixture::default(),
             &mut Outputs::default()
-        ),
-        Err(Error::Usage(_))
-    ));
+        )
+        .err(),
+        Some(Error::Usage(String::from(
+            "Unknown option: -purpose\nverify: Use -help for summary."
+        )))
+    );
 }
 
 /// What `verify` gives for `args` in `world`, and what it wrote to
@@ -125,12 +129,11 @@ fn unsupported_targets_stay_errors() {
             .to_vec(),
     );
     let (result, stderr) = run_in(&mut world, &["trusted.pem"]);
-    assert!(
-        matches!(
-            result,
-            Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-        ),
-        "{result:?}"
+    assert_eq!(
+        result.err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "TRUSTED CERTIFICATE (certificates with trust settings)"
+        )))
     );
     assert_eq!(stderr, "");
 }

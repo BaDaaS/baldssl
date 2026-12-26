@@ -105,15 +105,34 @@ fn errors() {
         &["-list"],
     ] {
         let err = run_to_outputs(Name::Enc, args).unwrap_err();
-        assert!(
-            matches!(err, Error::Library(baldssl_core::Error::Unsupported(_))),
-            "{args:?}: {err:?}"
+        assert_eq!(
+            err,
+            Error::Library(baldssl_core::Error::unsupported(format!(
+                "enc {}",
+                args[0]
+            ))),
+            "{args:?}"
         );
     }
-    for args in [&["-aes-128-cbc"][..], &["extra"]] {
+    for (args, message) in [
+        (
+            &["-aes-128-cbc"][..],
+            "Unknown option or cipher: aes-128-cbc",
+        ),
+        (&["extra"], "Extra option: \"extra\""),
+    ] {
         let err = run_to_outputs(Name::Base64, args).unwrap_err();
-        assert!(matches!(err, Error::Usage(_)), "{args:?}: {err:?}");
+        assert_eq!(
+            err,
+            Error::Usage(format!("{message}\nbase64: Use -help for summary.")),
+            "{args:?}"
+        );
     }
     let missing = run_to_outputs(Name::Base64, &["-in", "/nonexistent/x"]);
-    assert!(matches!(missing, Err(Error::NotFound { .. })));
+    assert_eq!(
+        missing.err(),
+        Some(Error::NotFound {
+            path: "/nonexistent/x".into()
+        })
+    );
 }

@@ -664,7 +664,7 @@ impl RsaParameter {
 }
 
 /// Why OpenSSL refuses a `-sigopt`.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 enum SigoptRefusal {
     /// It reports a parameter error.
     Parameter,

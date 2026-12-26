@@ -67,18 +67,21 @@ fn refused() {
         &["-rev"],
         &["-sigfile", "s"],
     ] {
-        assert!(
-            matches!(
-                parse_options(&os(option)),
-                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-            ),
+        assert_eq!(
+            parse_options(&os(option)).err(),
+            Some(Error::Library(baldssl_core::Error::unsupported(format!(
+                "pkeyutl {}",
+                option[0]
+            )))),
             "{option:?}"
         );
     }
-    assert!(matches!(
-        parse_options(&os(&["-peerform", "XML"])),
-        Err(Error::Usage(_))
-    ));
+    assert_eq!(
+        parse_options(&os(&["-peerform", "XML"])).err(),
+        Some(Error::Usage(String::from(
+            "Bad format \"XML\"\npkeyutl: Invalid format \"XML\" for option -peerform\npkeyutl: Use -help for summary."
+        )))
+    );
 }
 
 /// The checks of the options, in OpenSSL's order, by the release line.
@@ -393,12 +396,16 @@ fn unsupported() {
     );
     let signing = run_in(&dir, &["-inkey", "@ec.pem"]);
 
-    assert!(matches!(
-        ecdh.result,
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
-    assert!(matches!(
-        signing.result,
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
+    assert_eq!(
+        ecdh.result.err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "pkeyutl -derive with P256 keys"
+        )))
+    );
+    assert_eq!(
+        signing.result.err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "pkeyutl -sign"
+        )))
+    );
 }

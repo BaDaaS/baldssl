@@ -168,18 +168,24 @@ fn checks() {
     assert!(refused(&["-verify", "k"]));
     assert!(refused(&["-hmac", "x", "-sign", "k"]));
     assert!(refused(&["-xoflen", "3"]));
-    assert!(matches!(
-        parse_options("dgst", None, &os(&["-md5-sha1"])),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
-    assert!(matches!(
-        parse_options("dgst", None, &os(&["-mac", "x"])),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
-    assert!(matches!(
-        parse_options("dgst", None, &os(&["-keyform", "XYZ"])),
-        Err(Error::Usage(_))
-    ));
+    assert_eq!(
+        parse_options("dgst", None, &os(&["-md5-sha1"])).err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "digest md5-sha1"
+        )))
+    );
+    assert_eq!(
+        parse_options("dgst", None, &os(&["-mac", "x"])).err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "dgst -mac"
+        )))
+    );
+    assert_eq!(
+        parse_options("dgst", None, &os(&["-keyform", "XYZ"])).err(),
+        Some(Error::Usage(String::from(
+            "Bad format \"XYZ\"\ndgst: Invalid format \"XYZ\" for option -keyform\ndgst: Use -help for summary."
+        )))
+    );
 }
 
 /// The line for a key that does not load, by release line: the
@@ -385,12 +391,14 @@ fn sigopts() {
         padding(&["rsa_padding_mode:pss", "rsa_mgf1_md:sha3-256"]).unwrap(),
         pss(None, Some(Algorithm::Sha3_256))
     );
-    assert!(matches!(
-        padding(&["rsa_padding_mode:pss", "rsa_mgf1_md:md5-sha1"]),
-        Err(SigoptRefusal::Unsupported(Error::Library(
-            baldssl_core::Error::Unsupported(_)
+    assert_eq!(
+        padding(&["rsa_padding_mode:pss", "rsa_mgf1_md:md5-sha1"]).err(),
+        Some(SigoptRefusal::Unsupported(Error::Library(
+            baldssl_core::Error::unsupported(
+                "dgst -sigopt rsa_mgf1_md:md5-sha1"
+            )
         )))
-    ));
+    );
     // What OpenSSL does not set on an RSA key is refused as a parameter:
     // BLAKE2, an extendable-output function, and SM3 in 3.0.
     for name in ["blake2b512", "BLAKE2s-256", "shake128"] {
@@ -445,10 +453,15 @@ fn padding_algorithms() {
             salt_length: SaltLength::Auto,
         })
     );
-    assert!(matches!(
-        padding(&["rsa_padding_mode:x931"]).unwrap().algorithm(d),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
+    assert_eq!(
+        padding(&["rsa_padding_mode:x931"])
+            .unwrap()
+            .algorithm(d)
+            .err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "dgst -sigopt rsa_padding_mode:x931"
+        )))
+    );
 }
 
 /// `dgst` reads its inputs through its world: standard input without an
@@ -475,12 +488,12 @@ fn reads_through_its_world() {
         "{file}"
     );
     let (result, partial) = run_in(&["-sha256", "missing.txt", "abc.txt"]);
-    assert!(matches!(
-        result,
-        Err(Error::Reported {
+    assert_eq!(
+        result.err(),
+        Some(Error::Reported {
             code: DGST_FAILED,
-            ..
+            output: Vec::new(),
         })
-    ));
+    );
     assert!(partial.contains(SHA256_ABC), "{partial}");
 }
