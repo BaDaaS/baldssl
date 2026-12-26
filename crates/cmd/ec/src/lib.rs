@@ -76,7 +76,7 @@ use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     command::World,
     input::format_value,
-    line::{Apps as _, EcOptions, EcProgress, Line, PublicKeyLoading},
+    line::{Apps as _, EcProgress, EngineOption, Line, PublicKeyLoading},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
 };
@@ -267,8 +267,8 @@ const SHARED: &[Spec<Opt>] = &[
 fn specs() -> Vec<Spec<Opt>> {
     let mut specs = vec![HELP];
     match Line::EC_OPTIONS {
-        EcOptions::Engine => specs.push(ENGINE),
-        EcOptions::Base => {}
+        EngineOption::Engine => specs.push(ENGINE),
+        EngineOption::Base => {}
     }
     specs.extend_from_slice(SHARED);
     specs
