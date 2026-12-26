@@ -58,6 +58,9 @@ mod message {
     /// The line every OpenSSL application ends a usage error with, after
     /// its name and a colon (the `opthelp:` label of each `apps/*.c`).
     pub(super) const USE_HELP: &str = "Use -help for summary.";
+    /// `opt_string`: a value not in the option's list, before the list,
+    /// one value a line after a tab.
+    pub(super) const VALUE_MUST_BE: &str = "Value must be one of:";
     /// `opt_number_error`: a value `opt_intmax` refuses, before the value
     /// quoted.
     pub(super) const CANT_PARSE: &str = "Can't parse";
@@ -154,6 +157,37 @@ pub fn intmax(command: &str, value: &OsStr) -> Result<i64> {
             )),
         )
     })
+}
+
+/// The value among `choices` that `value` names, as OpenSSL's `opt_string`
+/// (`apps/lib/opt.c`) checks an option's value: byte for byte, with
+/// `strcmp`, so case and white space count. `choices` lists the names in
+/// the order OpenSSL lists them, which its message repeats.
+///
+/// # Errors
+///
+/// [`Error::Usage`] with `opt_string`'s message, `Value must be one of:`
+/// and each name on a line after a tab, for a value not among them.
+pub fn choice<T>(
+    command: &str,
+    value: &OsStr,
+    choices: &[(&str, T)],
+) -> Result<T>
+where
+    T: Copy,
+{
+    choices
+        .iter()
+        .find(|(name, _)| name.as_bytes() == value.as_encoded_bytes())
+        .map(|&(_, chosen)| chosen)
+        .ok_or_else(|| {
+            let mut lines = String::from(message::VALUE_MUST_BE);
+            for (name, _) in choices {
+                lines.push_str("\n\t");
+                lines.push_str(name);
+            }
+            opthelp(command, Some(&lines))
+        })
 }
 
 /// A usage error as OpenSSL's applications end one (`goto opthelp`): the
@@ -1216,5 +1250,33 @@ mod tests {
             out.stderr_bytes(),
             b"Invalid size suffix x\nrand: Use -help for summary.\n"
         );
+    }
+
+    /// `opt_string` as OpenSSL 3.5.10 and 4.1.1 run it for `ec
+    /// -conv_form`: an exact name chooses; anything else, in another case
+    /// or with a space, is refused with the list, in OpenSSL's order.
+    #[test]
+    fn choice_is_exact() {
+        let choices = [("uncompressed", 0), ("compressed", 1), ("hybrid", 2)];
+        for (value, chosen) in
+            [("uncompressed", 0), ("compressed", 1), ("hybrid", 2)]
+        {
+            assert_eq!(
+                choice("ec", OsStr::new(value), &choices).unwrap(),
+                chosen
+            );
+        }
+        for value in ["bogus", "Compressed", " compressed", ""] {
+            let Err(Error::Usage(m)) =
+                choice("ec", OsStr::new(value), &choices)
+            else {
+                panic!("{value:?} accepted");
+            };
+            assert_eq!(
+                m,
+                "Value must be one of:\n\tuncompressed\n\tcompressed\n\thybrid\n\
+                 ec: Use -help for summary."
+            );
+        }
     }
 }
