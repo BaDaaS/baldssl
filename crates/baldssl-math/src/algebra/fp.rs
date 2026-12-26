@@ -319,14 +319,14 @@ where
     /// $r^2 = a^{(p + 1)/2} = a \cdot a^{(p - 1)/2}$, which is $a$ exactly when
     /// $a$ is a square (Euler's criterion); squaring $r$ checks it, so no root
     /// is reported for a non-square. $(p + 1)/4 = \lfloor p / 4 \rfloor + 1$,
-    /// computed without overflow. Constant time in $a$: one exponentiation by
-    /// a public exponent, and a comparison.
+    /// computed without overflow. Constant time: one [`Field::pow_ct`], and a
+    /// comparison.
     ///
     /// The caller guarantees $p \equiv 3 \pmod 4$; the instance tests check
     /// it.
     pub(crate) fn sqrt_3_mod_4(&self) -> CtOption<Self> {
-        let r = self
-            .pow_vartime(&Exponent::from(add_one(&shr(&Self::modulus(), 2))));
+        let r =
+            self.pow_ct(&Exponent::from(add_one(&shr(&Self::modulus(), 2))));
         CtOption::new(r, r.square().ct_eq(self))
     }
 
@@ -335,8 +335,7 @@ where
     /// $r = a^{q + 1}$ satisfies $r^2 = \pm a$ when $a$ is a square, since
     /// $a^{(p - 1)/4} = \pm 1$; when $r^2 = -a$, $r \sqrt{-1}$ is the root,
     /// with $\sqrt{-1} = 2^{(p - 1)/4}$ because 2 is not a square modulo such
-    /// a $p$. Constant time in $a$: two exponentiations by public exponents,
-    /// and selections.
+    /// a $p$. Constant time: two [`Field::pow_ct`], and selections.
     ///
     /// The caller guarantees $p \equiv 5 \pmod 8$; the instance tests check
     /// it.
@@ -348,8 +347,8 @@ where
         // modulo 8.
         let root_exp = Exponent::from(add_one(&shr(&p, 3)));
         let sqrt_minus_one =
-            Self::from_u64(2).pow_vartime(&Exponent::from(shr(&p, 2)));
-        let r = self.pow_vartime(&root_exp);
+            Self::from_u64(2).pow_ct(&Exponent::from(shr(&p, 2)));
+        let r = self.pow_ct(&root_exp);
         let direct = r.square().ct_eq(self);
         let r = Self::select(&(r * sqrt_minus_one), &r, direct);
         CtOption::new(r, r.square().ct_eq(self))
@@ -446,9 +445,10 @@ where
     /// One is $R \bmod p$ in Montgomery form.
     const ONE: Self = Self::from_mont(Consts::<M, N>::R);
 
-    /// $a^{-1} = a^{p-2}$ (Fermat's little theorem), and $0$ for $a = 0$.
+    /// $a^{-1} = a^{p-2}$ (Fermat's little theorem), and $0$ for $a = 0$,
+    /// by [`Field::pow_ct`].
     fn invert(&self) -> Self {
-        self.pow_vartime(&Exponent::from(Consts::<M, N>::P_MINUS_2))
+        self.pow_ct(&Exponent::from(Consts::<M, N>::P_MINUS_2))
     }
 
     type Exponent = Exponent<N>;
