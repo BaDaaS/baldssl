@@ -138,6 +138,37 @@
       "lines": ["openssl pkey -in key.pem -pubout \\", "  -out pub.pem"]
     },
     {
+      "id": "ec-sec1",
+      "section": "tasks",
+      "title": "Convert an EC key to the SEC 1 form",
+      "explanation": "Writes the key as EC PRIVATE KEY, SEC 1's ECPrivateKey (RFC 5915), for software that reads only that form rather than PKCS#8.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl ec -in key.pem \\", "  -out key-sec1.pem"]
+    },
+    {
+      "id": "ec-pubout-compressed",
+      "section": "tasks",
+      "title": "Write an EC public key, its point compressed",
+      "explanation": "Writes the public key with only its x-coordinate and the parity of y (SEC 1, section 2.3.3), 33 bytes instead of 65 for P-256.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": [
+        "openssl ec -in key.pem -pubout \\",
+        "  -conv_form compressed \\",
+        "  -out pub-compressed.pem"
+      ]
+    },
+    {
+      "id": "ec-param-out",
+      "section": "tasks",
+      "title": "Write the curve of an EC key",
+      "explanation": "Writes the key's curve as EC PARAMETERS, its named curve's object identifier (RFC 5480, section 2.1.1).",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl ec -in key.pem -param_out \\", "  -out curve.pem"]
+    },
+    {
       "id": "req-new",
       "section": "tasks",
       "title": "Create a certificate signing request (CSR)",

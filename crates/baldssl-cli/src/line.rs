@@ -349,6 +349,17 @@ pub trait Apps: Profile {
     /// the other applications do.
     const GENRSA_EXTRA_OPERANDS: GenrsaExtraOperands =
         GenrsaExtraOperands::Named;
+
+    /// The options of `ec` that only some lines declare (`ec_options`,
+    /// `apps/ec.c`): `-engine` in the 3.x lines (3.0.22, 3.5.10, 3.6.5),
+    /// which 4.0 removed with the engines (4.1.1).
+    const EC_OPTIONS: EcOptions = EcOptions::Engine;
+
+    /// What `ec` says on standard error as it goes (`apps/ec.c`): "read EC
+    /// key" before it loads the key and "writing EC key" before it writes
+    /// one, in 3.0 (3.0.22) and 3.5 (3.5.10); nothing from 3.6 (3.6.5),
+    /// which removed both lines.
+    const EC_PROGRESS: EcProgress = EcProgress::Said;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -384,6 +395,7 @@ impl Apps for baldssl_x509::OpenSsl35 {}
 
 #[cfg(feature = "openssl-3-6")]
 impl Apps for baldssl_x509::OpenSsl36 {
+    const EC_PROGRESS: EcProgress = EcProgress::Silent;
     const PRIVATE_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
     const PRIME_UNREADABLE: PrimeUnreadable = PrimeUnreadable::Skipped;
     const PRIME_OPTIONS: PrimeOptions = PrimeOptions::InFiles;
@@ -391,6 +403,8 @@ impl Apps for baldssl_x509::OpenSsl36 {
 
 #[cfg(feature = "openssl-4")]
 impl Apps for baldssl_x509::OpenSsl4 {
+    const EC_OPTIONS: EcOptions = EcOptions::Base;
+    const EC_PROGRESS: EcProgress = EcProgress::Silent;
     const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
         SelfSignedAuthorityKeyId::Omitted;
@@ -412,6 +426,8 @@ impl Apps for baldssl_x509::OpenSsl4 {
 
 #[cfg(feature = "openssl-4-1")]
 impl Apps for baldssl_x509::OpenSsl41 {
+    const EC_OPTIONS: EcOptions = EcOptions::Base;
+    const EC_PROGRESS: EcProgress = EcProgress::Silent;
     const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
         SelfSignedAuthorityKeyId::Omitted;
@@ -494,6 +510,35 @@ pub enum NonPositiveBits {
     Silent,
     /// `Invalid number of bits: <size>` (4.0 and 4.1).
     Said,
+}
+
+/// The options of `ec` a line declares beyond the ones they share
+/// ([`Apps::EC_OPTIONS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum EcOptions {
+    /// `-engine`, which baldssl does not implement (3.x).
+    Engine,
+    /// None (4.0 and 4.1).
+    Base,
+}
+
+/// What `ec` says on standard error as it goes ([`Apps::EC_PROGRESS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum EcProgress {
+    /// "read EC key" and "writing EC key" (3.0 and 3.5).
+    Said,
+    /// Nothing (3.6 and later).
+    Silent,
 }
 
 /// What `genrsa` says of a second operand
