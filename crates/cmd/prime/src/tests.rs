@@ -16,7 +16,7 @@ use baldssl_math::{
 use proptest::prelude::*;
 
 use baldssl_cli::{
-    line::{Apps as _, Line, PrimeMissingNumbers, PrimeUnreadable},
+    line::{Apps as _, Line, PrimeMissingNumbers, PrimeUnreadable, PrimeValue},
     outputs::Outputs,
     world::Fixture,
 };
@@ -88,17 +88,27 @@ fn known_numbers() {
 }
 
 /// A number that cannot be read is reported, and the lines either stop
-/// there or go on ([`Line::PRIME_UNREADABLE`]).
+/// there or go on ([`Line::PRIME_UNREADABLE`]); 3.0 reads `12a` as 12
+/// ([`Line::PRIME_VALUE`]).
 #[test]
 fn unreadable_numbers() {
     let (out, err, result) = prime(&["7", "12a", "11"]);
-    assert_eq!(err, "Failed to process value (12a)\n");
-    match Line::PRIME_UNREADABLE {
-        PrimeUnreadable::Stops => {
+    match (Line::PRIME_VALUE, Line::PRIME_UNREADABLE) {
+        (PrimeValue::Prefix, _) => {
+            assert_eq!(err, "");
+            assert_eq!(
+                out,
+                "7 (7) is prime\nC (12a) is not prime\nB (11) is prime\n"
+            );
+            assert_eq!(result, Ok(()));
+        }
+        (PrimeValue::Whole, PrimeUnreadable::Stops) => {
+            assert_eq!(err, "Failed to process value (12a)\n");
             assert_eq!(out, "7 (7) is prime\n");
             assert_eq!(result, failed());
         }
-        PrimeUnreadable::Skipped => {
+        (PrimeValue::Whole, PrimeUnreadable::Skipped) => {
+            assert_eq!(err, "Failed to process value (12a)\n");
             assert_eq!(out, "7 (7) is prime\nB (11) is prime\n");
             assert_eq!(result, Ok(()));
         }
