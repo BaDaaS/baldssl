@@ -83,7 +83,13 @@ fn days() {
             assert_eq!(said, b"");
         }
         Compat::V3 | Compat::V36 | Compat::V4 | Compat::V41 => {
-            assert!(matches!(backwards, Err(Error::Reported { code: 1, .. })));
+            assert_eq!(
+                backwards.err(),
+                Some(Error::Reported {
+                    code: 1,
+                    output: Vec::new()
+                })
+            );
             assert_eq!(said, format!("{END_BEFORE_START}\n").as_bytes());
         }
     }
@@ -111,7 +117,13 @@ fn days_past_9999() {
         (lifetime.validity(NOW, &mut out), out.stderr_bytes())
     };
     let (past, said) = validity("2914000");
-    assert!(matches!(past, Err(Error::Reported { code: 1, .. })));
+    assert_eq!(
+        past.err(),
+        Some(Error::Reported {
+            code: 1,
+            output: Vec::new()
+        })
+    );
     let exp_said: &[u8] = match Line::TIME_FIELD_ERROR {
         TimeFieldError::Printed => {
             b"Error setting notAfter certificate field\n"
@@ -143,7 +155,13 @@ fn serials() {
     let first = s("1").unwrap();
     let mut out = Outputs::default();
     let twice = set_serial("x509", OsStr::new("2"), Some(&first), &mut out);
-    assert!(matches!(twice, Err(Error::Reported { .. })));
+    assert_eq!(
+        twice.err(),
+        Some(Error::Reported {
+            code: 1,
+            output: Vec::new()
+        })
+    );
     assert_eq!(
         out.stderr_bytes(),
         b"Serial number supplied twice\nx509: Use -help for summary.\n"
@@ -167,7 +185,11 @@ fn times() {
     assert_eq!((late.kind(), late.year()), (TimeKind::Generalized, 2050));
     assert_eq!(t("today").unwrap(), ValidityTime::Today);
     for bad in ["2026", "20261122000000.5Z", "261332000000Z", "x", "Today"] {
-        assert!(matches!(t(bad), Err(Error::Usage(_))), "{bad}");
+        assert_eq!(
+            t(bad).err(),
+            Some(Error::Usage(format!("-not_before: invalid time {bad}"))),
+            "{bad}"
+        );
     }
 }
 
@@ -231,11 +253,15 @@ fn serial_files() {
     );
     // `perror(serialfile)`, unprefixed, as `load_serial` reports it.
     let mut out = Outputs::default();
-    assert!(matches!(
+    assert_eq!(
         file(MissingSerialFile::Refused)
-            .next(&mut Fixture::default(), &mut out),
-        Err(Error::Reported { code: 1, .. })
-    ));
+            .next(&mut Fixture::default(), &mut out)
+            .err(),
+        Some(Error::Reported {
+            code: 1,
+            output: Vec::new()
+        })
+    );
     assert_eq!(
         out.stderr_bytes(),
         format!("{}: No such file or directory\n", path.display()).into_bytes()
@@ -243,10 +269,15 @@ fn serial_files() {
     // A file with no number: `load_serial`'s line, unprefixed.
     let mut world = Fixture::default().with_file(&path, b"zz\n".to_vec());
     let mut out = Outputs::default();
-    assert!(matches!(
-        file(MissingSerialFile::Refused).next(&mut world, &mut out),
-        Err(Error::Reported { code: 1, .. })
-    ));
+    assert_eq!(
+        file(MissingSerialFile::Refused)
+            .next(&mut world, &mut out)
+            .err(),
+        Some(Error::Reported {
+            code: 1,
+            output: Vec::new()
+        })
+    );
     assert_eq!(
         out.stderr_bytes(),
         format!("Unable to load number from {}\n", path.display()).into_bytes()
