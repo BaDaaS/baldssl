@@ -265,10 +265,10 @@ fn algorithm_names() {
         assert_eq!(name.parse::<Algorithm>().unwrap(), algorithm, "{name}");
     }
     for name in ["secp256r1", "P256", "ec", ""] {
-        assert!(matches!(
-            name.parse::<Algorithm>(),
-            Err(Error::Unsupported(_))
-        ));
+        assert_eq!(
+            name.parse::<Algorithm>().err(),
+            Some(Error::unsupported(format!("key algorithm {name}")))
+        );
     }
 }
 

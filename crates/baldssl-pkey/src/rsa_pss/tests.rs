@@ -106,11 +106,17 @@ const TRAILER_2: &str = concat!(
 /// and those it does not write back (a trailer field of 2) are refused.
 #[test]
 fn refused_parameters() {
-    for spki in [NULL_PARAMETERS, TRAILER_2] {
-        assert!(matches!(
-            PkeyPublic::decode(&hex(spki)),
-            Err(Error::Unsupported(_))
-        ));
+    for (spki, reason) in [
+        (
+            NULL_PARAMETERS,
+            "RSA-PSS key parameters OpenSSL cannot load",
+        ),
+        (TRAILER_2, "RSA-PSS key with a trailer field other than 1"),
+    ] {
+        assert_eq!(
+            PkeyPublic::decode(&hex(spki)).err(),
+            Some(Error::unsupported(reason))
+        );
     }
 }
 
@@ -183,10 +189,12 @@ fn signatures_are_checked_with_parameters_the_key_takes() {
         Ok(SignatureCheck::Failed)
     );
     for algorithm in [refused, SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256)] {
-        assert!(matches!(
-            key.check_signature(algorithm, b"message", &signature),
-            Err(Error::Invalid(_))
-        ));
+        assert_eq!(
+            key.check_signature(algorithm, b"message", &signature).err(),
+            Some(Error::invalid(
+                "the signature algorithm does not match the key"
+            ))
+        );
         assert!(!key.verify(algorithm, b"message", &signature));
     }
     assert!(key.signs_with(refused));
