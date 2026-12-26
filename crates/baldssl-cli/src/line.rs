@@ -331,6 +331,24 @@ pub trait Apps: Profile {
     /// from files, from 3.6 (3.6.5), which also moves `-hex` to the
     /// general options with a longer description.
     const PRIME_OPTIONS: PrimeOptions = PrimeOptions::Base;
+
+    /// The options of `genrsa` that only some lines declare
+    /// (`genrsa_options`, `apps/genrsa.c`): `-engine` in the 3.x lines
+    /// (3.0.22, 3.5.10, 3.6.5), which 4.0 removed with the engines; `-quiet`
+    /// from 3.5 (3.5.10), not in 3.0 (3.0.22).
+    const GENRSA_OPTIONS: GenrsaOptions = GenrsaOptions::EngineAndQuiet;
+
+    /// What `genrsa` says of a size of 0 bits or fewer (`apps/genrsa.c`):
+    /// nothing in the 3.x lines, which go to `end` (3.6.5); from 4.0
+    /// (4.0.4), `<command>: Invalid number of bits: <size>`.
+    const GENRSA_NONPOSITIVE_BITS: NonPositiveBits = NonPositiveBits::Silent;
+
+    /// What `genrsa` says of a second operand (`apps/genrsa.c`): 3.0
+    /// (3.0.22) says "Extra arguments given." before the hint at `-help`;
+    /// from 3.5 (3.5.10), `opt_check_rest_arg` names the first operand, as
+    /// the other applications do.
+    const GENRSA_EXTRA_OPERANDS: GenrsaExtraOperands =
+        GenrsaExtraOperands::Named;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -356,6 +374,9 @@ impl Apps for baldssl_x509::OpenSsl30 {
     const PRIME_VALUE: PrimeValue = PrimeValue::Prefix;
     const PRIME_MISSING_NUMBERS: PrimeMissingNumbers =
         PrimeMissingNumbers::HintOnly;
+    const GENRSA_OPTIONS: GenrsaOptions = GenrsaOptions::Engine;
+    const GENRSA_EXTRA_OPERANDS: GenrsaExtraOperands =
+        GenrsaExtraOperands::Said;
 }
 
 #[cfg(feature = "openssl-3-5")]
@@ -385,6 +406,8 @@ impl Apps for baldssl_x509::OpenSsl4 {
     const GENPKEY_ANNOUNCEMENT: Announcement = Announcement::Named;
     const PRIME_UNREADABLE: PrimeUnreadable = PrimeUnreadable::Skipped;
     const PRIME_OPTIONS: PrimeOptions = PrimeOptions::InFiles;
+    const GENRSA_OPTIONS: GenrsaOptions = GenrsaOptions::Quiet;
+    const GENRSA_NONPOSITIVE_BITS: NonPositiveBits = NonPositiveBits::Said;
 }
 
 #[cfg(feature = "openssl-4-1")]
@@ -412,6 +435,8 @@ impl Apps for baldssl_x509::OpenSsl41 {
     const GENPKEY_ANNOUNCEMENT: Announcement = Announcement::Named;
     const PRIME_UNREADABLE: PrimeUnreadable = PrimeUnreadable::Skipped;
     const PRIME_OPTIONS: PrimeOptions = PrimeOptions::InFiles;
+    const GENRSA_OPTIONS: GenrsaOptions = GenrsaOptions::Quiet;
+    const GENRSA_NONPOSITIVE_BITS: NonPositiveBits = NonPositiveBits::Said;
 }
 
 /// Whether `genpkey` reports the steps of a generation
@@ -436,6 +461,53 @@ pub enum Announcement {
     /// Nothing (3.0 to 3.6).
     Silent,
     /// `Generating <algorithm> key` (4.0 and 4.1).
+    Named,
+}
+
+/// The options of `genrsa` a line declares beyond the ones they share
+/// ([`Apps::GENRSA_OPTIONS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum GenrsaOptions {
+    /// `-engine`, which baldssl does not implement (3.0).
+    Engine,
+    /// `-engine` and `-quiet` (3.5 and 3.6).
+    EngineAndQuiet,
+    /// `-quiet` (4.0 and 4.1).
+    Quiet,
+}
+
+/// What `genrsa` says of a size of 0 bits or fewer
+/// ([`Apps::GENRSA_NONPOSITIVE_BITS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum NonPositiveBits {
+    /// Nothing: it fails with exit code 1 (3.x).
+    Silent,
+    /// `Invalid number of bits: <size>` (4.0 and 4.1).
+    Said,
+}
+
+/// What `genrsa` says of a second operand
+/// ([`Apps::GENRSA_EXTRA_OPERANDS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum GenrsaExtraOperands {
+    /// "Extra arguments given.", then the hint (3.0).
+    Said,
+    /// `Extra option: "<first operand>"`, then the hint (3.5 and later).
     Named,
 }
 

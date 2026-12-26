@@ -16,6 +16,7 @@ dependencies = [
  "baldssl-cmd-dgst",
  "baldssl-cmd-enc",
  "baldssl-cmd-genpkey",
+ "baldssl-cmd-genrsa",
  "baldssl-cmd-pkey",
  "baldssl-cmd-pkeyutl",
  "baldssl-cmd-prime",
@@ -75,6 +76,19 @@ dependencies = [
  "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
+]
+
+[[package]]
+name = "baldssl-cmd-genrsa"
+version = "0.1.0"
+dependencies = [
+ "baldssl-cli",
+ "baldssl-core",
+ "baldssl-crypto",
+ "baldssl-math",
+ "baldssl-os",
+ "baldssl-pkey",
+ "proptest",
 ]
 
 [[package]]

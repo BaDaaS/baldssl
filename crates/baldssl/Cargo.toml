@@ -18,6 +18,7 @@ baldssl-cmd-enc.workspace = true
 baldssl-cmd-genpkey.workspace = true
 baldssl-cmd-pkey.workspace = true
 baldssl-cmd-pkeyutl.workspace = true
+baldssl-cmd-genrsa.workspace = true
 baldssl-cmd-prime.workspace = true
 baldssl-cmd-rand.workspace = true
 baldssl-cmd-req.workspace = true
@@ -36,6 +37,7 @@ openssl-3-0 = [
   "baldssl-cmd-genpkey/openssl-3-0",
   "baldssl-cmd-pkey/openssl-3-0",
   "baldssl-cmd-pkeyutl/openssl-3-0",
+  "baldssl-cmd-genrsa/openssl-3-0",
   "baldssl-cmd-prime/openssl-3-0",
   "baldssl-cmd-rand/openssl-3-0",
   "baldssl-cmd-req/openssl-3-0",
@@ -50,6 +52,7 @@ openssl-3-5 = [
   "baldssl-cmd-genpkey/openssl-3-5",
   "baldssl-cmd-pkey/openssl-3-5",
   "baldssl-cmd-pkeyutl/openssl-3-5",
+  "baldssl-cmd-genrsa/openssl-3-5",
   "baldssl-cmd-prime/openssl-3-5",
   "baldssl-cmd-rand/openssl-3-5",
   "baldssl-cmd-req/openssl-3-5",
@@ -64,6 +67,7 @@ openssl-3-6 = [
   "baldssl-cmd-genpkey/openssl-3-6",
   "baldssl-cmd-pkey/openssl-3-6",
   "baldssl-cmd-pkeyutl/openssl-3-6",
+  "baldssl-cmd-genrsa/openssl-3-6",
   "baldssl-cmd-prime/openssl-3-6",
   "baldssl-cmd-rand/openssl-3-6",
   "baldssl-cmd-req/openssl-3-6",
@@ -78,6 +82,7 @@ openssl-4 = [
   "baldssl-cmd-genpkey/openssl-4",
   "baldssl-cmd-pkey/openssl-4",
   "baldssl-cmd-pkeyutl/openssl-4",
+  "baldssl-cmd-genrsa/openssl-4",
   "baldssl-cmd-prime/openssl-4",
   "baldssl-cmd-rand/openssl-4",
   "baldssl-cmd-req/openssl-4",
@@ -92,6 +97,7 @@ openssl-4-1 = [
   "baldssl-cmd-genpkey/openssl-4-1",
   "baldssl-cmd-pkey/openssl-4-1",
   "baldssl-cmd-pkeyutl/openssl-4-1",
+  "baldssl-cmd-genrsa/openssl-4-1",
   "baldssl-cmd-prime/openssl-4-1",
   "baldssl-cmd-rand/openssl-4-1",
   "baldssl-cmd-req/openssl-4-1",

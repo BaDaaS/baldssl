@@ -20,6 +20,7 @@ members = [
   "crates/cmd/dgst",
   "crates/cmd/pkey",
   "crates/cmd/genpkey",
+  "crates/cmd/genrsa",
   "crates/cmd/verify",
   "crates/cmd/pkeyutl",
 ]
@@ -43,6 +44,7 @@ baldssl-cmd-dgst = { path = "crates/cmd/dgst", version = "0.1.0", default-featur
 baldssl-cmd-req = { path = "crates/cmd/req", version = "0.1.0", default-features = false }
 baldssl-cmd-x509 = { path = "crates/cmd/x509", version = "0.1.0", default-features = false }
 baldssl-cmd-enc = { path = "crates/cmd/enc", version = "0.1.0", default-features = false }
+baldssl-cmd-genrsa = { path = "crates/cmd/genrsa", version = "0.1.0", default-features = false }
 baldssl-cmd-prime = { path = "crates/cmd/prime", version = "0.1.0", default-features = false }
 baldssl-cmd-rand = { path = "crates/cmd/rand", version = "0.1.0", default-features = false }
 baldssl-cmd-pkeyutl = { path = "crates/cmd/pkeyutl", version = "0.1.0", default-features = false }
