@@ -98,6 +98,19 @@
       "verify": ["openssl pkey -in rsa.pem -noout -check"]
     },
     {
+      "id": "genrsa-traditional",
+      "section": "tasks",
+      "title": "Create an RSA key in the traditional form",
+      "explanation": "Writes the key as RSA PRIVATE KEY, PKCS#1's RSAPrivateKey, for software that reads only that form rather than PKCS#8.",
+      "status": "supported",
+      "deterministic": false,
+      "lines": [
+        "openssl genrsa -traditional \\",
+        "  -out rsa-legacy.pem 2048"
+      ],
+      "verify": ["openssl pkey -in rsa-legacy.pem -noout -check"]
+    },
+    {
       "id": "pkey-check-rsa",
       "section": "tasks",
       "title": "Check an RSA private key",
