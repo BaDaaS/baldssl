@@ -83,9 +83,7 @@ WITHOUT_IN = skip_on(
 def test_cases() -> list[Case]:
     """The numbers of `NUMBERS`, `HEX_NUMBERS` and `UNREADABLE`, and a
     negative number after `--`."""
-    out = [
-        Case(name, ("prime", *numbers), EXACT) for name, numbers in NUMBERS
-    ]
+    out = [Case(name, ("prime", *numbers), EXACT) for name, numbers in NUMBERS]
     out += [
         Case(name, ("prime", "-hex", *numbers), EXACT)
         for name, numbers in HEX_NUMBERS
