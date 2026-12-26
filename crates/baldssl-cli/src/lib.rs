@@ -24,6 +24,7 @@
 pub mod args;
 pub mod command;
 pub mod digest;
+pub mod ec;
 pub mod error;
 pub mod input;
 pub mod issuing;

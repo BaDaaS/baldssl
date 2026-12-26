@@ -75,6 +75,7 @@ use baldssl_x509::{Format, TextLayout};
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     command::World,
+    ec::{Conversion, ParameterEncoding},
     input::format_value,
     line::{Apps as _, EcProgress, EngineOption, Line, PublicKeyLoading},
     load::{Credential, LoadFailure, load_line},
@@ -269,48 +270,6 @@ fn specs() -> Vec<Spec<Opt>> {
     }
     specs.extend_from_slice(SHARED);
     specs
-}
-
-/// The point conversion forms `-conv_form` takes
-/// (`point_format_options`, `apps/ec.c`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Conversion {
-    /// `uncompressed`: `0x04`, then x and y.
-    Uncompressed,
-    /// `compressed`: `0x02` or `0x03` by the parity of y, then x.
-    Compressed,
-    /// `hybrid`: `0x06` or `0x07` by the parity of y, then x and y; baldssl
-    /// does not write it.
-    Hybrid,
-}
-
-impl Conversion {
-    /// The names `-conv_form` takes, in OpenSSL's order.
-    const CHOICES: [(&'static str, Conversion); 3] = [
-        ("uncompressed", Conversion::Uncompressed),
-        ("compressed", Conversion::Compressed),
-        ("hybrid", Conversion::Hybrid),
-    ];
-}
-
-/// The parameter encodings `-param_enc` takes (`asn1_encoding_options`,
-/// `apps/ec.c`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ParameterEncoding {
-    /// `named_curve`: the curve's OID, which is how baldssl writes every
-    /// curve.
-    NamedCurve,
-    /// `explicit`: the curve's field, equation, base point and order;
-    /// baldssl does not write it.
-    Explicit,
-}
-
-impl ParameterEncoding {
-    /// The names `-param_enc` takes, in OpenSSL's order.
-    const CHOICES: [(&'static str, ParameterEncoding); 2] = [
-        ("named_curve", ParameterEncoding::NamedCurve),
-        ("explicit", ParameterEncoding::Explicit),
-    ];
 }
 
 /// What the input holds.
