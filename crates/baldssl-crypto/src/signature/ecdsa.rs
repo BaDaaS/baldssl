@@ -48,10 +48,7 @@
 
 use core::marker::PhantomData;
 
-use baldssl_core::{
-    der::syntax::{Natural, Sequence, Unsigned, decode, encode},
-    num::u32_to_usize,
-};
+use baldssl_core::der::syntax::{Natural, Sequence, Unsigned, decode, encode};
 use baldssl_math::{
     algebra::{
         curve::ShortWeierstrass,
@@ -319,47 +316,13 @@ where
         .ok_or(InvalidEncoding)
 }
 
-/// `bits2int` (RFC 6979 section 2.3.2; FIPS 186-5 section 6.4.1): the
-/// leftmost $\mathrm{qlen}$ bits of `bytes` as an integer, big-endian, on
-/// the scalar's byte length. Not reduced: it may be $n$ or more.
-pub(crate) fn bits2int<C>(bytes: &[u8]) -> Vec<u8>
-where
-    C: ShortWeierstrass,
-{
-    let qlen = u32_to_usize(C::Scalar::BITS);
-    let rlen = C::Scalar::BYTES;
-    let blen = bytes.len().saturating_mul(8);
-    if blen <= qlen {
-        let mut out = vec![0u8; rlen.saturating_sub(bytes.len())];
-        out.extend_from_slice(bytes);
-        return out;
-    }
-    // Keep the first rlen bytes (there are at least that many, as
-    // blen > qlen > 8 (rlen - 1)), then shift right by the bits beyond qlen,
-    // SPARE_BITS, which is below 8.
-    let shift = C::Scalar::SPARE_BITS;
-    let mut out = vec![0u8; rlen];
-    if shift == 0 {
-        for (o, &b) in out.iter_mut().zip(bytes) {
-            *o = b;
-        }
-        return out;
-    }
-    let mut carry = 0u8;
-    for (o, &b) in out.iter_mut().zip(bytes) {
-        *o = (b >> shift) | carry;
-        carry = b << (8 - shift);
-    }
-    out
-}
-
 /// $e$: the leftmost bits of the message's hash, reduced modulo $n$.
 fn message_scalar<C, H>(message: &[u8]) -> C::Scalar
 where
     C: ShortWeierstrass,
     H: DrbgHash,
 {
-    C::Scalar::reduce_once_vartime(&bits2int::<C>(&H::digest(message)))
+    C::Scalar::reduce_once_vartime(&C::Scalar::bits2int(&H::digest(message)))
 }
 
 /// $x(P) \bmod n$ for a point other than the identity.
@@ -407,8 +370,8 @@ where
         hash: &[u8],
     ) -> Result<Self, DrbgError> {
         let x = SecretBytes::new(secret.expose().to_bytes_be());
-        let h =
-            C::Scalar::reduce_once_vartime(&bits2int::<C>(hash)).to_bytes_be();
+        let h = C::Scalar::reduce_once_vartime(&C::Scalar::bits2int(hash))
+            .to_bytes_be();
         let drbg = HmacDrbg::new(
             Entropy(x.expose()),
             Nonce(&h),
@@ -431,7 +394,7 @@ where
             let mut block = SecretBytes::filled(0, C::Scalar::BYTES);
             self.drbg
                 .generate(block.expose_mut(), AdditionalInput::NONE)?;
-            let t = SecretBytes::new(bits2int::<C>(block.expose()));
+            let t = SecretBytes::new(C::Scalar::bits2int(block.expose()));
             // Zero is both the placeholder of a block not below n and the one
             // value below n rejected.
             let k = SecretScalar::new(
@@ -498,7 +461,7 @@ where
         message: &[u8],
     ) -> Result<Signature<C>, SigningError> {
         let hash = H::digest(message);
-        let e = C::Scalar::reduce_once_vartime(&bits2int::<C>(&hash));
+        let e = C::Scalar::reduce_once_vartime(&C::Scalar::bits2int(&hash));
         let mut nonces =
             Rfc6979::<C, H>::new(key.secret(), &hash).map_err(SigningError)?;
         loop {
