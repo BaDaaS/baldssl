@@ -426,9 +426,7 @@ where
             stop(test(name, base, world.randomness(), out)?)?;
             continue;
         }
-        // `bio_open_default_quiet`: `-` is standard input.
-        let path = (name != b"-").then_some(operand.as_os_str());
-        let Ok(contents) = world.read_input(path) else {
+        let Ok(contents) = world.read_input(Some(operand.as_os_str())) else {
             out.diagnostic([ERROR_OPENING.as_bytes(), b" ", name].concat());
             continue;
         };
