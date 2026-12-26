@@ -20,7 +20,10 @@ use baldssl_math::{
     instances::{P256, P384, P521, Secp256k1},
     secret::SecretScalar,
 };
-use baldssl_test_utils::hex;
+use baldssl_test_utils::{
+    hex,
+    json::{self, Value},
+};
 use proptest::prelude::*;
 
 use super::{
@@ -1340,4 +1343,90 @@ fn openssl() {
     seen += openssl_signatures::<P521, Sha384>("P-521", "SHA-384");
     seen += openssl_signatures::<P521, Sha512>("P-521", "SHA-512");
     assert_eq!(seen, 144, "every signature of the fixture");
+}
+
+/// The Wycheproof files of ECDSA verification: each curve's name in the
+/// files, and the hashes it is paired with (`ecdsa_<curve>_<hash>_test.json`
+/// of `testvectors_v1`). The IEEE P1363 and Bitcoin files, and those with a
+/// SHAKE hash, which [`Algorithm`] does not name, are not in the fixtures.
+const WYCHEPROOF: [(&str, &[&str]); 4] = [
+    ("secp256r1", &["sha256", "sha512", "sha3_256", "sha3_512"]),
+    (
+        "secp384r1",
+        &["sha256", "sha384", "sha512", "sha3_384", "sha3_512"],
+    ),
+    ("secp521r1", &["sha512", "sha3_512"]),
+    ("secp256k1", &["sha256", "sha512", "sha3_256", "sha3_512"]),
+];
+
+/// A Wycheproof group run on the curve its key is on: the `tcId`s whose
+/// verdict is not Wycheproof's.
+type WycheproofGroup = fn(&Value) -> Vec<u64>;
+
+/// The curve a Wycheproof file names, as the typed check of its groups.
+fn wycheproof_curve(name: &str) -> WycheproofGroup {
+    match name {
+        "secp256r1" => wycheproof_group::<P256>,
+        "secp384r1" => wycheproof_group::<P384>,
+        "secp521r1" => wycheproof_group::<P521>,
+        "secp256k1" => wycheproof_group::<Secp256k1>,
+        other => panic!("curve {other}"),
+    }
+}
+
+/// The cases of a Wycheproof group whose verdict differs from Wycheproof's:
+/// the group's uncompressed public key, with the hash the group names,
+/// verifies each DER signature exactly when the case is `valid`. The files
+/// have no `acceptable` case.
+fn wycheproof_group<C>(g: &Value) -> Vec<u64>
+where
+    C: ShortWeierstrass,
+{
+    let key = PublicKey::<C>::decode_opt(&hex(g
+        .get("publicKey")
+        .get("uncompressed")
+        .str()))
+    .unwrap();
+    let hash = Algorithm::from_name_opt(g.get("sha").str()).unwrap();
+    let mut wrong = Vec::new();
+    for t in g.get("tests").array() {
+        let valid = match t.get("result").str() {
+            "valid" => true,
+            "invalid" => false,
+            other => panic!("result {other}"),
+        };
+        let message = hex(t.get("msg").str());
+        let signature = hex(t.get("sig").str());
+        if verify_with_hash(hash, &key, &message, &signature) != valid {
+            wrong.push(t.get("tcId").u64());
+        }
+    }
+    wrong
+}
+
+/// Every ECDSA verification case of C2SP's Wycheproof gets Wycheproof's
+/// verdict: the valid signatures verify, and the invalid ones (malformed
+/// or non-canonical DER, `r` or `s` out of range, a wrong signature) do
+/// not.
+#[test]
+fn wycheproof() {
+    let mut cases = 0;
+    let mut wrong = Vec::new();
+    for (curve, hashes) in WYCHEPROOF {
+        let check = wycheproof_curve(curve);
+        for hash in hashes {
+            let path =
+                format!("wycheproof/ecdsa/ecdsa_{curve}_{hash}_test.json");
+            let file = json::parse(&baldssl_test_utils::fixture(&path));
+            for group in file.get("testGroups").array() {
+                assert_eq!(group.get("publicKey").get("curve").str(), curve);
+                cases += group.get("tests").array().len();
+                for id in check(group) {
+                    wrong.push(format!("{path} tcId {id}"));
+                }
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+    assert_eq!(cases, 7738, "every case of the fifteen files");
 }
