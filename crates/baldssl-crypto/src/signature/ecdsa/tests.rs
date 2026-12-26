@@ -27,8 +27,7 @@ use baldssl_test_utils::{
 use proptest::prelude::*;
 
 use super::{
-    Ecdsa, PublicKey, Rfc6979, Signature, bits2int, sign_with_hash,
-    verify_with_hash,
+    Ecdsa, PublicKey, Rfc6979, Signature, sign_with_hash, verify_with_hash,
 };
 use crate::{
     drbg::DrbgHash,
@@ -708,7 +707,8 @@ where
     let mut bytes = vec![0u8; C::Scalar::BYTES];
     let take = secret.len().min(bytes.len());
     bytes[..take].copy_from_slice(&secret[..take]);
-    let (d, _) = C::Scalar::from_bytes_be(&bits2int::<C>(&bytes)).into_parts();
+    let (d, _) =
+        C::Scalar::from_bytes_be(&C::Scalar::bits2int(&bytes)).into_parts();
     let Some(pair) = EcKeyPair::<C>::from_secret_opt(d) else {
         return;
     };
@@ -1229,7 +1229,7 @@ where
             coordinate::<C>(field(r, "Qy")),
             "{section} {i} Qy"
         );
-        let digest = C::Scalar::reduce_once_vartime(&bits2int::<C>(
+        let digest = C::Scalar::reduce_once_vartime(&C::Scalar::bits2int(
             &H::digest(&hex(field(r, "Msg"))),
         ));
         let k = SecretScalar::new(scalar_opt::<C>(field(r, "k")).unwrap());
