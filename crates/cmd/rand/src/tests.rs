@@ -80,11 +80,24 @@ proptest! {
     fn suffixes(num in 1u64..u64::MAX / 2, index in 0usize..4) {
         let (suffix, shift) = [("K", 10), ("M", 20), ("G", 30), ("T", 40)][index];
         let operand = format!("{num}{suffix}");
+        let refused = |line: String| {
+            Some((
+                Error::Reported { code: 1, output: Vec::new() },
+                format!("{line}\nrand: Use -help for summary.\n"),
+            ))
+        };
         match num.checked_shl(shift).filter(|s| s >> shift == num) {
             Some(scaled) if scaled <= MAX_BYTES => {
                 prop_assert_eq!(counted(&operand).ok(), Some(scaled));
             }
-            Some(_) | None => prop_assert!(counted(&operand).is_err()),
+            Some(_) => prop_assert_eq!(
+                counted(&operand).err(),
+                refused("Request exceeds max allowed output".into())
+            ),
+            None => prop_assert_eq!(
+                counted(&operand).err(),
+                refused(format!("{num} bytes with suffix overflows"))
+            ),
         }
     }
 }

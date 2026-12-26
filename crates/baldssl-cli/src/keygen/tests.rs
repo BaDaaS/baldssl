@@ -38,28 +38,43 @@ fn newkey_values() {
         newkey("ec", &["group:prime256v1"]).unwrap(),
         Algorithm::P256
     );
-    assert!(matches!(newkey("ec", &[]), Err(Error::Usage(_))));
+    assert_eq!(
+        newkey("ec", &[]).err(),
+        Some(Error::Usage(
+            "EC needs -pkeyopt ec_paramgen_curve:<curve>".into()
+        ))
+    );
     // Ed25519 is an algorithm, not a curve EC parameters name.
-    assert!(matches!(
-        newkey("ec", &["ec_paramgen_curve:ed25519"]),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
-    assert!(matches!(
-        newkey("ec", &["ec_paramgen_curve:secp256r1"]),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
-    assert!(matches!(
-        newkey("rsa:2048", &[]),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
-    assert!(matches!(
-        newkey("ed25519:f", &[]),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
-    assert!(matches!(
-        newkey("ec", &["rsa_keygen_bits:2048"]),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
+    assert_eq!(
+        newkey("ec", &["ec_paramgen_curve:ed25519"]).err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "EC curve ed25519"
+        )))
+    );
+    assert_eq!(
+        newkey("ec", &["ec_paramgen_curve:secp256r1"]).err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "EC curve secp256r1"
+        )))
+    );
+    assert_eq!(
+        newkey("rsa:2048", &[]).err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "key algorithm rsa for signing"
+        )))
+    );
+    assert_eq!(
+        newkey("ed25519:f", &[]).err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "key algorithm ed25519 with parameters"
+        )))
+    );
+    assert_eq!(
+        newkey("ec", &["rsa_keygen_bits:2048"]).err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "req -pkeyopt rsa_keygen_bits:2048"
+        )))
+    );
 }
 
 /// `-newkey ec:<file>` reads the curve from `openssl ecparam`'s output,
@@ -76,10 +91,12 @@ fn parameters_file() {
     let mut p = KeyParameters::default();
     p.set_newkey(OsStr::new("ec:p.pem")).unwrap();
     assert_eq!(p.algorithm(&mut world).unwrap(), Algorithm::P384);
-    assert!(matches!(
-        p.algorithm(&mut Fixture::default()),
-        Err(Error::NotFound { .. })
-    ));
+    assert_eq!(
+        p.algorithm(&mut Fixture::default()).err(),
+        Some(Error::NotFound {
+            path: "p.pem".into()
+        })
+    );
 }
 
 /// `BN_asc2bn` as `params_from_text` applies it, as OpenSSL 3.5.9 and
@@ -178,8 +195,10 @@ fn rsa_sizes() {
 fn rsa_in_req() {
     let mut p = KeyParameters::default();
     p.set_newkey(OsStr::new("rsa")).unwrap();
-    assert!(matches!(
-        p.algorithm(&mut Fixture::default()),
-        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-    ));
+    assert_eq!(
+        p.algorithm(&mut Fixture::default()).err(),
+        Some(Error::Library(baldssl_core::Error::unsupported(
+            "key algorithm rsa for signing"
+        )))
+    );
 }

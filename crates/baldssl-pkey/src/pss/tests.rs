@@ -81,8 +81,23 @@ fn undecodable_parameters_are_refused() {
     let octets = tlv(tag::OCTET_STRING, b"x");
     let hash_parameters =
         params(&[tlv(HASH_ALGORITHM, &alg(&sha256(), Some(&octets)))]);
-    for parameters in [padded, out_of_order, hash_parameters] {
+    for (parameters, error) in [
+        (
+            padded,
+            baldssl_core::Error::Der(
+                baldssl_core::der::DerError::InvalidInteger,
+            ),
+        ),
+        (
+            out_of_order,
+            baldssl_core::Error::Der(baldssl_core::der::DerError::TrailingData),
+        ),
+        (
+            hash_parameters,
+            baldssl_core::Error::unsupported("PSS hash with parameters"),
+        ),
+    ] {
         let refused = PssParameters::try_from(Some(&parameters));
-        assert!(refused.is_err(), "{parameters:?}");
+        assert_eq!(refused.err(), Some(error), "{parameters:?}");
     }
 }

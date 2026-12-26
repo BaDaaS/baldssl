@@ -1083,8 +1083,9 @@ fn syntax_and_range() {
         vec![0x30, 0x81, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01],
         Vec::new(),
     ] {
-        assert!(
-            super::SigValue::decode(&malformed).is_err(),
+        assert_eq!(
+            super::SigValue::decode(&malformed).err(),
+            Some(InvalidEncoding),
             "{malformed:02x?}"
         );
     }

@@ -784,25 +784,35 @@ mod tests {
 
     /// Parameters refused: a digest OpenSSL does not name (MD5), a salt
     /// length past an `int`, parameters OpenSSL cannot load (a NULL).
-    fn refused_restrictions() -> [RawTlv; 3] {
+    fn refused_restrictions() -> [(RawTlv, &'static str); 3] {
         let md5 = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x05];
         [
-            params(&[field(0, &tlv(tag::SEQUENCE, &tlv(tag::OID, &md5)))]),
-            params(&[field(
-                2,
-                &tlv(tag::INTEGER, &[0x7f, 0xff, 0xff, 0xff, 0xff]),
-            )]),
-            RawTlv::from_tag_and_contents(tag::NULL, &[]),
+            (
+                params(&[field(0, &tlv(tag::SEQUENCE, &tlv(tag::OID, &md5)))]),
+                "RSA-PSS key restricted to a digest OpenSSL does not name",
+            ),
+            (
+                params(&[field(
+                    2,
+                    &tlv(tag::INTEGER, &[0x7f, 0xff, 0xff, 0xff, 0xff]),
+                )]),
+                "RSA-PSS key restriction past an int",
+            ),
+            (
+                RawTlv::from_tag_and_contents(tag::NULL, &[]),
+                "RSA-PSS key parameters OpenSSL cannot load",
+            ),
         ]
     }
 
     #[test]
     fn refused_rsa_pss_restrictions() {
-        for parameters in refused_restrictions() {
+        for (parameters, reason) in refused_restrictions() {
             let text = PssRestrictions::try_from(Some(&parameters))
                 .and_then(|restrictions| restrictions.to_text(16));
-            assert!(
-                matches!(text, Err(Error::Unsupported(_))),
+            assert_eq!(
+                text.err(),
+                Some(Error::unsupported(reason)),
                 "{parameters:?}"
             );
         }
@@ -1192,13 +1202,15 @@ mod tests {
                 let longer = key.get(..=ecx.len()).unwrap_or_default();
                 let too_long = SubjectPublicKeyView { key: longer, ..view };
                 let refused = too_long.to_text(layout(BnSignByte::Omitted));
-                prop_assert!(refused.is_err());
+                let exp_error =
+                    Some(Error::invalid(format!("{} public key", ecx.name())));
+                prop_assert_eq!(refused.err(), exp_error.clone());
                 let null = RawTlv::encode(&Null, &());
                 let with_parameters =
                     SubjectPublicKeyView { parameters: Some(&null), ..view };
                 let refused =
                     with_parameters.to_text(layout(BnSignByte::Omitted));
-                prop_assert!(refused.is_err());
+                prop_assert_eq!(refused.err(), exp_error);
             }
         }
     }

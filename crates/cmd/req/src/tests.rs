@@ -96,20 +96,25 @@ fn refused() {
             "req -newkey without -noenc (encrypting the key)"
         ))
     );
-    assert!(matches!(
+    assert_eq!(
         parse_options_quiet(&os(&[
             "-key", "k.pem", "-newkey", "ed25519", "-noenc"
-        ])),
-        Err(Error::Usage(_))
-    ));
+        ]))
+        .err(),
+        Some(Error::Usage(String::from(
+            "-key and -newkey exclude each other"
+        )))
+    );
     assert_eq!(
         parse_options_quiet(&os(&["-sha1"])).err(),
         Some(Error::unsupported("digest sha1"))
     );
-    assert!(matches!(
-        parse_options_quiet(&os(&["-outform", "XML"])),
-        Err(Error::Usage(_))
-    ));
+    assert_eq!(
+        parse_options_quiet(&os(&["-outform", "XML"])).err(),
+        Some(Error::Usage(String::from(
+            "Bad format \"XML\"\nreq: Invalid format \"XML\" for option -outform\nreq: Use -help for summary."
+        )))
+    );
 }
 
 /// `-x509` implies `-new`, and its options set the certificate's fields.
@@ -152,17 +157,40 @@ fn certificates() {
 
 #[test]
 fn certificate_rejections() {
-    for args in [
-        &["-x509", "-days", "-1"][..],
-        &["-x509", "-days", "x"],
-        &["-x509", "-set_serial", "0xg"],
-        &["-x509", "-set_serial", ""],
-        &["-x509", "-not_before", "2026"],
-        &["-x509", "-not_before", "20261122000000.5Z"],
-        &["-x509", "-not_after", "261332000000Z"],
+    let help = "req: Use -help for summary.";
+    for (args, message) in [
+        (
+            &["-x509", "-days", "-1"][..],
+            format!("Non-positive number \"-1\" for option -days\n{help}"),
+        ),
+        (
+            &["-x509", "-days", "x"],
+            format!("Can't parse \"x\" as a number\n{help}"),
+        ),
+        (
+            &["-x509", "-set_serial", "0xg"],
+            "Use -help for summary.".into(),
+        ),
+        (
+            &["-x509", "-set_serial", ""],
+            "Use -help for summary.".into(),
+        ),
+        (
+            &["-x509", "-not_before", "2026"],
+            "-not_before: invalid time 2026".into(),
+        ),
+        (
+            &["-x509", "-not_before", "20261122000000.5Z"],
+            "-not_before: invalid time 20261122000000.5Z".into(),
+        ),
+        (
+            &["-x509", "-not_after", "261332000000Z"],
+            "-not_after: invalid time 261332000000Z".into(),
+        ),
     ] {
-        assert!(
-            matches!(parse_options_quiet(&os(args)), Err(Error::Usage(_))),
+        assert_eq!(
+            parse_options_quiet(&os(args)).err(),
+            Some(Error::Usage(message)),
             "{args:?}"
         );
     }
@@ -232,10 +260,12 @@ fn added_extensions() {
         .err(),
         Some(Error::Usage("Duplicate extension name: keyUsage".into()))
     );
-    assert!(matches!(
-        parse_options_quiet(&os(&["-addext", "fooBar=x"])),
-        Err(Error::Usage(_))
-    ));
+    assert_eq!(
+        parse_options_quiet(&os(&["-addext", "fooBar=x"])).err(),
+        Some(Error::Usage(String::from(
+            "unknown extension name \"fooBar\""
+        )))
+    );
 }
 
 fn run_to_outputs(v: &[&str]) -> (Outputs, baldssl_cli::error::Result<()>) {
@@ -284,7 +314,14 @@ fn new_key_effects() {
     // after the key file, as in OpenSSL.
     let (out, result) =
         run_to_outputs(&["-newkey", "ed25519", "-nodes", "-subj", "CN=x"]);
-    assert!(result.is_err());
+    assert_eq!(
+        result.err(),
+        Some(Error::Usage(String::from(
+            "subject name is expected to be in the format \
+             /type0=value0/type1=value1/type2=... where characters may be \
+             escaped by \\. This name is not in that format: 'CN=x'"
+        )))
+    );
     assert!(matches!(
         out.effects(),
         [Effect::Stderr(_), Effect::File { .. }]
@@ -419,8 +456,10 @@ fn reads_through_its_world() {
         &mut Fixture::default(),
         &mut Outputs::default(),
     );
-    assert!(
-        matches!(missing, Err(Error::NotFound { .. })),
-        "{missing:?}"
+    assert_eq!(
+        missing.err(),
+        Some(Error::NotFound {
+            path: "missing.pem".into()
+        })
     );
 }

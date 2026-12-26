@@ -168,7 +168,10 @@ fn lengths() {
     assert!(x_opt::<X25519>(&[0; 32], &[9; 33]).is_none());
     assert!(MontgomeryKeyPair::<X25519>::from_secret_opt(&[1; 31]).is_none());
     let short_peer = MontgomeryPublicKey::<X25519>::decode(&[9; 31]);
-    assert!(short_peer.is_err());
+    assert_eq!(
+        short_peer.err(),
+        Some(baldssl_math::algebra::encoding::InvalidEncoding)
+    );
 }
 
 proptest! {

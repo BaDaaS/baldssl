@@ -184,11 +184,11 @@ const REFUSED: [&str; 9] = [
 #[test]
 fn refuses_what_openssl_does_not_decode() {
     for hex in REFUSED {
-        assert!(
-            matches!(
-                policies_text(hex),
-                Err(Error::Core(baldssl_core::Error::Unsupported(_)))
-            ),
+        assert_eq!(
+            policies_text(hex).err(),
+            Some(Error::Core(baldssl_core::Error::unsupported(
+                "malformed certificatePolicies"
+            ))),
             "{hex}"
         );
     }
