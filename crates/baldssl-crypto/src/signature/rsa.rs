@@ -571,10 +571,11 @@ where
         let q = Modulus::new(key.q()).map_err(|_| SigningError::InvalidKey)?;
         let (r, rinv) =
             blinding_opt(key, &n, &em).ok_or(SigningError::InvalidKey)?;
-        // c' = c r^e mod n.
+        // c' = c r^e mod n. The blinding factor r is secret, so r^e takes
+        // the constant-time exponentiation, over e's bit length (public).
         let c = n
             .residue_vartime(&BigUint::from_be_bytes(&em))
-            .mul_ct(&r.pow_vartime(key.e()))?;
+            .mul_ct(&r.pow_ct(key.e(), key.e().bits()))?;
         let c_value = c.to_biguint_vartime();
         // m1 = c'^dP mod p, m2 = c'^dQ mod q, constant time.
         let m1 = p.residue_vartime(&c_value).pow_ct(key.dp(), key.p().bits());
@@ -603,8 +604,13 @@ where
         }
         let mut s = n.residue_vartime(&crt);
         // The fault check, and OpenSSL's fallback without the CRT; whether
-        // it falls back is public, as in OpenSSL.
-        if !s.pow_vartime(key.e()).ct_eq(&c).to_bool_vartime() {
+        // it falls back is public, as in OpenSSL. The blinded signature is
+        // secret, so its e-th power takes the constant-time exponentiation.
+        if !s
+            .pow_ct(key.e(), key.e().bits())
+            .ct_eq(&c)
+            .to_bool_vartime()
+        {
             s = c.pow_ct(key.d(), key.n().bits());
         }
         let signature = s.mul_ct(&rinv)?.to_biguint_vartime();

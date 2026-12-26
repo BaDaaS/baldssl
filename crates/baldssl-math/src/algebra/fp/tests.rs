@@ -379,19 +379,12 @@ fn boundary_values() {
     boundaries::<Ed448Scalar, 7>();
 }
 
-/// Every operation agrees with the reference on `a` and `b`, given as
-/// arbitrary bytes reduced modulo `p`; and the field axioms hold.
-fn agrees<M, const N: usize>(a_bytes: &[u8], b_bytes: &[u8])
+/// The exponentiations of `a`, with exponents taken from `b`: the laws of
+/// the variable-time one, and the constant-time one equal to it.
+fn exponentiations<M, const N: usize>(a: Fp<M, N>, b: Fp<M, N>)
 where
     M: Modulus<N>,
 {
-    let p = modulus::<M, N>();
-    let (ra, rb) = (
-        Nat::from_bytes_be(a_bytes).rem(&p),
-        Nat::from_bytes_be(b_bytes).rem(&p),
-    );
-    let (a, b) = (element::<M, N>(&ra), element::<M, N>(&rb));
-
     // The exponentiation's laws, a^0 = 1 and a^(e + 1) = a^e a, for an
     // exponent taken from b's low limb (below 2^64 - 1, so e + 1 fits).
     let mut e = [0u64; N];
@@ -410,6 +403,51 @@ where
         "{} a^(e+1)",
         M::NAME
     );
+
+    // The constant-time exponentiation equals the variable-time one on a
+    // full-width exponent (every limb of b), on 0 and 1, and gives Fermat's
+    // a^(p-1) = 1 and the inverse a^(p-2) = a^-1 (a != 0).
+    let full = Exponent::from(b.canonical());
+    assert_eq!(a.pow_ct(&full), a.pow_vartime(&full), "{} pow_ct", M::NAME);
+    let mut one_exponent = [0u64; N];
+    one_exponent[0] = 1;
+    assert_eq!(
+        a.pow_ct(&Exponent::from([0u64; N])),
+        Fp::ONE,
+        "{} a^0",
+        M::NAME
+    );
+    assert_eq!(
+        a.pow_ct(&Exponent::from(one_exponent)),
+        a,
+        "{} a^1",
+        M::NAME
+    );
+    let p_minus_2 = Exponent::from(super::Consts::<M, N>::P_MINUS_2);
+    let mut p_minus_1_limbs = super::Consts::<M, N>::P_MINUS_2;
+    p_minus_1_limbs[0] += 1;
+    let p_minus_1 = Exponent::from(p_minus_1_limbs);
+    if a != Fp::ZERO {
+        assert_eq!(a.pow_ct(&p_minus_1), Fp::ONE, "{} Fermat", M::NAME);
+        assert_eq!(a.pow_ct(&p_minus_2) * a, Fp::ONE, "{} inverse", M::NAME);
+    }
+    assert_eq!(a.pow_ct(&p_minus_1), a.pow_vartime(&p_minus_1));
+}
+
+/// Every operation agrees with the reference on `a` and `b`, given as
+/// arbitrary bytes reduced modulo `p`; and the field axioms hold.
+fn agrees<M, const N: usize>(a_bytes: &[u8], b_bytes: &[u8])
+where
+    M: Modulus<N>,
+{
+    let p = modulus::<M, N>();
+    let (ra, rb) = (
+        Nat::from_bytes_be(a_bytes).rem(&p),
+        Nat::from_bytes_be(b_bytes).rem(&p),
+    );
+    let (a, b) = (element::<M, N>(&ra), element::<M, N>(&rb));
+
+    exponentiations(a, b);
 
     assert_eq!(value(&(a + b)), ra.add(&rb).rem(&p), "{} add", M::NAME);
     assert_eq!(
