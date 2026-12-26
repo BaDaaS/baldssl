@@ -347,10 +347,10 @@ fn copy_extension_modes() {
     ] {
         assert_eq!(name.parse::<CopyExtensions>(), Ok(mode), "{name}");
     }
-    assert!(matches!(
-        "all".parse::<CopyExtensions>(),
-        Err(Error::Parse(ParseError::CopyMode { .. }))
-    ));
+    assert_eq!(
+        "all".parse::<CopyExtensions>().err(),
+        Some(Error::Parse(ParseError::CopyMode { name: "all".into() }))
+    );
 }
 
 /// `-set_serial` as `s2i_ASN1_INTEGER` reads it; the expected values are
@@ -382,11 +382,9 @@ fn set_serial_values() {
         assert_eq!(s(text), Some(n(negative, magnitude)), "{text}");
     }
     for bad in ["", "-", "0x", "+5", " 5", "5 ", "0x 5", "12a", "0xg"] {
-        assert!(
-            matches!(
-                bad.parse::<SerialNumber>(),
-                Err(Error::Parse(ParseError::SerialNumber { .. }))
-            ),
+        assert_eq!(
+            bad.parse::<SerialNumber>().err(),
+            Some(Error::Parse(ParseError::SerialNumber { text: bad.into() })),
             "{bad:?}"
         );
     }
