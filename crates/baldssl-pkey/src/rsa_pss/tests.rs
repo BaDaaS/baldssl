@@ -33,7 +33,7 @@ const UNRESTRICTED: &str = concat!(
 /// salt of at least 32 bytes, as OpenSSL 3.5.9 makes and writes it
 /// (`rsa_pss_keygen_md:sha256`, `rsa_pss_keygen_mgf1_md:sha256`,
 /// `rsa_pss_keygen_saltlen:32`).
-const RESTRICTED: &str = concat!(
+pub(crate) const RESTRICTED: &str = concat!(
     "3081d3304106092a864886f70d01010a3034a00f300d06096086480165030402",
     "010500a11c301a06092a864886f70d010108300d060960864801650304020105",
     "00a20302012003818d0030818902818100f06d999325b72be8b7887fbeafd45a",

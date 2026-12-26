@@ -21,8 +21,8 @@ use baldssl_crypto::signature::SignatureAlgorithm;
 use baldssl_math::{numeral::BigEndianBytes, secret::SecretBytes};
 
 use crate::{
-    Algorithm, AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey,
-    RsaPrivateKey, RsaPssPublicKey, RsaPublicKey, SignatureCheck,
+    Algorithm, AnyPrivateKey, KeyLayout, Pkcs1PublicKey, PrivateKeyDer,
+    PublicKey, RsaPrivateKey, RsaPssPublicKey, RsaPublicKey, SignatureCheck,
     asn1::{
         ID_RSASSA_PSS, PrivateKeyRecord, RSA_ENCRYPTION, SubjectPublicKeyInfo,
     },
@@ -102,6 +102,13 @@ impl From<Algorithm> for PkeyType {
         }
     }
 }
+
+/// The PEM label OpenSSL's encoder gives an RSA-PSS key's `RSAPublicKey`:
+/// the key type's PEM name before `PUBLIC KEY` (`rsapss_pem_type` in
+/// `DO_PUBLIC_KEY`,
+/// `providers/implementations/encode_decode/encode_key2any.c`), for which
+/// `include/openssl/pem.h` has no name.
+pub const RSA_PSS_PUBLIC_KEY_LABEL: &str = "RSA-PSS PUBLIC KEY";
 
 /// The record of `der`, when it is a `PrivateKeyInfo` of `rsaEncryption`.
 /// `None` is every other input, which the typed keys' reader reads or
@@ -290,6 +297,43 @@ impl PkeyPublic {
     pub fn from_pem(input: &[u8]) -> Result<Self> {
         let block = pem::decode_first(input, &[Self::LABEL])?;
         Self::decode(&block.contents)
+    }
+
+    /// The first public key PEM block of `input`, as OpenSSL's decoders
+    /// read a public key file: a `PUBLIC KEY` (a SubjectPublicKeyInfo) or an
+    /// `RSA PUBLIC KEY` (PKCS#1's `RSAPublicKey`, [`Pkcs1PublicKey`]), which
+    /// is an RSA key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Pem`] without such a block, and the errors of reading it.
+    pub fn read_pem(input: &[u8]) -> Result<Self> {
+        let block =
+            pem::decode_first(input, &[Self::LABEL, Pkcs1PublicKey::LABEL])?;
+        match block.label.as_str() {
+            Pkcs1PublicKey::LABEL => Self::from_pkcs1(&block.contents),
+            _ => Self::decode(&block.contents),
+        }
+    }
+
+    /// The public key `der` holds, as OpenSSL's decoders read a DER public
+    /// key file: a SubjectPublicKeyInfo, or else PKCS#1's `RSAPublicKey`,
+    /// which is an RSA key.
+    ///
+    /// # Errors
+    ///
+    /// The SubjectPublicKeyInfo's error, for DER that is neither.
+    pub fn read_der(der: &[u8]) -> Result<Self> {
+        Self::decode(der).or_else(|e| Self::from_pkcs1(der).map_err(|_| e))
+    }
+
+    /// The RSA key PKCS#1's `RSAPublicKey` `der` holds.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] for anything else.
+    pub fn from_pkcs1(der: &[u8]) -> Result<Self> {
+        Ok(PkeyPublic::Rsa(Pkcs1PublicKey::decode(der)?.into()))
     }
 
     /// Whether `algorithm` is one of this key's: ECDSA for an EC key,

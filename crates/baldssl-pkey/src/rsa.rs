@@ -467,11 +467,7 @@ impl SubjectPublicKeyInfo {
         algorithm: AlgorithmIdentifierValue,
         key: &RsaVerifyingKey,
     ) -> Self {
-        let key = {
-            let modulus = Natural::from(key.n());
-            let exponent = Natural::from(key.e());
-            encode(&RSA_PUBLIC_KEY, &(modulus, (exponent, ())))
-        };
+        let key = Pkcs1PublicKey::from(key).encode();
         SubjectPublicKeyInfo { algorithm, key }
     }
 
@@ -482,10 +478,7 @@ impl SubjectPublicKeyInfo {
     ///
     /// [`Error::Der`] for a key that is not an `RSAPublicKey`.
     pub(crate) fn rsa_key(&self) -> Result<RsaVerifyingKey> {
-        let (n, (e, ())) = decode(&RSA_PUBLIC_KEY, &self.key)?;
-        let modulus = BigUint::from(&n);
-        let exponent = BigUint::from(&e);
-        Ok(RsaVerifyingKey::new(modulus, exponent))
+        Ok(Pkcs1PublicKey::decode(&self.key)?.key)
     }
 }
 
@@ -544,6 +537,78 @@ impl TryFrom<&SubjectPublicKeyInfo> for RsaPublicKey {
 /// `PUBLIC KEY`, as OpenSSL writes it.
 impl Pem for RsaPublicKey {
     const LABEL: &'static str = PublicKey::LABEL;
+}
+
+/// An RSA public key as PKCS#1's `RSAPublicKey` alone ([RFC 8017 appendix
+/// A.1.1]), with no algorithm around it: what `openssl rsa
+/// -RSAPublicKey_out` writes, under `RSA PUBLIC KEY` in PEM, and what
+/// OpenSSL's decoders read wherever they read a public key.
+///
+/// Its DER is a SEQUENCE of the modulus and the public exponent, two
+/// non-negative INTEGERs, big-endian and minimal, of the lengths the key
+/// gives them. The reader is the inverse of the writer on what the writer
+/// writes, and refuses everything else: a negative or non-minimal INTEGER,
+/// trailing bytes.
+///
+/// [RFC 8017 appendix A.1.1]: https://www.rfc-editor.org/rfc/rfc8017#appendix-A.1.1
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pkcs1PublicKey {
+    /// The modulus and the exponent.
+    key: RsaVerifyingKey,
+}
+
+/// The key alone.
+impl From<&RsaVerifyingKey> for Pkcs1PublicKey {
+    fn from(key: &RsaVerifyingKey) -> Self {
+        Pkcs1PublicKey { key: key.clone() }
+    }
+}
+
+/// The key of an `rsaEncryption` key.
+impl From<&RsaPublicKey> for Pkcs1PublicKey {
+    fn from(key: &RsaPublicKey) -> Self {
+        Pkcs1PublicKey::from(&key.key)
+    }
+}
+
+/// An `rsaEncryption` key: the inverse of the conversion above.
+impl From<Pkcs1PublicKey> for RsaPublicKey {
+    fn from(key: Pkcs1PublicKey) -> Self {
+        RsaPublicKey { key: key.key }
+    }
+}
+
+/// The `RSAPublicKey`.
+impl Encodable for Pkcs1PublicKey {
+    type Bytes = Vec<u8>;
+
+    fn encode(&self) -> Vec<u8> {
+        let modulus = Natural::from(self.key.n());
+        let exponent = Natural::from(self.key.e());
+        encode(&RSA_PUBLIC_KEY, &(modulus, (exponent, ())))
+    }
+}
+
+/// An `RSAPublicKey`, canonical: see the type's documentation.
+///
+/// # Errors
+///
+/// [`Error::Der`] for anything else.
+impl Decodable for Pkcs1PublicKey {
+    type Error = Error;
+
+    fn decode(der: &[u8]) -> Result<Self> {
+        let (n, (e, ())) = decode(&RSA_PUBLIC_KEY, der)?;
+        let modulus = BigUint::from(&n);
+        let exponent = BigUint::from(&e);
+        let key = RsaVerifyingKey::new(modulus, exponent);
+        Ok(Pkcs1PublicKey { key })
+    }
+}
+
+/// `RSA PUBLIC KEY` (`PEM_STRING_RSA_PUBLIC`, `include/openssl/pem.h`).
+impl Pem for Pkcs1PublicKey {
+    const LABEL: &'static str = "RSA PUBLIC KEY";
 }
 
 #[cfg(test)]
