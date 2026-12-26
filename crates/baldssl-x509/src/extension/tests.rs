@@ -333,10 +333,20 @@ fn repeated_basic_constraints_fields() {
         let twice = |line| compat.run(FromLine(line)).unwrap();
         match compat {
             Compat::V41 => {
-                assert!(twice("basicConstraints = CA:TRUE, CA:FALSE").is_err());
-                assert!(
-                    twice("basicConstraints = pathlen:1, pathlen:2").is_err()
-                );
+                for (line, name) in [
+                    ("basicConstraints = CA:TRUE, CA:FALSE", "CA"),
+                    ("basicConstraints = pathlen:1, pathlen:2", "pathlen"),
+                ] {
+                    assert_eq!(
+                        twice(line).err(),
+                        Some(Error::Extension(
+                            ExtensionError::RepeatedBasicConstraint {
+                                name: name.into(),
+                            }
+                        )),
+                        "{line}"
+                    );
+                }
             }
             Compat::V30 | Compat::V3 | Compat::V36 | Compat::V4 => {
                 assert_eq!(

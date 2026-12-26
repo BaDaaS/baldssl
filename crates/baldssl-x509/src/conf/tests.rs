@@ -113,7 +113,13 @@ fn refusals() {
         );
     }
     let config = Config::from_str("subjectAltName = @none\n").unwrap();
-    assert!(config.extensions::<AnyProfile>("default").is_err());
+    assert_eq!(
+        config.extensions::<AnyProfile>("default").err(),
+        Some(Error::Config(ConfigError::NoValueSection {
+            extension: "subjectAltName".into(),
+            section: "none".into(),
+        }))
+    );
 }
 
 /// The fold law of `replace_push`, stated directly: folding a list keeps,

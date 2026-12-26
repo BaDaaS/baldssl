@@ -223,7 +223,7 @@ fn issued_needs_the_ca_key() {
     let request = CertificationRequest::decode(&hex(f[3])).unwrap();
     let other =
         AnyPrivateKey::from_secret(Algorithm::Ed25519, &[9; 32]).unwrap();
-    assert!(
+    assert_eq!(
         CertificateTemplate::issued(
             &request,
             &ca,
@@ -232,7 +232,10 @@ fn issued_needs_the_ca_key() {
             Validity::from_unix_seconds(0, 1),
             &no_extensions(DefaultKeyIdentifiers::AtSigning),
         )
-        .is_err()
+        .err(),
+        Some(Error::Core(baldssl_core::Error::invalid(
+            "CA certificate and CA private key do not match"
+        )))
     );
 }
 
