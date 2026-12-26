@@ -23,6 +23,7 @@ dependencies = [
  "baldssl-cmd-prime",
  "baldssl-cmd-rand",
  "baldssl-cmd-req",
+ "baldssl-cmd-rsa",
  "baldssl-cmd-verify",
  "baldssl-cmd-x509",
  "baldssl-core",
@@ -159,6 +160,19 @@ dependencies = [
  "baldssl-cli",
  "baldssl-core",
  "baldssl-crypto",
+ "baldssl-os",
+ "baldssl-pkey",
+ "baldssl-x509",
+]
+
+[[package]]
+name = "baldssl-cmd-rsa"
+version = "0.1.0"
+dependencies = [
+ "baldssl-cli",
+ "baldssl-core",
+ "baldssl-crypto",
+ "baldssl-math",
  "baldssl-os",
  "baldssl-pkey",
  "baldssl-x509",
