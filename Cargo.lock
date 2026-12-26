@@ -18,6 +18,7 @@ dependencies = [
  "baldssl-cmd-genpkey",
  "baldssl-cmd-pkey",
  "baldssl-cmd-pkeyutl",
+ "baldssl-cmd-prime",
  "baldssl-cmd-rand",
  "baldssl-cmd-req",
  "baldssl-cmd-verify",
@@ -99,6 +100,17 @@ dependencies = [
  "baldssl-pkey",
  "baldssl-test-utils",
  "baldssl-x509",
+]
+
+[[package]]
+name = "baldssl-cmd-prime"
+version = "0.1.0"
+dependencies = [
+ "baldssl-cli",
+ "baldssl-core",
+ "baldssl-crypto",
+ "baldssl-math",
+ "proptest",
 ]
 
 [[package]]

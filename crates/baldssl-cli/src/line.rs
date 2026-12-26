@@ -307,6 +307,30 @@ pub trait Apps: Profile {
     /// passes `verbose`, `app_keygen` (`apps/lib/apps.c`) writes
     /// `Generating <algorithm> key`, the algorithm as given.
     const GENPKEY_ANNOUNCEMENT: Announcement = Announcement::Silent;
+
+    /// How `prime` reads a number to test (`apps/prime.c`): 3.0 (3.0.22)
+    /// hands it to `BN_dec2bn` or `BN_hex2bn` alone, which read its longest
+    /// prefix of digits, after a `-`; from 3.5 (3.5.10) `check_num` first
+    /// refuses a number with anything but digits.
+    const PRIME_VALUE: PrimeValue = PrimeValue::Whole;
+
+    /// What `prime` does after a number it cannot read (`apps/prime.c`): to
+    /// 3.5 (3.5.10) it says so and stops, with exit code 1; from 3.6
+    /// (3.6.5), whose `process_num` says so and returns, it goes on to the
+    /// next, and exits with 0.
+    const PRIME_UNREADABLE: PrimeUnreadable = PrimeUnreadable::Stops;
+
+    /// What `prime` says when there is no number to test (`apps/prime.c`):
+    /// 3.0 (3.0.22) goes to `opthelp` at once, with the hint at `-help`
+    /// alone; from 3.5 (3.5.10) it says "Missing number (s) to check" first.
+    const PRIME_MISSING_NUMBERS: PrimeMissingNumbers =
+        PrimeMissingNumbers::Said;
+
+    /// The options of `prime` that only some lines declare
+    /// (`prime_options`, `apps/prime.c`): `-in`, which reads the numbers
+    /// from files, from 3.6 (3.6.5), which also moves `-hex` to the
+    /// general options with a longer description.
+    const PRIME_OPTIONS: PrimeOptions = PrimeOptions::Base;
 }
 
 #[cfg(feature = "openssl-3-0")]
@@ -329,6 +353,9 @@ impl Apps for baldssl_x509::OpenSsl30 {
     const PKEYUTL_PEER_OPTION: PeerKeyOption = PeerKeyOption::Inverted;
     const PKEYUTL_KEY_FAILURE: &'static str = PKEYUTL_ERROR_INITIALIZING;
     const PKEYUTL_PEER_TYPE: PeerTypeCheck = PeerTypeCheck::Library;
+    const PRIME_VALUE: PrimeValue = PrimeValue::Prefix;
+    const PRIME_MISSING_NUMBERS: PrimeMissingNumbers =
+        PrimeMissingNumbers::HintOnly;
 }
 
 #[cfg(feature = "openssl-3-5")]
@@ -337,6 +364,8 @@ impl Apps for baldssl_x509::OpenSsl35 {}
 #[cfg(feature = "openssl-3-6")]
 impl Apps for baldssl_x509::OpenSsl36 {
     const PRIVATE_KEY_DER: PrivateKeyDer = PrivateKeyDer::Pkcs8;
+    const PRIME_UNREADABLE: PrimeUnreadable = PrimeUnreadable::Skipped;
+    const PRIME_OPTIONS: PrimeOptions = PrimeOptions::InFiles;
 }
 
 #[cfg(feature = "openssl-4")]
@@ -354,6 +383,8 @@ impl Apps for baldssl_x509::OpenSsl4 {
     const LOAD_MESSAGE: LoadMessage = LoadMessage::FindOrDecode;
     const GENPKEY_PROGRESS: Verbosity = Verbosity::Quiet;
     const GENPKEY_ANNOUNCEMENT: Announcement = Announcement::Named;
+    const PRIME_UNREADABLE: PrimeUnreadable = PrimeUnreadable::Skipped;
+    const PRIME_OPTIONS: PrimeOptions = PrimeOptions::InFiles;
 }
 
 #[cfg(feature = "openssl-4-1")]
@@ -379,6 +410,8 @@ impl Apps for baldssl_x509::OpenSsl41 {
     const RAND_OPTIONS: RandOptions = RandOptions::NoNewline;
     const GENPKEY_PROGRESS: Verbosity = Verbosity::Quiet;
     const GENPKEY_ANNOUNCEMENT: Announcement = Announcement::Named;
+    const PRIME_UNREADABLE: PrimeUnreadable = PrimeUnreadable::Skipped;
+    const PRIME_OPTIONS: PrimeOptions = PrimeOptions::InFiles;
 }
 
 /// Whether `genpkey` reports the steps of a generation
@@ -404,6 +437,66 @@ pub enum Announcement {
     Silent,
     /// `Generating <algorithm> key` (4.0 and 4.1).
     Named,
+}
+
+/// How `prime` reads a number to test ([`Apps::PRIME_VALUE`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum PrimeValue {
+    /// Its longest prefix of digits, after an optional `-`; unreadable
+    /// without a digit (3.0).
+    Prefix,
+    /// Digits only, all of it (3.5 and later).
+    Whole,
+}
+
+/// What `prime` does after a number it cannot read
+/// ([`Apps::PRIME_UNREADABLE`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum PrimeUnreadable {
+    /// It stops, with exit code 1 (to 3.5).
+    Stops,
+    /// It goes on to the next number (3.6 and later).
+    Skipped,
+}
+
+/// What `prime` says without a number to test
+/// ([`Apps::PRIME_MISSING_NUMBERS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum PrimeMissingNumbers {
+    /// The hint at `-help` alone (3.0).
+    HintOnly,
+    /// "Missing number (s) to check", then the hint (3.5 and later).
+    Said,
+}
+
+/// The options of `prime` a line declares beyond the ones they share
+/// ([`Apps::PRIME_OPTIONS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum PrimeOptions {
+    /// None (to 3.5).
+    Base,
+    /// `-in`: the operands name files of numbers (3.6 and later).
+    InFiles,
 }
 
 /// The options of `rand` a line declares beyond the ones they share

@@ -50,6 +50,8 @@ enum Command {
     Pkey,
     /// `pkeyutl`.
     Pkeyutl,
+    /// `prime`.
+    Prime,
     /// `rand`.
     Rand,
     /// `req`.
@@ -70,7 +72,7 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 
 impl Command {
     /// Every command but the digest shortcuts.
-    const NAMED: [Command; 12] = [
+    const NAMED: [Command; 13] = [
         Command::Enc(baldssl_cmd_enc::Name::Base64),
         Command::Dgst,
         Command::Enc(baldssl_cmd_enc::Name::Enc),
@@ -78,6 +80,7 @@ impl Command {
         Command::Help,
         Command::Pkey,
         Command::Pkeyutl,
+        Command::Prime,
         Command::Rand,
         Command::Req,
         Command::Verify,
@@ -110,6 +113,7 @@ impl Command {
             Command::Help => "help",
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::NAME,
             Command::Pkeyutl => baldssl_cmd_pkeyutl::Pkeyutl::NAME,
+            Command::Prime => baldssl_cmd_prime::Prime::NAME,
             Command::Rand => baldssl_cmd_rand::Rand::NAME,
             Command::Req => baldssl_cmd_req::Req::NAME,
             Command::Verify => baldssl_cmd_verify::Verify::NAME,
@@ -133,6 +137,7 @@ impl Command {
             Command::Help => "List the commands".into(),
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::ABOUT.into(),
             Command::Pkeyutl => baldssl_cmd_pkeyutl::Pkeyutl::ABOUT.into(),
+            Command::Prime => baldssl_cmd_prime::Prime::ABOUT.into(),
             Command::Rand => baldssl_cmd_rand::Rand::ABOUT.into(),
             Command::Req => baldssl_cmd_req::Req::ABOUT.into(),
             Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
@@ -185,6 +190,7 @@ impl Command {
             Command::Pkeyutl => {
                 baldssl_cmd_pkeyutl::Pkeyutl::run(args, world, out)
             }
+            Command::Prime => baldssl_cmd_prime::Prime::run(args, world, out),
             Command::Rand => baldssl_cmd_rand::Rand::run(args, world, out),
             Command::Req => baldssl_cmd_req::Req::run(args, world, out),
             Command::Verify => {

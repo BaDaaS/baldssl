@@ -363,6 +363,25 @@
       "verify": ["grep -Eqx '[0-9a-f]{64}'"]
     },
     {
+      "id": "prime-test",
+      "section": "tasks",
+      "title": "Test whether a number is prime",
+      "explanation": "Tests each number: the number in hexadecimal, then whether it is prime. 561 is a Carmichael number, which fools Fermat's test but not this one.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl prime 65537 561"]
+    },
+    {
+      "id": "prime-generate",
+      "section": "tasks",
+      "title": "Generate a prime",
+      "explanation": "Prints a random prime of exactly 128 bits, in decimal; -hex prints it in hexadecimal, -safe asks for a safe prime.",
+      "status": "supported",
+      "deterministic": false,
+      "lines": ["openssl prime -generate -bits 128"],
+      "verify": ["grep -Eqx '[0-9]{39}'"]
+    },
+    {
       "id": "enc",
       "section": "tasks",
       "title": "Encrypt a file with a password",
