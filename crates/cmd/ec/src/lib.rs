@@ -701,8 +701,8 @@ where
         (KeyInput::Private, _) => private(&bytes).map(Key::Private),
         (KeyInput::Public, loading) => {
             let public = match format {
-                Format::Pem => PkeyPublic::from_pem(&bytes),
-                Format::Der => PkeyPublic::decode(&bytes),
+                Format::Pem => PkeyPublic::read_pem(&bytes),
+                Format::Der => PkeyPublic::read_der(&bytes),
             };
             match (public, loading) {
                 (Ok(public), _) => Ok(Key::Public(public)),

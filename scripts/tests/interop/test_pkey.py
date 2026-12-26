@@ -60,10 +60,11 @@ def test_every_key_has_its_cases(keypairs: Path) -> None:
     cases = pkey.cases()
     names = [c.name for c in cases]
     # Each RSA key, in four forms with each argument set, and its public key
-    # in two forms with three; the key with each other parameters, private
+    # in four forms (SubjectPublicKeyInfo and PKCS#1, PEM and DER) with
+    # three; the key with each other parameters, private
     # and public, written and printed; and the key with a composite factor.
     rsa_cases = (
-        len(pkey.RSA_KEYS) * (4 * len(pkey.RSA_PRIVATE_ARGS) + 2 * 3)
+        len(pkey.RSA_KEYS) * (4 * len(pkey.RSA_PRIVATE_ARGS) + 4 * 3)
         + len(pkey.RSA_PARAMETERS) * 2 * 2
         + 1
     )

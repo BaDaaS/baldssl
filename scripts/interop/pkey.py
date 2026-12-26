@@ -140,7 +140,12 @@ RSA_FORMS = (
     Form("traditional PEM", "rt.pem"),
     Form("traditional DER", "rt.der", DER),
 )
-RSA_PUBLIC_FORMS = (Form("PEM", "rp.pem"), Form("DER", "rp.der", DER))
+RSA_PUBLIC_FORMS = (
+    Form("PEM", "rp.pem"),
+    Form("DER", "rp.der", DER),
+    Form("PKCS#1 PEM", "rr.pem"),
+    Form("PKCS#1 DER", "rr.der", DER),
+)
 # RFC 8017's RSAPrivateKey of n = 35 * 11 and e = 3, DER: the INTEGERs 0,
 # 385, 3, 57, 35, 11, 23, 7, 16. The parts agree, and 35 is not prime.
 COMPOSITE_FACTOR = bytes.fromhex(
@@ -305,6 +310,9 @@ def _setup_rsa(s: SuiteSetup, key: RsaKey) -> None:
     s.openssl(*read, "-traditional", *der, "-out", f"{d}/rt.der")
     s.openssl(*read, "-pubout", "-out", f"{d}/rp.pem")
     s.openssl(*read, "-pubout", *der, "-out", f"{d}/rp.der")
+    pkcs1 = ("rsa", "-in", f"{d}/r.pem", "-RSAPublicKey_out")
+    s.openssl(*pkcs1, "-out", f"{d}/rr.pem")
+    s.openssl(*pkcs1, *der, "-out", f"{d}/rr.der")
 
 
 def _case(

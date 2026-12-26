@@ -419,10 +419,10 @@ fn decode_key(o: &Options, bytes: &[u8]) -> Result<Key> {
     Ok(
         match (o.key_input, Format::given_or_detected(o.inform, bytes)) {
             (KeyInput::Public, Format::Pem) => {
-                Key::Public(PkeyPublic::from_pem(bytes)?)
+                Key::Public(PkeyPublic::read_pem(bytes)?)
             }
             (KeyInput::Public, Format::Der) => {
-                Key::Public(PkeyPublic::decode(bytes)?)
+                Key::Public(PkeyPublic::read_der(bytes)?)
             }
             (KeyInput::Private, Format::Pem) => {
                 Key::Private(Pkey::from_pem(bytes)?)
