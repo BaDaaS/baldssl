@@ -267,12 +267,6 @@ fn issued_needs_a_ca_key_identifier() {
         &Extensions::new(),
     )
     .unwrap();
-    let refused = |issued: Result<CertificateTemplate, Error>| {
-        matches!(
-            issued,
-            Err(Error::Core(baldssl_core::Error::Unsupported(_)))
-        )
-    };
     let serial =
         || SerialNumber::from(Integer::from_sign_magnitude(false, &[2]));
     let validity = || Validity::from_unix_seconds(0, 1);
@@ -289,11 +283,18 @@ fn issued_needs_a_ca_key_identifier() {
     // At signing (3.2 to 3.6) and from the configuration (4) alike. 3.0
     // adds no key identifier to a certificate without extensions, so it
     // has none to look for.
-    assert!(!refused(issued(
-        DefaultKeyIdentifiers::AtSigningWithExtensions
-    )));
-    assert!(refused(issued(DefaultKeyIdentifiers::AtSigning)));
-    assert!(refused(issued(DefaultKeyIdentifiers::FromConfiguration)));
+    assert!(issued(DefaultKeyIdentifiers::AtSigningWithExtensions).is_ok());
+    for key_identifiers in [
+        DefaultKeyIdentifiers::AtSigning,
+        DefaultKeyIdentifiers::FromConfiguration,
+    ] {
+        assert_eq!(
+            issued(key_identifiers).err(),
+            Some(Error::Core(baldssl_core::Error::unsupported(
+                "a CA certificate without a subject key identifier"
+            )))
+        );
+    }
 }
 
 /// Any INTEGER is a serial number, as OpenSSL writes them: zero, negative
