@@ -44,6 +44,8 @@ enum Command {
     Enc(baldssl_cmd_enc::Name),
     /// `genpkey`.
     Genpkey,
+    /// `genrsa`.
+    Genrsa,
     /// `help`.
     Help,
     /// `pkey`.
@@ -72,11 +74,12 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 
 impl Command {
     /// Every command but the digest shortcuts.
-    const NAMED: [Command; 13] = [
+    const NAMED: [Command; 14] = [
         Command::Enc(baldssl_cmd_enc::Name::Base64),
         Command::Dgst,
         Command::Enc(baldssl_cmd_enc::Name::Enc),
         Command::Genpkey,
+        Command::Genrsa,
         Command::Help,
         Command::Pkey,
         Command::Pkeyutl,
@@ -110,6 +113,7 @@ impl Command {
                 baldssl_cmd_enc::Base64::NAME
             }
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::NAME,
+            Command::Genrsa => baldssl_cmd_genrsa::Genrsa::NAME,
             Command::Help => "help",
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::NAME,
             Command::Pkeyutl => baldssl_cmd_pkeyutl::Pkeyutl::NAME,
@@ -134,6 +138,7 @@ impl Command {
                 baldssl_cmd_enc::Enc::ABOUT.into()
             }
             Command::Genpkey => baldssl_cmd_genpkey::Genpkey::ABOUT.into(),
+            Command::Genrsa => baldssl_cmd_genrsa::Genrsa::ABOUT.into(),
             Command::Help => "List the commands".into(),
             Command::Pkey => baldssl_cmd_pkey::PkeyCommand::ABOUT.into(),
             Command::Pkeyutl => baldssl_cmd_pkeyutl::Pkeyutl::ABOUT.into(),
@@ -179,6 +184,9 @@ impl Command {
             ),
             Command::Genpkey => {
                 baldssl_cmd_genpkey::Genpkey::run(args, world, out)
+            }
+            Command::Genrsa => {
+                baldssl_cmd_genrsa::Genrsa::run(args, world, out)
             }
             Command::Help => {
                 out.stdout(help());

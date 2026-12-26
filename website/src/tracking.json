@@ -133,6 +133,7 @@
     "pkey-x25519-pubout": [313],
     "pkeyutl-derive": [313],
     "genpkey-rsa": [41],
+    "genrsa-traditional": [198],
     "pkey-check-rsa": [359],
     "pkey-text": [22],
     "pkey-pubout": [22],

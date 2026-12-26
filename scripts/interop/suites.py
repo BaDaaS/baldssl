@@ -7,6 +7,7 @@ from . import (
     dgst,
     enc,
     genpkey,
+    genrsa,
     pkey,
     pkeyutl,
     prime,
@@ -22,6 +23,7 @@ from .cases import Suite
 SUITES: tuple[Suite, ...] = (
     x509.SUITE,
     genpkey.SUITE,
+    genrsa.SUITE,
     pkey.SUITE,
     pkeyutl.SUITE,
     dgst.SUITE,
