@@ -6,6 +6,7 @@ from __future__ import annotations
 from . import (
     dgst,
     ec,
+    ecparam,
     enc,
     genpkey,
     genrsa,
@@ -30,6 +31,7 @@ SUITES: tuple[Suite, ...] = (
     pkeyutl.SUITE,
     dgst.SUITE,
     ec.SUITE,
+    ecparam.SUITE,
     rsa.SUITE,
     enc.SUITE,
     rand.SUITE,
