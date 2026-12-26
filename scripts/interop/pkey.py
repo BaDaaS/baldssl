@@ -35,11 +35,11 @@ from .checks import (
     SameStdout,
     Side,
 )
+from .keypairs import KEYPAIRS, KeyPair, read
 from .lines import Line
-from .tools import ROOT, SetupError
+from .tools import SetupError
 from .wasi import NO_FILE_MODES
 
-KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 # The arguments a private key is read with, and a public key (-pubin).
 PRIVATE_ARGS = (
     "",
@@ -191,16 +191,9 @@ def zero_with_public(point: bytes) -> bytes:
     )
 
 
-def keys() -> list[tuple[str, bytes]]:
-    """Each key of keypairs.txt: its curve, and its PKCS#8 DER (the last
-    column, in hexadecimal)."""
-    out = []
-    for line in KEYPAIRS.read_text().splitlines():
-        if line.startswith("#") or not line.strip():
-            continue
-        fields = line.split()
-        out.append((fields[0], bytes.fromhex(fields[-1])))
-    return out
+def keys() -> list[KeyPair]:
+    """Each key of keypairs.txt."""
+    return read(KEYPAIRS)
 
 
 def der_tlv(tag: int, contents: bytes) -> bytes:
@@ -238,34 +231,22 @@ def pem_der(pem: bytes) -> bytes:
     return base64.b64decode(b"".join(lines[1:-1]))
 
 
-# The EC curves of keypairs.txt: the keys whose public point has a
-# compressed form (SEC 1, section 2.3.3). The others (Ed25519) have one
-# encoding.
-EC_CURVES = frozenset({"P-256", "P-384", "P-521", "secp256k1"})
-
-
-def is_ec(curve: str) -> bool:
-    """Whether a key of keypairs.txt is an EC key, whose public point has a
-    compressed form."""
-    return curve in EC_CURVES
-
-
 def setup(s: SuiteSetup) -> None:
     """With the OpenSSL under test: each key in PEM, and its public key in
     PEM and DER; each EC key with its point compressed, and that public key;
     the zero-led key's public point, and the key in PEM with and without
     it."""
-    for n, (curve, der) in enumerate(keys(), 1):
+    for n, pair in enumerate(keys(), 1):
         d = s.directory / str(n)
         d.mkdir()
-        (d / "k.der").write_bytes(der)
+        (d / "k.der").write_bytes(pair.pkcs8)
         base = ("-in", f"{n}/k.der", "-inform", "DER")
         s.openssl("pkey", *base, "-out", f"{n}/k.pem")
         s.openssl("pkey", *base, "-pubout", "-out", f"{n}/p.pem")
         s.openssl(
             "pkey", *base, "-pubout", "-outform", "DER", "-out", f"{n}/p.der"
         )
-        if is_ec(curve):
+        if pair.algorithm.has_point_forms():
             compressed = ("-conv_form", "compressed")
             s.openssl("ec", *base, *compressed, "-out", f"{n}/kc.pem")
             s.openssl(
@@ -343,9 +324,10 @@ def cases() -> list[Case]:
         # is missing, which `make interop` reports before running.
         return [Case("fixtures", ("pkey",), SAME, files={"keys": KEYPAIRS})]
     out = []
-    for n, (curve, der) in enumerate(keys(), 1):
+    for n, pair in enumerate(keys(), 1):
+        curve = pair.algorithm.label
         files: dict[str, Input] = {
-            "k.der": der,
+            "k.der": pair.pkcs8,
             "k.pem": Shared(f"{n}/k.pem"),
             "p.pem": Shared(f"{n}/p.pem"),
             "p.der": Shared(f"{n}/p.der"),
@@ -382,7 +364,7 @@ def cases() -> list[Case]:
             )
         # The key with its point compressed: OpenSSL keeps the form in every
         # encoding of the key, and in -text.
-        if is_ec(curve):
+        if pair.algorithm.has_point_forms():
             compressed: dict[str, Input] = {
                 "kc.pem": Shared(f"{n}/kc.pem"),
                 "pc.pem": Shared(f"{n}/pc.pem"),

@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 from interop import req, x509_req
 from interop.cases import Case
+from interop.keypairs import Algorithm
 from interop.lines import Line
+from interop.x509_req import Authority
 
 CURVES = ("P-256",) * 4 + ("P-384",) * 4 + ("P-521",) * 4 + ("ED25519",) * 4
 
@@ -52,10 +54,10 @@ def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
 def test_the_cas_are_the_first_key_of_each_curve(keypairs: Path) -> None:
     del keypairs
     assert x509_req.authorities() == [
-        ("P-256", 1),
-        ("P-384", 5),
-        ("P-521", 9),
-        ("ED25519", 13),
+        Authority(Algorithm.P256, 1),
+        Authority(Algorithm.P384, 5),
+        Authority(Algorithm.P521, 9),
+        Authority(Algorithm.ED25519, 13),
     ]
 
 
