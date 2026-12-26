@@ -120,6 +120,40 @@
       "lines": ["openssl pkey -in rsa.pem -noout -check"]
     },
     {
+      "id": "rsa-traditional",
+      "section": "tasks",
+      "title": "Convert an RSA key to the traditional form",
+      "explanation": "Writes the key as RSA PRIVATE KEY, PKCS#1's RSAPrivateKey (RFC 8017, appendix A.1.2), for software that reads only that form rather than PKCS#8.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": [
+        "openssl rsa -in rsa.pem \\",
+        "  -traditional -out rsa-pkcs1.pem"
+      ]
+    },
+    {
+      "id": "rsa-pkcs1-public",
+      "section": "tasks",
+      "title": "Write an RSA public key in PKCS#1",
+      "explanation": "Writes the public key as RSA PUBLIC KEY, the bare modulus and exponent of RFC 8017's RSAPublicKey (appendix A.1.1), without the algorithm a PUBLIC KEY names.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": [
+        "openssl rsa -in rsa.pem \\",
+        "  -RSAPublicKey_out \\",
+        "  -out rsa-pkcs1.pub"
+      ]
+    },
+    {
+      "id": "rsa-modulus",
+      "section": "tasks",
+      "title": "Print the modulus of an RSA key",
+      "explanation": "Prints the modulus in hexadecimal. The same line from openssl x509 -modulus shows whether a certificate holds this key.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl rsa -in rsa.pem -noout \\", "  -modulus"]
+    },
+    {
       "id": "pkey-text",
       "section": "tasks",
       "title": "Inspect a private key",
