@@ -360,6 +360,17 @@ pub trait Apps: Profile {
     /// which 4.0 removed with the engines (4.1.1).
     const RSA_OPTIONS: EngineOption = EngineOption::Engine;
 
+    /// The options of `ecparam` that only some lines declare
+    /// (`ecparam_options`, `apps/ecparam.c`): `-engine` in the 3.x lines
+    /// (3.0.22, 3.5.10, 3.6.5), which 4.0 removed with the engines (4.1.1).
+    const ECPARAM_OPTIONS: EngineOption = EngineOption::Engine;
+
+    /// When `ecparam` creates its output (`bio_open_owner`,
+    /// `apps/ecparam.c`): 3.0 (3.0.22) at once, after the command line, so
+    /// that a curve that does not load leaves the file `-out` names empty;
+    /// from 3.5 (3.5.10), once the parameters are made or loaded.
+    const ECPARAM_OUTPUT: OutputOpening = OutputOpening::AfterParameters;
+
     /// What `ec` says on standard error as it goes (`apps/ec.c`): "read EC
     /// key" before it loads the key and "writing EC key" before it writes
     /// one, in 3.0 (3.0.22) and 3.5 (3.5.10); nothing from 3.6 (3.6.5),
@@ -393,6 +404,7 @@ impl Apps for baldssl_x509::OpenSsl30 {
     const GENRSA_OPTIONS: GenrsaOptions = GenrsaOptions::Engine;
     const GENRSA_EXTRA_OPERANDS: GenrsaExtraOperands =
         GenrsaExtraOperands::Said;
+    const ECPARAM_OUTPUT: OutputOpening = OutputOpening::First;
 }
 
 #[cfg(feature = "openssl-3-5")]
@@ -410,6 +422,7 @@ impl Apps for baldssl_x509::OpenSsl36 {
 impl Apps for baldssl_x509::OpenSsl4 {
     const EC_OPTIONS: EngineOption = EngineOption::Base;
     const RSA_OPTIONS: EngineOption = EngineOption::Base;
+    const ECPARAM_OPTIONS: EngineOption = EngineOption::Base;
     const EC_PROGRESS: EcProgress = EcProgress::Silent;
     const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
@@ -434,6 +447,7 @@ impl Apps for baldssl_x509::OpenSsl4 {
 impl Apps for baldssl_x509::OpenSsl41 {
     const EC_OPTIONS: EngineOption = EngineOption::Base;
     const RSA_OPTIONS: EngineOption = EngineOption::Base;
+    const ECPARAM_OPTIONS: EngineOption = EngineOption::Base;
     const EC_PROGRESS: EcProgress = EcProgress::Silent;
     const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
@@ -521,7 +535,7 @@ pub enum NonPositiveBits {
 
 /// Whether a command's options include `-engine`, which the 3.x lines
 /// declare and 4.0 removed with the engines ([`Apps::EC_OPTIONS`],
-/// [`Apps::RSA_OPTIONS`]).
+/// [`Apps::ECPARAM_OPTIONS`], [`Apps::RSA_OPTIONS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(
     dead_code,
@@ -533,6 +547,20 @@ pub enum EngineOption {
     Engine,
     /// None (4.0 and 4.1).
     Base,
+}
+
+/// When `ecparam` creates its output ([`Apps::ECPARAM_OUTPUT`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum OutputOpening {
+    /// After the command line, before anything is loaded (3.0).
+    First,
+    /// Once the parameters are made or loaded (3.5 and later).
+    AfterParameters,
 }
 
 /// What `ec` says on standard error as it goes ([`Apps::EC_PROGRESS`]).

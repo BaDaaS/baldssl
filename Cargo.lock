@@ -15,6 +15,7 @@ dependencies = [
  "baldssl-cli",
  "baldssl-cmd-dgst",
  "baldssl-cmd-ec",
+ "baldssl-cmd-ecparam",
  "baldssl-cmd-enc",
  "baldssl-cmd-genpkey",
  "baldssl-cmd-genrsa",
@@ -59,6 +60,19 @@ dependencies = [
 
 [[package]]
 name = "baldssl-cmd-ec"
+version = "0.1.0"
+dependencies = [
+ "baldssl-cli",
+ "baldssl-core",
+ "baldssl-crypto",
+ "baldssl-math",
+ "baldssl-os",
+ "baldssl-pkey",
+ "baldssl-x509",
+]
+
+[[package]]
+name = "baldssl-cmd-ecparam"
 version = "0.1.0"
 dependencies = [
  "baldssl-cli",
