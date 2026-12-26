@@ -110,12 +110,26 @@ impl From<Algorithm> for PkeyType {
 /// `include/openssl/pem.h` has no name.
 pub const RSA_PSS_PUBLIC_KEY_LABEL: &str = "RSA-PSS PUBLIC KEY";
 
+/// What a private key of `id-RSASSA-PSS` is refused with: baldssl reads
+/// the public keys of RSA-PSS, not its private keys.
+const RSA_PSS_PRIVATE_KEYS: &str = "RSA-PSS private keys";
+
 /// The record of `der`, when it is a `PrivateKeyInfo` of `rsaEncryption`.
 /// `None` is every other input, which the typed keys' reader reads or
 /// refuses with its reason.
-fn rsa_pkcs8_opt(der: &[u8]) -> Option<PrivateKeyRecord> {
-    let record = PrivateKeyRecord::decode(der).ok()?;
-    (record.algorithm().0 == RSA_ENCRYPTION).then_some(record)
+///
+/// # Errors
+///
+/// [`Error::Unsupported`] for a `PrivateKeyInfo` of `id-RSASSA-PSS`.
+fn rsa_pkcs8(der: &[u8]) -> Result<Option<PrivateKeyRecord>> {
+    let Ok(record) = PrivateKeyRecord::decode(der) else {
+        return Ok(None);
+    };
+    let oid = &record.algorithm().0;
+    if *oid == ID_RSASSA_PSS {
+        return Err(Error::unsupported(RSA_PSS_PRIVATE_KEYS));
+    }
+    Ok((*oid == RSA_ENCRYPTION).then_some(record))
 }
 
 impl Pkey {
@@ -235,14 +249,12 @@ impl TryFrom<&PemBlock> for Pkey {
             Some(PrivateKeyLabel::Rsa) => {
                 Ok(Pkey::Rsa(RsaPrivateKey::try_from(block)?))
             }
-            Some(PrivateKeyLabel::Pkcs8) => {
-                match rsa_pkcs8_opt(&block.contents) {
-                    Some(record) => {
-                        Ok(Pkey::Rsa(RsaPrivateKey::try_from(&record)?))
-                    }
-                    None => Ok(Pkey::Typed(AnyPrivateKey::try_from(block)?)),
+            Some(PrivateKeyLabel::Pkcs8) => match rsa_pkcs8(&block.contents)? {
+                Some(record) => {
+                    Ok(Pkey::Rsa(RsaPrivateKey::try_from(&record)?))
                 }
-            }
+                None => Ok(Pkey::Typed(AnyPrivateKey::try_from(block)?)),
+            },
             Some(PrivateKeyLabel::Sec1 | PrivateKeyLabel::Encrypted) | None => {
                 Ok(Pkey::Typed(AnyPrivateKey::try_from(block)?))
             }
@@ -261,7 +273,7 @@ impl Decodable for Pkey {
     type Error = Error;
 
     fn decode(der: &[u8]) -> Result<Self> {
-        if let Some(record) = rsa_pkcs8_opt(der) {
+        if let Some(record) = rsa_pkcs8(der)? {
             return Ok(Pkey::Rsa(RsaPrivateKey::try_from(&record)?));
         }
         if let Ok(record) = RsaPrivateKeyRecord::decode(der) {

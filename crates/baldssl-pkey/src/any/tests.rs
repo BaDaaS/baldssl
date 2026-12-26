@@ -225,6 +225,35 @@ fn rsa_pss_pkcs1_public() {
     assert_eq!(pem, PSS_PKCS1_PEM);
 }
 
+/// A 512-bit RSA-PSS private key without restrictions, as `openssl genpkey
+/// -algorithm RSA-PSS` makes it (3.5.10).
+const RSA_PSS_PRIVATE: &str = "-----BEGIN PRIVATE KEY-----
+MIIBUwIBADALBgkqhkiG9w0BAQoEggE/MIIBOwIBAAJBALMKucDqQIsW3sMaNJQY
+LQ0h8ceNQSXCEmWN+2M9pLFeaq1Ax6pqy50WkiVXp6VOfhDmW7nF1Dv+cR8YHR5V
+9XkCAwEAAQJAX3NZYmLAdCaGLid7XnShF/4/wu4ojDOx0RhnrBnCAph6E20+CsYs
+9wqvyG9jQ7TF2Ea8PLdtq7hH/89vMAAiPQIhANwwlu4l0lqder7imrjcE/5eCL+b
+VXZa03ur7RqXfMSnAiEA0Cj6lUQspc2PZHtnesENHkreVrp2tYgz+v7rzKPxGN8C
+IQC1dwn8TIlXCrANPv3aWe3UVbUKDD9bojDmnGN05eH6wwIgcxs19fSM++J/uIDE
+6Ax4xJeB+1OA8UEv/UuZ+L9vQuECIQCEqyuhH9gtiDtLu2nEyamlMlc6w/9uYM1z
+Ce6pBSfLVg==
+-----END PRIVATE KEY-----
+";
+
+/// An RSA-PSS private key, in PEM or DER, is reported unsupported, not as
+/// a key that does not decode.
+#[test]
+fn rsa_pss_private_keys_are_unsupported() {
+    let block = pem::decode_first(RSA_PSS_PRIVATE.as_bytes(), &["PRIVATE KEY"])
+        .unwrap();
+    let exp = Some(Error::unsupported("RSA-PSS private keys"));
+
+    let from_pem = Pkey::from_pem(RSA_PSS_PRIVATE.as_bytes());
+    let from_der = Pkey::decode(&block.contents);
+
+    assert_eq!(from_pem.err(), exp);
+    assert_eq!(from_der.err(), exp);
+}
+
 /// `RSAPublicKey`'s reader is the inverse of its writer on what it writes
 /// and refuses each departure: trailing bytes, a non-minimal and a negative
 /// modulus; a public key file that is neither form keeps the
