@@ -54,11 +54,14 @@ use baldssl_math::{
         curve::ShortWeierstrass,
         encoding::{Decodable, Encodable, InvalidEncoding},
         field::{Field, PrimeField, PrimeFieldVartime},
-        model::{AffineModel, CurveModel, ProjectiveModel},
+        model::{CurveModel, ProjectiveModel},
         neutral::Zero,
     },
     ct::{ChoiceVartime, CtOptionVartime},
-    models::weierstrass::{affine::Affine, projective::Projective},
+    models::weierstrass::{
+        affine::{Affine, AffineVartime},
+        projective::Projective,
+    },
     secret::{SecretBytes, SecretScalar},
 };
 
@@ -325,16 +328,6 @@ where
     C::Scalar::reduce_once_vartime(&C::Scalar::bits2int(&H::digest(message)))
 }
 
-/// $x(P) \bmod n$ for a point other than the identity.
-fn x_mod_n_opt<C>(point: &Affine<C>) -> Option<C::Scalar>
-where
-    C: ShortWeierstrass,
-{
-    point
-        .coordinates_opt()
-        .map(|(x, _)| C::Scalar::reduce_once_vartime(&x.to_bytes_be()))
-}
-
 /// The nonces of RFC 6979 section 3.2 for one key and one message: the
 /// successive $n$-sized blocks of an HMAC_DRBG seeded with $x$ and
 /// $\mathrm{bits2octets}(H(m))$, keeping those in $[1, n - 1]$. An iterator
@@ -441,7 +434,7 @@ where
         let point =
             C::scalar_mul(&Projective::<C>::generator(), nonce.expose())
                 .to_affine();
-        let r = x_mod_n_opt::<C>(&point)?;
+        let r = point.x_scalar_vartime_opt()?;
         let nonce_inverse = SecretScalar::new(nonce.expose().invert());
         let sum = SecretScalar::new(*digest + r * *secret.expose());
         let s = *nonce_inverse.expose() * *sum.expose();
@@ -494,7 +487,9 @@ where
         let point = (C::scalar_mul(&generator, &u1)
             + C::scalar_mul(&public, &u2))
         .to_affine();
-        x_mod_n_opt::<C>(&point).is_some_and(|v| v == signature.r)
+        point
+            .x_scalar_vartime_opt()
+            .is_some_and(|v| v == signature.r)
     }
 }
 
