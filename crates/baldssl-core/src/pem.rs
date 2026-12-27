@@ -29,6 +29,36 @@ pub enum PemError {
     Base64(Base64Error),
 }
 
+#[cfg(not(aeneas))]
+impl core::fmt::Display for PemError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            PemError::NoBlock => write!(f, "no PEM block with that label"),
+            PemError::Unterminated => {
+                write!(f, "BEGIN line without a matching END line")
+            }
+            PemError::HeadersUnsupported => {
+                write!(f, "PEM headers, used by legacy encrypted keys")
+            }
+            PemError::Base64(_) => write!(f, "body is not valid base64"),
+        }
+    }
+}
+
+/// The base64 error is the source of [`PemError::Base64`], which the
+/// message does not repeat.
+#[cfg(not(aeneas))]
+impl core::error::Error for PemError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            PemError::Base64(e) => Some(e),
+            PemError::NoBlock
+            | PemError::Unterminated
+            | PemError::HeadersUnsupported => None,
+        }
+    }
+}
+
 /// One decoded PEM block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PemBlock {
