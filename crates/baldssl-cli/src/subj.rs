@@ -188,6 +188,8 @@ impl fmt::Display for SubjError {
     }
 }
 
+impl std::error::Error for SubjError {}
+
 /// The name `-subj` gives, and the attributes it skipped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedSubject {
