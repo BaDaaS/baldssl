@@ -51,6 +51,8 @@
 //!
 //! [RFC 5280 section 6]: https://www.rfc-editor.org/rfc/rfc5280#section-6
 
+use core::fmt;
+
 use crate::error::{Error, Result};
 use baldssl_core::der::{Reader, syntax::ObjectId, tag};
 use baldssl_crypto::signature::SignatureAlgorithm;
@@ -69,6 +71,7 @@ use crate::{
         ID_CE_SUBJECT_ALT_NAME, ID_PE_AUTONOMOUS_SYS_IDS, ID_PE_IP_ADDR_BLOCKS,
         ID_PE_PROXY_CERT_INFO, NETSCAPE_CERT_TYPE,
     },
+    profile::NOT_YET_VALID,
 };
 
 /// `authorityKeyIdentifier`'s `keyIdentifier [0] IMPLICIT`
@@ -162,6 +165,12 @@ impl VerifyError {
     where
         P: Profile,
     {
+        self.message_with(P::NOT_YET_VALID)
+    }
+
+    /// OpenSSL's message, with `not_yet_valid` as error 9's, the one
+    /// message the release lines word differently.
+    fn message_with(self, not_yet_valid: &'static str) -> &'static str {
         match self {
             VerifyError::UnableToGetIssuerCert => {
                 "unable to get issuer certificate"
@@ -169,7 +178,7 @@ impl VerifyError {
             VerifyError::CertSignatureFailure => {
                 "certificate signature failure"
             }
-            VerifyError::CertNotYetValid => P::NOT_YET_VALID,
+            VerifyError::CertNotYetValid => not_yet_valid,
             VerifyError::CertHasExpired => "certificate has expired",
             VerifyError::ErrorInCertNotBeforeField => {
                 "format error in certificate's notBefore field"
@@ -198,6 +207,17 @@ impl VerifyError {
         }
     }
 }
+
+/// OpenSSL's message in the wording the release lines share: error 9 as
+/// up to OpenSSL 3.5, without the hint about the clock. The exact message
+/// of a line is [`VerifyError::message`].
+impl fmt::Display for VerifyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message_with(NOT_YET_VALID))
+    }
+}
+
+impl std::error::Error for VerifyError {}
 
 /// One error found, and the depth of the certificate it is about (0 for
 /// the target).

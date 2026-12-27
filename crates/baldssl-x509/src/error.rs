@@ -226,6 +226,8 @@ impl fmt::Display for ConfigError {
     }
 }
 
+impl core::error::Error for ConfigError {}
+
 impl fmt::Display for ExtensionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -269,6 +271,8 @@ impl fmt::Display for ExtensionError {
     }
 }
 
+impl core::error::Error for ExtensionError {}
+
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -290,5 +294,7 @@ impl fmt::Display for ParseError {
         }
     }
 }
+
+impl core::error::Error for ParseError {}
 
 impl std::error::Error for Error {}

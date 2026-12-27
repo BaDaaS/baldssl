@@ -497,6 +497,8 @@ impl core::fmt::Display for SigningError {
     }
 }
 
+impl core::error::Error for SigningError {}
+
 /// The blinding factor `r` in `[2, n - 1]` for `key` and the encoding `em`,
 /// and its inverse modulo `n`, `r^(phi(n) - 1)`: drawn from HMAC_DRBG with
 /// SHA-256, seeded with `d` (the entropy input) and `em` (the nonce), until

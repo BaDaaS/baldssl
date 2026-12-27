@@ -419,6 +419,8 @@ impl fmt::Display for ValueError {
     }
 }
 
+impl core::error::Error for ValueError {}
+
 impl AttributeTypeAndValue {
     /// The value of `attribute` with the characters `value`, as OpenSSL's
     /// `ASN1_STRING_set_by_NID` (`crypto/asn1/a_strnid.c`) makes it under

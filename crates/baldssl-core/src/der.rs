@@ -145,6 +145,57 @@ pub enum DerError {
     UnexpectedValue,
 }
 
+#[cfg(not(aeneas))]
+impl core::fmt::Display for DerError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            DerError::UnexpectedEnd => write!(f, "input ends inside a TLV"),
+            DerError::IndefiniteLength => {
+                write!(f, "indefinite length, which DER forbids")
+            }
+            DerError::NonMinimalLength => write!(f, "non-minimal length"),
+            DerError::LengthTooLarge => {
+                write!(f, "length does not fit in a usize")
+            }
+            DerError::NonMinimalTag => write!(f, "non-minimal tag number"),
+            DerError::UnexpectedTag {
+                expected,
+                found: Some(found),
+            } => write!(
+                f,
+                "unexpected tag: expected {expected:#04x}, found {found:#04x}"
+            ),
+            DerError::UnexpectedTag {
+                expected,
+                found: None,
+            } => write!(
+                f,
+                "unexpected tag: expected {expected:#04x}, found a high tag \
+                 number"
+            ),
+            DerError::TrailingData => {
+                write!(f, "bytes after the last element")
+            }
+            DerError::InvalidInteger => write!(f, "invalid INTEGER"),
+            DerError::InvalidBoolean => write!(f, "invalid BOOLEAN"),
+            DerError::InvalidNull => write!(f, "NULL with contents"),
+            DerError::InvalidBitString => write!(f, "invalid BIT STRING"),
+            DerError::InvalidOid => write!(f, "invalid OBJECT IDENTIFIER"),
+            DerError::InvalidTime => write!(f, "invalid time"),
+            DerError::UnsortedSet => {
+                write!(f, "SET OF components not in ascending order")
+            }
+            DerError::ExplicitDefault => {
+                write!(f, "component encoded with its DEFAULT value")
+            }
+            DerError::UnexpectedValue => write!(f, "unexpected value"),
+        }
+    }
+}
+
+#[cfg(not(aeneas))]
+impl core::error::Error for DerError {}
+
 /// Bits 8 and 7 of the identifier octet: the class ([X.690] 8.1.2.2,
 /// Table 1).
 ///
