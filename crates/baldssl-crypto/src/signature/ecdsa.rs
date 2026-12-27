@@ -451,6 +451,19 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SigningError(pub DrbgError);
 
+impl core::fmt::Display for SigningError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "the ECDSA nonce generator refused")
+    }
+}
+
+/// The generator's error is the source, which the message does not repeat.
+impl core::error::Error for SigningError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
 impl<C, H> SignatureScheme for Ecdsa<C, H>
 where
     C: ShortWeierstrass,

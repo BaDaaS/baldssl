@@ -217,6 +217,8 @@ impl core::fmt::Display for DrbgError {
     }
 }
 
+impl core::error::Error for DrbgError {}
+
 /// A deterministic random bit generator (section 9): seeded once, then
 /// asked for bits, and reseeded with fresh entropy.
 pub trait Drbg: crate::sealed::Sealed {
