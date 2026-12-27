@@ -82,6 +82,8 @@ impl core::fmt::Display for ModulusError {
     }
 }
 
+impl core::error::Error for ModulusError {}
+
 /// An invalid input, with this error's message.
 impl From<ModulusError> for baldssl_core::Error {
     fn from(e: ModulusError) -> Self {

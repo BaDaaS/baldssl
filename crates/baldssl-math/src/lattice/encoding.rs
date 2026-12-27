@@ -136,6 +136,8 @@ impl core::fmt::Display for EncodingError {
     }
 }
 
+impl core::error::Error for EncodingError {}
+
 impl<const D: u32, const N: usize> Compressed<D, N> {
     /// The bytes of its encoding, $N D / 8$.
     pub const BYTES: usize = encoded_len(N, D);

@@ -204,6 +204,11 @@ where
     }
 }
 
+impl<E> core::error::Error for RsaPrimesError<E> where
+    E: core::fmt::Debug + core::fmt::Display
+{
+}
+
 /// The primes `p` and `q` of an RSA key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrimePair {
