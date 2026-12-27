@@ -635,6 +635,11 @@ where
     }
 }
 
+impl<E> core::error::Error for GenerateError<E> where
+    E: core::fmt::Debug + core::fmt::Display
+{
+}
+
 /// Random primes of a given size, as OpenSSL generates them. Variable time,
 /// as OpenSSL's generation is: it branches on the candidate's residues.
 pub trait PrimeGenerationVartime: PrimalityVartime {
