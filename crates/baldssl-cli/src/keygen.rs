@@ -6,7 +6,11 @@ use std::{
     str::FromStr,
 };
 
-use baldssl_core::{der::syntax::RawTlv, num::low_i32_of_u64, pem};
+use baldssl_core::{
+    encoding::Decodable as _,
+    num::low_i32_of_u64,
+    pem::{self, Pem as _},
+};
 use baldssl_crypto::keys::rsa::{
     Generation, RsaKeyParameters, TWO_PRIMES, max_primes,
 };
@@ -18,7 +22,7 @@ use baldssl_math::{
     bignum::BigUint,
     ct::ChoiceVartime,
 };
-use baldssl_pkey::Algorithm;
+use baldssl_pkey::{Algorithm, EcParameters};
 
 use crate::{
     args::utf8,
@@ -26,10 +30,6 @@ use crate::{
     outputs::Outputs,
     world::ReadInput,
 };
-
-/// The PEM label of EC parameters, as `openssl ecparam` writes them
-/// (`PEM_STRING_ECPARAMETERS` in `include/openssl/pem.h`).
-const EC_PARAMETERS_LABEL: &str = "EC PARAMETERS";
 
 /// The key algorithms OpenSSL names that baldssl generates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -473,10 +473,9 @@ impl KeyParameters {
                 if let Some(file) = &self.parameters {
                     let bytes = input.read_input(Some(file))?;
                     let block =
-                        pem::decode_first(&bytes, &[EC_PARAMETERS_LABEL])?;
-                    return Ok(Algorithm::try_from(&RawTlv::parse(
-                        &block.contents,
-                    )?)?);
+                        pem::decode_first(&bytes, &[EcParameters::LABEL])?;
+                    let parameters = EcParameters::decode(&block.contents)?;
+                    return Ok(parameters.algorithm());
                 }
                 let name = self.curve.as_deref().ok_or_else(|| {
                     Error::Usage(

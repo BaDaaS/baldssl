@@ -42,6 +42,8 @@ enum Command {
     Dgst,
     /// `ec`.
     Ec,
+    /// `ecparam`.
+    Ecparam,
     /// `enc` or `base64`, which `apps/enc.c` runs both.
     Enc(baldssl_cmd_enc::Name),
     /// `genpkey`.
@@ -78,10 +80,11 @@ const HELP_ALIASES: [&str; 2] = ["-help", "--help"];
 
 impl Command {
     /// Every command but the digest shortcuts.
-    const NAMED: [Command; 16] = [
+    const NAMED: [Command; 17] = [
         Command::Enc(baldssl_cmd_enc::Name::Base64),
         Command::Dgst,
         Command::Ec,
+        Command::Ecparam,
         Command::Enc(baldssl_cmd_enc::Name::Enc),
         Command::Genpkey,
         Command::Genrsa,
@@ -113,6 +116,7 @@ impl Command {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::NAME,
             Command::Ec => baldssl_cmd_ec::Ec::NAME,
+            Command::Ecparam => baldssl_cmd_ecparam::Ecparam::NAME,
             Command::Rsa => baldssl_cmd_rsa::Rsa::NAME,
             Command::Enc(baldssl_cmd_enc::Name::Enc) => {
                 baldssl_cmd_enc::Enc::NAME
@@ -140,6 +144,7 @@ impl Command {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::ABOUT.into(),
             Command::Ec => baldssl_cmd_ec::Ec::ABOUT.into(),
+            Command::Ecparam => baldssl_cmd_ecparam::Ecparam::ABOUT.into(),
             Command::Rsa => baldssl_cmd_rsa::Rsa::ABOUT.into(),
             Command::Enc(baldssl_cmd_enc::Name::Base64) => {
                 baldssl_cmd_enc::Base64::ABOUT.into()
@@ -180,6 +185,9 @@ impl Command {
         match self {
             Command::Dgst => baldssl_cmd_dgst::Dgst::run(args, world, out),
             Command::Ec => baldssl_cmd_ec::Ec::run(args, world, out),
+            Command::Ecparam => {
+                baldssl_cmd_ecparam::Ecparam::run(args, world, out)
+            }
             Command::Rsa => baldssl_cmd_rsa::Rsa::run(args, world, out),
             Command::Enc(baldssl_cmd_enc::Name::Enc) => {
                 baldssl_cmd_enc::Enc::run(args, world, out)

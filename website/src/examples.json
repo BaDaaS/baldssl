@@ -194,6 +194,37 @@
       ]
     },
     {
+      "id": "ecparam-genkey",
+      "section": "tasks",
+      "title": "Create an EC key with its curve",
+      "explanation": "Writes the curve as EC PARAMETERS, then a new key on it in SEC 1's EC PRIVATE KEY, the form older tools that read EC keys expect.",
+      "status": "supported",
+      "deterministic": false,
+      "lines": [
+        "openssl ecparam -name prime256v1 \\",
+        "  -genkey -out ec-key.pem"
+      ],
+      "verify": ["openssl ec -in ec-key.pem -noout -check"]
+    },
+    {
+      "id": "ecparam-text",
+      "section": "tasks",
+      "title": "Show what a curve is",
+      "explanation": "Prints the size of a named curve, its OpenSSL short name and its NIST name, here P-384 (FIPS 186-5).",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl ecparam -name P-384 \\", "  -text -noout"]
+    },
+    {
+      "id": "ecparam-list-curves",
+      "section": "tasks",
+      "title": "List the curves OpenSSL knows",
+      "explanation": "Lists every built-in curve by its short name, with a description. baldssl lists the same curves and implements prime256v1, secp384r1, secp521r1 and secp256k1.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl ecparam -list_curves"]
+    },
+    {
       "id": "ec-param-out",
       "section": "tasks",
       "title": "Write the curve of an EC key",

@@ -31,8 +31,8 @@ use baldssl_math::{
 };
 
 use crate::{
-    AnyPrivateKey, ED448_KEY_LEN, ED25519_KEY_LEN, PublicKey, RsaPrivateKey,
-    RsaPublicKey,
+    AnyPrivateKey, ED448_KEY_LEN, ED25519_KEY_LEN, EcParameters, PublicKey,
+    RsaPrivateKey, RsaPublicKey,
     asn1::{
         ID_EC_PUBLIC_KEY, ID_ED448, ID_ED25519, ID_RSASSA_PSS, ID_X448,
         ID_X25519, OTHER_ALGORITHMS, PRIME256V1, RSA_ENCRYPTION, SECP256K1,
@@ -210,6 +210,53 @@ static CURVES: [Curve; 4] = [
     },
 ];
 
+/// The size an EC key's or parameters' header gives, by the release line's
+/// layout: `256 bit`, or from 4.0 `256 bit field, 128 bit security level`.
+fn ec_size(c: &Curve, layout: KeyLayout) -> String {
+    match layout.ec_key_size {
+        EcKeySize::Bits => format!("{} bit", c.bits),
+        EcKeySize::BitsAndSecurity => {
+            format!("{} bit field, {} bit security level", c.bits, c.security)
+        }
+    }
+}
+
+/// `openssl ecparam -text`: the parameters of a named curve as
+/// `EVP_PKEY_print_params` prints them, `EC-Parameters: (<size>)`, then the
+/// curve's short name (`ASN1 OID:`) and its NIST name, when it has one
+/// (`NIST CURVE:`), at the layout's indentation.
+///
+/// # Errors
+///
+/// [`Error::Unsupported`] for a curve the printer does not know, which
+/// [`EcParameters`] does not hold.
+impl Text for EcParameters {
+    type Layout = KeyLayout;
+    type Error = Error;
+
+    fn to_text(&self, layout: KeyLayout) -> Result<Vec<u8>> {
+        let Some(c) = CURVES.iter().find(|c| *self.curve() == c.oid) else {
+            return Err(Error::unsupported(format!(
+                "EC curve {}",
+                self.curve().to_dotted()?
+            )));
+        };
+        let pad = " ".repeat(layout.indent);
+        let size = ec_size(c, layout);
+        let mut out = Vec::new();
+        out.extend_from_slice(
+            format!("{pad}EC-Parameters: ({size})\n").as_bytes(),
+        );
+        out.extend_from_slice(format!("{pad}ASN1 OID: {}\n", c.sn).as_bytes());
+        if let Some(nist) = c.nist {
+            out.extend_from_slice(
+                format!("{pad}NIST CURVE: {nist}\n").as_bytes(),
+            );
+        }
+        Ok(out)
+    }
+}
+
 /// The bytes of a field element of a curve of `bits` bits.
 fn field_bytes(bits: usize) -> usize {
     bits.div_ceil(BITS_PER_BYTE)
@@ -328,12 +375,7 @@ fn print_ec_key(
     if !well_formed {
         return Err(Error::invalid("EC point encoding"));
     }
-    let size = match layout.ec_key_size {
-        EcKeySize::Bits => format!("{} bit", c.bits),
-        EcKeySize::BitsAndSecurity => {
-            format!("{} bit field, {} bit security level", c.bits, c.security)
-        }
-    };
+    let size = ec_size(c, layout);
     out.extend_from_slice(format!("{pad}{kind}-Key: ({size})\n").as_bytes());
     // EC_KEY_priv2buf: the scalar at the full length of the order, leading
     // zeros kept, no sign byte, in every release line.
