@@ -178,7 +178,7 @@ pub use baldssl_pkey::{BnSignByte, EcKeySize};
 
 /// The message of `X509_V_ERR_CERT_NOT_YET_VALID` (error 9) up to OpenSSL
 /// 3.5 (`crypto/x509/x509_txt.c`).
-const NOT_YET_VALID: &str = "certificate is not yet valid";
+pub(crate) const NOT_YET_VALID: &str = "certificate is not yet valid";
 
 /// The message of error 9 from OpenSSL 3.6, which adds the hint about the
 /// clock (`crypto/x509/x509_txt.c`).

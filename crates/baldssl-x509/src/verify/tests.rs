@@ -636,3 +636,51 @@ fn issuer_key_type() {
         }
     }
 }
+
+/// Every error, for the tests that range over them.
+const ERRORS: [VerifyError; 13] = [
+    VerifyError::UnableToGetIssuerCert,
+    VerifyError::CertSignatureFailure,
+    VerifyError::CertNotYetValid,
+    VerifyError::CertHasExpired,
+    VerifyError::ErrorInCertNotBeforeField,
+    VerifyError::DepthZeroSelfSignedCert,
+    VerifyError::SelfSignedCertInChain,
+    VerifyError::UnableToGetIssuerCertLocally,
+    VerifyError::PathLengthExceeded,
+    VerifyError::KeyUsageNoCertSign,
+    VerifyError::UnhandledCriticalExtension,
+    VerifyError::InvalidCa,
+    VerifyError::DuplicateExtension,
+];
+
+/// `Display` is every line's message, except error 9, where it is the
+/// shared start of the lines' messages.
+#[test]
+fn display_is_the_shared_message() {
+    for error in ERRORS {
+        let shown = error.to_string();
+        for compat in lines() {
+            let exact = message(error, compat);
+            match error {
+                VerifyError::CertNotYetValid => {
+                    assert!(exact.starts_with(&shown), "{compat:?}");
+                }
+                VerifyError::UnableToGetIssuerCert
+                | VerifyError::CertSignatureFailure
+                | VerifyError::CertHasExpired
+                | VerifyError::ErrorInCertNotBeforeField
+                | VerifyError::DepthZeroSelfSignedCert
+                | VerifyError::SelfSignedCertInChain
+                | VerifyError::UnableToGetIssuerCertLocally
+                | VerifyError::PathLengthExceeded
+                | VerifyError::KeyUsageNoCertSign
+                | VerifyError::UnhandledCriticalExtension
+                | VerifyError::InvalidCa
+                | VerifyError::DuplicateExtension => {
+                    assert_eq!(exact, shown, "{compat:?}");
+                }
+            }
+        }
+    }
+}
