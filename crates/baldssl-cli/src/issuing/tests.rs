@@ -16,7 +16,7 @@ use baldssl_x509::{Compat, SerialNumber};
 
 use crate::{
     args::IntKind,
-    line::{Apps as _, Line, NumberReading, TimeFieldError},
+    line::{Apps as _, Line, NumberReading, TimeFieldReport},
     outputs::{Effect, Outputs},
 };
 
@@ -125,10 +125,10 @@ fn days_past_9999() {
         })
     );
     let exp_said: &[u8] = match Line::TIME_FIELD_ERROR {
-        TimeFieldError::Printed => {
+        TimeFieldReport::Printed => {
             b"Error setting notAfter certificate field\n"
         }
-        TimeFieldError::Silent => b"",
+        TimeFieldReport::Silent => b"",
     };
     assert_eq!(said, exp_said);
     // 2900000 days from NOW end in 9957, before the end of 9999.

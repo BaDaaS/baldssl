@@ -243,7 +243,7 @@ pub trait Apps: Profile {
     /// (`-days` past 9999): `set_cert_times` (`apps/lib/apps.c`) prints
     /// "Error setting notAfter certificate field" from 3.4, and fails
     /// without a word before.
-    const TIME_FIELD_ERROR: TimeFieldError = TimeFieldError::Printed;
+    const TIME_FIELD_ERROR: TimeFieldReport = TimeFieldReport::Printed;
 
     /// What `openssl x509` checks of the certificate before it writes it.
     /// To 4.0, `check_cert_attributes` (`apps/lib/apps.c`) checks only
@@ -413,7 +413,7 @@ impl Apps for baldssl_x509::OpenSsl30 {
         CertificateLoadSummary::Printed;
     const DGST_ONESHOT: OneshotSigning = OneshotSigning::Refused;
     const END_BEFORE_START: EndBeforeStart = EndBeforeStart::Accepted;
-    const TIME_FIELD_ERROR: TimeFieldError = TimeFieldError::Silent;
+    const TIME_FIELD_ERROR: TimeFieldReport = TimeFieldReport::Silent;
     const PKEYUTL_PEER_OPTION: PeerKeyOption = PeerKeyOption::Inverted;
     const PKEYUTL_KEY_FAILURE: &'static str = PKEYUTL_ERROR_INITIALIZING;
     const PKEYUTL_PEER_TYPE: PeerTypeCheck = PeerTypeCheck::Library;
@@ -933,7 +933,7 @@ pub enum EndBeforeStart {
 /// Whether a failure to set a certificate's time is reported
 /// ([`Apps::TIME_FIELD_ERROR`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimeFieldError {
+pub enum TimeFieldReport {
     /// Nothing is printed: the command fails silently (3.0).
     Silent,
     /// "Error setting notAfter certificate field" (from 3.4).
