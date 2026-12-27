@@ -478,7 +478,7 @@ fn named(name: &OsString, out: &mut Outputs) -> Result<EcParameters> {
 ///
 /// # Errors
 ///
-/// [`Error::Reported`] after "Unable to load parameters from <file>", and
+/// [`Error::Reported`] after `Unable to load parameters from <file>`, and
 /// the loader's lines before it, for what does not load; unsupported for
 /// explicit parameters and the curves baldssl does not implement.
 fn loaded<W>(

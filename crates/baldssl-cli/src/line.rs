@@ -374,7 +374,7 @@ pub trait Apps: Profile {
     /// How `ecparam` reads a file given `-inform DER` (`load_keyparams_suppress`,
     /// `apps/lib/apps.c`): the 3.x lines read DER alone; from 4.0 (4.1.1) a
     /// decoder that takes any encoding reads it, PEM included, and says
-    /// "Unable to decode file <file>" for each key type it tries (EC, then
+    /// `Unable to decode file <file>` for each key type it tries (EC, then
     /// SM2) when nothing decodes.
     const ECPARAM_DER_FILES: DerFiles = DerFiles::Der;
 
