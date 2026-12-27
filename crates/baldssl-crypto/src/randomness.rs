@@ -41,6 +41,8 @@ impl fmt::Display for RandomnessError {
     }
 }
 
+impl core::error::Error for RandomnessError {}
+
 impl From<RandomnessError> for baldssl_core::Error {
     fn from(e: RandomnessError) -> Self {
         baldssl_core::Error::Randomness {

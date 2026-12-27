@@ -166,6 +166,8 @@ impl core::fmt::Display for MlKemError {
     }
 }
 
+impl core::error::Error for MlKemError {}
+
 impl From<crate::randomness::RandomnessError> for MlKemError {
     fn from(e: crate::randomness::RandomnessError) -> Self {
         MlKemError::Randomness(e)

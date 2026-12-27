@@ -243,6 +243,8 @@ impl core::fmt::Display for MlDsaError {
     }
 }
 
+impl core::error::Error for MlDsaError {}
+
 impl From<RandomnessError> for MlDsaError {
     fn from(e: RandomnessError) -> Self {
         MlDsaError::Randomness(e)

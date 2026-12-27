@@ -112,6 +112,11 @@ where
     }
 }
 
+impl<E> core::error::Error for RsaKeyError<E> where
+    E: core::fmt::Debug + core::fmt::Display
+{
+}
+
 impl<E> From<RsaPrimesError<E>> for RsaKeyError<E> {
     fn from(e: RsaPrimesError<E>) -> Self {
         RsaKeyError::Primes(e)
