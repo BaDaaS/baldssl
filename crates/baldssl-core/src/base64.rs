@@ -46,6 +46,27 @@ pub enum Base64Error {
     NonCanonical,
 }
 
+#[cfg(not(aeneas))]
+impl core::fmt::Display for Base64Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Base64Error::InvalidLength => {
+                write!(f, "length is not a multiple of 4")
+            }
+            Base64Error::InvalidCharacter(at) => {
+                write!(f, "byte outside the alphabet at offset {at}")
+            }
+            Base64Error::InvalidPadding => write!(f, "misplaced padding"),
+            Base64Error::NonCanonical => {
+                write!(f, "non-zero pad bits in the final quantum")
+            }
+        }
+    }
+}
+
+#[cfg(not(aeneas))]
+impl core::error::Error for Base64Error {}
+
 /// The base64 alphabet, the digit of value `i` at index `i` (RFC 4648 section
 /// 4, table 1).
 const ALPHABET: &[u8; 64] =
