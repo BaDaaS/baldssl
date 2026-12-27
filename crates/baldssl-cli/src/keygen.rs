@@ -3,6 +3,7 @@
 
 use std::{
     ffi::{OsStr, OsString},
+    fmt,
     str::FromStr,
 };
 
@@ -85,6 +86,24 @@ pub enum KeygenError {
     /// Any other error.
     Error(Error),
 }
+
+/// The message without the command's name, which OpenSSL puts first
+/// ([`KeygenError::report`]).
+impl fmt::Display for KeygenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            KeygenError::Reported(Report::Setting(option)) => {
+                write!(f, "Error setting {option} parameter")
+            }
+            KeygenError::Reported(Report::GeneratingRsa) => {
+                write!(f, "Error generating RSA key")
+            }
+            KeygenError::Error(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for KeygenError {}
 
 impl From<Error> for KeygenError {
     fn from(e: Error) -> Self {
