@@ -203,6 +203,11 @@ check-opt-suffix: ## Fail on a function returning an Option without _opt
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
 		-print0 | xargs -0 uv run python scripts/checks/opt_suffix.py
 
+.PHONY: check-error-impls
+check-error-impls: ## Fail on a public ...Error without std::error::Error
+	find crates -name '*.rs' -not -path '*/target/*' -print0 | \
+		xargs -0 uv run python scripts/checks/error_impls.py
+
 .PHONY: check-drop-wipes
 check-drop-wipes: ## Fail on a Drop that is not `self.wipe();`
 	find crates fuzz/fuzz_targets -name '*.rs' -not -path '*/target/*' \
@@ -562,8 +567,9 @@ lean: ## Build the Lean 4 skeleton in proofs/ (Aeneas library, Mathlib cache)
 .PHONY: check-hygiene
 check-hygiene: check-no-deps check-unsafe check-where-clauses \
 	check-use-at-top check-library-apps check-seal check-opt-suffix \
-	check-drop-wipes check-layers check-practices check-openssl-releases \
-	doc doc-private check-aeneas check-fuzz ## Source checks, docs, fuzz
+	check-error-impls check-drop-wipes check-layers check-practices \
+	check-openssl-releases doc doc-private check-aeneas \
+	check-fuzz ## Source checks, docs, fuzz
 
 # Every check CI runs that needs nothing outside the repository but the
 # tools of `make setup`, Node and wasmtime: run it before pushing. What it
