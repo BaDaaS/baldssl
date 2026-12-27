@@ -21,7 +21,7 @@ use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
 
 use crate::{
     args::{self, IntKind},
-    line::{Apps as _, EndBeforeStart, Line, NumberReading, TimeFieldError},
+    line::{Apps as _, EndBeforeStart, Line, NumberReading, TimeFieldReport},
     outputs::Outputs,
     world::{DrawRandomness, ReadInput},
 };
@@ -333,8 +333,8 @@ impl Lifetime {
             })?;
         Time::from_unix_seconds_opt(end).ok_or_else(|| {
             match Line::TIME_FIELD_ERROR {
-                TimeFieldError::Printed => out.diagnostic(NOT_AFTER_ERROR),
-                TimeFieldError::Silent => {}
+                TimeFieldReport::Printed => out.diagnostic(NOT_AFTER_ERROR),
+                TimeFieldReport::Silent => {}
             }
             Error::Reported {
                 code: 1,
