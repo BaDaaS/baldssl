@@ -120,6 +120,21 @@ pub enum AgreementError {
     SmallOrder,
 }
 
+impl core::fmt::Display for AgreementError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            AgreementError::PeerMismatch { own, peer } => {
+                write!(f, "the peer's key is {peer:?}, the private key {own:?}")
+            }
+            AgreementError::SmallOrder => {
+                write!(f, "the shared secret is all zeros")
+            }
+        }
+    }
+}
+
+impl core::error::Error for AgreementError {}
+
 /// A computation on a typed private key that agrees keys: the agreeing
 /// half of [`AnyPrivateKey`]'s eliminators, beside the signing one.
 pub(crate) trait WithAgreeingKey {
