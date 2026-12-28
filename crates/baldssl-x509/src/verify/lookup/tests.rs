@@ -8,8 +8,8 @@ use baldssl_test_utils::hex;
 
 use super::AnchorLookup;
 use crate::{
-    Certificate, CertificateBuf, NameHash, OpenSsl35, StopAtFirst, TrustStore,
-    Verification, VerifyError,
+    Certificate, CertificateBuf, Compat, NameHash, Profile, StopAtFirst,
+    TrustStore, Verification, VerifyError, WithProfile,
     error::Result,
     test_vectors::{CA, SERVER},
 };
@@ -59,31 +59,69 @@ fn ca_hash(ca: &CertificateBuf) -> NameHash {
     ca.view().unwrap().subject.hash().unwrap()
 }
 
-/// What verifying `target` against `trusted` and what `directory` loads
-/// gives: the chain's length, or the first error. Also the certificates
-/// loaded.
+/// What verifying a target against trusted certificates and what a
+/// directory loads gives, for the profile it is applied to: the chain's
+/// length or the first error, and the certificates loaded.
+struct WithDirectory<'x> {
+    /// Where anchors are looked up.
+    directory: &'x Directory,
+    /// The certificate verified.
+    target: &'x CertificateBuf,
+    /// The anchors given.
+    trusted: &'x [CertificateBuf],
+}
+
+impl WithProfile for WithDirectory<'_> {
+    type Output = (Result<usize, VerifyError>, Vec<CertificateBuf>);
+
+    fn call<P>(self) -> Self::Output
+    where
+        P: Profile,
+    {
+        let target = self.target.view().unwrap();
+        let trusted: Vec<Certificate<'_>> =
+            self.trusted.iter().map(|c| c.view().unwrap()).collect();
+        let loaded = self
+            .directory
+            .load_for::<P>(&target, &trusted, &[], AT)
+            .unwrap();
+        let mut anchors = trusted.clone();
+        anchors.extend(loaded.iter().map(|c| c.view().unwrap()));
+        let store = TrustStore::new(&anchors, &[]).unwrap();
+        let outcome =
+            match store.verify::<P, _>(&target, AT, &StopAtFirst).unwrap() {
+                Verification::Verified(chain) => Ok(chain.len()),
+                Verification::Failed(failure) => Err(failure.errors[0].error),
+            };
+        (outcome, loaded)
+    }
+}
+
+/// [`WithDirectory`] on every release line compiled in, which agree (the
+/// directory rule is the same from OpenSSL 3.0 to 4.1), with the hashes
+/// the directory was asked on each left in `directory.asked`.
 fn verify(
     directory: &Directory,
     target: &CertificateBuf,
     trusted: &[CertificateBuf],
 ) -> (Result<usize, VerifyError>, Vec<CertificateBuf>) {
-    let target = target.view().unwrap();
-    let trusted: Vec<Certificate<'_>> =
-        trusted.iter().map(|c| c.view().unwrap()).collect();
-    let loaded = directory
-        .load_for::<OpenSsl35>(&target, &trusted, &[], AT)
-        .unwrap();
-    let mut anchors = trusted.clone();
-    anchors.extend(loaded.iter().map(|c| c.view().unwrap()));
-    let store = TrustStore::new(&anchors, &[]).unwrap();
-    let outcome = match store
-        .verify::<OpenSsl35, _>(&target, AT, &StopAtFirst)
-        .unwrap()
-    {
-        Verification::Verified(chain) => Ok(chain.len()),
-        Verification::Failed(failure) => Err(failure.errors[0].error),
-    };
-    (outcome, loaded)
+    let mut answers = Vec::new();
+    for compat in Compat::ALL {
+        directory.asked.borrow_mut().clear();
+        let run = WithDirectory {
+            directory,
+            target,
+            trusted,
+        };
+        if let Ok(answer) = compat.run(run) {
+            answers.push((answer, directory.asked.borrow().clone()));
+        }
+    }
+    let (first, rest) = answers.split_first().unwrap();
+    assert!(rest.iter().all(|a| a == first), "the lines differ");
+    // A line not compiled in cleared the record without asking anything.
+    directory.asked.replace(first.1.clone());
+    first.0.clone()
 }
 
 /// The CA, only in the directory, is loaded when the server certificate
