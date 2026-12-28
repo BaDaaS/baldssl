@@ -82,6 +82,20 @@ pub enum CertificateTimes {
     PosixCompared,
 }
 
+/// How an email check reads the `SmtpUTF8Mailbox` names
+/// ([`Profile::EMAIL_CHECK`]): `X509_check_email` and `do_x509_check` in
+/// `crypto/x509/v3_utl.c`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailCheck {
+    /// With the `rfc822Name`s, in one loop, compared as addresses; a
+    /// mailbox counts as an alternative name of the kind (OpenSSL 3.0 to
+    /// 3.6).
+    OneLoop,
+    /// In a second pass, compared octet for octet and without the subject,
+    /// after the `rfc822Name`s (OpenSSL 4.0 and 4.1).
+    TwoPasses,
+}
+
 /// What `X509_VERIFY_PARAM` refuses as a host name or an email address
 /// to verify against ([`Profile::PARAM_VALIDATION`]):
 /// `crypto/x509/x509_vpm.c`.
@@ -348,6 +362,11 @@ pub trait Profile: sealed::Sealed + 'static {
     /// a NUL byte up to OpenSSL 3.6, what does not validate from 4.0
     /// (`crypto/x509/x509_vpm.c`).
     const PARAM_VALIDATION: ParamValidation = ParamValidation::NulOnly;
+
+    /// How an email check reads the `SmtpUTF8Mailbox` names: with the
+    /// `rfc822Name`s up to OpenSSL 3.6, in a second pass from 4.0
+    /// (`X509_check_email`, `crypto/x509/v3_utl.c`).
+    const EMAIL_CHECK: EmailCheck = EmailCheck::OneLoop;
 }
 
 /// OpenSSL 3.0.
@@ -423,6 +442,7 @@ impl Profile for OpenSsl4 {
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
     const IDENTITY_FLAGS: IdentityFlags = IdentityFlags::All;
     const PARAM_VALIDATION: ParamValidation = ParamValidation::Names;
+    const EMAIL_CHECK: EmailCheck = EmailCheck::TwoPasses;
     const KEY_BYTES_PER_LINE: usize = 16;
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
@@ -446,6 +466,7 @@ impl Profile for OpenSsl41 {
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
     const IDENTITY_FLAGS: IdentityFlags = IdentityFlags::All;
     const PARAM_VALIDATION: ParamValidation = ParamValidation::Names;
+    const EMAIL_CHECK: EmailCheck = EmailCheck::TwoPasses;
     const KEY_BYTES_PER_LINE: usize = 16;
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;

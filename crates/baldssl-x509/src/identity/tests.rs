@@ -15,12 +15,18 @@
 //! - `email`, `/CN=mail/emailAddress=other@example.com`:
 //!   `email:User@Example.COM, DNS:example.com`;
 //! - `nul`, `/CN=bad`: the DNS names `bad\0.example.com` and
-//!   `good.example.com`.
+//!   `good.example.com`;
+//! - `smtp-utf8`, `smtp-mixed`, `smtp-ia5` and `smtp-rfcfirst`, subject
+//!   `/CN=.../emailAddress=user@example.com`, with an `SmtpUTF8Mailbox`
+//!   name (`otherName:1.3.6.1.5.5.7.8.9;UTF8:...`, or `IA5:` for
+//!   `smtp-ia5`), alone, before `email:User@Example.COM`, or after
+//!   `email:a@example.com`;
+//! - `smtp-quirk`, `/CN=quirk`: the mailbox `x@y` then the `rfc822Name`
+//!   whose one octet of local part is 0xE9 (a raw extension), which
+//!   OpenSSL 3 compares converted from Latin-1 to UTF-8.
 //!
-//! The answers were asked of libcrypto 3.0.22, 3.5.10, 3.6.5 and 4.1.1.
-//! OpenSSL 4.0 is held to the 3.5 answers: its `do_x509_check` reads the
-//! names as 3.5's does, and differs only for an `SmtpUTF8Mailbox` name,
-//! which no certificate here has (`crypto/x509/v3_utl.c` of 4.0.4).
+//! The answers were asked of libcrypto 3.0.22, 3.5.10, 3.6.5, 4.0.4 and
+//! 4.1.1.
 
 use std::{collections::BTreeMap, net::IpAddr};
 
@@ -54,9 +60,10 @@ fn flags(value: u8) -> CheckFlags {
 fn column(compat: Compat) -> usize {
     match compat {
         Compat::V30 => 0,
-        Compat::V3 | Compat::V4 => 1,
+        Compat::V3 => 1,
         Compat::V36 => 2,
-        Compat::V41 => 3,
+        Compat::V4 => 3,
+        Compat::V41 => 4,
     }
 }
 
@@ -77,7 +84,7 @@ struct Ask<'x> {
     /// `host`, `email` or `ip`.
     kind: &'x str,
     /// The identity.
-    query: &'x str,
+    query: &'x [u8],
     /// The flags.
     flags: CheckFlags,
 }
@@ -90,14 +97,11 @@ impl WithProfile for Ask<'_> {
         P: Profile,
     {
         let found = match self.kind {
-            "host" => {
-                self.cert.check_host::<P>(self.query.as_bytes(), self.flags)
-            }
-            "email" => self
-                .cert
-                .check_email::<P>(self.query.as_bytes(), self.flags),
+            "host" => self.cert.check_host::<P>(self.query, self.flags),
+            "email" => self.cert.check_email::<P>(self.query, self.flags),
             _ => {
-                let ip: IpAddr = self.query.parse().unwrap();
+                let ip: IpAddr =
+                    core::str::from_utf8(self.query).unwrap().parse().unwrap();
                 self.cert.check_ip(ip, self.flags)
             }
         };
@@ -135,7 +139,7 @@ fn matches_openssl() {
             c.run(Ask {
                 cert: &certs["cn"],
                 kind: "ip",
-                query: "192.0.2.1",
+                query: b"192.0.2.1",
                 flags: CheckFlags::NONE,
             })
             .is_ok()
@@ -147,11 +151,15 @@ fn matches_openssl() {
             panic!("{row:?}");
         };
         let set = flags(value.parse().unwrap());
+        let bytes = match query.strip_prefix("hex:") {
+            Some(digits) => hex(digits),
+            None => query.as_bytes().to_vec(),
+        };
         for &compat in &lines {
             let ask = Ask {
                 cert: &certs[cert],
                 kind,
-                query,
+                query: &bytes,
                 flags: set,
             };
             let got = compat.run(ask).unwrap();
