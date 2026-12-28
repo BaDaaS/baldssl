@@ -64,7 +64,9 @@ pub mod key {
 }
 
 /// Certificates: what one says before it is signed, signing it, and reading
-/// one: [`certificate::Certificate`]'s readers give its extensions
+/// one. [`certificate::CertificateBuf`] owns a certificate's DER (a chain
+/// read from a file with `read_all`, PEM with `to_pem`), and
+/// [`certificate::Certificate`] is its view, whose readers give its extensions
 /// (`subject_alt_names`, `key_usage`, `extended_key_usage`,
 /// `basic_constraints`, `is_ca`) and its `fingerprint`. A CA issues a leaf
 /// for a name and a key, or for a [`certificate::CertificationRequest`]
@@ -75,7 +77,7 @@ pub mod certificate {
     pub use baldssl_core::der::syntax::ObjectId;
     pub use baldssl_crypto::hash::Algorithm as Hash;
     pub use baldssl_x509::{
-        BasicConstraints, Certificate, CertificateTemplate,
+        BasicConstraints, Certificate, CertificateBuf, CertificateTemplate,
         CertificationRequest, GeneralName, Ia5String, KeyUsage, Leaf,
         LeafPurpose, LeafRequest, LeafSubject, SelfSignedAuthorityKeyId,
         SerialNumber, SignatureAlgorithm, Validity, ValidityError,
@@ -83,7 +85,8 @@ pub mod certificate {
 }
 
 /// PEM armour: [`pem::encode`] writes a block, [`pem::decode_all`] reads
-/// every block of a file (a bundle of CA certificates), and the
+/// every block of a file ([`certificate::CertificateBuf::read_all`] reads
+/// the certificates of a bundle), and the
 /// [`pem::Pem`] trait gives the armour of a type that has one (a private or
 /// public key).
 pub mod pem {
