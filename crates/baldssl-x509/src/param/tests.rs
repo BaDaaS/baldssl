@@ -4,7 +4,10 @@
 //! refuses the value.
 
 use super::EmailForm;
-use crate::verify::PeerIdentity;
+use crate::{
+    Compat, Ipv4Text, ParamValidation, Profile, WithProfile,
+    verify::PeerIdentity,
+};
 
 /// A label of `n` letters `a`.
 fn label(n: usize) -> String {
@@ -74,6 +77,55 @@ fn email_addresses() {
             PeerIdentity::email_form_opt(email.as_bytes()),
             form,
             "{email:?}"
+        );
+    }
+}
+
+/// What the setters keep, for the profile they are applied to: the hosts,
+/// the email, and whether the IP address was set, after each case.
+struct Setters;
+
+impl WithProfile for Setters {
+    type Output = (ParamValidation, Ipv4Text, Vec<bool>);
+
+    fn call<P>(self) -> Self::Output
+    where
+        P: Profile,
+    {
+        let mut peer = PeerIdentity::default();
+        let kept = vec![
+            peer.set_host::<P>(b"a").is_ok(),
+            peer.set_host::<P>(b"").is_ok() && peer.hosts.is_empty(),
+            peer.set_host::<P>(b"x").is_ok()
+                | peer.set_host::<P>(b"example.com").is_ok()
+                && peer.hosts == [b"example.com".to_vec()],
+            peer.set_email::<P>(b"").is_ok(),
+            peer.set_email::<P>(b"user@example.com").is_ok()
+                && peer.email.as_deref() == Some(&b"user@example.com"[..]),
+            peer.set_ip_text::<P>(b"192.000.2.1").is_ok(),
+            peer.set_ip_text::<P>(b"not-an-ip").is_err() && peer.ip.is_none(),
+        ];
+        (P::PARAM_VALIDATION, P::IPV4_TEXT, kept)
+    }
+}
+
+/// The setters, on every line compiled in: OpenSSL 3 keeps any host and
+/// email, the empty email included, OpenSSL 4 only those that validate; an
+/// IPv4 address with leading zeros reads only in 3.0; an empty host clears
+/// the hosts, a later value replaces an earlier one, and a refused IP
+/// address leaves none.
+#[test]
+fn setters_by_line() {
+    for compat in Compat::ALL {
+        let Ok((validation, ipv4, kept)) = compat.run(Setters) else {
+            continue;
+        };
+        let names = validation == ParamValidation::NulOnly;
+        let scanf = ipv4 == Ipv4Text::Scanf;
+        assert_eq!(
+            kept,
+            [names, true, true, names, true, scanf, true],
+            "{compat:?}"
         );
     }
 }

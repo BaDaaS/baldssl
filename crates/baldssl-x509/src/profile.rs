@@ -82,6 +82,19 @@ pub enum CertificateTimes {
     PosixCompared,
 }
 
+/// What `X509_VERIFY_PARAM` refuses as a host name or an email address
+/// to verify against ([`Profile::PARAM_VALIDATION`]):
+/// `crypto/x509/x509_vpm.c`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamValidation {
+    /// A value with a NUL byte, but as its last (OpenSSL 3.0 to 3.6).
+    NulOnly,
+    /// A host name or an email address that does not validate
+    /// (`validate_hostname_part`, `validate_email_name`; OpenSSL 4.0 and
+    /// 4.1).
+    Names,
+}
+
 /// How an IPv4 address is read from text ([`Profile::IPV4_TEXT`]):
 /// `ipv4_from_asc` in `crypto/x509/v3_utl.c`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -330,6 +343,11 @@ pub trait Profile: sealed::Sealed + 'static {
     /// How an IPv4 address is read from text: with `sscanf` in OpenSSL
     /// 3.0, strictly from 3.5 (`ipv4_from_asc`, `crypto/x509/v3_utl.c`).
     const IPV4_TEXT: Ipv4Text = Ipv4Text::Strict;
+
+    /// What `X509_VERIFY_PARAM` refuses as a host name or an email address:
+    /// a NUL byte up to OpenSSL 3.6, what does not validate from 4.0
+    /// (`crypto/x509/x509_vpm.c`).
+    const PARAM_VALIDATION: ParamValidation = ParamValidation::NulOnly;
 }
 
 /// OpenSSL 3.0.
@@ -404,6 +422,7 @@ impl Profile for OpenSsl4 {
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
     const IDENTITY_FLAGS: IdentityFlags = IdentityFlags::All;
+    const PARAM_VALIDATION: ParamValidation = ParamValidation::Names;
     const KEY_BYTES_PER_LINE: usize = 16;
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
@@ -426,6 +445,7 @@ impl Profile for OpenSsl41 {
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
     const IDENTITY_FLAGS: IdentityFlags = IdentityFlags::All;
+    const PARAM_VALIDATION: ParamValidation = ParamValidation::Names;
     const KEY_BYTES_PER_LINE: usize = 16;
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
