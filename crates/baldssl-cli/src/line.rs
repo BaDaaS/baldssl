@@ -245,15 +245,18 @@ pub trait Apps: Profile {
     /// without a word before.
     const TIME_FIELD_ERROR: TimeFieldReport = TimeFieldReport::Printed;
 
-    /// What `openssl x509` checks of the certificate before it writes it.
-    /// To 4.0, `check_cert_attributes` (`apps/lib/apps.c`) checks only
-    /// `-checkhost`, `-checkemail` and `-checkip`, so nothing without them.
-    /// 4.1 replaced it with `check_cert_might_be_valid`, which verifies the
-    /// certificate against itself, trusted, whatever the options (with
-    /// `X509_V_FLAG_NO_CHECK_TIME`, `X509_V_FLAG_PARTIAL_CHAIN`,
-    /// `X509_V_FLAG_IGNORE_CRITICAL` and any purpose), and fails, after the
-    /// printing options, on any error but a rejection.
-    const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::None;
+    /// What `openssl x509` checks of the certificate before it writes it,
+    /// after the printing options and unless `-checkend` is given: in 3.0,
+    /// `print_cert_checks` (`apps/lib/apps.c`) prints whether the
+    /// certificate is for `-checkhost`, `-checkemail` and `-checkip`; from
+    /// 3.2 to 4.0, `check_cert_attributes` prints the same and fails when it
+    /// is not. 4.1 replaced it with `check_cert_might_be_valid`, which
+    /// verifies the certificate against itself, trusted, whatever the
+    /// options (with `X509_V_FLAG_NO_CHECK_TIME`,
+    /// `X509_V_FLAG_PARTIAL_CHAIN`, `X509_V_FLAG_IGNORE_CRITICAL` and any
+    /// purpose), the three as the verification's identity, and fails on any
+    /// error but a rejection.
+    const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::Attributes;
 
     /// The options of `rand` that only some lines declare (`rand_options`,
     /// `apps/rand.c`): `-engine` in the 3.x lines (3.0.18, 3.5.10, 3.6.5),
@@ -311,6 +314,7 @@ pub trait Apps: Profile {
 
 #[cfg(feature = "openssl-3-0")]
 impl Apps for baldssl_x509::OpenSsl30 {
+    const CERTIFICATE_CHECK: CertificateCheck = CertificateCheck::Printed;
     const DEFAULT_KEY_IDENTIFIERS: DefaultKeyIdentifiers =
         DefaultKeyIdentifiers::AtSigningWithExtensions;
     const UNDECLARED_OPTIONS: UndeclaredOptions = UndeclaredOptions::LastKept;
@@ -674,12 +678,16 @@ pub enum PeerTypeCheck {
               own variant"
 )]
 pub enum CertificateCheck {
-    /// Nothing, without `-checkhost`, `-checkemail` or `-checkip` (to 4.0).
-    None,
-    /// That it might verify, trusted by itself: an error is written on the
-    /// output, `Certificate may not verify: error <message>`, and `x509`
+    /// The identity lines, and no failure (3.0, `print_cert_checks`).
+    Printed,
+    /// The identity lines, and a failure when one does not match (3.2 to
+    /// 4.0, `check_cert_attributes`).
+    Attributes,
+    /// That it might verify, trusted by itself, with the identity asked
+    /// for: an error is written on the output, `Certificate may not verify:
+    /// error <message>`, then the identity that does not match, and `x509`
     /// fails (from 4.1). Of the errors such a verification finds, baldssl
-    /// finds two extensions of one type
-    /// ([`Profile::DUPLICATE_EXTENSIONS`]).
+    /// finds two extensions of one type ([`Profile::DUPLICATE_EXTENSIONS`])
+    /// and the identity mismatches (errors 62 to 64).
     MightVerify,
 }

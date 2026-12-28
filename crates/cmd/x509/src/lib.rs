@@ -53,7 +53,10 @@
 //! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
 //! [X.690]: https://www.itu.int/rec/T-REC-X.690
 
-use std::ffi::{OsStr, OsString};
+use std::{
+    ffi::{OsStr, OsString},
+    net::IpAddr,
+};
 
 use baldssl_cli::error::{Error, Result};
 use baldssl_core::{
@@ -66,10 +69,12 @@ use baldssl_math::numeral::ToHex as _;
 use baldssl_os::Access;
 use baldssl_pkey::PkeyPublic;
 use baldssl_x509::{
-    Certificate, CertificateTemplate, Config, CopyExtensions, DateFormat,
-    DuplicateExtensions, ExtensionFile, Extensions, Format, IssuedExtensions,
-    NameHash, NameLayout, OpensslTime as _, Profile as _, SerialNumber,
-    TextLayout, VerifyError, certificate_der, fingerprint_line, serial_line,
+    Certificate, CertificateTemplate, CheckFlags, Config, CopyExtensions,
+    DateFormat, DuplicateExtensions, EmailForm, ExtensionFile, Extensions,
+    Format, IssuedExtensions, NameCheck, NameHash, NameLayout,
+    OpensslTime as _, PeerIdentity, Profile as _, SerialNumber, TextLayout,
+    VerifyError, certificate_der, fingerprint_line, ip_from_text_opt,
+    serial_line,
 };
 
 use baldssl_cli::{
@@ -148,6 +153,23 @@ mod message {
     /// writes on the output before the message of a verification error.
     pub(super) const MAY_NOT_VERIFY: &str =
         "Certificate may not verify: error ";
+    /// Before the host name of `-checkhost` (`apps/lib/apps.c`).
+    pub(super) const HOSTNAME: &str = "Hostname ";
+    /// Before the address of `-checkemail`.
+    pub(super) const EMAIL: &str = "Email ";
+    /// Before the address of `-checkip`.
+    pub(super) const IP: &str = "IP ";
+    /// After the identity, when the certificate is for it.
+    pub(super) const DOES_MATCH: &str = " does match certificate\n";
+    /// After the identity, when it is not.
+    pub(super) const DOES_NOT_MATCH: &str = " does NOT match certificate\n";
+    /// `check_cert_might_be_valid` (4.1) for a `-checkip` that is no
+    /// address, before it.
+    pub(super) const INVALID_IP: &str = "Invalid IP address: ";
+    /// For a `-checkhost` OpenSSL 4 refuses, before it.
+    pub(super) const INVALID_HOST: &str = "Invalid host name: ";
+    /// For a `-checkemail` OpenSSL 4 refuses, before it.
+    pub(super) const INVALID_EMAIL: &str = "Invalid email address: ";
 }
 
 /// An option of `baldssl x509`.
@@ -173,6 +195,12 @@ pub(crate) enum Opt {
     DateFormat(OsString),
     /// `-checkend`.
     CheckEnd(OsString),
+    /// `-checkhost`.
+    CheckHost(OsString),
+    /// `-checkemail`.
+    CheckEmail(OsString),
+    /// `-checkip`.
+    CheckIp(OsString),
     /// `-req`.
     Req,
     /// `-CA`.
@@ -286,6 +314,21 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         name: "checkend",
         kind: Kind::Value(Opt::CheckEnd),
         help: "Exit with 1 if the certificate expires in this many seconds",
+    },
+    Spec {
+        name: "checkhost",
+        kind: Kind::Value(Opt::CheckHost),
+        help: "Check certificate matches host",
+    },
+    Spec {
+        name: "checkemail",
+        kind: Kind::Value(Opt::CheckEmail),
+        help: "Check certificate matches email",
+    },
+    Spec {
+        name: "checkip",
+        kind: Kind::Value(Opt::CheckIp),
+        help: "Check certificate matches ipaddr",
     },
     Spec {
         name: "fingerprint",
@@ -528,6 +571,8 @@ struct Options {
     /// `-checkend`: whether the certificate will have expired this many
     /// seconds from now.
     check_end: Option<i64>,
+    /// `-checkhost`, `-checkemail` and `-checkip`.
+    identity: Identity,
     /// `-dateopt`: how `-startdate` and `-enddate` print a time, the last
     /// one given wherever it is (`-text` always prints RFC 822).
     date_format: DateFormat,
@@ -622,6 +667,9 @@ fn parse_options(
             Opt::CheckEnd(v) => {
                 o.check_end = Some(args::intmax(COMMAND, &v)?);
             }
+            Opt::CheckHost(v) => o.identity.host = Some(v),
+            Opt::CheckEmail(v) => o.identity.email = Some(v),
+            Opt::CheckIp(v) => o.identity.ip = Some(v),
             Opt::Req => o.source = Source::Request,
             Opt::Ca(v) => o.signing.ca = Some(v),
             Opt::CaForm(v) => {
@@ -891,9 +939,340 @@ fn check_error_opt(cert: &Certificate<'_>) -> Option<VerifyError> {
             Some(VerifyError::DuplicateExtension)
         }
         (
-            CertificateCheck::None | CertificateCheck::MightVerify,
+            CertificateCheck::Printed
+            | CertificateCheck::Attributes
+            | CertificateCheck::MightVerify,
             DuplicateExtensions::Refused | DuplicateExtensions::Unchecked,
         ) => None,
+    }
+}
+
+/// `-checkhost`, `-checkemail` and `-checkip`, each the last given, as
+/// bytes (`opt_arg`).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Identity {
+    /// `-checkhost`.
+    host: Option<OsString>,
+    /// `-checkemail`.
+    email: Option<OsString>,
+    /// `-checkip`.
+    ip: Option<OsString>,
+}
+
+/// What the release line's check of the certificate writes and decides
+/// ([`Apps::CERTIFICATE_CHECK`](baldssl_cli::line::Apps::CERTIFICATE_CHECK)).
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CheckReport {
+    /// The lines on the output, after the printing options'.
+    output: Vec<u8>,
+    /// A line on standard error.
+    diagnostic: Option<Vec<u8>>,
+    /// Whether `x509` fails, with exit code 1 and without the certificate.
+    failed: Failure,
+}
+
+/// Whether the check fails `x509`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Failure {
+    /// It goes on.
+    #[default]
+    No,
+    /// It fails.
+    Yes,
+}
+
+/// What a check found, as OpenSSL's `X509_check_*` returns it: a match
+/// (1), none (0), or an error of the input or the certificate (-1, -2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Found {
+    /// 1.
+    Match,
+    /// 0.
+    NoMatch,
+    /// -1 or -2.
+    Error,
+}
+
+/// The [`Found`] of a check; baldssl's own refusal (a certificate it does
+/// not read) stays an error of `x509`.
+fn found(check: baldssl_x509::Result<NameCheck>) -> Result<Found> {
+    match check {
+        Ok(NameCheck::Match(_)) => Ok(Found::Match),
+        Ok(NameCheck::NoMatch) => Ok(Found::NoMatch),
+        Err(baldssl_x509::Error::Core(
+            e @ baldssl_core::Error::Unsupported(_),
+        )) => Err(e.into()),
+        Err(_) => Ok(Found::Error),
+    }
+}
+
+/// `label`, the identity, and whether the certificate is for it.
+fn identity_line(label: &str, value: &OsStr, matches: bool) -> Vec<u8> {
+    let mut line = label.as_bytes().to_vec();
+    line.extend_from_slice(value.as_encoded_bytes());
+    let end = if matches {
+        message::DOES_MATCH
+    } else {
+        message::DOES_NOT_MATCH
+    };
+    line.extend_from_slice(end.as_bytes());
+    line
+}
+
+/// `print_cert_checks` (3.0) and `check_cert_attributes` (3.2 to 4.0):
+/// a line for each identity given, host, email, then IP. A host is matched
+/// on 1 alone; an email or an IP address is said to match on any nonzero
+/// result, an error included, which is OpenSSL's bug (#723): `-checkip`
+/// with a text that is no address prints "does match". Only 3.2 to 4.0
+/// fail, when one is not matched.
+fn checked_attributes(
+    identity: &Identity,
+    cert: &Certificate<'_>,
+    check: CertificateCheck,
+) -> Result<CheckReport> {
+    let mut report = CheckReport::default();
+    let mut all = true;
+    let none = CheckFlags::NONE;
+    if let Some(host) = &identity.host {
+        let f = found(cert.check_host::<Line>(host.as_encoded_bytes(), none))?;
+        report.output.extend(identity_line(
+            message::HOSTNAME,
+            host,
+            f == Found::Match,
+        ));
+        all &= f == Found::Match;
+    }
+    if let Some(email) = &identity.email {
+        let f =
+            found(cert.check_email::<Line>(email.as_encoded_bytes(), none))?;
+        report.output.extend(identity_line(
+            message::EMAIL,
+            email,
+            f != Found::NoMatch,
+        ));
+        all &= f == Found::Match;
+    }
+    if let Some(ip) = &identity.ip {
+        let f = found(cert.check_ip_text::<Line>(ip.as_encoded_bytes(), none))?;
+        report.output.extend(identity_line(
+            message::IP,
+            ip,
+            f != Found::NoMatch,
+        ));
+        all &= f == Found::Match;
+    }
+    report.failed = match check {
+        CertificateCheck::Attributes if !all => Failure::Yes,
+        CertificateCheck::Printed
+        | CertificateCheck::Attributes
+        | CertificateCheck::MightVerify => Failure::No,
+    };
+    Ok(report)
+}
+
+/// A refusal of `check_cert_might_be_valid` before it verifies: `prefix`
+/// and the value on standard error, and `x509` fails.
+fn refused(prefix: &str, value: &OsStr) -> CheckReport {
+    let mut line = prefix.as_bytes().to_vec();
+    line.extend_from_slice(value.as_encoded_bytes());
+    CheckReport {
+        output: Vec::new(),
+        diagnostic: Some(line),
+        failed: Failure::Yes,
+    }
+}
+
+/// The identity `check_cert_might_be_valid` sets for the verification.
+struct SetIdentity<'a> {
+    /// The host name, when one is given and not empty.
+    host: Option<&'a [u8]>,
+    /// The email address, and the form OpenSSL 4 keeps it as.
+    email: Option<(&'a [u8], EmailForm)>,
+    /// The IP address.
+    ip: Option<IpAddr>,
+}
+
+/// What setting the identity gives: the identity, or `x509`'s refusal.
+enum Setting<'a> {
+    /// Set.
+    Set(SetIdentity<'a>),
+    /// Refused, before any verification.
+    Refused(CheckReport),
+}
+
+/// `X509_VERIFY_PARAM_set1_ip_asc`, `_host` and `_email`, in
+/// `check_cert_might_be_valid`'s order, each refusing what OpenSSL 4 does
+/// not accept: an IP address that does not read, a host name or an email
+/// address that does not validate. An empty host name sets none.
+fn set_identity(identity: &Identity) -> Setting<'_> {
+    let ip = match &identity.ip {
+        Some(text) => {
+            let Some(ip) = ip_from_text_opt::<Line>(text.as_encoded_bytes())
+            else {
+                return Setting::Refused(refused(message::INVALID_IP, text));
+            };
+            Some(ip)
+        }
+        None => None,
+    };
+    let host = match &identity.host {
+        Some(name) if !name.is_empty() => {
+            let bytes = name.as_encoded_bytes();
+            if PeerIdentity::valid_host_opt(bytes).is_none() {
+                return Setting::Refused(refused(message::INVALID_HOST, name));
+            }
+            Some(bytes)
+        }
+        Some(_) | None => None,
+    };
+    let email = match &identity.email {
+        Some(address) => {
+            let bytes = address.as_encoded_bytes();
+            let Some(form) = PeerIdentity::email_form_opt(bytes) else {
+                return Setting::Refused(refused(
+                    message::INVALID_EMAIL,
+                    address,
+                ));
+            };
+            Some((bytes, form))
+        }
+        None => None,
+    };
+    Setting::Set(SetIdentity { host, email, ip })
+}
+
+/// The first error of the verification `check_cert_might_be_valid` makes,
+/// in `X509_verify_cert`'s order: the extensions' ([`check_error_opt`]),
+/// then the host name, the email address and the IP address (`check_id`).
+///
+/// # Errors
+///
+/// Unsupported for an `SmtpUTF8Mailbox` address, which baldssl does not
+/// check, and for a certificate it does not read.
+fn first_error_opt(
+    cert: &Certificate<'_>,
+    set: &SetIdentity<'_>,
+) -> Result<Option<VerifyError>> {
+    let none = CheckFlags::NONE;
+    if let Some(error) = check_error_opt(cert) {
+        return Ok(Some(error));
+    }
+    if let Some(host) = set.host
+        && found(cert.check_host::<Line>(host, none))? != Found::Match
+    {
+        return Ok(Some(VerifyError::HostnameMismatch));
+    }
+    if let Some((address, form)) = set.email {
+        let f = match form {
+            EmailForm::Rfc822 => {
+                found(cert.check_email::<Line>(address, none))?
+            }
+            EmailForm::SmtpUtf8 => {
+                return Err(baldssl_core::Error::unsupported(
+                    "x509 -checkemail with an SmtpUTF8Mailbox address",
+                )
+                .into());
+            }
+        };
+        if f != Found::Match {
+            return Ok(Some(VerifyError::EmailMismatch));
+        }
+    }
+    if let Some(ip) = set.ip
+        && found(cert.check_ip(ip, none))? != Found::Match
+    {
+        return Ok(Some(VerifyError::IpAddressMismatch));
+    }
+    Ok(None)
+}
+
+/// What `check_cert_might_be_valid` writes after a verification error:
+/// its message, then the identity that does not match when it is one.
+fn may_not_verify(identity: &Identity, error: VerifyError) -> CheckReport {
+    let mut output =
+        format!("{}{}\n", message::MAY_NOT_VERIFY, error.message::<Line>())
+            .into_bytes();
+    let mismatch = match error {
+        VerifyError::HostnameMismatch => {
+            identity.host.as_ref().map(|v| (message::HOSTNAME, v))
+        }
+        VerifyError::EmailMismatch => {
+            identity.email.as_ref().map(|v| (message::EMAIL, v))
+        }
+        VerifyError::IpAddressMismatch => {
+            identity.ip.as_ref().map(|v| (message::IP, v))
+        }
+        VerifyError::UnableToGetIssuerCert
+        | VerifyError::CertSignatureFailure
+        | VerifyError::CertNotYetValid
+        | VerifyError::CertHasExpired
+        | VerifyError::ErrorInCertNotBeforeField
+        | VerifyError::DepthZeroSelfSignedCert
+        | VerifyError::SelfSignedCertInChain
+        | VerifyError::UnableToGetIssuerCertLocally
+        | VerifyError::PathLengthExceeded
+        | VerifyError::KeyUsageNoCertSign
+        | VerifyError::UnhandledCriticalExtension
+        | VerifyError::InvalidCa
+        | VerifyError::DuplicateExtension => None,
+    };
+    if let Some((label, value)) = mismatch {
+        output.extend(identity_line(label, value, false));
+    }
+    CheckReport {
+        output,
+        diagnostic: None,
+        failed: Failure::Yes,
+    }
+}
+
+/// `check_cert_might_be_valid` (4.1): the identity is set as the
+/// verification's, then the certificate is verified, trusted by itself: on
+/// the first error, its message and the identity that does not match;
+/// otherwise a line for each identity given.
+///
+/// # Errors
+///
+/// Those of [`first_error_opt`].
+fn might_verify(
+    identity: &Identity,
+    cert: &Certificate<'_>,
+) -> Result<CheckReport> {
+    let set = match set_identity(identity) {
+        Setting::Set(set) => set,
+        Setting::Refused(report) => return Ok(report),
+    };
+    if let Some(error) = first_error_opt(cert, &set)? {
+        return Ok(may_not_verify(identity, error));
+    }
+    let mut report = CheckReport::default();
+    for (label, value) in [
+        (message::HOSTNAME, &identity.host),
+        (message::EMAIL, &identity.email),
+        (message::IP, &identity.ip),
+    ] {
+        if let Some(value) = value {
+            report.output.extend(identity_line(label, value, true));
+        }
+    }
+    Ok(report)
+}
+
+/// The release line's check of the certificate
+/// ([`Apps::CERTIFICATE_CHECK`](baldssl_cli::line::Apps::CERTIFICATE_CHECK)).
+///
+/// # Errors
+///
+/// A certificate baldssl does not check.
+fn check_certificate(
+    identity: &Identity,
+    cert: &Certificate<'_>,
+) -> Result<CheckReport> {
+    match Line::CERTIFICATE_CHECK {
+        check @ (CertificateCheck::Printed | CertificateCheck::Attributes) => {
+            checked_attributes(identity, cert, check)
+        }
+        CertificateCheck::MightVerify => might_verify(identity, cert),
     }
 }
 
@@ -1168,14 +1547,15 @@ where
         };
         return check_end(&o, &cert, &query, out, outputs);
     }
-    if let Some(error) = check_error_opt(&cert) {
-        out.extend_from_slice(
-            format!("{}{}\n", message::MAY_NOT_VERIFY, error.message::<Line>())
-                .as_bytes(),
-        );
+    let report = check_certificate(&o.identity, &cert)?;
+    out.extend_from_slice(&report.output);
+    if report.failed == Failure::Yes {
         outputs.output(o.output_path.as_deref(), Access::Default, out);
+        if let Some(line) = report.diagnostic {
+            outputs.diagnostic(line);
+        }
         return Err(Error::Reported {
-            code: 1,
+            code: X509_FAILED,
             output: Vec::new(),
         });
     }
@@ -1546,6 +1926,61 @@ Q@x\n\
             Compat::V30 | Compat::V3 | Compat::V36 | Compat::V4 => None,
         };
         assert_eq!(check_error_opt(&cert), expected);
+    }
+
+    /// The identity check of each kind of line, on a certificate without
+    /// alternative names: an unmatched host, and an IP address that is no
+    /// address, which 3.0 to 4.0 say matches (OpenSSL's bug, #723) and 4.1
+    /// refuses before verifying.
+    #[test]
+    fn identity_check() {
+        let key = AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
+            .unwrap();
+        let name = subj::parse(
+            b"/CN=host.test",
+            InputEncoding::Latin1,
+            RdnMode::MultiValued,
+            UTF8_ONLY,
+            ObjectNames::of::<Line>(),
+        )
+        .unwrap()
+        .name;
+        let der = CertificateTemplate::self_signed(
+            &name,
+            &(&key).into(),
+            SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
+            Validity::from_unix_seconds(0, 1),
+            Line::SELF_SIGNED_AUTHORITY_KEY_ID,
+        )
+        .sign(&key, SignatureAlgorithm::Ed25519)
+        .unwrap();
+        let cert = Certificate::from_der(&der).unwrap();
+        let identity = Identity {
+            host: Some("other.test".into()),
+            email: None,
+            ip: Some("not-an-ip".into()),
+        };
+        let lines = b"Hostname other.test does NOT match certificate\n\
+            IP not-an-ip does match certificate\n"
+            .to_vec();
+        let expected = match Line::CERTIFICATE_CHECK {
+            CertificateCheck::Printed => CheckReport {
+                output: lines,
+                diagnostic: None,
+                failed: Failure::No,
+            },
+            CertificateCheck::Attributes => CheckReport {
+                output: lines,
+                diagnostic: None,
+                failed: Failure::Yes,
+            },
+            CertificateCheck::MightVerify => CheckReport {
+                output: Vec::new(),
+                diagnostic: Some(b"Invalid IP address: not-an-ip".to_vec()),
+                failed: Failure::Yes,
+            },
+        };
+        assert_eq!(check_certificate(&identity, &cert).unwrap(), expected);
     }
 
     /// `-dateopt` sets how `-startdate` and `-enddate` print, wherever it
