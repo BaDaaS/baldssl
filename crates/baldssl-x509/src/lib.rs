@@ -70,6 +70,8 @@ mod objects;
 mod objects_table;
 mod oid;
 mod profile;
+#[cfg(test)]
+mod test_vectors;
 mod text;
 mod verify;
 mod version;
