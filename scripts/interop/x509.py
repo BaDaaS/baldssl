@@ -213,6 +213,13 @@ SUBJECT_ARGUMENTS = (
     ("-noout", "-checkhost", "client.example"),
     ("-noout", "-checkemail", "user@example.com"),
 )
+# A certificate with an `SmtpUTF8Mailbox` name and `SUBJECT_ONLY`, and one
+# with a mailbox before a Latin-1 `rfc822Name`, asked the same addresses.
+MAILBOX_IDENTITIES = "identity/mailbox.crt"
+LATIN1_IDENTITIES = "identity/latin1.crt"
+MAILBOX_ARGUMENTS = tuple(
+    ("-noout", "-checkemail", query) for query in generator.MAILBOX_QUERIES
+)
 
 
 def generated() -> list[str]:
@@ -375,7 +382,8 @@ def _make_names(s: SuiteSetup) -> None:
 
 
 def _make_identities(s: SuiteSetup) -> None:
-    """Makes `IDENTITIES` and `SUBJECT_IDENTITIES`."""
+    """Makes `IDENTITIES`, `SUBJECT_IDENTITIES`, `MAILBOX_IDENTITIES` and
+    `LATIN1_IDENTITIES`."""
     identity = s.directory / "identity"
     identity.mkdir(exist_ok=True)
     key = str(identity / "key.pem")
@@ -389,6 +397,14 @@ def _make_identities(s: SuiteSetup) -> None:
         *("req", "-x509", "-key", key, "-subj", SUBJECT_ONLY, "-days", "30"),
         *("-out", str(s.directory / SUBJECT_IDENTITIES)),
     )
+    for subject, names, out in (
+        (SUBJECT_ONLY, generator.MAILBOX_NAMES, MAILBOX_IDENTITIES),
+        ("/CN=latin1", generator.LATIN1_AFTER_MAILBOX, LATIN1_IDENTITIES),
+    ):
+        s.openssl(
+            *("req", "-x509", "-key", key, "-subj", subject, "-days", "30"),
+            *("-addext", names, "-out", str(s.directory / out)),
+        )
 
 
 def identity_cases() -> list[Case]:
@@ -409,6 +425,8 @@ def identity_cases() -> list[Case]:
         for name, cert, sets in (
             ("names", IDENTITIES, IDENTITY_ARGUMENTS),
             ("subject", SUBJECT_IDENTITIES, SUBJECT_ARGUMENTS),
+            ("mailbox", MAILBOX_IDENTITIES, MAILBOX_ARGUMENTS),
+            ("latin1", LATIN1_IDENTITIES, MAILBOX_ARGUMENTS),
         )
         for args in sets
     ]

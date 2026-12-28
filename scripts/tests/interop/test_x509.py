@@ -173,11 +173,14 @@ def test_with_validity_replaces_the_validity_alone(version: bytes) -> None:
     assert x509.with_validity(changed, *times) == changed
 
 
-def test_identity_cases_cover_both_certificates() -> None:
+def test_identity_cases_cover_every_certificate() -> None:
     """Every argument set of the identity checks is a case, on its
-    certificate, each name distinct."""
+    certificate, the mailbox addresses on both mailbox certificates, each
+    name distinct."""
     names = [c.name for c in x509.identity_cases()]
     assert len(names) == len(set(names))
-    assert len(names) == len(x509.IDENTITY_ARGUMENTS) + len(
-        x509.SUBJECT_ARGUMENTS
+    assert len(names) == (
+        len(x509.IDENTITY_ARGUMENTS)
+        + len(x509.SUBJECT_ARGUMENTS)
+        + 2 * len(x509.MAILBOX_ARGUMENTS)
     )
