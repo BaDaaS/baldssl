@@ -1,26 +1,5 @@
 //! Building a distinguished name from typed attributes, for a program that
-//! has the values rather than a `-subj` string:
-//!
-//! ```
-//! use baldssl_x509::DistinguishedName;
-//!
-//! # fn main() -> Result<(), baldssl_x509::NameError> {
-//! let subject = DistinguishedName::builder()
-//!     .country("BE")?
-//!     .organization("Example")?
-//!     .common_name("example.com")?
-//!     .build();
-//! # let _ = subject;
-//! # Ok(())
-//! # }
-//! ```
-//!
-//! Each call appends one RDN holding one attribute, so the name lists its
-//! attributes in the order of the calls, as `-subj /C=BE/O=Example/CN=...`
-//! lists them. Each value is typed as OpenSSL types it under its default
-//! string mask, `utf8only` ([`UTF8_ONLY`]): see the [module
-//! documentation](super). The name above is the one `openssl req -subj
-//! /C=BE/O=Example/CN=example.com` writes, byte for byte.
+//! has the values rather than a `-subj` string ([`NameBuilder`]).
 
 use core::fmt;
 
@@ -132,9 +111,31 @@ impl fmt::Display for NameError {
 
 impl core::error::Error for NameError {}
 
-/// A distinguished name being built, one RDN per attribute (see the
-/// [module documentation](self)). [`DistinguishedName::builder`] starts
-/// one, empty.
+/// A distinguished name being built. [`DistinguishedName::builder`] starts
+/// one, empty:
+///
+/// ```
+/// use baldssl_x509::DistinguishedName;
+///
+/// # fn main() -> Result<(), baldssl_x509::NameError> {
+/// let subject = DistinguishedName::builder()
+///     .country("BE")?
+///     .organization("Example")?
+///     .common_name("example.com")?
+///     .build();
+/// # let _ = subject;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Each call appends one RDN holding one attribute, so the name lists its
+/// attributes in the order of the calls, as `-subj /C=BE/O=Example/CN=...`
+/// lists them. Each value is typed as OpenSSL types it under its default
+/// string mask, `utf8only` ([`UTF8_ONLY`]): `countryName` and
+/// `serialNumber` are PrintableStrings, `domainComponent` and
+/// `emailAddress` IA5Strings, the others UTF8Strings. The name above is the
+/// one `openssl req -subj /C=BE/O=Example/CN=example.com` writes, byte for
+/// byte.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[must_use]
 pub struct NameBuilder {
