@@ -549,8 +549,8 @@ pub(crate) fn key_identifier(key: &PublicKey) -> Vec<u8> {
     Sha1::digest(&key.public_key_bytes())
 }
 
-/// OpenSSL's message when a CA's private key is not the key of its
-/// certificate (`apps/x509.c`, `X509_check_private_key`).
+/// The message when a CA's private key is not the key of its certificate,
+/// as OpenSSL's `X509_check_private_key` (`crypto/x509/x509_cmp.c`) finds.
 const CA_KEY_MISMATCH: &str = "CA certificate and CA private key do not match";
 
 /// Why a CA certificate cannot issue: an authority key identifier names the
