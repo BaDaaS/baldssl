@@ -14,6 +14,7 @@ use baldssl::{
         LeafSubject, SelfSignedAuthorityKeyId, SerialNumber,
         SignatureAlgorithm, Validity,
     },
+    identity::{CheckFlags, CheckLatest, NameCheck},
     key::{Algorithm, AnyPrivateKey, PublicKey},
     name::DistinguishedName,
     pem,
@@ -97,6 +98,16 @@ fn verifies_within_its_validity() {
         [GeneralName::Ip(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)))]
     );
     assert!(ca.is_ca().unwrap() && !leaf.is_ca().unwrap());
+    let ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+    assert_eq!(
+        leaf.check_ip(ip, CheckFlags::NONE).unwrap(),
+        NameCheck::Match(vec![192, 0, 2, 1])
+    );
+    assert_eq!(
+        leaf.check_host_latest(b"192.0.2.1", CheckFlags::NONE)
+            .unwrap(),
+        NameCheck::NoMatch
+    );
     let trusted = [ca.clone()];
     let store = TrustStore::new(&trusted, &[]).unwrap();
     let verify = |at| outcome(store.verify_latest(leaf, at).unwrap());
