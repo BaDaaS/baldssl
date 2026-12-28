@@ -5,7 +5,12 @@
 //! certificates; repeatable), `-untrusted` (intermediates, likewise) and
 //! `-attime` (the time to check validity at, in seconds since the epoch,
 //! read as OpenSSL's `opt_intmax` reads numbers; the last one given, and
-//! the current time without one).
+//! the current time without one), and `-verify_hostname`, `-verify_email`
+//! and `-verify_ip`, whom the certificate must be for (errors 62 to 64),
+//! each the last one given, set as the release line's `opt_verify` sets
+//! them: a value it refuses (an IP address that does not read, and from
+//! OpenSSL 4 a host name or an email address that does not validate) ends
+//! the command with exit code 1 and no output.
 //! Each certificate that verifies prints `<file>: OK`; one that does not
 //! prints, on standard error as OpenSSL does, the subject of the
 //! certificate at fault, `error <n> at <depth> depth lookup: <message>`,
@@ -43,8 +48,8 @@ use std::ffi::{OsStr, OsString};
 use baldssl_cli::error::{Error, Result};
 use baldssl_core::{der::syntax::RawTlv, text::Text as _};
 use baldssl_x509::{
-    Callback, Certificate, NameLayout, Profile, Reported, TrustStore,
-    Verification, VerifyError, certificate_der, certificates_der,
+    Callback, Certificate, NameLayout, PeerIdentity, Profile, Reported,
+    TrustStore, Verification, VerifyError, certificate_der, certificates_der,
 };
 
 use baldssl_cli::{
@@ -121,6 +126,12 @@ pub(crate) enum Opt {
     CaPath(OsString),
     /// `-CAstore`.
     CaStore(OsString),
+    /// `-verify_hostname`.
+    VerifyHostname(OsString),
+    /// `-verify_email`.
+    VerifyEmail(OsString),
+    /// `-verify_ip`.
+    VerifyIp(OsString),
 }
 
 /// Every option `baldssl verify` accepts.
@@ -155,6 +166,21 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         kind: Kind::Value(Opt::CaStore),
         help: "A store of trusted certificates (not supported)",
     },
+    Spec {
+        name: "verify_hostname",
+        kind: Kind::Value(Opt::VerifyHostname),
+        help: "expected peer hostname",
+    },
+    Spec {
+        name: "verify_email",
+        kind: Kind::Value(Opt::VerifyEmail),
+        help: "expected peer email",
+    },
+    Spec {
+        name: "verify_ip",
+        kind: Kind::Value(Opt::VerifyIp),
+        help: "expected peer IP address",
+    },
 ];
 
 /// The exit code of `openssl verify` when a certificate does not verify
@@ -165,6 +191,46 @@ const VERIFY_FAILED: u8 = 2;
 /// The exit code of `openssl verify` when an `-untrusted` or `-CAfile`
 /// file does not load: `ret` is still 1, its first value in `apps/verify.c`.
 const LOAD_FAILED: u8 = 1;
+
+/// The exit code of `openssl verify` when `opt_verify` refuses a value
+/// (`X509_VERIFY_PARAM_set1_*` fails): `ret` is still 1, and nothing but
+/// the error stack is printed.
+const PARAM_REFUSED: u8 = 1;
+
+/// `-verify_hostname`, `-verify_email` or `-verify_ip`'s value set on
+/// `peer` as `opt_verify` sets it (`apps/lib/opt.c`), each replacing the
+/// one before.
+///
+/// # Errors
+///
+/// [`Error::Reported`] with exit code 1 and no output for a value the
+/// release line refuses, and what baldssl does not check.
+fn set_peer<P>(peer: &mut PeerIdentity, option: &Opt) -> Result<()>
+where
+    P: Profile,
+{
+    let set = match option {
+        Opt::VerifyHostname(v) => peer.set_host::<P>(v.as_encoded_bytes()),
+        Opt::VerifyEmail(v) => peer.set_email::<P>(v.as_encoded_bytes()),
+        Opt::VerifyIp(v) => peer.set_ip_text::<P>(v.as_encoded_bytes()),
+        Opt::Help
+        | Opt::CaFile(_)
+        | Opt::Untrusted(_)
+        | Opt::AtTime(_)
+        | Opt::CaPath(_)
+        | Opt::CaStore(_) => Ok(()),
+    };
+    match set {
+        Ok(()) => Ok(()),
+        Err(
+            e @ baldssl_x509::Error::Core(baldssl_core::Error::Unsupported(_)),
+        ) => Err(e.into()),
+        Err(_) => Err(Error::Reported {
+            code: PARAM_REFUSED,
+            output: Vec::new(),
+        }),
+    }
+}
 
 /// Why a file gave no certificates.
 enum Unloaded {
@@ -351,6 +417,7 @@ where
     let mut trusted_paths = Vec::new();
     let mut untrusted_ders = Vec::new();
     let mut at_time = None;
+    let mut peer = PeerIdentity::default();
     for given in opts {
         match given.option {
             Opt::Help => {
@@ -368,6 +435,9 @@ where
                     given.name
                 )));
             }
+            ref option @ (Opt::VerifyHostname(_)
+            | Opt::VerifyEmail(_)
+            | Opt::VerifyIp(_)) => set_peer::<P>(&mut peer, option)?,
         }
     }
     let mut trusted_ders = Vec::new();
@@ -406,7 +476,7 @@ where
             }
         };
         let target = Certificate::from_der(&der)?;
-        match store.verify::<P, _>(&target, now, &OpensslVerify)? {
+        match store.verify_with::<P, _>(&target, now, &peer, &OpensslVerify)? {
             Verification::Verified(_) => {
                 out.extend_from_slice(format!("{label}: OK\n").as_bytes());
             }
