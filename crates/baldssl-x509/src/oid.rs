@@ -244,6 +244,50 @@ pub(crate) const ID_ED25519: ObjectId =
 pub(crate) const ID_ED448: ObjectId =
     ObjectId::from_static(&[0x2b, 0x65, 0x71]);
 
+/// `id-at-commonName`, 2.5.4.3 ([RFC 5280 appendix A.1]).
+///
+/// [RFC 5280 appendix A.1]: https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1
+pub(crate) const ID_AT_COMMON_NAME: ObjectId =
+    ObjectId::from_static(&[0x55, 0x04, 0x03]);
+/// `id-at-serialNumber`, 2.5.4.5 ([RFC 5280 appendix A.1]).
+///
+/// [RFC 5280 appendix A.1]: https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1
+pub(crate) const ID_AT_SERIAL_NUMBER: ObjectId =
+    ObjectId::from_static(&[0x55, 0x04, 0x05]);
+/// `id-at-countryName`, 2.5.4.6 ([RFC 5280 appendix A.1]).
+///
+/// [RFC 5280 appendix A.1]: https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1
+pub(crate) const ID_AT_COUNTRY_NAME: ObjectId =
+    ObjectId::from_static(&[0x55, 0x04, 0x06]);
+/// `id-at-localityName`, 2.5.4.7 ([RFC 5280 appendix A.1]).
+///
+/// [RFC 5280 appendix A.1]: https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1
+pub(crate) const ID_AT_LOCALITY_NAME: ObjectId =
+    ObjectId::from_static(&[0x55, 0x04, 0x07]);
+/// `id-at-stateOrProvinceName`, 2.5.4.8 ([RFC 5280 appendix A.1]).
+///
+/// [RFC 5280 appendix A.1]: https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1
+pub(crate) const ID_AT_STATE_OR_PROVINCE_NAME: ObjectId =
+    ObjectId::from_static(&[0x55, 0x04, 0x08]);
+/// `id-at-organizationName`, 2.5.4.10 ([RFC 5280 appendix A.1]).
+///
+/// [RFC 5280 appendix A.1]: https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1
+pub(crate) const ID_AT_ORGANIZATION_NAME: ObjectId =
+    ObjectId::from_static(&[0x55, 0x04, 0x0a]);
+/// `id-at-organizationalUnitName`, 2.5.4.11 ([RFC 5280 appendix A.1]).
+///
+/// [RFC 5280 appendix A.1]: https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1
+pub(crate) const ID_AT_ORGANIZATIONAL_UNIT_NAME: ObjectId =
+    ObjectId::from_static(&[0x55, 0x04, 0x0b]);
+/// `id-domainComponent`, 0.9.2342.19200300.100.1.25 ([RFC 5280 appendix
+/// A.1]; the attribute is [RFC 4519 section 2.4]'s `dc`).
+///
+/// [RFC 5280 appendix A.1]: https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1
+/// [RFC 4519 section 2.4]: https://www.rfc-editor.org/rfc/rfc4519#section-2.4
+pub(crate) const ID_DOMAIN_COMPONENT: ObjectId = ObjectId::from_static(&[
+    0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01, 0x19,
+]);
+
 /// `pkcs-9-at-emailAddress`, 1.2.840.113549.1.9.1 ([RFC 2985 section
 /// 5.2.1]).
 ///
@@ -310,6 +354,14 @@ mod tests {
             (&SM2_WITH_SM3, "1.2.156.10197.1.501"),
             (&ID_ED25519, "1.3.101.112"),
             (&ID_ED448, "1.3.101.113"),
+            (&ID_AT_COMMON_NAME, "2.5.4.3"),
+            (&ID_AT_SERIAL_NUMBER, "2.5.4.5"),
+            (&ID_AT_COUNTRY_NAME, "2.5.4.6"),
+            (&ID_AT_LOCALITY_NAME, "2.5.4.7"),
+            (&ID_AT_STATE_OR_PROVINCE_NAME, "2.5.4.8"),
+            (&ID_AT_ORGANIZATION_NAME, "2.5.4.10"),
+            (&ID_AT_ORGANIZATIONAL_UNIT_NAME, "2.5.4.11"),
+            (&ID_DOMAIN_COMPONENT, "0.9.2342.19200300.100.1.25"),
             (&EMAIL_ADDRESS, "1.2.840.113549.1.9.1"),
             (&EXTENSION_REQUEST, "1.2.840.113549.1.9.14"),
         ] {

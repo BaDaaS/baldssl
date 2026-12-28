@@ -1,7 +1,8 @@
 //! Writing distinguished names: the `Name` of [RFC 5280 section
 //! 4.1.2.4][rfc5280-4.1.2.4], built from attributes and their values and
-//! encoded as OpenSSL encodes it. Reading a name from the command line
-//! (`-subj`) is `baldssl-cli`'s.
+//! encoded as OpenSSL encodes it. A program builds one from typed
+//! attributes with [`DistinguishedName::builder`]; reading a name from the
+//! command line (`-subj`) is `baldssl-cli`'s.
 //!
 //! A name is a sequence of relative distinguished names (RDNs), each a SET
 //! OF attribute type and value pairs, so a multi-valued RDN (`/CN=a+O=b`)
@@ -38,6 +39,8 @@ use baldssl_core::{
 };
 
 use crate::objects::ObjectNames;
+
+pub use builder::{Attribute, NameBuilder, NameError};
 
 use core::fmt;
 
@@ -549,6 +552,8 @@ impl Encodable for DistinguishedName {
         self.to_raw().as_bytes().to_vec()
     }
 }
+
+mod builder;
 
 #[cfg(test)]
 mod tests;
