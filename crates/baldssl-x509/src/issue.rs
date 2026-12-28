@@ -690,14 +690,36 @@ impl LeafPurpose {
     }
 }
 
+/// Why a certificate is not issued for a request: its self-signature, the
+/// proof that the requester holds the private key, does not verify.
+const REQUEST_SIGNATURE_FAILS: &str =
+    "the certificate request's signature does not verify under its key";
+
+/// Whom an end-entity certificate is for: its subject and its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafSubject<'a> {
+    /// A name and a key the issuer has.
+    Key {
+        /// `subject`.
+        name: &'a DistinguishedName,
+        /// `subjectPublicKeyInfo`.
+        public_key: &'a PublicKey,
+    },
+    /// The subject and the key of a certificate request ([RFC 2986]), whose
+    /// self-signature [`CertificateTemplate::leaf`] checks. The extensions
+    /// it asks for are not copied, as `openssl x509 -req` copies none by
+    /// default: [`Leaf::names`] are the names.
+    ///
+    /// [RFC 2986]: https://www.rfc-editor.org/rfc/rfc2986#section-3
+    Request(&'a CertificationRequest),
+}
+
 /// An end-entity certificate's own fields, for
 /// [`CertificateTemplate::leaf`]: everything but its issuer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leaf<'a> {
-    /// `subject`.
-    pub subject: &'a DistinguishedName,
-    /// `subjectPublicKeyInfo`: the key the certificate is for.
-    pub public_key: &'a PublicKey,
+    /// Its subject and its key.
+    pub subject: LeafSubject<'a>,
     /// What the certificate is for.
     pub purpose: LeafPurpose,
     /// The subject alternative names, in order: DNS names, IP addresses,
@@ -871,13 +893,16 @@ impl CertificateTemplate {
     ///   ([RFC 5280 section 4.2.1.6]).
     ///
     /// It is the certificate `openssl x509 -new -force_pubkey ... -CA ...`
-    /// writes with these extensions in an extension file, byte for byte.
+    /// writes with these extensions in an extension file, byte for byte, and
+    /// for a request ([`LeafSubject::Request`]) the one `openssl x509 -req
+    /// -CA ...` writes.
     ///
     /// # Errors
     ///
-    /// When `ca_key` is not the key of `ca`; when a server certificate has
-    /// no name ([`LeafPurpose::Server`]); unsupported when the CA
-    /// certificate has no subject key identifier.
+    /// When `ca_key` is not the key of `ca`; when a request's signature does
+    /// not verify; when a server certificate has no name
+    /// ([`LeafPurpose::Server`]); unsupported when the CA certificate has no
+    /// subject key identifier.
     ///
     /// [RFC 5280 section 4.2.1.9]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.9
     /// [RFC 5280 section 4.2.1.3]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.3
@@ -895,12 +920,22 @@ impl CertificateTemplate {
         }
         let Leaf {
             subject,
-            public_key,
             purpose,
             names,
             serial,
             validity,
         } = leaf;
+        let (subject, public_key) = match subject {
+            LeafSubject::Key { name, public_key } => {
+                (name.to_raw(), public_key)
+            }
+            LeafSubject::Request(request) => {
+                if !request.verify() {
+                    return Err(Error::invalid(REQUEST_SIGNATURE_FAILS));
+                }
+                (request.subject().clone(), request.public_key())
+            }
+        };
         match purpose {
             LeafPurpose::Server if names.is_empty() => {
                 return Err(Error::invalid(SERVER_WITHOUT_NAME));
@@ -933,7 +968,7 @@ impl CertificateTemplate {
             serial,
             issuer: RawTlv::parse(ca.subject_der)?,
             validity,
-            subject: subject.to_raw(),
+            subject,
             public_key: public_key.clone(),
             extensions: extensions.into_iter().collect(),
         })

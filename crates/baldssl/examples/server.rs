@@ -20,7 +20,8 @@ use std::{
 use baldssl::{
     certificate::{
         Certificate, CertificateTemplate, GeneralName, Hash, Leaf, LeafPurpose,
-        SelfSignedAuthorityKeyId, SerialNumber, SignatureAlgorithm, Validity,
+        LeafSubject, SelfSignedAuthorityKeyId, SerialNumber,
+        SignatureAlgorithm, Validity,
     },
     key::{Algorithm, AnyPrivateKey, PublicKey},
     name::DistinguishedName,
@@ -66,8 +67,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         .build();
     let public_key = PublicKey::from(&server_key);
     let leaf = Leaf {
-        subject: &subject,
-        public_key: &public_key,
+        subject: LeafSubject::Key {
+            name: &subject,
+            public_key: &public_key,
+        },
         purpose: LeafPurpose::Server,
         names: vec![
             GeneralName::Dns("example.com".parse()?),
