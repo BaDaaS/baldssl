@@ -16,7 +16,6 @@ use baldssl::{
     key::{Algorithm, AnyPrivateKey, PublicKey},
     name::DistinguishedName,
     pem,
-    random::OsRandomness,
     verify::{Reported, TrustStore, Verification, VerifyError, VerifyLatest},
 };
 
@@ -35,11 +34,6 @@ fn day(days: u32) -> SystemTime {
     UNIX_EPOCH + START + DAY * days
 }
 
-#[allow(
-    clippy::disallowed_types,
-    reason = "the test is a caller of the library, which draws serial \
-              numbers from the operating system"
-)]
 /// The PEM bundle of a CA valid for ten years and a server certificate it
 /// issues, valid from its second day for a year: the CA first.
 fn bundle() -> Result<String, Box<dyn Error>> {
@@ -50,7 +44,7 @@ fn bundle() -> Result<String, Box<dyn Error>> {
     let ca_der = CertificateTemplate::self_signed(
         &ca_name,
         &PublicKey::from(&ca_key),
-        SerialNumber::random(&mut OsRandomness)?,
+        SerialNumber::from(1u8),
         Validity::between(day(0), day(3_650))?,
         SelfSignedAuthorityKeyId::Written,
     )
@@ -65,7 +59,7 @@ fn bundle() -> Result<String, Box<dyn Error>> {
         public_key: &public_key,
         purpose: LeafPurpose::Server,
         names: vec![GeneralName::Ip(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)))],
-        serial: SerialNumber::random(&mut OsRandomness)?,
+        serial: SerialNumber::from(2u8),
         validity: Validity::starting_at(day(1), DAY * 365)?,
     };
     let leaf_der = CertificateTemplate::leaf(leaf, &ca, &ca_key)?

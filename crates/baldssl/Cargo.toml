@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 baldssl-core.workspace = true
 baldssl-crypto.workspace = true
+baldssl-math.workspace = true
 baldssl-os.workspace = true
 baldssl-pkey.workspace = true
 # The release line of what depends on one is the latest (see src/lib.rs).
