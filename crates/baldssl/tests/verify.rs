@@ -89,6 +89,11 @@ fn verifies_within_its_validity() {
     let [ca, leaf] = certificates.as_slice() else {
         panic!("two certificates");
     };
+    assert_eq!(
+        leaf.subject_alt_names().unwrap(),
+        [GeneralName::Ip(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)))]
+    );
+    assert!(ca.is_ca().unwrap() && !leaf.is_ca().unwrap());
     let trusted = [ca.clone()];
     let store = TrustStore::new(&trusted, &[]).unwrap();
     let verify = |at| outcome(store.verify_latest(leaf, at).unwrap());
