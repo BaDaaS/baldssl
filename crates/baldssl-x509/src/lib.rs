@@ -77,8 +77,9 @@ pub use cert::{Certificate, OcspHashes, Validity};
 pub use conf::{ConfValue, Config};
 pub use csr::CertificationRequest;
 pub use dn::{
-    AttributeName, AttributeTypeAndValue, DistinguishedName,
-    RelativeDistinguishedName, StringTypes, UTF8_ONLY, ValueError,
+    Attribute, AttributeName, AttributeTypeAndValue, DistinguishedName,
+    NameBuilder, NameError, RelativeDistinguishedName, StringTypes, UTF8_ONLY,
+    ValueError,
 };
 pub use extension::{
     Extension, ExtensionValue, Extensions, GeneralName, Ia5String, KeyUsage,
