@@ -39,7 +39,7 @@ fn is_c_space(c: u8) -> bool {
 /// One `%d` of `sscanf`: whitespace, an optional sign, then decimal digits,
 /// and what follows; a value beyond 255 in magnitude is reported as such
 /// (C saturates an overflowing `%d`, which the range check then refuses).
-fn scan_int(text: &[u8]) -> Option<(i64, &[u8])> {
+fn scan_int_opt(text: &[u8]) -> Option<(i64, &[u8])> {
     let start = text
         .iter()
         .position(|&c| !is_c_space(c))
@@ -73,7 +73,7 @@ fn ipv4_scanf_opt(text: &[u8]) -> Option<[u8; V4_OCTETS]> {
         if i > 0 {
             rest = rest.strip_prefix(b".")?;
         }
-        let (value, after) = scan_int(rest)?;
+        let (value, after) = scan_int_opt(rest)?;
         *octet = u8::try_from(value).ok()?;
         rest = after;
     }
