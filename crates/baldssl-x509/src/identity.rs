@@ -313,7 +313,7 @@ struct LabelState {
 /// match, or none, when `pattern` is a host name of letters, digits,
 /// hyphens and dots, its labels not starting with a hyphen nor empty, its
 /// last not ending in one, with two dots at least.
-fn valid_star(pattern: &[u8], flags: CheckFlags) -> Option<usize> {
+fn valid_star_opt(pattern: &[u8], flags: CheckFlags) -> Option<usize> {
     let mut star = None;
     let mut state = LabelState {
         start: true,
@@ -380,7 +380,7 @@ fn equal_wildcard(
     let star = if dotted {
         None
     } else {
-        valid_star(pattern, comparison.flags)
+        valid_star_opt(pattern, comparison.flags)
     };
     let Some(i) = star else {
         return equal_nocase(pattern, subject, comparison);
@@ -490,7 +490,7 @@ fn alt_name<'a>(tlv: &Tlv<'a>) -> Result<AltName<'a>> {
 /// The alternative names, as `X509_get_ext_d2i` gives them: none when the
 /// certificate has no such extension, has two, or has one that does not
 /// decode.
-fn alt_names<'a>(cert: &Certificate<'a>) -> Option<Vec<AltName<'a>>> {
+fn alt_names_opt<'a>(cert: &Certificate<'a>) -> Option<Vec<AltName<'a>>> {
     let mut found = cert
         .extensions
         .iter()
@@ -661,7 +661,7 @@ impl Certificate<'_> {
         identity: Identity<'_>,
         comparison: Comparison,
     ) -> Result<Option<NameCheck>> {
-        let Some(names) = alt_names(self) else {
+        let Some(names) = alt_names_opt(self) else {
             return Ok(None);
         };
         let wanted = identity.alt_name_octet();
