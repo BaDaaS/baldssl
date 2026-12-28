@@ -8,19 +8,20 @@ use super::{Attribute, NameBuilder, NameError};
 use crate::{DistinguishedName, ValueError, objects::ObjectNames};
 
 /// Every attribute, through the builder, as OpenSSL's subject for the
-/// `-subj` argument `/C=BE/ST=Brabant/L=Ogy/O=Example/OU=Dev/CN=example.com
-/// /serialNumber=42/DC=org/emailAddress=admin@example.com` (without the
-/// space): the DER subject of `openssl req -new -key k -subj ...
-/// -outform DER`, identical in OpenSSL 3.0.22, 3.5.10, 3.6.5 and 4.1.1.
-const EVERY_ATTRIBUTE: &str = "3081a7310b30090603550406130242453110300e0603\
-    5504080c0742726162616e74310c300a06035504070c034f67793110300e060355040a0c\
-    074578616d706c65310c300a060355040b0c034465763114301206035504030c0b657861\
-    6d706c652e636f6d310b300906035504051302343231133011060a0992268993f22c6401\
-    1916036f72673120301e06092a864886f70d010901161161646d696e406578616d706c65\
-    2e636f6d";
+/// `-subj` argument `/C=XX/ST=State/L=Locality/O=Example/OU=Unit
+/// /CN=example.com/serialNumber=42/DC=org/emailAddress=admin@example.com`
+/// (without the space; `XX` is a code ISO 3166 leaves to private use):
+/// the DER subject of `openssl req -new -key k -subj ... -outform DER`,
+/// identical in OpenSSL 3.0.22, 3.5.10, 3.6.5 and 4.1.1.
+const EVERY_ATTRIBUTE: &str = "3081ab310b3009060355040613025858310e300c0603\
+    5504080c0553746174653111300f06035504070c084c6f63616c6974793110300e060355\
+    040a0c074578616d706c65310d300b060355040b0c04556e69743114301206035504030c\
+    0b6578616d706c652e636f6d310b300906035504051302343231133011060a0992268993\
+    f22c64011916036f72673120301e06092a864886f70d010901161161646d696e40657861\
+    6d706c652e636f6d";
 
-/// `/C=BE/O=Example/CN=example.com`, as above.
-const SHORT: &str = "3035310b30090603550406130242453110300e060355040a0c07\
+/// `/C=XX/O=Example/CN=example.com`, as above.
+const SHORT: &str = "3035310b30090603550406130258583110300e060355040a0c07\
     4578616d706c653114301206035504030c0b6578616d706c652e636f6d";
 
 /// `/O=Caf\u{e9}/CN=\u{e9}t\u{e9}` in UTF-8, with `req -utf8`, as above:
@@ -32,11 +33,11 @@ const NON_ASCII: &str = "3020310e300c060355040a0c05436166c3a9310e300c06\
 #[test]
 fn matches_openssl() -> Result<(), NameError> {
     let every = DistinguishedName::builder()
-        .country("BE")?
-        .state_or_province("Brabant")?
-        .locality("Ogy")?
+        .country("XX")?
+        .state_or_province("State")?
+        .locality("Locality")?
         .organization("Example")?
-        .organizational_unit("Dev")?
+        .organizational_unit("Unit")?
         .common_name("example.com")?
         .serial_number("42")?
         .domain_component("org")?
@@ -44,7 +45,7 @@ fn matches_openssl() -> Result<(), NameError> {
         .build();
     assert_eq!(every.encode(), hex(EVERY_ATTRIBUTE));
     let short = DistinguishedName::builder()
-        .country("BE")?
+        .country("XX")?
         .organization("Example")?
         .common_name("example.com")?
         .build();
@@ -61,13 +62,13 @@ fn matches_openssl() -> Result<(), NameError> {
 #[test]
 fn agrees_with_test_text() -> Result<(), NameError> {
     let built = DistinguishedName::builder()
-        .country("BE")?
+        .country("XX")?
         .organization("Example")?
         .common_name("example.com")?
         .build();
     assert_eq!(
         built,
-        DistinguishedName::from_test_text("/C=BE/O=Example/CN=example.com")
+        DistinguishedName::from_test_text("/C=XX/O=Example/CN=example.com")
     );
     Ok(())
 }
@@ -93,7 +94,7 @@ fn refusals() {
         Some(NameError { attribute, reason })
     };
     assert_eq!(
-        refused(Attribute::Country, "BEL"),
+        refused(Attribute::Country, "XXX"),
         error(Attribute::Country, ValueError::TooLong { max: 2 })
     );
     assert_eq!(
@@ -136,7 +137,7 @@ fn named(
 #[test]
 fn named_methods_are_attribute() {
     for attribute in Attribute::ALL {
-        for value in ["BE", ""] {
+        for value in ["XX", ""] {
             assert_eq!(
                 named(DistinguishedName::builder(), attribute, value),
                 DistinguishedName::builder().attribute(attribute, value),

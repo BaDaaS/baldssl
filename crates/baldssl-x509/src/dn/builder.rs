@@ -119,7 +119,7 @@ impl core::error::Error for NameError {}
 ///
 /// # fn main() -> Result<(), baldssl_x509::NameError> {
 /// let subject = DistinguishedName::builder()
-///     .country("BE")?
+///     .country("XX")?
 ///     .organization("Example")?
 ///     .common_name("example.com")?
 ///     .build();
@@ -129,12 +129,12 @@ impl core::error::Error for NameError {}
 /// ```
 ///
 /// Each call appends one RDN holding one attribute, so the name lists its
-/// attributes in the order of the calls, as `-subj /C=BE/O=Example/CN=...`
+/// attributes in the order of the calls, as `-subj /C=XX/O=Example/CN=...`
 /// lists them. Each value is typed as OpenSSL types it under its default
 /// string mask, `utf8only` ([`UTF8_ONLY`]): `countryName` and
 /// `serialNumber` are PrintableStrings, `domainComponent` and
 /// `emailAddress` IA5Strings, the others UTF8Strings. The name above is the
-/// one `openssl req -subj /C=BE/O=Example/CN=example.com` writes, byte for
+/// one `openssl req -subj /C=XX/O=Example/CN=example.com` writes, byte for
 /// byte.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[must_use]
