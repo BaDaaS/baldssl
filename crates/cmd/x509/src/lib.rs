@@ -1146,10 +1146,14 @@ fn set_identity(identity: &Identity) -> Setting<'_> {
 /// in `X509_verify_cert`'s order: the extensions' ([`check_error_opt`]),
 /// then the host name, the email address and the IP address (`check_id`).
 ///
+/// The email address is checked as the list `set1_email` put it in says:
+/// an `rfc822Name` address against the `rfc822Name`s and the subject, an
+/// `SmtpUTF8Mailbox` one against the mailboxes alone (`check_email` of
+/// `crypto/x509/x509_vfy.c`).
+///
 /// # Errors
 ///
-/// Unsupported for an `SmtpUTF8Mailbox` address, which baldssl does not
-/// check, and for a certificate it does not read.
+/// Unsupported for a certificate baldssl does not read.
 fn first_error_opt(
     cert: &Certificate<'_>,
     set: &SetIdentity<'_>,
@@ -1166,14 +1170,9 @@ fn first_error_opt(
     if let Some((address, form)) = set.email {
         let f = match form {
             EmailForm::Rfc822 => {
-                found(cert.check_email::<Line>(address, none))?
+                found(cert.check_rfc822::<Line>(address, none))?
             }
-            EmailForm::SmtpUtf8 => {
-                return Err(baldssl_core::Error::unsupported(
-                    "x509 -checkemail with an SmtpUTF8Mailbox address",
-                )
-                .into());
-            }
+            EmailForm::SmtpUtf8 => found(cert.check_smtp_utf8(address, none))?,
         };
         if f != Found::Match {
             return Ok(Some(VerifyError::EmailMismatch));

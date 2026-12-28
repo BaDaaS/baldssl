@@ -139,9 +139,8 @@ pub mod identity {
         ///
         /// # Errors
         ///
-        /// An address with a NUL byte; a subject email attribute that does
-        /// not convert to UTF-8 when it is consulted; unsupported, a
-        /// certificate with an `SmtpUTF8Mailbox` name.
+        /// An address with a NUL byte, and a string that does not convert
+        /// to UTF-8 where it is compared.
         fn check_email_latest(
             &self,
             email: &[u8],
