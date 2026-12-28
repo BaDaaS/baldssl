@@ -33,9 +33,9 @@ also needs Node (the website) and wasmtime (the WebAssembly tests).
 
 A Rust program uses baldssl without the command line through the crate `baldssl`
 (`crates/baldssl`): keys, distinguished names and certificates, re-exported from
-the library crates, with the operating system's random generator and clock. The
-binary is the package `baldssl-bin`. An example writes a self-signed certificate
-and its key:
+the library crates, with the operating system's random generator; times are
+`std::time::SystemTime`. The binary is the package `baldssl-bin`. An example
+writes a self-signed certificate and its key:
 
 ```sh
 cargo run -p baldssl --example self_signed > cert.pem
