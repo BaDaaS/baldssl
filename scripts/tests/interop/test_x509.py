@@ -66,6 +66,7 @@ def test_every_certificate_has_its_cases_named_by_its_source(
         + len(x509.KEY_ARGUMENTS)
         + 2
         + len(x509.end_cases())
+        + len(x509.identity_cases())
         + len(x509.HASHED_SUBJECTS) * len(x509.HASH_ARGUMENTS)
         + 1
         # Each validity with -dates and the -dateopt sets; the bad values.
@@ -170,3 +171,13 @@ def test_with_validity_replaces_the_validity_alone(version: bytes) -> None:
     assert changed.endswith(tail)
     # Replacing again with the same times changes nothing.
     assert x509.with_validity(changed, *times) == changed
+
+
+def test_identity_cases_cover_both_certificates() -> None:
+    """Every argument set of the identity checks is a case, on its
+    certificate, each name distinct."""
+    names = [c.name for c in x509.identity_cases()]
+    assert len(names) == len(set(names))
+    assert len(names) == len(x509.IDENTITY_ARGUMENTS) + len(
+        x509.SUBJECT_ARGUMENTS
+    )
