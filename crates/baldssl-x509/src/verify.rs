@@ -63,7 +63,8 @@ use baldssl_crypto::signature::SignatureAlgorithm;
 
 use crate::{
     AlgorithmPair, BasicConstraints, Certificate, CertificateTimes, CheckFlags,
-    DuplicateExtensions, IdentityFlags, NameCheck, Profile, algorithm,
+    DuplicateExtensions, EmailCheck, EmailForm, IdentityFlags, NameCheck,
+    Profile, algorithm,
     extension::KeyUsage,
     name::CanonicalName,
     oid::{
@@ -634,8 +635,10 @@ pub struct PeerIdentity {
     /// Host names, one of which the target must be for
     /// ([`Certificate::check_host`]); none asks for nothing.
     pub hosts: Vec<Vec<u8>>,
-    /// An email address the target must be for
-    /// ([`Certificate::check_email`]).
+    /// An email address the target must be for: as
+    /// [`Certificate::check_email`] checks it up to OpenSSL 3.6; from 4.0,
+    /// as [`Certificate::check_rfc822`] or [`Certificate::check_smtp_utf8`],
+    /// by the form it validates as ([`PeerIdentity::email_form_opt`]).
     pub email: Option<Vec<u8>>,
     /// An IP address the target must be for ([`Certificate::check_ip`]).
     pub ip: Option<IpAddr>,
@@ -673,7 +676,11 @@ impl PeerIdentity {
             report.record(VerifyError::HostnameMismatch, 0)?;
         }
         if let Some(email) = &self.email
-            && !matched(target.check_email::<P>(email, other_flags))
+            && !matched(PeerIdentity::check_email::<P>(
+                target,
+                email,
+                other_flags,
+            ))
         {
             report.record(VerifyError::EmailMismatch, 0)?;
         }
@@ -683,6 +690,39 @@ impl PeerIdentity {
             report.record(VerifyError::IpAddressMismatch, 0)?;
         }
         Ok(())
+    }
+}
+
+impl PeerIdentity {
+    /// `check_email` of `check_id`: up to OpenSSL 3.6, `X509_check_email`;
+    /// from 4.0, the check of the list `set1_email` put the address in, the
+    /// `rfc822Name` one or the `SmtpUTF8Mailbox` one.
+    fn check_email<P>(
+        target: &Certificate<'_>,
+        email: &[u8],
+        flags: CheckFlags,
+    ) -> Result<NameCheck>
+    where
+        P: Profile,
+    {
+        match P::EMAIL_CHECK {
+            EmailCheck::OneLoop => target.check_email::<P>(email, flags),
+            EmailCheck::TwoPasses => {
+                match PeerIdentity::email_form_opt(email) {
+                    Some(EmailForm::Rfc822) => {
+                        target.check_rfc822::<P>(email, flags)
+                    }
+                    Some(EmailForm::SmtpUtf8) => {
+                        target.check_smtp_utf8(email, flags)
+                    }
+                    // An address of neither form is one OpenSSL 4 cannot hold
+                    // (`set1_email` refuses it, as `set_email` does): it is
+                    // reported as a mismatch rather than the identity asked
+                    // for being dropped.
+                    None => Ok(NameCheck::NoMatch),
+                }
+            }
+        }
     }
 }
 

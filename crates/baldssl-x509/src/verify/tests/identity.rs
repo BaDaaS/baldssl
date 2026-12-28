@@ -1,10 +1,8 @@
 //! Verification with a peer identity, against what `openssl verify
 //! -attime 1811808000 -CAfile ca -verify_hostname/-verify_email/-verify_ip
-//! ...` reports for the same certificates with 3.0.22, 3.5.10, 3.6.5 and
-//! 4.1.1 (`openssl verify` stops at a mismatch, as [`OpensslVerify`]
-//! does). OpenSSL 4.0 is held to 3.5's answers where only the subject rule
-//! matters, as its `check_id` and `do_x509_check` read (`x509_vfy.c` and
-//! `v3_utl.c` of 4.0.4), and to its own where the flags matter.
+//! ...` reports for the same certificates with 3.0.22, 3.5.10, 3.6.5,
+//! 4.0.4 and 4.1.1 (`openssl verify` stops at a mismatch, as
+//! [`OpensslVerify`] does).
 
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -12,22 +10,28 @@ use baldssl_test_utils::hex;
 
 use super::{OpensslVerify, lines, outcome};
 use crate::{
-    Certificate, CheckFlag, CheckFlags, Compat, PeerIdentity, Profile,
-    Reported, TrustStore, VerifyError, WithProfile,
+    Certificate, CheckFlag, CheckFlags, Compat, NameCheck, PeerIdentity,
+    Profile, Reported, TrustStore, VerifyError, WithProfile,
     test_vectors::{CA, CLIENT_WITHOUT_NAMES, SERVER},
 };
 
 /// 2027-05-31T00:00:00Z: within the certificates' validity.
 const AT: i64 = 1_811_808_000;
 
-/// The certificate of the identity corpus with no alternative name, subject
-/// `/CN=*.cn.example/emailAddress=user@example.com`, which [`CA`] issued.
-fn subject_only() -> Vec<u8> {
+/// The certificate `name` of the identity corpus, which [`CA`] issued.
+fn corpus(name: &str) -> Vec<u8> {
     let text = include_str!("../../identity/known_answers.txt");
+    let prefix = format!("cert {name} ");
     hex(text
         .lines()
-        .find_map(|l| l.strip_prefix("cert cn "))
+        .find_map(|l| l.strip_prefix(prefix.as_str()))
         .unwrap())
+}
+
+/// The certificate of the identity corpus with no alternative name, subject
+/// `/CN=*.cn.example/emailAddress=user@example.com`.
+fn subject_only() -> Vec<u8> {
+    corpus("cn")
 }
 
 /// The outcome of verifying `target` with `peer`, for the profile it is
@@ -166,5 +170,69 @@ fn email_flags_by_line() {
         };
         assert_eq!(verify(compat, &cert, &plain), plain_expected, "{compat:?}");
         assert_eq!(verify(compat, &cert, &never), never_expected, "{compat:?}");
+    }
+}
+
+/// Whether `X509_check_email` finds `email` in `cert`, as the line it is
+/// applied to checks it.
+struct CheckEmail<'x> {
+    /// The certificate, DER.
+    cert: &'x [u8],
+    /// The address.
+    email: &'x [u8],
+}
+
+impl WithProfile for CheckEmail<'_> {
+    type Output = bool;
+
+    fn call<P>(self) -> bool
+    where
+        P: Profile,
+    {
+        let cert = Certificate::from_der(self.cert).unwrap();
+        matches!(
+            cert.check_email::<P>(self.email, CheckFlags::NONE),
+            Ok(NameCheck::Match(_))
+        )
+    }
+}
+
+/// Verification against an `SmtpUTF8Mailbox` name. `smtp-utf8` has the
+/// mailbox alone and the subject address `user@example.com`; `smtp-quirk`
+/// the mailbox `x@y` then the `rfc822Name` whose local part is the octet
+/// 0xE9. OpenSSL 3 reads both kinds in one loop, so a mailbox is an
+/// alternative name that keeps the subject out, and it compares the
+/// `rfc822Name` converted from Latin-1 to UTF-8; OpenSSL 4 checks an
+/// address against the kind its form names, so the octet 0xE9 itself, an
+/// `SmtpUTF8Mailbox` address, is not found, although `X509_check_email`
+/// finds it in the `rfc822Name`; and 4.0 alone consults the subject.
+#[test]
+fn mailboxes_by_line() {
+    let utf8 = corpus("smtp-utf8");
+    let quirk = corpus("smtp-quirk");
+    let peer = |email: &[u8]| PeerIdentity {
+        email: Some(email.to_vec()),
+        ..PeerIdentity::default()
+    };
+    let mailbox = "caf\u{c3}\u{a9}@example.com".as_bytes();
+    let found = Ok(2);
+    let missing = mismatch(VerifyError::EmailMismatch);
+    for compat in lines() {
+        let check =
+            |cert: &[u8], email: &[u8]| verify(compat, cert, &peer(email));
+        let (subject, converted, two_passes) = match compat {
+            Compat::V30 | Compat::V3 | Compat::V36 => (&missing, &found, false),
+            Compat::V4 => (&found, &missing, true),
+            Compat::V41 => (&missing, &missing, true),
+        };
+        assert_eq!(check(&utf8, mailbox), found, "{compat:?}");
+        assert_eq!(check(&utf8, b"user@example.com"), *subject, "{compat:?}");
+        assert_eq!(check(&quirk, "\u{e9}@example.com".as_bytes()), *converted);
+        assert_eq!(check(&quirk, b"\xe9@example.com"), missing, "{compat:?}");
+        let raw = CheckEmail {
+            cert: &quirk,
+            email: b"\xe9@example.com",
+        };
+        assert_eq!(compat.run(raw).unwrap(), two_passes, "{compat:?}");
     }
 }
