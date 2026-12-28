@@ -380,7 +380,8 @@ impl<'a> Certificate<'a> {
     /// ([RFC 5280 section 4.2.1.2]), when it is present and well formed.
     ///
     /// [RFC 5280 section 4.2.1.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.2
-    pub(crate) fn subject_key_identifier_opt(&self) -> Option<Vec<u8>> {
+    #[must_use]
+    pub fn subject_key_identifier_opt(&self) -> Option<Vec<u8>> {
         let ext = self
             .extensions
             .iter()
