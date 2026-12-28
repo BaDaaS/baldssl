@@ -24,7 +24,7 @@ use std::{net::IpAddr, slice, str::FromStr};
 
 use crate::error::{ConfigError, Error, ExtensionError, Result};
 use baldssl_core::der::{
-    Oid,
+    Oid, Tlv,
     syntax::{
         Any, Boolean, Implicit, NamedBits, ObjectId, ObjectIdentifier,
         OctetString, Optional, RawTlv, Sequence, SequenceOf, Small,
@@ -36,6 +36,11 @@ use crate::{
     Profile, RepeatedFields,
     cert::Extension as ExtensionView,
     conf::{Config, replace_push},
+    ext::{
+        GN_DIRECTORY_NAME, GN_DNS_NAME, GN_EDI_PARTY_NAME, GN_IP_ADDRESS,
+        GN_OTHER_NAME, GN_REGISTERED_ID, GN_RFC822_NAME, GN_URI,
+        GN_X400_ADDRESS,
+    },
     objects::ObjectNames,
     oid::{
         ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS,
@@ -374,6 +379,55 @@ impl GeneralName {
                 &Implicit::<IP_ADDRESS, _>(OctetString),
                 &a.octets().to_vec(),
             ),
+        }
+    }
+}
+
+/// One DER `GeneralName` of the four kinds [`GeneralName`] holds: the
+/// inverse of its encoding on that image. The IA5String kinds must be
+/// ASCII, and an IP address four or sixteen octets.
+///
+/// # Errors
+///
+/// Unsupported for the other kinds (`otherName`, `x400Address`,
+/// `directoryName`, `ediPartyName`, `registeredID`); invalid for a value
+/// that is not ASCII, an IP address of another length, and an identifier of
+/// no kind.
+impl TryFrom<&Tlv<'_>> for GeneralName {
+    type Error = Error;
+
+    fn try_from(tlv: &Tlv<'_>) -> Result<Self> {
+        let ia5 = |kind: &str| -> Result<Ia5String> {
+            core::str::from_utf8(tlv.value())
+                .ok()
+                .filter(|text| text.is_ascii())
+                .map(|text| Ia5String(text.to_owned()))
+                .ok_or_else(|| Error::invalid(kind))
+        };
+        match tlv.octet_opt() {
+            Some(GN_RFC822_NAME) => Ok(GeneralName::Email(ia5("rfc822Name")?)),
+            Some(GN_DNS_NAME) => Ok(GeneralName::Dns(ia5("dNSName")?)),
+            Some(GN_URI) => {
+                Ok(GeneralName::Uri(ia5("uniformResourceIdentifier")?))
+            }
+            Some(GN_IP_ADDRESS) => match tlv.value() {
+                &[a, b, c, d] => {
+                    Ok(GeneralName::Ip(IpAddr::from([a, b, c, d])))
+                }
+                octets => <[u8; 16]>::try_from(octets)
+                    .map(|v6| GeneralName::Ip(IpAddr::from(v6)))
+                    .map_err(|_| Error::invalid("iPAddress")),
+            },
+            Some(
+                GN_OTHER_NAME | GN_X400_ADDRESS | GN_DIRECTORY_NAME
+                | GN_EDI_PARTY_NAME | GN_REGISTERED_ID,
+            ) => Err(Error::unsupported(
+                "a GeneralName other than an email address, a DNS name, a URI \
+                 or an IP address",
+            )),
+            Some(_) | None => {
+                Err(Error::invalid("GeneralName of no known kind"))
+            }
         }
     }
 }
