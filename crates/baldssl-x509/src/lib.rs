@@ -109,13 +109,13 @@ pub use profile::OpenSsl36;
 pub use profile::OpenSsl41;
 pub use profile::{
     AlgorithmPair, BfCbcOid, BnSignByte, CertificateTimes, DigestWithRsa,
-    DuplicateExtensions, EcKeySize, FullNameEnd, OtherNameLabel, Profile,
-    RepeatedFields, SubjectCheck, WithProfile,
+    DuplicateExtensions, EcKeySize, FullNameEnd, IdentityFlags, OtherNameLabel,
+    Profile, RepeatedFields, SubjectCheck, WithProfile,
 };
 pub use text::{Compat, DateFormat, OpensslTime, TextLayout, serial_line};
 pub use verify::{
-    Callback, Failure, Reported, StopAtFirst, TrustStore, Verification,
-    VerifyError,
+    Callback, Failure, PeerIdentity, Reported, StopAtFirst, TrustStore,
+    Verification, VerifyError,
 };
 
 use baldssl_core::{der::syntax::RawTlv, pem};

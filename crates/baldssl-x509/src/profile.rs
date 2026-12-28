@@ -82,6 +82,17 @@ pub enum CertificateTimes {
     PosixCompared,
 }
 
+/// Which identity checks of path validation take the caller's flags
+/// ([`Profile::IDENTITY_FLAGS`]): `check_id` in `crypto/x509/x509_vfy.c`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityFlags {
+    /// The host check alone; the email and IP checks take none (OpenSSL 3.0
+    /// to 3.6).
+    HostOnly,
+    /// The host, email and IP checks all take them (OpenSSL 4.0 and 4.1).
+    All,
+}
+
 /// When a host or email check consults the subject's common name or email
 /// attribute ([`Profile::SUBJECT_CHECK`]): `do_x509_check` in
 /// `crypto/x509/v3_utl.c`.
@@ -296,6 +307,11 @@ pub trait Profile: sealed::Sealed + 'static {
     /// alternative name of the kind checked up to OpenSSL 4.0, only when
     /// asked in 4.1 (`do_x509_check`, `crypto/x509/v3_utl.c`).
     const SUBJECT_CHECK: SubjectCheck = SubjectCheck::WithoutAltNames;
+
+    /// Which identity checks of path validation take the caller's flags:
+    /// the host check alone up to OpenSSL 3.6, all three from 4.0
+    /// (`check_id`, `crypto/x509/x509_vfy.c`).
+    const IDENTITY_FLAGS: IdentityFlags = IdentityFlags::HostOnly;
 }
 
 /// OpenSSL 3.0.
@@ -368,6 +384,7 @@ impl Profile for OpenSsl4 {
     const FEATURE: &'static str = "openssl-4";
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
+    const IDENTITY_FLAGS: IdentityFlags = IdentityFlags::All;
     const KEY_BYTES_PER_LINE: usize = 16;
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
@@ -389,6 +406,7 @@ impl Profile for OpenSsl41 {
     const FEATURE: &'static str = "openssl-4-1";
     const NOT_YET_VALID: &'static str = NOT_YET_VALID_OR_CLOCK;
     const CERTIFICATE_TIMES: CertificateTimes = CertificateTimes::PosixCompared;
+    const IDENTITY_FLAGS: IdentityFlags = IdentityFlags::All;
     const KEY_BYTES_PER_LINE: usize = 16;
     const SIGNATURE_BYTES_PER_LINE: usize = 24;
     const BN_SIGN_BYTE: BnSignByte = BnSignByte::Omitted;
