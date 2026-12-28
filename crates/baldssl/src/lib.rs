@@ -201,8 +201,8 @@ pub mod verify {
     use baldssl_x509::{Certificate, OpenSsl41, Result};
 
     pub use baldssl_x509::{
-        Callback, Failure, PeerIdentity, Reported, StopAtFirst, TrustStore,
-        Verification, VerifyError,
+        AnchorLookup, Callback, Failure, PeerIdentity, Reported, StopAtFirst,
+        TrustStore, Verification, VerifyError,
     };
 
     /// Keeps [`VerifyLatest`] implemented by [`TrustStore`] alone.
