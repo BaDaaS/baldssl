@@ -679,8 +679,10 @@ pub enum LeafPurpose {
 }
 
 impl LeafPurpose {
-    /// The key purpose identifier of the extended key usage.
-    fn key_purpose(self) -> ObjectId {
+    /// The key purpose identifier of the extended key usage:
+    /// `id-kp-serverAuth` or `id-kp-clientAuth`.
+    #[must_use]
+    pub fn object_id(self) -> ObjectId {
         match self {
             LeafPurpose::Server => ID_KP_SERVER_AUTH,
             LeafPurpose::Client => ID_KP_CLIENT_AUTH,
@@ -918,7 +920,7 @@ impl CertificateTemplate {
                 KeyUsage::DIGITAL_SIGNATURE,
             )),
             Extension::new(ExtensionValue::ExtendedKeyUsage(vec![
-                purpose.key_purpose(),
+                purpose.object_id(),
             ])),
             Extension::new(ExtensionValue::SubjectKeyIdentifier(subject_key)),
             Extension::new(ExtensionValue::AuthorityKeyIdentifier(authority)),

@@ -62,6 +62,7 @@ mod dn;
 pub mod error;
 mod ext;
 mod extension;
+mod inspect;
 mod issue;
 mod name;
 mod objects;
@@ -84,6 +85,7 @@ pub use dn::{
 pub use extension::{
     Extension, ExtensionValue, Extensions, GeneralName, Ia5String, KeyUsage,
 };
+pub use inspect::BasicConstraints;
 pub use issue::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
     IssuedExtensions, Leaf, LeafPurpose, SelfSignedAuthorityKeyId,

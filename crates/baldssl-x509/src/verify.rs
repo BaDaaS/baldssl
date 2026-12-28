@@ -59,10 +59,9 @@ use baldssl_core::der::{Reader, syntax::ObjectId, tag};
 use baldssl_crypto::signature::SignatureAlgorithm;
 
 use crate::{
-    AlgorithmPair, Certificate, CertificateTimes, DuplicateExtensions, Profile,
-    algorithm,
-    cert::Extension as ExtensionView,
-    extension::{ExtensionValue, KeyUsage},
+    AlgorithmPair, BasicConstraints, Certificate, CertificateTimes,
+    DuplicateExtensions, Profile, algorithm,
+    extension::KeyUsage,
     name::CanonicalName,
     oid::{
         ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS,
@@ -362,60 +361,8 @@ enum CaKind {
     KeyUsageOnly,
 }
 
-/// `basicConstraints`, as verification reads it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Constraints {
-    /// `cA`.
-    ca: bool,
-    /// `pathLenConstraint`, when given.
-    path_length: Option<u64>,
-}
-
 /// What verification reads of a certificate.
 impl Certificate<'_> {
-    /// The extension with this identifier.
-    fn extension_opt(&self, id: &ObjectId) -> Option<&ExtensionView<'_>> {
-        self.extensions.iter().find(|e| e.oid == *id)
-    }
-
-    /// The certificate's basic constraints, when it has them.
-    fn basic_constraints_opt(&self) -> Result<Option<Constraints>> {
-        let Some(view) = self.extension_opt(&ID_CE_BASIC_CONSTRAINTS) else {
-            return Ok(None);
-        };
-        match ExtensionValue::try_from(view)? {
-            ExtensionValue::BasicConstraints { ca, path_length } => {
-                Ok(Some(Constraints { ca, path_length }))
-            }
-            // The decoding of a basicConstraints value gives no other kind.
-            ExtensionValue::SubjectKeyIdentifier(_)
-            | ExtensionValue::AuthorityKeyIdentifier(_)
-            | ExtensionValue::KeyUsage(_)
-            | ExtensionValue::SubjectAltName(_)
-            | ExtensionValue::ExtendedKeyUsage(_)
-            | ExtensionValue::Other { .. } => {
-                Err(Error::invalid("basicConstraints"))
-            }
-        }
-    }
-
-    /// The certificate's key usage, when it has one.
-    fn key_usage_opt(&self) -> Result<Option<KeyUsage>> {
-        let Some(view) = self.extension_opt(&ID_CE_KEY_USAGE) else {
-            return Ok(None);
-        };
-        match ExtensionValue::try_from(view)? {
-            ExtensionValue::KeyUsage(usage) => Ok(Some(usage)),
-            // The decoding of a keyUsage value gives no other kind.
-            ExtensionValue::SubjectKeyIdentifier(_)
-            | ExtensionValue::AuthorityKeyIdentifier(_)
-            | ExtensionValue::SubjectAltName(_)
-            | ExtensionValue::BasicConstraints { .. }
-            | ExtensionValue::ExtendedKeyUsage(_)
-            | ExtensionValue::Other { .. } => Err(Error::invalid("keyUsage")),
-        }
-    }
-
     /// The key identifier of `authorityKeyIdentifier`, when it has one.
     fn authority_key_id_opt(&self) -> Result<Option<&[u8]>> {
         let Some(view) = self.extension_opt(&ID_CE_AUTHORITY_KEY_IDENTIFIER)
@@ -431,7 +378,7 @@ impl Certificate<'_> {
     /// Whether the key usage, if any, allows signing certificates.
     fn may_sign_certificates(&self) -> Result<bool> {
         Ok(self
-            .key_usage_opt()?
+            .key_usage()?
             .is_none_or(|usage| usage.contains(KeyUsage::KEY_CERT_SIGN)))
     }
 
@@ -604,17 +551,15 @@ impl<'c, 'a> Node<'c, 'a> {
         if !self.cert.may_sign_certificates()? {
             return Ok(CaKind::NotCa);
         }
-        Ok(match self.cert.basic_constraints_opt()? {
-            Some(Constraints { ca: true, .. }) => CaKind::Ca,
+        Ok(match self.cert.basic_constraints()? {
+            Some(BasicConstraints { ca: true, .. }) => CaKind::Ca,
             None if self.cert.version.known_opt() == Some(0)
                 && self.is_self_signed::<P>()? =>
             {
                 CaKind::V1SelfSignedRoot
             }
-            None if self.cert.key_usage_opt()?.is_some() => {
-                CaKind::KeyUsageOnly
-            }
-            Some(Constraints { ca: false, .. }) | None => CaKind::NotCa,
+            None if self.cert.key_usage()?.is_some() => CaKind::KeyUsageOnly,
+            Some(BasicConstraints { ca: false, .. }) | None => CaKind::NotCa,
         })
     }
 }
@@ -850,10 +795,10 @@ where
             }
         }
         if i > 1
-            && let Some(Constraints {
+            && let Some(BasicConstraints {
                 path_length: Some(limit),
                 ..
-            }) = cert.basic_constraints_opt()?
+            }) = cert.basic_constraints()?
             && path_length > limit
         {
             report.record(VerifyError::PathLengthExceeded, i)?;
