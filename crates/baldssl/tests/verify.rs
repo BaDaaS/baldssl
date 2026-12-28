@@ -18,7 +18,10 @@ use baldssl::{
     key::{Algorithm, AnyPrivateKey, PublicKey},
     name::DistinguishedName,
     pem,
-    verify::{Reported, TrustStore, Verification, VerifyError, VerifyLatest},
+    verify::{
+        PeerIdentity, Reported, TrustStore, Verification, VerifyError,
+        VerifyLatest,
+    },
 };
 
 /// A day.
@@ -118,6 +121,32 @@ fn verifies_within_its_validity() {
             error: VerifyError::CertNotYetValid,
             depth: 0,
         }])
+    );
+    let peer = |host: &str| PeerIdentity {
+        hosts: vec![host.as_bytes().to_vec()],
+        ..PeerIdentity::default()
+    };
+    let with = |host| {
+        outcome(
+            store
+                .verify_latest_with(leaf, day(30), &peer(host))
+                .unwrap(),
+        )
+    };
+    assert_eq!(
+        with("other.example"),
+        Err(vec![Reported {
+            error: VerifyError::HostnameMismatch,
+            depth: 0,
+        }])
+    );
+    let ip = PeerIdentity {
+        ip: Some(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1))),
+        ..PeerIdentity::default()
+    };
+    assert_eq!(
+        outcome(store.verify_latest_with(leaf, day(30), &ip).unwrap()),
+        Ok(2)
     );
     let empty = TrustStore::new(&[], &[]).unwrap();
     assert_eq!(

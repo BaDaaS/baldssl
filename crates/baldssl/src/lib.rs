@@ -197,8 +197,8 @@ pub mod verify {
     use baldssl_x509::{Certificate, OpenSsl41, Result};
 
     pub use baldssl_x509::{
-        Callback, Failure, Reported, StopAtFirst, TrustStore, Verification,
-        VerifyError,
+        Callback, Failure, PeerIdentity, Reported, StopAtFirst, TrustStore,
+        Verification, VerifyError,
     };
 
     /// Keeps [`VerifyLatest`] implemented by [`TrustStore`] alone.
@@ -224,6 +224,20 @@ pub mod verify {
             target: &'c Certificate<'a>,
             at: SystemTime,
         ) -> Result<Verification<'c, 'a>>;
+
+        /// [`VerifyLatest::verify_latest`], the target also checked against
+        /// `peer`: error 62, 63 or 64 when it is not for the host names,
+        /// the email address or the IP address asked for.
+        ///
+        /// # Errors
+        ///
+        /// As [`VerifyLatest::verify_latest`].
+        fn verify_latest_with(
+            &self,
+            target: &'c Certificate<'a>,
+            at: SystemTime,
+            peer: &PeerIdentity,
+        ) -> Result<Verification<'c, 'a>>;
     }
 
     impl<'c, 'a> VerifyLatest<'c, 'a> for TrustStore<'c, 'a> {
@@ -233,6 +247,15 @@ pub mod verify {
             at: SystemTime,
         ) -> Result<Verification<'c, 'a>> {
             self.verify_at::<OpenSsl41, _>(target, at, &StopAtFirst)
+        }
+
+        fn verify_latest_with(
+            &self,
+            target: &'c Certificate<'a>,
+            at: SystemTime,
+            peer: &PeerIdentity,
+        ) -> Result<Verification<'c, 'a>> {
+            self.verify_at_with::<OpenSsl41, _>(target, at, peer, &StopAtFirst)
         }
     }
 }
