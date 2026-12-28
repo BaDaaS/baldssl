@@ -22,6 +22,7 @@ use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
 mod leaf;
+mod serial;
 mod validity;
 
 use super::{

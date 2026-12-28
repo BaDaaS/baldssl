@@ -166,6 +166,7 @@ pub mod random {
 /// [`std::error::Error`].
 pub mod error {
     pub use baldssl_core::{Error as CoreError, der::TimeRangeError};
+    pub use baldssl_math::bignum::WordOverflow;
     pub use baldssl_os::error::Error as OsError;
     pub use baldssl_x509::{Error as X509Error, ValidityError};
 }
