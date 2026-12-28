@@ -50,8 +50,8 @@ impl CertificateBuf {
         &self.0
     }
 
-    /// Every certificate of a file, in order, as OpenSSL loads a file of
-    /// trust anchors or intermediates (`load_certs` in `apps/lib/apps.c`):
+    /// Every certificate of a file, in order, as `openssl verify -CAfile`
+    /// and `-untrusted` load a file of trust anchors or intermediates:
     /// the `CERTIFICATE` and `X509 CERTIFICATE` blocks of PEM, other blocks
     /// passed over, or the one certificate of a DER file. Every certificate
     /// must decode.
