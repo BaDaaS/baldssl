@@ -53,8 +53,8 @@ use baldssl_core::{
     der::{
         Integer, Time,
         syntax::{
-            Any, BitString, Explicit, Optional, RawTlv, Sequence, SequenceOf,
-            Signed, encode,
+            Any, BitString, Explicit, ObjectId, Optional, RawTlv, Sequence,
+            SequenceOf, Signed, encode,
         },
     },
     encoding::Encodable,
@@ -70,7 +70,8 @@ use crate::{
     algorithm::{AlgorithmIdentifier, algorithm_identifier},
     cert::Validity,
     dn::DistinguishedName,
-    extension::{Extension, ExtensionValue, Extensions},
+    extension::{Extension, ExtensionValue, Extensions, GeneralName, KeyUsage},
+    oid::{ID_KP_CLIENT_AUTH, ID_KP_SERVER_AUTH},
     version::{Version, version_field},
 };
 
@@ -473,6 +474,67 @@ pub(crate) fn key_identifier(key: &PublicKey) -> Vec<u8> {
     Sha1::digest(&key.public_key_bytes())
 }
 
+/// OpenSSL's message when a CA's private key is not the key of its
+/// certificate (`apps/x509.c`, `X509_check_private_key`).
+const CA_KEY_MISMATCH: &str = "CA certificate and CA private key do not match";
+
+/// Why a CA certificate cannot issue: an authority key identifier names the
+/// CA's subject key identifier, which it lacks.
+const CA_WITHOUT_KEY_IDENTIFIER: &str =
+    "a CA certificate without a subject key identifier";
+
+/// Why a server certificate cannot be issued without a subject alternative
+/// name ([`LeafPurpose::Server`]).
+const SERVER_WITHOUT_NAME: &str =
+    "a server certificate names at least one identity";
+
+/// What an end-entity certificate is for: its extended key usage ([RFC 5280
+/// section 4.2.1.12]).
+///
+/// [RFC 5280 section 4.2.1.12]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.12
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafPurpose {
+    /// A TLS server (`serverAuth`): at least one subject alternative name,
+    /// which clients match their reference identifier against ([RFC 9525
+    /// section 4.1], rule 1; the Common Name is not matched, [RFC 9525
+    /// section 1.3]).
+    ///
+    /// [RFC 9525 section 4.1]: https://www.rfc-editor.org/rfc/rfc9525#section-4.1
+    /// [RFC 9525 section 1.3]: https://www.rfc-editor.org/rfc/rfc9525#section-1.3
+    Server,
+    /// A TLS client (`clientAuth`): subject alternative names optional.
+    Client,
+}
+
+impl LeafPurpose {
+    /// The key purpose identifier of the extended key usage.
+    fn key_purpose(self) -> ObjectId {
+        match self {
+            LeafPurpose::Server => ID_KP_SERVER_AUTH,
+            LeafPurpose::Client => ID_KP_CLIENT_AUTH,
+        }
+    }
+}
+
+/// An end-entity certificate's own fields, for
+/// [`CertificateTemplate::leaf`]: everything but its issuer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leaf<'a> {
+    /// `subject`.
+    pub subject: &'a DistinguishedName,
+    /// `subjectPublicKeyInfo`: the key the certificate is for.
+    pub public_key: &'a PublicKey,
+    /// What the certificate is for.
+    pub purpose: LeafPurpose,
+    /// The subject alternative names, in order: DNS names, IP addresses,
+    /// email addresses or URIs.
+    pub names: Vec<GeneralName>,
+    /// `serialNumber`.
+    pub serial: SerialNumber,
+    /// `validity`.
+    pub validity: Validity,
+}
+
 /// What a certificate says, before it is signed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CertificateTemplate {
@@ -562,9 +624,7 @@ impl CertificateTemplate {
         extensions: &IssuedExtensions,
     ) -> Result<Self> {
         if !ca.matches_private_key(ca_key) {
-            return Err(Error::invalid(
-                "CA certificate and CA private key do not match",
-            ));
+            return Err(Error::invalid(CA_KEY_MISMATCH));
         }
         let ca_public = PublicKey::from(ca_key);
         let subject_key = request.public_key();
@@ -574,11 +634,7 @@ impl CertificateTemplate {
         let akid = || {
             ca.subject_key_identifier_opt()
                 .map(ExtensionValue::AuthorityKeyIdentifier)
-                .ok_or_else(|| {
-                    Error::unsupported(
-                        "a CA certificate without a subject key identifier",
-                    )
-                })
+                .ok_or_else(|| Error::unsupported(CA_WITHOUT_KEY_IDENTIFIER))
         };
         let given = &extensions.extensions;
         let at_signing = || -> Result<Extensions> {
@@ -620,6 +676,92 @@ impl CertificateTemplate {
             subject: request.subject().clone(),
             public_key: subject_key.clone(),
             extensions: all,
+        })
+    }
+
+    /// The certificate of an end entity, a TLS server or client, that the CA
+    /// `ca` issues with its key `ca_key`. Its issuer is the CA's subject,
+    /// and its extensions, in this order:
+    ///
+    /// - `basicConstraints`, critical, `CA:FALSE`: not a CA ([RFC 5280
+    ///   section 4.2.1.9]);
+    /// - `keyUsage`, critical, `digitalSignature` ([RFC 5280 section
+    ///   4.2.1.3]): the key signs, as in TLS 1.3, and does not sign
+    ///   certificates;
+    /// - `extendedKeyUsage`, `serverAuth` or `clientAuth`, as
+    ///   [`Leaf::purpose`] says ([RFC 5280 section 4.2.1.12]);
+    /// - `subjectKeyIdentifier`, the SHA-1 hash of the leaf's key, and
+    ///   `authorityKeyIdentifier`, the CA's subject key identifier ([RFC 5280
+    ///   section 4.2.1.2], [section 4.2.1.1]);
+    /// - `subjectAltName`, [`Leaf::names`] in order, when there are any
+    ///   ([RFC 5280 section 4.2.1.6]).
+    ///
+    /// It is the certificate `openssl x509 -new -force_pubkey ... -CA ...`
+    /// writes with these extensions in an extension file, byte for byte.
+    ///
+    /// # Errors
+    ///
+    /// When `ca_key` is not the key of `ca`; when a server certificate has
+    /// no name ([`LeafPurpose::Server`]); unsupported when the CA
+    /// certificate has no subject key identifier.
+    ///
+    /// [RFC 5280 section 4.2.1.9]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.9
+    /// [RFC 5280 section 4.2.1.3]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.3
+    /// [RFC 5280 section 4.2.1.12]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.12
+    /// [RFC 5280 section 4.2.1.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.2
+    /// [section 4.2.1.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.1
+    /// [RFC 5280 section 4.2.1.6]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6
+    pub fn leaf(
+        leaf: Leaf<'_>,
+        ca: &Certificate<'_>,
+        ca_key: &AnyPrivateKey,
+    ) -> Result<Self> {
+        if !ca.matches_private_key(ca_key) {
+            return Err(Error::invalid(CA_KEY_MISMATCH));
+        }
+        let Leaf {
+            subject,
+            public_key,
+            purpose,
+            names,
+            serial,
+            validity,
+        } = leaf;
+        match purpose {
+            LeafPurpose::Server if names.is_empty() => {
+                return Err(Error::invalid(SERVER_WITHOUT_NAME));
+            }
+            LeafPurpose::Server | LeafPurpose::Client => {}
+        }
+        let authority = ca
+            .subject_key_identifier_opt()
+            .ok_or_else(|| Error::unsupported(CA_WITHOUT_KEY_IDENTIFIER))?;
+        let subject_key = key_identifier(public_key);
+        let mut extensions = vec![
+            Extension::critical(ExtensionValue::BasicConstraints {
+                ca: false,
+                path_length: None,
+            }),
+            Extension::critical(ExtensionValue::KeyUsage(
+                KeyUsage::DIGITAL_SIGNATURE,
+            )),
+            Extension::new(ExtensionValue::ExtendedKeyUsage(vec![
+                purpose.key_purpose(),
+            ])),
+            Extension::new(ExtensionValue::SubjectKeyIdentifier(subject_key)),
+            Extension::new(ExtensionValue::AuthorityKeyIdentifier(authority)),
+        ];
+        if !names.is_empty() {
+            extensions
+                .push(Extension::new(ExtensionValue::SubjectAltName(names)));
+        }
+        Ok(CertificateTemplate {
+            serial,
+            issuer: RawTlv::parse(ca.subject_der)?,
+            validity,
+            subject: subject.to_raw(),
+            public_key: public_key.clone(),
+            extensions: extensions.into_iter().collect(),
         })
     }
 
