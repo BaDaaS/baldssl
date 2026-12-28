@@ -78,6 +78,9 @@ impl Callback for OpensslVerify {
             | VerifyError::SelfSignedCertInChain
             | VerifyError::UnableToGetIssuerCertLocally
             | VerifyError::KeyUsageNoCertSign
+            | VerifyError::HostnameMismatch
+            | VerifyError::EmailMismatch
+            | VerifyError::IpAddressMismatch
             | VerifyError::DuplicateExtension => false,
         }
     }

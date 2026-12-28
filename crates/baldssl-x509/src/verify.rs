@@ -52,15 +52,18 @@
 //! [RFC 5280 section 6]: https://www.rfc-editor.org/rfc/rfc5280#section-6
 
 use core::fmt;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    net::IpAddr,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use crate::error::{Error, Result};
 use baldssl_core::der::{Reader, syntax::ObjectId, tag};
 use baldssl_crypto::signature::SignatureAlgorithm;
 
 use crate::{
-    AlgorithmPair, BasicConstraints, Certificate, CertificateTimes,
-    DuplicateExtensions, Profile, algorithm,
+    AlgorithmPair, BasicConstraints, Certificate, CertificateTimes, CheckFlags,
+    DuplicateExtensions, IdentityFlags, NameCheck, Profile, algorithm,
     extension::KeyUsage,
     name::CanonicalName,
     oid::{
@@ -139,6 +142,15 @@ pub enum VerifyError {
     KeyUsageNoCertSign = 32,
     /// A critical extension OpenSSL does not handle.
     UnhandledCriticalExtension = 34,
+    /// The target is for none of the host names asked for
+    /// ([`PeerIdentity::hosts`]).
+    HostnameMismatch = 62,
+    /// The target is not for the email address asked for
+    /// ([`PeerIdentity::email`]).
+    EmailMismatch = 63,
+    /// The target is not for the IP address asked for
+    /// ([`PeerIdentity::ip`]).
+    IpAddressMismatch = 64,
     /// An issuer is not a CA.
     InvalidCa = 79,
     /// OpenSSL 4.1: a certificate has two extensions of one type.
@@ -199,6 +211,9 @@ impl VerifyError {
             VerifyError::UnhandledCriticalExtension => {
                 "unhandled critical extension"
             }
+            VerifyError::HostnameMismatch => "hostname mismatch",
+            VerifyError::EmailMismatch => "email address mismatch",
+            VerifyError::IpAddressMismatch => "IP address mismatch",
             VerifyError::InvalidCa => "invalid CA certificate",
             VerifyError::DuplicateExtension => {
                 "Certificate includes more than one instance of a particular \
@@ -610,6 +625,67 @@ fn unix_seconds_floor(time: SystemTime) -> i64 {
     }
 }
 
+/// Whom the target must be for, as `X509_VERIFY_PARAM` holds it
+/// (`-verify_hostname`, `-verify_email`, `-verify_ip`): checked after the
+/// extensions and before the signatures, as `check_id` is in OpenSSL's
+/// `verify_chain` (`crypto/x509/x509_vfy.c`). The default asks for nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PeerIdentity {
+    /// Host names, one of which the target must be for
+    /// ([`Certificate::check_host`]); none asks for nothing.
+    pub hosts: Vec<Vec<u8>>,
+    /// An email address the target must be for
+    /// ([`Certificate::check_email`]).
+    pub email: Option<Vec<u8>>,
+    /// An IP address the target must be for ([`Certificate::check_ip`]).
+    pub ip: Option<IpAddr>,
+    /// The flags of the checks: of the host check alone, or of all three,
+    /// as the release line says ([`Profile::IDENTITY_FLAGS`]).
+    pub flags: CheckFlags,
+}
+
+impl PeerIdentity {
+    /// `check_id`: records error 62, 63 or 64 at depth 0 for each identity
+    /// the target is not for. A check that fails (a NUL byte in the
+    /// identity, a subject string that does not convert) is a mismatch, as
+    /// OpenSSL takes every result but a match.
+    fn check<P, C>(
+        &self,
+        target: &Certificate<'_>,
+        report: &mut Report<'_, C>,
+    ) -> core::result::Result<(), Halt>
+    where
+        P: Profile,
+        C: Callback,
+    {
+        let matched =
+            |found: Result<NameCheck>| matches!(found, Ok(NameCheck::Match(_)));
+        let other_flags = match P::IDENTITY_FLAGS {
+            IdentityFlags::HostOnly => CheckFlags::NONE,
+            IdentityFlags::All => self.flags,
+        };
+        if !self.hosts.is_empty()
+            && !self
+                .hosts
+                .iter()
+                .any(|host| matched(target.check_host::<P>(host, self.flags)))
+        {
+            report.record(VerifyError::HostnameMismatch, 0)?;
+        }
+        if let Some(email) = &self.email
+            && !matched(target.check_email::<P>(email, other_flags))
+        {
+            report.record(VerifyError::EmailMismatch, 0)?;
+        }
+        if let Some(ip) = self.ip
+            && !matched(target.check_ip(ip, other_flags))
+        {
+            report.record(VerifyError::IpAddressMismatch, 0)?;
+        }
+        Ok(())
+    }
+}
+
 /// The trust anchors and the intermediates a certificate is verified
 /// against, as `-CAfile` and `-untrusted` give them.
 pub struct TrustStore<'c, 'a> {
@@ -658,6 +734,26 @@ impl<'c, 'a> TrustStore<'c, 'a> {
         self.verify::<P, C>(target, unix_seconds_floor(at), callback)
     }
 
+    /// [`TrustStore::verify_with`] at the system time `at`, to the second
+    /// below, as [`TrustStore::verify_at`] takes it.
+    ///
+    /// # Errors
+    ///
+    /// What baldssl cannot check (see the module).
+    pub fn verify_at_with<P, C>(
+        &self,
+        target: &'c Certificate<'a>,
+        at: SystemTime,
+        peer: &PeerIdentity,
+        callback: &C,
+    ) -> Result<Verification<'c, 'a>>
+    where
+        P: Profile,
+        C: Callback,
+    {
+        self.verify_with::<P, C>(target, unix_seconds_floor(at), peer, callback)
+    }
+
     /// Verifies `target` at `now`, seconds after the Unix epoch, as the
     /// release line `P` compares times (see the module), going on after
     /// the errors `callback` accepts.
@@ -669,6 +765,30 @@ impl<'c, 'a> TrustStore<'c, 'a> {
         &self,
         target: &'c Certificate<'a>,
         now: i64,
+        callback: &C,
+    ) -> Result<Verification<'c, 'a>>
+    where
+        P: Profile,
+        C: Callback,
+    {
+        self.verify_with::<P, C>(
+            target,
+            now,
+            &PeerIdentity::default(),
+            callback,
+        )
+    }
+
+    /// [`TrustStore::verify`], the target also checked against `peer`.
+    ///
+    /// # Errors
+    ///
+    /// What baldssl cannot check (see the module).
+    pub fn verify_with<P, C>(
+        &self,
+        target: &'c Certificate<'a>,
+        now: i64,
+        peer: &PeerIdentity,
         callback: &C,
     ) -> Result<Verification<'c, 'a>>
     where
@@ -687,7 +807,7 @@ impl<'c, 'a> TrustStore<'c, 'a> {
         let mut chain = vec![&target];
         let outcome = self
             .build::<P, C>(&mut chain, at, &mut report)
-            .and_then(|()| check::<P, C>(&chain, at, &mut report));
+            .and_then(|()| check::<P, C>(&chain, at, peer, &mut report));
         if let Err(Halt::Error(error)) = outcome {
             return Err(error);
         }
@@ -762,6 +882,7 @@ impl<'c, 'a> TrustStore<'c, 'a> {
 fn check<P, C>(
     chain: &[&Node<'_, '_>],
     at: VerificationTime,
+    peer: &PeerIdentity,
     report: &mut Report<'_, C>,
 ) -> core::result::Result<(), Halt>
 where
@@ -806,6 +927,10 @@ where
         if i > 0 && !node.is_self_issued() {
             path_length = path_length.saturating_add(1);
         }
+    }
+    // Whom the target is for.
+    if let Some(target) = chain.first() {
+        peer.check::<P, C>(target.cert, report)?;
     }
     // From the top down: the issuer may sign certificates, the signature
     // verifies, the certificate is valid now. The trust anchor's own

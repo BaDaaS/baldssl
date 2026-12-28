@@ -3,6 +3,8 @@
 //! OpenSSL), and the law that a chain verifies exactly at the times every
 //! certificate is valid.
 
+mod identity;
+
 use baldssl_core::der::{
     Integer,
     syntax::{ObjectId, RawTlv},
@@ -219,6 +221,9 @@ impl Callback for OpensslVerify {
             | VerifyError::SelfSignedCertInChain
             | VerifyError::UnableToGetIssuerCertLocally
             | VerifyError::KeyUsageNoCertSign
+            | VerifyError::HostnameMismatch
+            | VerifyError::EmailMismatch
+            | VerifyError::IpAddressMismatch
             | VerifyError::DuplicateExtension => false,
         }
     }
@@ -519,6 +524,9 @@ fn error_numbers() {
         (VerifyError::PathLengthExceeded, 25),
         (VerifyError::KeyUsageNoCertSign, 32),
         (VerifyError::UnhandledCriticalExtension, 34),
+        (VerifyError::HostnameMismatch, 62),
+        (VerifyError::EmailMismatch, 63),
+        (VerifyError::IpAddressMismatch, 64),
         (VerifyError::InvalidCa, 79),
         (VerifyError::DuplicateExtension, 104),
     ] {
@@ -639,7 +647,7 @@ fn issuer_key_type() {
 }
 
 /// Every error, for the tests that range over them.
-const ERRORS: [VerifyError; 13] = [
+const ERRORS: [VerifyError; 16] = [
     VerifyError::UnableToGetIssuerCert,
     VerifyError::CertSignatureFailure,
     VerifyError::CertNotYetValid,
@@ -651,6 +659,9 @@ const ERRORS: [VerifyError; 13] = [
     VerifyError::PathLengthExceeded,
     VerifyError::KeyUsageNoCertSign,
     VerifyError::UnhandledCriticalExtension,
+    VerifyError::HostnameMismatch,
+    VerifyError::EmailMismatch,
+    VerifyError::IpAddressMismatch,
     VerifyError::InvalidCa,
     VerifyError::DuplicateExtension,
 ];
@@ -677,6 +688,9 @@ fn display_is_the_shared_message() {
                 | VerifyError::PathLengthExceeded
                 | VerifyError::KeyUsageNoCertSign
                 | VerifyError::UnhandledCriticalExtension
+                | VerifyError::HostnameMismatch
+                | VerifyError::EmailMismatch
+                | VerifyError::IpAddressMismatch
                 | VerifyError::InvalidCa
                 | VerifyError::DuplicateExtension => {
                     assert_eq!(exact, shown, "{compat:?}");
