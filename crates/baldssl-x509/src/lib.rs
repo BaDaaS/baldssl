@@ -64,6 +64,7 @@ mod ext;
 mod extension;
 mod identity;
 mod inspect;
+mod ip_text;
 mod issue;
 mod name;
 mod objects;
@@ -90,6 +91,7 @@ pub use extension::{
 };
 pub use identity::{CheckFlag, CheckFlags, NameCheck};
 pub use inspect::BasicConstraints;
+pub use ip_text::ip_from_text_opt;
 pub use issue::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
     IssuedExtensions, Leaf, LeafPurpose, LeafSubject, SelfSignedAuthorityKeyId,
@@ -109,8 +111,8 @@ pub use profile::OpenSsl36;
 pub use profile::OpenSsl41;
 pub use profile::{
     AlgorithmPair, BfCbcOid, BnSignByte, CertificateTimes, DigestWithRsa,
-    DuplicateExtensions, EcKeySize, FullNameEnd, IdentityFlags, OtherNameLabel,
-    Profile, RepeatedFields, SubjectCheck, WithProfile,
+    DuplicateExtensions, EcKeySize, FullNameEnd, IdentityFlags, Ipv4Text,
+    OtherNameLabel, Profile, RepeatedFields, SubjectCheck, WithProfile,
 };
 pub use text::{Compat, DateFormat, OpensslTime, TextLayout, serial_line};
 pub use verify::{
