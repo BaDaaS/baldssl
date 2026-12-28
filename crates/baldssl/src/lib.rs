@@ -74,10 +74,81 @@ pub mod certificate {
     };
 }
 
-/// PEM armour: [`pem::encode`] writes a block, and the [`pem::Pem`] trait
-/// gives the armour of a type that has one (a private or public key).
+/// PEM armour: [`pem::encode`] writes a block, [`pem::decode_all`] reads
+/// every block of a file (a bundle of CA certificates), and the
+/// [`pem::Pem`] trait gives the armour of a type that has one (a private or
+/// public key).
 pub mod pem {
-    pub use baldssl_core::pem::{Pem, encode};
+    pub use baldssl_core::pem::{Pem, PemBlock, decode_all, encode};
+}
+
+/// Verifying a certificate: a [`verify::TrustStore`] of trust anchors and
+/// intermediates, and [`verify::VerifyLatest::verify_latest`], which checks
+/// a certificate at a time as the latest OpenSSL release line does.
+///
+/// ```
+/// use baldssl::verify::{TrustStore, Verification, VerifyLatest};
+/// use std::time::SystemTime;
+/// # use baldssl::certificate::Certificate;
+/// # fn check(ca: &Certificate<'_>, leaf: &Certificate<'_>)
+/// #     -> Result<(), baldssl::error::X509Error> {
+/// let trusted = [ca.clone()];
+/// let store = TrustStore::new(&trusted, &[])?;
+/// match store.verify_latest(leaf, SystemTime::now())? {
+///     Verification::Verified(chain) => assert_eq!(chain.len(), 2),
+///     Verification::Failed(failure) => {
+///         for reported in failure.errors {
+///             eprintln!("error {} at depth {}", reported.error, reported.depth);
+///         }
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub mod verify {
+    use std::time::SystemTime;
+
+    use baldssl_x509::{Certificate, OpenSsl41, Result};
+
+    pub use baldssl_x509::{
+        Callback, Failure, Reported, StopAtFirst, TrustStore, Verification,
+        VerifyError,
+    };
+
+    /// Keeps [`VerifyLatest`] implemented by [`TrustStore`] alone.
+    mod sealed {
+        /// The types [`super::VerifyLatest`] is implemented for.
+        pub trait Sealed {}
+
+        impl Sealed for super::TrustStore<'_, '_> {}
+    }
+
+    /// Verification as the latest OpenSSL release line does it (4.1),
+    /// without naming the line.
+    pub trait VerifyLatest<'c, 'a>: sealed::Sealed {
+        /// Verifies `target` at `at`, ending at the first error, as
+        /// `openssl verify` does by default.
+        ///
+        /// # Errors
+        ///
+        /// What baldssl cannot check: name constraints, revocation,
+        /// policies, purposes, and signatures it does not verify.
+        fn verify_latest(
+            &self,
+            target: &'c Certificate<'a>,
+            at: SystemTime,
+        ) -> Result<Verification<'c, 'a>>;
+    }
+
+    impl<'c, 'a> VerifyLatest<'c, 'a> for TrustStore<'c, 'a> {
+        fn verify_latest(
+            &self,
+            target: &'c Certificate<'a>,
+            at: SystemTime,
+        ) -> Result<Verification<'c, 'a>> {
+            self.verify_at::<OpenSsl41, _>(target, at, &StopAtFirst)
+        }
+    }
 }
 
 /// The operating system's cryptographic random generator, for generating

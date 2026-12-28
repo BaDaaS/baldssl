@@ -1,0 +1,117 @@
+//! A CA and a server certificate made through the facade, read back from a
+//! PEM bundle, verify with `verify_latest` within their validity, and fail
+//! before it and without the CA.
+
+use std::{
+    error::Error,
+    net::{IpAddr, Ipv4Addr},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use baldssl::{
+    certificate::{
+        Certificate, CertificateTemplate, GeneralName, Leaf, LeafPurpose,
+        SelfSignedAuthorityKeyId, SerialNumber, SignatureAlgorithm, Validity,
+    },
+    key::{Algorithm, AnyPrivateKey, PublicKey},
+    name::DistinguishedName,
+    pem,
+    random::OsRandomness,
+    verify::{Reported, TrustStore, Verification, VerifyError, VerifyLatest},
+};
+
+/// A day.
+const DAY: Duration = Duration::from_hours(24);
+/// 2027-01-01T00:00:00Z: when the CA starts.
+const START: Duration = Duration::from_hours(499_656);
+
+/// An Ed25519 key from its secret.
+fn key(seed: u8) -> Result<AnyPrivateKey, Box<dyn Error>> {
+    Ok(AnyPrivateKey::from_secret(Algorithm::Ed25519, &[seed; 32])?)
+}
+
+/// `UNIX_EPOCH + START + days`.
+fn day(days: u32) -> SystemTime {
+    UNIX_EPOCH + START + DAY * days
+}
+
+#[allow(
+    clippy::disallowed_types,
+    reason = "the test is a caller of the library, which draws serial \
+              numbers from the operating system"
+)]
+/// The PEM bundle of a CA valid for ten years and a server certificate it
+/// issues, valid from its second day for a year: the CA first.
+fn bundle() -> Result<String, Box<dyn Error>> {
+    let ca_key = key(1)?;
+    let ca_name = DistinguishedName::builder()
+        .common_name("Example CA")?
+        .build();
+    let ca_der = CertificateTemplate::self_signed(
+        &ca_name,
+        &PublicKey::from(&ca_key),
+        SerialNumber::random(&mut OsRandomness)?,
+        Validity::between(day(0), day(3_650))?,
+        SelfSignedAuthorityKeyId::Written,
+    )
+    .sign(&ca_key, SignatureAlgorithm::Ed25519)?;
+    let ca = Certificate::from_der(&ca_der)?;
+    let subject = DistinguishedName::builder()
+        .common_name("example.com")?
+        .build();
+    let public_key = PublicKey::from(&key(2)?);
+    let leaf = Leaf {
+        subject: &subject,
+        public_key: &public_key,
+        purpose: LeafPurpose::Server,
+        names: vec![GeneralName::Ip(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)))],
+        serial: SerialNumber::random(&mut OsRandomness)?,
+        validity: Validity::starting_at(day(1), DAY * 365)?,
+    };
+    let leaf_der = CertificateTemplate::leaf(leaf, &ca, &ca_key)?
+        .sign(&ca_key, SignatureAlgorithm::Ed25519)?;
+    Ok(pem::encode(Certificate::LABEL, &ca_der)
+        + &pem::encode(Certificate::LABEL, &leaf_der))
+}
+
+/// What a verification gives, comparable: the chain's length, or the
+/// errors.
+fn outcome(verification: Verification<'_, '_>) -> Result<usize, Vec<Reported>> {
+    match verification {
+        Verification::Verified(chain) => Ok(chain.len()),
+        Verification::Failed(failure) => Err(failure.errors),
+    }
+}
+
+#[test]
+fn verifies_within_its_validity() {
+    let text = bundle().unwrap();
+    let blocks =
+        pem::decode_all(text.as_bytes(), &[Certificate::LABEL]).unwrap();
+    let certificates: Vec<Certificate<'_>> = blocks
+        .iter()
+        .map(|block| Certificate::from_der(&block.contents).unwrap())
+        .collect();
+    let [ca, leaf] = certificates.as_slice() else {
+        panic!("two certificates");
+    };
+    let trusted = [ca.clone()];
+    let store = TrustStore::new(&trusted, &[]).unwrap();
+    let verify = |at| outcome(store.verify_latest(leaf, at).unwrap());
+    assert_eq!(verify(day(30)), Ok(2));
+    assert_eq!(
+        verify(day(0)),
+        Err(vec![Reported {
+            error: VerifyError::CertNotYetValid,
+            depth: 0,
+        }])
+    );
+    let empty = TrustStore::new(&[], &[]).unwrap();
+    assert_eq!(
+        outcome(empty.verify_latest(leaf, day(30)).unwrap()),
+        Err(vec![Reported {
+            error: VerifyError::UnableToGetIssuerCertLocally,
+            depth: 0,
+        }])
+    );
+}
