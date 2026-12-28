@@ -47,7 +47,10 @@ def test_case_names_are_unique_and_count_as_the_bashs(keypairs: Path) -> None:
     # each namesake issued against each alone and all together.
     namesakes = len(verify.NAMESAKES)
     rsa = len(verify.RSA_SIGNATURES) + 3 + namesakes * (namesakes + 1)
-    assert len(names) == chains + 16 + 9 + 18 + 8 + 3 + 9 + 1 + 4 + 11 + rsa
+    identities = len(verify.IDENTITY_ARGUMENTS) + len(verify.SUBJECT_ARGUMENTS)
+    assert len(names) == (
+        chains + 16 + 9 + 18 + 8 + 3 + 9 + 1 + 4 + 11 + rsa + identities
+    )
     assert "-attime leaf.pem enddate +1" in names
     assert "RSA sha256" in names
     assert (
