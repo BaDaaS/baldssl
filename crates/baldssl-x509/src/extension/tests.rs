@@ -353,3 +353,46 @@ fn repeated_basic_constraints_fields() {
         }
     }
 }
+
+/// A name of one of the four kinds, ASCII where the kind is a string.
+fn arb_general_name() -> impl Strategy<Value = GeneralName> {
+    let ascii = "[ -~]{0,40}";
+    prop_oneof![
+        ascii.prop_map(|s| GeneralName::Email(s.parse().unwrap())),
+        ascii.prop_map(|s| GeneralName::Dns(s.parse().unwrap())),
+        ascii.prop_map(|s| GeneralName::Uri(s.parse().unwrap())),
+        any::<[u8; 4]>().prop_map(|a| GeneralName::Ip(IpAddr::from(a))),
+        any::<[u8; 16]>().prop_map(|a| GeneralName::Ip(IpAddr::from(a))),
+    ]
+}
+
+proptest! {
+    /// The decoding of a `GeneralName` inverts its encoding: what is
+    /// written reads back as itself, and is one whole TLV.
+    #[test]
+    fn general_name_round_trip(name in arb_general_name()) {
+        let raw = name.to_raw();
+        let (tlv, used) = parse_tlv(raw.as_bytes()).unwrap();
+        prop_assert_eq!(used, raw.as_bytes().len());
+        prop_assert_eq!(GeneralName::try_from(&tlv), Ok(name));
+    }
+}
+
+/// A string kind that is not ASCII, an IP address of five octets, and an
+/// identifier of no kind are refused.
+#[test]
+fn general_name_refusals() {
+    let read = |der: &[u8]| {
+        let (tlv, _) = parse_tlv(der).unwrap();
+        GeneralName::try_from(&tlv)
+    };
+    assert_eq!(read(&[0x82, 0x01, 0xe9]), Err(Error::invalid("dNSName")));
+    assert_eq!(
+        read(&[0x87, 0x05, 1, 2, 3, 4, 5]),
+        Err(Error::invalid("iPAddress"))
+    );
+    assert_eq!(
+        read(&[0x89, 0x00]),
+        Err(Error::invalid("GeneralName of no known kind"))
+    );
+}

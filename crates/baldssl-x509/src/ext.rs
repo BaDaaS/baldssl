@@ -226,23 +226,25 @@ const UNSUPPORTED_NAME: &str = "<unsupported>";
 /// The identifier octets of the alternatives of `GeneralName`, all
 /// IMPLICIT: primitive for the strings, the IP address and the registered
 /// ID, constructed for the others.
-const GN_OTHER_NAME: u8 = tag::context_constructed(OTHER_NAME);
+pub(crate) const GN_OTHER_NAME: u8 = tag::context_constructed(OTHER_NAME);
 /// `rfc822Name`.
-const GN_RFC822_NAME: u8 = tag::context(RFC822_NAME);
+pub(crate) const GN_RFC822_NAME: u8 = tag::context(RFC822_NAME);
 /// `dNSName`.
-const GN_DNS_NAME: u8 = tag::context(DNS_NAME);
+pub(crate) const GN_DNS_NAME: u8 = tag::context(DNS_NAME);
 /// `x400Address`.
-const GN_X400_ADDRESS: u8 = tag::context_constructed(X400_ADDRESS);
+pub(crate) const GN_X400_ADDRESS: u8 = tag::context_constructed(X400_ADDRESS);
 /// `directoryName`, EXPLICIT since `Name` is a CHOICE.
-const GN_DIRECTORY_NAME: u8 = tag::context_constructed(DIRECTORY_NAME);
+pub(crate) const GN_DIRECTORY_NAME: u8 =
+    tag::context_constructed(DIRECTORY_NAME);
 /// `ediPartyName`.
-const GN_EDI_PARTY_NAME: u8 = tag::context_constructed(EDI_PARTY_NAME);
+pub(crate) const GN_EDI_PARTY_NAME: u8 =
+    tag::context_constructed(EDI_PARTY_NAME);
 /// `uniformResourceIdentifier`.
-const GN_URI: u8 = tag::context(URI);
+pub(crate) const GN_URI: u8 = tag::context(URI);
 /// `iPAddress`.
-const GN_IP_ADDRESS: u8 = tag::context(IP_ADDRESS);
+pub(crate) const GN_IP_ADDRESS: u8 = tag::context(IP_ADDRESS);
 /// `registeredID`.
-const GN_REGISTERED_ID: u8 = tag::context(REGISTERED_ID);
+pub(crate) const GN_REGISTERED_ID: u8 = tag::context(REGISTERED_ID);
 
 /// The octets of an IPv6 address in `iPAddress` ([RFC 5280 section
 /// 4.2.1.6]); an IPv4 address takes four.
