@@ -845,8 +845,11 @@ impl<'c, 'a> TrustStore<'c, 'a> {
             callback,
         };
         let mut chain = vec![&target];
+        // The names asked of the trusted store matter to a directory lookup
+        // alone ([`AnchorLookup`]).
+        let mut asked = Vec::new();
         let outcome = self
-            .build::<P, C>(&mut chain, at, &mut report)
+            .build::<P, C>(&mut chain, at, &mut report, &mut asked)
             .and_then(|()| check::<P, C>(&chain, at, peer, &mut report));
         if let Err(Halt::Error(error)) = outcome {
             return Err(error);
@@ -864,12 +867,17 @@ impl<'c, 'a> TrustStore<'c, 'a> {
     }
 
     /// Extends `chain` from its target, trusted certificates first, then
-    /// the untrusted ones, recording the error of an untrusted end.
+    /// the untrusted ones, recording the error of an untrusted end. Every
+    /// name the trusted store is asked for goes in `asked`, in order: the
+    /// issuer of each certificate reached, a self-signed one's too, as
+    /// `build_chain` asks the store for the issuer of each
+    /// (`get1_trusted_issuer`, `crypto/x509/x509_vfy.c`).
     fn build<'n, P, C>(
         &'n self,
         chain: &mut Vec<&'n Node<'c, 'a>>,
         at: VerificationTime,
         report: &mut Report<'_, C>,
+        asked: &mut Vec<CanonicalName>,
     ) -> core::result::Result<(), Halt>
     where
         P: Profile,
@@ -880,6 +888,7 @@ impl<'c, 'a> TrustStore<'c, 'a> {
             let Some(last) = chain.last().copied() else {
                 return Ok(());
             };
+            asked.push(last.issuer.clone());
             if last.is_self_signed::<P>()? {
                 break self.trusted.iter().any(|t| t.cert.der == last.cert.der);
             }
@@ -994,6 +1003,9 @@ where
     }
     Ok(())
 }
+
+mod lookup;
+pub use lookup::AnchorLookup;
 
 #[cfg(test)]
 mod tests;
