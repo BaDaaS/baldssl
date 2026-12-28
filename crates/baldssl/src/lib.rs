@@ -88,6 +88,86 @@ pub mod pem {
     pub use baldssl_core::pem::{Pem, PemBlock, decode_all, encode};
 }
 
+/// Whether a certificate is for a host name, an email address or an IP
+/// address: [`identity::CheckLatest`] checks as the latest OpenSSL release
+/// line does, which consults the subject's common name only when asked
+/// ([`identity::CheckFlag::AlwaysCheckSubject`]), as [RFC 9525 section 1.3]
+/// recommends; `Certificate::check_ip` needs no release line.
+///
+/// ```
+/// use baldssl::identity::{CheckFlags, CheckLatest, NameCheck};
+/// # use baldssl::certificate::Certificate;
+/// # fn check(leaf: &Certificate<'_>) -> Result<(), baldssl::error::X509Error> {
+/// match leaf.check_host_latest(b"www.example.com", CheckFlags::NONE)? {
+///     NameCheck::Match(name) => assert!(!name.is_empty()),
+///     NameCheck::NoMatch => {}
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
+/// [RFC 9525 section 1.3]: https://www.rfc-editor.org/rfc/rfc9525#section-1.3
+pub mod identity {
+    use baldssl_x509::{Certificate, OpenSsl41, Result};
+
+    pub use baldssl_x509::{CheckFlag, CheckFlags, NameCheck};
+
+    /// Keeps [`CheckLatest`] implemented by [`Certificate`] alone.
+    mod sealed {
+        /// The types [`super::CheckLatest`] is implemented for.
+        pub trait Sealed {}
+
+        impl Sealed for super::Certificate<'_> {}
+    }
+
+    /// The host and email checks as the latest OpenSSL release line (4.1)
+    /// makes them, without naming the line.
+    pub trait CheckLatest: sealed::Sealed {
+        /// Whether the certificate is for the host name `host`.
+        ///
+        /// # Errors
+        ///
+        /// A host name with a NUL byte, and a subject common name that
+        /// does not convert to UTF-8 when it is consulted.
+        fn check_host_latest(
+            &self,
+            host: &[u8],
+            flags: CheckFlags,
+        ) -> Result<NameCheck>;
+
+        /// Whether the certificate is for the email address `email`.
+        ///
+        /// # Errors
+        ///
+        /// An address with a NUL byte; a subject email attribute that does
+        /// not convert to UTF-8 when it is consulted; unsupported, a
+        /// certificate with an `SmtpUTF8Mailbox` name.
+        fn check_email_latest(
+            &self,
+            email: &[u8],
+            flags: CheckFlags,
+        ) -> Result<NameCheck>;
+    }
+
+    impl CheckLatest for Certificate<'_> {
+        fn check_host_latest(
+            &self,
+            host: &[u8],
+            flags: CheckFlags,
+        ) -> Result<NameCheck> {
+            self.check_host::<OpenSsl41>(host, flags)
+        }
+
+        fn check_email_latest(
+            &self,
+            email: &[u8],
+            flags: CheckFlags,
+        ) -> Result<NameCheck> {
+            self.check_email::<OpenSsl41>(email, flags)
+        }
+    }
+}
+
 /// Verifying a certificate: a [`verify::TrustStore`] of trust anchors and
 /// intermediates, and [`verify::VerifyLatest::verify_latest`], which checks
 /// a certificate at a time as the latest OpenSSL release line does.
