@@ -13,8 +13,20 @@ use baldssl_crypto::hash::Algorithm as Hash;
 use baldssl_pkey::{Algorithm, AnyPrivateKey};
 use baldssl_test_utils::{fixture, hex};
 
-use super::{CertificationRequest, SignatureAlgorithm};
-use crate::{dn::DistinguishedName, extension::Extensions};
+use std::net::{IpAddr, Ipv4Addr};
+
+use super::{CertificationRequest, LeafRequest, SignatureAlgorithm};
+use crate::{
+    Certificate, CertificateTemplate, Leaf, LeafPurpose, LeafSubject,
+    SerialNumber, Validity,
+    dn::DistinguishedName,
+    extension::{Extensions, GeneralName},
+    issue::{LeafExtensions, SERVER_WITHOUT_NAME},
+    test_vectors::{
+        CA, CA_SECRET, CLIENT_REQUEST, LEAF_SECRET, NOT_AFTER, NOT_BEFORE,
+        SERVER, SERVER_REQUEST,
+    },
+};
 
 /// One fixture line: the key, the subject argument, OpenSSL's request.
 struct Case {
@@ -172,4 +184,152 @@ fn rejections() {
         CertificationRequest::decode(&v1).err(),
         Some(Error::invalid("certificate request: version 1"))
     );
+}
+
+/// The leaf key and the subject of one common name.
+fn leaf_key() -> AnyPrivateKey {
+    AnyPrivateKey::from_secret(Algorithm::Ed25519, &LEAF_SECRET).unwrap()
+}
+
+/// A subject of one common name.
+fn common_name(name: &str) -> DistinguishedName {
+    DistinguishedName::builder()
+        .common_name(name)
+        .unwrap()
+        .build()
+}
+
+/// The server's names, as [`SERVER_REQUEST`] asks for them.
+fn server_names() -> Vec<GeneralName> {
+    vec![
+        GeneralName::Dns("example.com".parse().unwrap()),
+        GeneralName::Dns("www.example.com".parse().unwrap()),
+        GeneralName::Ip(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1))),
+    ]
+}
+
+/// A server's and a client's request, as OpenSSL writes them, and the names
+/// and extensions read back from OpenSSL's.
+#[test]
+fn leaf_requests_match_openssl() {
+    let key = leaf_key();
+    let server_name = common_name("example.com");
+    let client_name = common_name("client");
+    for (request, expected, names) in [
+        (
+            LeafRequest {
+                name: &server_name,
+                purpose: LeafPurpose::Server,
+                names: server_names(),
+            },
+            SERVER_REQUEST,
+            server_names(),
+        ),
+        (
+            LeafRequest {
+                name: &client_name,
+                purpose: LeafPurpose::Client,
+                names: Vec::new(),
+            },
+            CLIENT_REQUEST,
+            Vec::new(),
+        ),
+    ] {
+        let ours = CertificationRequest::leaf(
+            request,
+            &key,
+            SignatureAlgorithm::Ed25519,
+        )
+        .unwrap();
+        let theirs = CertificationRequest::decode(&hex(expected)).unwrap();
+        assert_eq!(ours.encode(), theirs.encode());
+        assert_eq!(theirs.subject_alt_names().unwrap(), names);
+        assert_eq!(theirs.extensions().unwrap(), ours.extensions().unwrap());
+    }
+}
+
+/// The extensions read from a request are the ones it was asked to carry,
+/// in order, and a request without any asks for none.
+#[test]
+fn requested_extensions_round_trip() {
+    let key = leaf_key();
+    let name = common_name("example.com");
+    let request = LeafRequest {
+        name: &name,
+        purpose: LeafPurpose::Server,
+        names: server_names(),
+    };
+    let LeafExtensions { usage, .. } =
+        LeafPurpose::Server.extensions(server_names()).unwrap();
+    let signed =
+        CertificationRequest::leaf(request, &key, SignatureAlgorithm::Ed25519)
+            .unwrap();
+    // The usage extensions read back typed; the names, which the typed
+    // reading keeps opaque, through their own reader.
+    let read = signed.extensions().unwrap();
+    assert_eq!(read.get(..3), Some(&usage[..]));
+    assert_eq!(read.len(), 4);
+    assert_eq!(signed.subject_alt_names().unwrap(), server_names());
+    let bare = CertificationRequest::sign(
+        &name,
+        &key,
+        SignatureAlgorithm::Ed25519,
+        &Extensions::default(),
+    )
+    .unwrap();
+    assert_eq!(bare.extensions().unwrap(), Vec::new());
+    assert_eq!(bare.subject_alt_names().unwrap(), Vec::new());
+}
+
+/// A server's request needs a name, as a server's certificate does.
+#[test]
+fn server_request_without_name() {
+    let name = common_name("example.com");
+    let request = LeafRequest {
+        name: &name,
+        purpose: LeafPurpose::Server,
+        names: Vec::new(),
+    };
+    let refused = CertificationRequest::leaf(
+        request,
+        &leaf_key(),
+        SignatureAlgorithm::Ed25519,
+    );
+    assert!(
+        matches!(refused, Err(Error::Core(baldssl_core::Error::Invalid(m))) if m == SERVER_WITHOUT_NAME)
+    );
+}
+
+/// Requesting then issuing with the requested names gives the certificate
+/// the CA issues for the same name, key and names directly ([`SERVER`]):
+/// the square of the two paths commutes.
+#[test]
+fn request_then_issue_is_issue() {
+    let ca_der = hex(CA);
+    let ca = Certificate::from_der(&ca_der).unwrap();
+    let ca_key =
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &CA_SECRET).unwrap();
+    let name = common_name("example.com");
+    let request = CertificationRequest::leaf(
+        LeafRequest {
+            name: &name,
+            purpose: LeafPurpose::Server,
+            names: server_names(),
+        },
+        &leaf_key(),
+        SignatureAlgorithm::Ed25519,
+    )
+    .unwrap();
+    let leaf = Leaf {
+        subject: LeafSubject::Request(&request),
+        purpose: LeafPurpose::Server,
+        names: request.subject_alt_names().unwrap(),
+        serial: SerialNumber::from(2_u8),
+        validity: Validity::from_unix_seconds(NOT_BEFORE, NOT_AFTER),
+    };
+    let issued = CertificateTemplate::leaf(leaf, &ca, &ca_key)
+        .unwrap()
+        .sign(&ca_key, SignatureAlgorithm::Ed25519)
+        .unwrap();
+    assert_eq!(issued, hex(SERVER));
 }

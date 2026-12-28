@@ -37,6 +37,26 @@ pub(crate) fn typed_extension(view: &ExtensionView<'_>) -> Result<Extension> {
     })
 }
 
+/// The names of a `subjectAltName` extension's value, a DER `GeneralNames`,
+/// in order: the one reading of it, for certificates and requests alike.
+///
+/// # Errors
+///
+/// A value that is not a DER `GeneralNames`, and, unsupported, a name of a
+/// kind [`GeneralName`] does not hold.
+pub(crate) fn general_names(
+    view: &ExtensionView<'_>,
+) -> Result<Vec<GeneralName>> {
+    let mut outer = Reader::new(view.value);
+    let mut names = outer.sequence()?;
+    outer.finish()?;
+    let mut out = Vec::new();
+    while !names.is_empty() {
+        out.push(GeneralName::try_from(&names.read()?)?);
+    }
+    Ok(out)
+}
+
 /// `basicConstraints` ([RFC 5280 section 4.2.1.9]).
 ///
 /// [RFC 5280 section 4.2.1.9]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.9
@@ -168,17 +188,8 @@ impl Certificate<'_> {
     ///
     /// [RFC 5280 section 4.2.1.6]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6
     pub fn subject_alt_names(&self) -> Result<Vec<GeneralName>> {
-        let Some(view) = self.extension_opt(&ID_CE_SUBJECT_ALT_NAME) else {
-            return Ok(Vec::new());
-        };
-        let mut outer = Reader::new(view.value);
-        let mut names = outer.sequence()?;
-        outer.finish()?;
-        let mut out = Vec::new();
-        while !names.is_empty() {
-            out.push(GeneralName::try_from(&names.read()?)?);
-        }
-        Ok(out)
+        self.extension_opt(&ID_CE_SUBJECT_ALT_NAME)
+            .map_or_else(|| Ok(Vec::new()), general_names)
     }
 
     /// The fingerprint: the digest of the certificate's DER, as `openssl

@@ -657,7 +657,7 @@ const CA_WITHOUT_KEY_IDENTIFIER: &str =
 
 /// Why a server certificate cannot be issued without a subject alternative
 /// name ([`LeafPurpose::Server`]).
-const SERVER_WITHOUT_NAME: &str =
+pub(crate) const SERVER_WITHOUT_NAME: &str =
     "a server certificate names at least one identity";
 
 /// What an end-entity certificate is for: its extended key usage ([RFC 5280
@@ -688,6 +688,53 @@ impl LeafPurpose {
             LeafPurpose::Client => ID_KP_CLIENT_AUTH,
         }
     }
+
+    /// The extensions of an end-entity certificate for this purpose, which
+    /// its issuer writes and its request asks for: critical basic
+    /// constraints that are not a CA's, a critical key usage of
+    /// `digitalSignature` alone, the extended key usage of the purpose,
+    /// and, after them, the subject alternative names `names` when there
+    /// are any. The key identifiers are the issuer's to add.
+    ///
+    /// # Errors
+    ///
+    /// A server's without a name.
+    pub(crate) fn extensions(
+        self,
+        names: Vec<GeneralName>,
+    ) -> Result<LeafExtensions> {
+        match self {
+            LeafPurpose::Server if names.is_empty() => {
+                return Err(Error::invalid(SERVER_WITHOUT_NAME));
+            }
+            LeafPurpose::Server | LeafPurpose::Client => {}
+        }
+        let usage = [
+            Extension::critical(ExtensionValue::BasicConstraints {
+                ca: false,
+                path_length: None,
+            }),
+            Extension::critical(ExtensionValue::KeyUsage(
+                KeyUsage::DIGITAL_SIGNATURE,
+            )),
+            Extension::new(ExtensionValue::ExtendedKeyUsage(vec![
+                self.object_id(),
+            ])),
+        ];
+        let names = (!names.is_empty())
+            .then(|| Extension::new(ExtensionValue::SubjectAltName(names)));
+        Ok(LeafExtensions { usage, names })
+    }
+}
+
+/// The extensions [`LeafPurpose::extensions`] gives, in two parts, as the
+/// certificate puts its key identifiers between them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LeafExtensions {
+    /// The basic constraints, the key usage and the extended key usage.
+    pub(crate) usage: [Extension; 3],
+    /// The subject alternative names, when there are any.
+    pub(crate) names: Option<Extension>,
 }
 
 /// Why a certificate is not issued for a request: its self-signature, the
@@ -936,41 +983,23 @@ impl CertificateTemplate {
                 (request.subject().clone(), request.public_key())
             }
         };
-        match purpose {
-            LeafPurpose::Server if names.is_empty() => {
-                return Err(Error::invalid(SERVER_WITHOUT_NAME));
-            }
-            LeafPurpose::Server | LeafPurpose::Client => {}
-        }
+        let LeafExtensions { usage, names } = purpose.extensions(names)?;
         let authority = ca
             .subject_key_identifier_opt()
             .ok_or_else(|| Error::unsupported(CA_WITHOUT_KEY_IDENTIFIER))?;
         let subject_key = key_identifier(public_key);
-        let mut extensions = vec![
-            Extension::critical(ExtensionValue::BasicConstraints {
-                ca: false,
-                path_length: None,
-            }),
-            Extension::critical(ExtensionValue::KeyUsage(
-                KeyUsage::DIGITAL_SIGNATURE,
-            )),
-            Extension::new(ExtensionValue::ExtendedKeyUsage(vec![
-                purpose.object_id(),
-            ])),
+        let identifiers = [
             Extension::new(ExtensionValue::SubjectKeyIdentifier(subject_key)),
             Extension::new(ExtensionValue::AuthorityKeyIdentifier(authority)),
         ];
-        if !names.is_empty() {
-            extensions
-                .push(Extension::new(ExtensionValue::SubjectAltName(names)));
-        }
+        let extensions = usage.into_iter().chain(identifiers).chain(names);
         Ok(CertificateTemplate {
             serial,
             issuer: RawTlv::parse(ca.subject_der)?,
             validity,
             subject,
             public_key: public_key.clone(),
-            extensions: extensions.into_iter().collect(),
+            extensions: extensions.collect(),
         })
     }
 

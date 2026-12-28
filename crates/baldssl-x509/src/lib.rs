@@ -81,7 +81,7 @@ mod version;
 pub use baldssl_crypto::signature::SignatureAlgorithm;
 pub use cert::{Certificate, OcspHashes, Validity};
 pub use conf::{ConfValue, Config};
-pub use csr::CertificationRequest;
+pub use csr::{CertificationRequest, LeafRequest};
 pub use dn::{
     Attribute, AttributeName, AttributeTypeAndValue, DistinguishedName,
     NameBuilder, NameError, RelativeDistinguishedName, StringTypes, UTF8_ONLY,
