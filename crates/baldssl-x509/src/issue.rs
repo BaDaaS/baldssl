@@ -67,6 +67,7 @@ use baldssl_core::{
 use baldssl_crypto::{
     Digest, hash::Sha1, randomness::Randomness, signature::SignatureAlgorithm,
 };
+use baldssl_math::bignum::WordOverflow;
 use baldssl_pkey::{AnyPrivateKey, PublicKey};
 
 use crate::{
@@ -109,6 +110,102 @@ pub struct SerialNumber(Integer);
 impl From<Integer> for SerialNumber {
     fn from(value: Integer) -> Self {
         SerialNumber(value)
+    }
+}
+
+// The machine words. `From<uW>` is the inclusion of [0, 2^W) in the
+// serial numbers: injective and monotone, a positive DER INTEGER (zero for
+// 0), as OpenSSL's `-set_serial` writes it. `TryFrom<&SerialNumber> for uW`
+// is its retraction: `Ok` exactly on the image, where it inverts the
+// inclusion, and `WordOverflow` for a negative serial or one of 2^W or
+// more. The inclusions commute with the widenings of the words, which is how
+// the narrow ones are written.
+
+/// The serial number `v`.
+impl From<u8> for SerialNumber {
+    fn from(v: u8) -> Self {
+        Self::from(u128::from(v))
+    }
+}
+
+/// The serial number `v`.
+impl From<u16> for SerialNumber {
+    fn from(v: u16) -> Self {
+        Self::from(u128::from(v))
+    }
+}
+
+/// The serial number `v`.
+impl From<u32> for SerialNumber {
+    fn from(v: u32) -> Self {
+        Self::from(u128::from(v))
+    }
+}
+
+/// The serial number `v`.
+impl From<u64> for SerialNumber {
+    fn from(v: u64) -> Self {
+        Self::from(u128::from(v))
+    }
+}
+
+/// The serial number `v`: its big-endian octets as the magnitude of a
+/// positive INTEGER, which drops the leading zeros.
+impl From<u128> for SerialNumber {
+    fn from(v: u128) -> Self {
+        SerialNumber(Integer::from_sign_magnitude(false, &v.to_be_bytes()))
+    }
+}
+
+/// The serial number as a `u8`, when it is in [0, 2^8).
+impl TryFrom<&SerialNumber> for u8 {
+    type Error = WordOverflow;
+
+    fn try_from(n: &SerialNumber) -> core::result::Result<Self, WordOverflow> {
+        u128::try_from(n)
+            .and_then(|v| u8::try_from(v).map_err(|_| WordOverflow))
+    }
+}
+
+/// The serial number as a `u16`, when it is in [0, 2^16).
+impl TryFrom<&SerialNumber> for u16 {
+    type Error = WordOverflow;
+
+    fn try_from(n: &SerialNumber) -> core::result::Result<Self, WordOverflow> {
+        u128::try_from(n)
+            .and_then(|v| u16::try_from(v).map_err(|_| WordOverflow))
+    }
+}
+
+/// The serial number as a `u32`, when it is in [0, 2^32).
+impl TryFrom<&SerialNumber> for u32 {
+    type Error = WordOverflow;
+
+    fn try_from(n: &SerialNumber) -> core::result::Result<Self, WordOverflow> {
+        u128::try_from(n)
+            .and_then(|v| u32::try_from(v).map_err(|_| WordOverflow))
+    }
+}
+
+/// The serial number as a `u64`, when it is in [0, 2^64).
+impl TryFrom<&SerialNumber> for u64 {
+    type Error = WordOverflow;
+
+    fn try_from(n: &SerialNumber) -> core::result::Result<Self, WordOverflow> {
+        u128::try_from(n)
+            .and_then(|v| u64::try_from(v).map_err(|_| WordOverflow))
+    }
+}
+
+/// The serial number as a `u128`, when it is in [0, 2^128).
+impl TryFrom<&SerialNumber> for u128 {
+    type Error = WordOverflow;
+
+    fn try_from(n: &SerialNumber) -> core::result::Result<Self, WordOverflow> {
+        if n.0.is_negative() {
+            return Err(WordOverflow);
+        }
+        n.0.magnitude_u128_opt().ok_or(WordOverflow)
     }
 }
 
