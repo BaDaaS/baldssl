@@ -60,6 +60,18 @@ pub(crate) const ID_CE_POLICY_CONSTRAINTS: ObjectId =
 /// [RFC 5280 section 4.2.1.12]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.12
 pub(crate) const ID_CE_EXT_KEY_USAGE: ObjectId =
     ObjectId::from_static(&[0x55, 0x1d, 0x25]);
+/// `id-kp-serverAuth`, 1.3.6.1.5.5.7.3.1 ([RFC 5280 section 4.2.1.12]):
+/// TLS server authentication.
+///
+/// [RFC 5280 section 4.2.1.12]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.12
+pub(crate) const ID_KP_SERVER_AUTH: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01]);
+/// `id-kp-clientAuth`, 1.3.6.1.5.5.7.3.2 ([RFC 5280 section 4.2.1.12]):
+/// TLS client authentication.
+///
+/// [RFC 5280 section 4.2.1.12]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.12
+pub(crate) const ID_KP_CLIENT_AUTH: ObjectId =
+    ObjectId::from_static(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x02]);
 /// `id-ce-cRLDistributionPoints`, 2.5.29.31 ([RFC 5280 section 4.2.1.13]).
 ///
 /// [RFC 5280 section 4.2.1.13]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.13
@@ -340,6 +352,8 @@ mod tests {
             (&ID_CE_AUTHORITY_KEY_IDENTIFIER, "2.5.29.35"),
             (&ID_CE_POLICY_CONSTRAINTS, "2.5.29.36"),
             (&ID_CE_EXT_KEY_USAGE, "2.5.29.37"),
+            (&ID_KP_SERVER_AUTH, "1.3.6.1.5.5.7.3.1"),
+            (&ID_KP_CLIENT_AUTH, "1.3.6.1.5.5.7.3.2"),
             (&ID_CE_INHIBIT_ANY_POLICY, "2.5.29.54"),
             (&ID_CE_CRL_DISTRIBUTION_POINTS, "2.5.29.31"),
             (&ID_PE_AUTHORITY_INFO_ACCESS, "1.3.6.1.5.5.7.1.1"),

@@ -21,6 +21,8 @@ use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
+mod leaf;
+
 use super::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
     IssuedExtensions, SelfSignedAuthorityKeyId, SerialNumber,
