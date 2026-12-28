@@ -68,15 +68,17 @@ pub mod key {
 /// (`subject_alt_names`, `key_usage`, `extended_key_usage`,
 /// `basic_constraints`, `is_ca`) and its `fingerprint`. A CA issues a leaf
 /// for a name and a key, or for a [`certificate::CertificationRequest`]
-/// ([`certificate::LeafSubject`]).
+/// ([`certificate::LeafSubject`]), which the holder of the key makes with
+/// [`certificate::CertificationRequest::leaf`] and whose names the CA reads
+/// with `subject_alt_names`.
 pub mod certificate {
     pub use baldssl_core::der::syntax::ObjectId;
     pub use baldssl_crypto::hash::Algorithm as Hash;
     pub use baldssl_x509::{
         BasicConstraints, Certificate, CertificateTemplate,
         CertificationRequest, GeneralName, Ia5String, KeyUsage, Leaf,
-        LeafPurpose, LeafSubject, SelfSignedAuthorityKeyId, SerialNumber,
-        SignatureAlgorithm, Validity, ValidityError,
+        LeafPurpose, LeafRequest, LeafSubject, SelfSignedAuthorityKeyId,
+        SerialNumber, SignatureAlgorithm, Validity, ValidityError,
     };
 }
 
