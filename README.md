@@ -42,6 +42,13 @@ cargo run -p baldssl --example self_signed > cert.pem
 openssl verify -CAfile cert.pem cert.pem
 ```
 
+Another makes a CA and a TLS server certificate it issues:
+
+```sh
+cargo run -p baldssl --example server -- out
+openssl verify -CAfile out/ca.pem out/server.pem
+```
+
 ## OpenSSL compatibility profiles
 
 OpenSSL's release lines differ in their `-text` layouts, in some messages and

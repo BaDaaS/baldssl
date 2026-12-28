@@ -68,8 +68,9 @@ pub mod key {
 pub mod certificate {
     pub use baldssl_crypto::hash::Algorithm as Hash;
     pub use baldssl_x509::{
-        Certificate, CertificateTemplate, SelfSignedAuthorityKeyId,
-        SerialNumber, SignatureAlgorithm, Validity,
+        Certificate, CertificateTemplate, GeneralName, Ia5String, Leaf,
+        LeafPurpose, SelfSignedAuthorityKeyId, SerialNumber,
+        SignatureAlgorithm, Validity,
     };
 }
 
