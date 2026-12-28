@@ -88,7 +88,7 @@ pub use extension::{
 pub use inspect::BasicConstraints;
 pub use issue::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
-    IssuedExtensions, Leaf, LeafPurpose, SelfSignedAuthorityKeyId,
+    IssuedExtensions, Leaf, LeafPurpose, LeafSubject, SelfSignedAuthorityKeyId,
     SerialNumber, ValidityError,
 };
 pub use name::{Name, NameHash, NameLayout, NameStyle};
