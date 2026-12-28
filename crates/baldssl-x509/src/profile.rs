@@ -82,6 +82,20 @@ pub enum CertificateTimes {
     PosixCompared,
 }
 
+/// How an IPv4 address is read from text ([`Profile::IPV4_TEXT`]):
+/// `ipv4_from_asc` in `crypto/x509/v3_utl.c`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ipv4Text {
+    /// With `sscanf("%d.%d.%d.%d%n")`: each number after optional
+    /// whitespace and an optional sign, leading zeros allowed, and
+    /// anything after the last number that starts with whitespace
+    /// (OpenSSL 3.0).
+    Scanf,
+    /// Four decimal numbers of 0 to 255 without leading zeros, separated by
+    /// dots, and nothing else (OpenSSL 3.5 to 4.1).
+    Strict,
+}
+
 /// Which identity checks of path validation take the caller's flags
 /// ([`Profile::IDENTITY_FLAGS`]): `check_id` in `crypto/x509/x509_vfy.c`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,6 +326,10 @@ pub trait Profile: sealed::Sealed + 'static {
     /// the host check alone up to OpenSSL 3.6, all three from 4.0
     /// (`check_id`, `crypto/x509/x509_vfy.c`).
     const IDENTITY_FLAGS: IdentityFlags = IdentityFlags::HostOnly;
+
+    /// How an IPv4 address is read from text: with `sscanf` in OpenSSL
+    /// 3.0, strictly from 3.5 (`ipv4_from_asc`, `crypto/x509/v3_utl.c`).
+    const IPV4_TEXT: Ipv4Text = Ipv4Text::Strict;
 }
 
 /// OpenSSL 3.0.
@@ -327,6 +345,7 @@ impl Profile for OpenSsl30 {
     const COMPAT: Compat = Compat::V30;
     const NAME: &'static str = "OpenSSL 3.0";
     const FEATURE: &'static str = "openssl-3-0";
+    const IPV4_TEXT: Ipv4Text = Ipv4Text::Scanf;
     const NAME_STYLE: NameStyle = NameStyle::Oneline;
     const ECDSA_WITH_SHA3: AlgorithmPair = AlgorithmPair::Missing;
     const PSS_SALT_LENGTH: SaltLengthSyntax =

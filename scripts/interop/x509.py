@@ -159,6 +159,61 @@ UTC_TIME_LENGTH = 13
 EXPLICIT_VERSION = 0xA0
 
 
+# A certificate for host names (one a wildcard), IP addresses and an e-mail
+# address, and one whose only identities are in its subject, for
+# -checkhost, -checkemail and -checkip.
+IDENTITY_NAMES = (
+    "subjectAltName=DNS:example.com,DNS:*.example.org,IP:192.0.2.1,"
+    "IP:2001:db8::1,email:User@Example.COM"
+)
+IDENTITIES = "identity/names.crt"
+SUBJECT_IDENTITIES = "identity/subject.crt"
+SUBJECT_ONLY = "/CN=client.example/emailAddress=user@example.com"
+# The arguments of the identity checks on `IDENTITIES`: matches and
+# mismatches of each kind, an IP address with leading zeros (read by 3.0
+# only) and one that is no address (OpenSSL's bug in 3.0 to 4.0, #723),
+# values OpenSSL 4 refuses, the three at once, an empty host, a repeated
+# option, the place of the lines among the other outputs, and -checkend,
+# which skips them.
+IDENTITY_ARGUMENTS = (
+    ("-noout", "-checkhost", "example.com"),
+    ("-noout", "-checkhost", "EXAMPLE.COM"),
+    ("-noout", "-checkhost", "a.example.org"),
+    ("-noout", "-checkhost", "a.b.example.org"),
+    ("-noout", "-checkhost", ".example.org"),
+    ("-noout", "-checkhost", "other.example"),
+    ("-noout", "-checkhost", "192.0.2.1"),
+    ("-noout", "-checkip", "192.0.2.1"),
+    ("-noout", "-checkip", "2001:DB8:0:0:0:0:0:1"),
+    ("-noout", "-checkip", "::ffff:192.0.2.1"),
+    ("-noout", "-checkip", "192.0.2.9"),
+    ("-noout", "-checkip", "192.000.2.1"),
+    ("-noout", "-checkip", "not-an-ip"),
+    ("-noout", "-checkemail", "User@example.com"),
+    ("-noout", "-checkemail", "user@example.com"),
+    ("-noout", "-checkhost", "a"),
+    ("-noout", "-checkhost", "*.example.org"),
+    ("-noout", "-checkemail", "user"),
+    ("-noout", "-checkhost", ""),
+    (
+        "-noout",
+        *("-checkhost", "other.example", "-checkemail", "a@b.example"),
+        *("-checkip", "192.0.2.9"),
+    ),
+    ("-noout", "-checkhost", "example.com", "-checkip", "192.0.2.1"),
+    ("-noout", "-checkhost", "first.example", "-checkhost", "example.com"),
+    ("-subject", "-checkhost", "example.com"),
+    ("-subject", "-checkhost", "other.example"),
+    ("-checkhost", "example.com"),
+    ("-noout", "-checkend", "0", "-checkhost", "other.example"),
+)
+# On `SUBJECT_IDENTITIES`: the subject is consulted up to 4.0, not in 4.1.
+SUBJECT_ARGUMENTS = (
+    ("-noout", "-checkhost", "client.example"),
+    ("-noout", "-checkemail", "user@example.com"),
+)
+
+
 def generated() -> list[str]:
     """The names of the certificates `certificates` makes, sorted: its
     list is the one source."""
@@ -204,6 +259,7 @@ def setup(s: SuiteSetup) -> None:
     _make_keys(s)
     _make_names(s)
     _make_times(s)
+    _make_identities(s)
 
 
 def off_curve(der: bytes) -> bytes:
@@ -315,6 +371,46 @@ def _make_names(s: SuiteSetup) -> None:
         *("-addext", EMAIL_NAMES, "-days", "30"),
         *("-out", str(s.directory / EMAILS)),
     )
+
+
+def _make_identities(s: SuiteSetup) -> None:
+    """Makes `IDENTITIES` and `SUBJECT_IDENTITIES`."""
+    identity = s.directory / "identity"
+    identity.mkdir(exist_ok=True)
+    key = str(identity / "key.pem")
+    s.openssl("genpkey", "-algorithm", "ED25519", "-out", key)
+    s.openssl(
+        *("req", "-x509", "-key", key, "-subj", "/CN=names"),
+        *("-addext", IDENTITY_NAMES, "-days", "30"),
+        *("-out", str(s.directory / IDENTITIES)),
+    )
+    s.openssl(
+        *("req", "-x509", "-key", key, "-subj", SUBJECT_ONLY, "-days", "30"),
+        *("-out", str(s.directory / SUBJECT_IDENTITIES)),
+    )
+
+
+def identity_cases() -> list[Case]:
+    """-checkhost, -checkemail and -checkip: the lines, the exit status and
+    what OpenSSL 4.1 prints on standard error."""
+    checks = (
+        SameExit(),
+        SameStdout(),
+        SameStderr(openssl=without_error_stack),
+    )
+    return [
+        Case(
+            f"identity/{name} {' '.join(args)!r}",
+            ("x509", "-in", CERT, *args),
+            checks,
+            files={CERT: Shared(cert)},
+        )
+        for name, cert, sets in (
+            ("names", IDENTITIES, IDENTITY_ARGUMENTS),
+            ("subject", SUBJECT_IDENTITIES, SUBJECT_ARGUMENTS),
+        )
+        for args in sets
+    ]
 
 
 def _verifies(pem: str) -> Check:
@@ -515,6 +611,7 @@ def cases() -> list[Case]:
         for value in BAD_DATE_FORMATS
     ]
     out += end_cases()
+    out += identity_cases()
     out += [
         Case(
             f"err/off-curve {option}",
