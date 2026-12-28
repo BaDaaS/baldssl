@@ -19,9 +19,9 @@ use super::{
 use crate::{
     Certificate, CertificateTemplate, CertificateTimes, CertificationRequest,
     Compat, DefaultKeyIdentifiers, Extension, ExtensionFile, ExtensionValue,
-    Extensions, IssuedExtensions, OpenSsl35, OpenSsl41, Profile,
-    SelfSignedAuthorityKeyId, SerialNumber, SignatureAlgorithm, Validity,
-    WithProfile, dn::DistinguishedName, profile::AnyProfile,
+    Extensions, IssuedExtensions, Profile, SelfSignedAuthorityKeyId,
+    SerialNumber, SignatureAlgorithm, Validity, WithProfile,
+    dn::DistinguishedName, profile::AnyProfile,
 };
 
 /// What a profile says: how it compares times, and its message for a
@@ -715,14 +715,46 @@ fn outcome(verification: Verification<'_, '_>) -> Result<usize, Vec<Reported>> {
     }
 }
 
+/// Whether verifying `target` at the system time `at` gives what verifying
+/// at its rounded seconds gives, for the profile it is applied to.
+struct AtSystemTime<'x> {
+    /// The trust anchor, DER.
+    root: &'x [u8],
+    /// The certificate verified, DER.
+    target: &'x [u8],
+    /// The system time.
+    at: std::time::SystemTime,
+}
+
+impl WithProfile for AtSystemTime<'_> {
+    type Output = bool;
+
+    fn call<P>(self) -> bool
+    where
+        P: Profile,
+    {
+        let trusted = parse(&[self.root]);
+        let target = Certificate::from_der(self.target).unwrap();
+        let store = TrustStore::new(&trusted, &[]).unwrap();
+        let by_time = store
+            .verify_at::<P, _>(&target, self.at, &StopAtFirst)
+            .unwrap();
+        let by_seconds = store
+            .verify::<P, _>(&target, unix_seconds_floor(self.at), &StopAtFirst)
+            .unwrap();
+        outcome(by_time) == outcome(by_seconds)
+    }
+}
+
 proptest! {
     /// Verifying at a system time is verifying at its seconds, rounded
-    /// down, on both sides of the chain's validity and of the epoch, as
-    /// OpenSSL 3.5 and 4.1 compare times.
+    /// down, on both sides of the chain's validity and of the epoch, for
+    /// every release line compiled in.
     #[test]
     fn verify_at_is_verify_at_its_seconds(
         seconds in -2 * SIGNED_DAY..4 * SIGNED_DAY,
         millis in 0u64..1_000,
+        compat in prop::sample::select(lines()),
     ) {
         let root_key = key(1);
         let leaf_key = key(2);
@@ -735,30 +767,16 @@ proptest! {
             (DAY, 3 * DAY),
             false,
         );
-        let trusted = parse(&[&ca]);
-        let target = Certificate::from_der(&leaf).unwrap();
-        let store = TrustStore::new(&trusted, &[]).unwrap();
         let whole = Duration::from_secs(seconds.unsigned_abs());
         let at = if seconds < 0 {
             UNIX_EPOCH - whole + Duration::from_millis(millis)
         } else {
             UNIX_EPOCH + whole + Duration::from_millis(millis)
         };
-        let floor = unix_seconds_floor(at);
-        prop_assert_eq!(floor, seconds);
-        let by_time = store
-            .verify_at::<OpenSsl35, _>(&target, at, &StopAtFirst)
+        prop_assert_eq!(unix_seconds_floor(at), seconds);
+        let agrees = compat
+            .run(AtSystemTime { root: &ca, target: &leaf, at })
             .unwrap();
-        let by_seconds = store
-            .verify::<OpenSsl35, _>(&target, floor, &StopAtFirst)
-            .unwrap();
-        prop_assert_eq!(outcome(by_time), outcome(by_seconds));
-        let by_time = store
-            .verify_at::<OpenSsl41, _>(&target, at, &StopAtFirst)
-            .unwrap();
-        let by_seconds = store
-            .verify::<OpenSsl41, _>(&target, floor, &StopAtFirst)
-            .unwrap();
-        prop_assert_eq!(outcome(by_time), outcome(by_seconds));
+        prop_assert!(agrees);
     }
 }
