@@ -10,10 +10,11 @@ use baldssl_core::der::{
 };
 use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use proptest::prelude::*;
+use std::time::{Duration, UNIX_EPOCH};
 
 use super::{
     Callback, HANDLED_CRITICAL, Node, Reported, StopAtFirst, TrustStore,
-    Verification, VerifyError,
+    Verification, VerifyError, unix_seconds_floor,
 };
 use crate::{
     Certificate, CertificateTemplate, CertificateTimes, CertificationRequest,
@@ -682,5 +683,100 @@ fn display_is_the_shared_message() {
                 }
             }
         }
+    }
+}
+
+/// A system time is the seconds of the Unix epoch to it, rounded down, also
+/// before the epoch.
+#[test]
+fn system_time_seconds() {
+    let after = |s: u64, ms: u64| {
+        UNIX_EPOCH + Duration::from_secs(s) + Duration::from_millis(ms)
+    };
+    let before = |s: u64, ms: u64| {
+        UNIX_EPOCH - Duration::from_secs(s) - Duration::from_millis(ms)
+    };
+    assert_eq!(unix_seconds_floor(UNIX_EPOCH), 0);
+    assert_eq!(unix_seconds_floor(after(1, 500)), 1);
+    assert_eq!(unix_seconds_floor(before(0, 500)), -1);
+    assert_eq!(unix_seconds_floor(before(1, 0)), -1);
+    assert_eq!(unix_seconds_floor(before(1, 500)), -2);
+}
+
+/// A day in seconds, signed, for times on both sides of the epoch.
+const SIGNED_DAY: i64 = 86_400;
+
+/// What a verification gives, comparable: the chain's length, or the
+/// errors.
+fn outcome(verification: Verification<'_, '_>) -> Result<usize, Vec<Reported>> {
+    match verification {
+        Verification::Verified(chain) => Ok(chain.len()),
+        Verification::Failed(failure) => Err(failure.errors),
+    }
+}
+
+/// Whether verifying `target` at the system time `at` gives what verifying
+/// at its rounded seconds gives, for the profile it is applied to.
+struct AtSystemTime<'x> {
+    /// The trust anchor, DER.
+    root: &'x [u8],
+    /// The certificate verified, DER.
+    target: &'x [u8],
+    /// The system time.
+    at: std::time::SystemTime,
+}
+
+impl WithProfile for AtSystemTime<'_> {
+    type Output = bool;
+
+    fn call<P>(self) -> bool
+    where
+        P: Profile,
+    {
+        let trusted = parse(&[self.root]);
+        let target = Certificate::from_der(self.target).unwrap();
+        let store = TrustStore::new(&trusted, &[]).unwrap();
+        let by_time = store
+            .verify_at::<P, _>(&target, self.at, &StopAtFirst)
+            .unwrap();
+        let by_seconds = store
+            .verify::<P, _>(&target, unix_seconds_floor(self.at), &StopAtFirst)
+            .unwrap();
+        outcome(by_time) == outcome(by_seconds)
+    }
+}
+
+proptest! {
+    /// Verifying at a system time is verifying at its seconds, rounded
+    /// down, on both sides of the chain's validity and of the epoch, for
+    /// every release line compiled in.
+    #[test]
+    fn verify_at_is_verify_at_its_seconds(
+        seconds in -2 * SIGNED_DAY..4 * SIGNED_DAY,
+        millis in 0u64..1_000,
+        compat in prop::sample::select(lines()),
+    ) {
+        let root_key = key(1);
+        let leaf_key = key(2);
+        let ca = root(&root_key, 0, 2 * DAY);
+        let leaf = issue(
+            "/CN=leaf",
+            &leaf_key,
+            &ca,
+            &root_key,
+            (DAY, 3 * DAY),
+            false,
+        );
+        let whole = Duration::from_secs(seconds.unsigned_abs());
+        let at = if seconds < 0 {
+            UNIX_EPOCH - whole + Duration::from_millis(millis)
+        } else {
+            UNIX_EPOCH + whole + Duration::from_millis(millis)
+        };
+        prop_assert_eq!(unix_seconds_floor(at), seconds);
+        let agrees = compat
+            .run(AtSystemTime { root: &ca, target: &leaf, at })
+            .unwrap();
+        prop_assert!(agrees);
     }
 }
