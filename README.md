@@ -29,6 +29,19 @@ The toolchain is pinned in `rust-toolchain.toml` (latest stable). Formatting
 uses nightly `rustfmt` and `taplo`; `make setup` installs the tools. `make ci`
 also needs Node (the website) and wasmtime (the WebAssembly tests).
 
+## as a library
+
+A Rust program uses baldssl without the command line through the crate `baldssl`
+(`crates/baldssl`): keys, distinguished names and certificates, re-exported from
+the library crates, with the operating system's random generator and clock. The
+binary is the package `baldssl-bin`. An example writes a self-signed certificate
+and its key:
+
+```sh
+cargo run -p baldssl --example self_signed > cert.pem
+openssl verify -CAfile cert.pem cert.pem
+```
+
 ## OpenSSL compatibility profiles
 
 OpenSSL's release lines differ in their `-text` layouts, in some messages and
@@ -46,7 +59,7 @@ imitates exactly one, chosen when it is built by its Cargo feature
 | `openssl-4-1` | OpenSSL 4.1  | as 4.0, with the differences of 4.1 (also used for the later 4.x releases)                                                                  |
 
 ```sh
-cargo build -p baldssl --no-default-features --features openssl-4-1
+cargo build -p baldssl-bin --no-default-features --features openssl-4-1
 ```
 
 Each command is also a crate of its own, `crates/cmd/<name>`, whose binary
@@ -87,16 +100,16 @@ SHA-256), checks the hash and unpacks it into `tests/fixtures`; `make test` and
 the other targets that read fixtures do it first. A new set of fixtures is a new
 release there and a new pin here.
 
-| Layer                   | What                                                                                                             | Where                                                 |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Unit and property tests | laws of each primitive (base64 and DER canonicity, hash streaming, UTF-8 encoding, option order) with `proptest` | `cargo test`                                          |
-| Known answers           | FIPS 180-4 vectors for SHA-1/224/256/384/512, RFC 4648 vectors                                                   | `cargo test`                                          |
-| Golden files            | byte-for-byte output of OpenSSL 3.5.9 and 4.1.0 on 12 certificates x 20 argument sets                            | `crates/baldssl/tests/golden.rs`, `make check-golden` |
-| Interop                 | live diff against OpenSSL, a suite per command (`scripts/interop`); OpenSSL reads back baldssl's output          | `make interop OPENSSL=...`                            |
-| Robustness              | corrupted certificates never panic; truncations are rejected                                                     | `crates/baldssl-x509/tests/robustness.rs`             |
-| Fuzzing                 | `base64`, `pem`, `der`, `x509`, `pkey` targets (nightly, daily in CI)                                            | `make fuzz FUZZ_TARGET=x509`                          |
-| Mutation testing        | surviving mutants are missing tests (weekly in CI)                                                               | `make mutants`                                        |
-| Coverage                | tarpaulin, uploaded as a CI artifact                                                                             | `make coverage`                                       |
+| Layer                   | What                                                                                                             | Where                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Unit and property tests | laws of each primitive (base64 and DER canonicity, hash streaming, UTF-8 encoding, option order) with `proptest` | `cargo test`                                              |
+| Known answers           | FIPS 180-4 vectors for SHA-1/224/256/384/512, RFC 4648 vectors                                                   | `cargo test`                                              |
+| Golden files            | byte-for-byte output of OpenSSL 3.5.9 and 4.1.0 on 12 certificates x 20 argument sets                            | `crates/baldssl-bin/tests/golden.rs`, `make check-golden` |
+| Interop                 | live diff against OpenSSL, a suite per command (`scripts/interop`); OpenSSL reads back baldssl's output          | `make interop OPENSSL=...`                                |
+| Robustness              | corrupted certificates never panic; truncations are rejected                                                     | `crates/baldssl-x509/tests/robustness.rs`                 |
+| Fuzzing                 | `base64`, `pem`, `der`, `x509`, `pkey` targets (nightly, daily in CI)                                            | `make fuzz FUZZ_TARGET=x509`                              |
+| Mutation testing        | surviving mutants are missing tests (weekly in CI)                                                               | `make mutants`                                            |
+| Coverage                | tarpaulin, uploaded as a CI artifact                                                                             | `make coverage`                                           |
 
 ## platforms
 
@@ -142,8 +155,8 @@ make website-install website-build   # website/dist
 make website-commands OPENSSL_3=... OPENSSL_4=...   # refresh the table
 ```
 
-A test (`crates/baldssl/tests/commands.rs`) fails if the table marks a command
-as implemented that the binary does not dispatch, or the reverse.
+A test (`crates/baldssl-bin/tests/commands.rs`) fails if the table marks a
+command as implemented that the binary does not dispatch, or the reverse.
 
 The "Building blocks" table lists the primitives baldssl implements, from
 `website/src/primitives.json`; the pull request that implements a primitive sets

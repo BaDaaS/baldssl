@@ -26,7 +26,7 @@ def test_a_library_may_implement_it(path: str) -> None:
     [
         "crates/baldssl-cli/src/keygen.rs",
         "crates/cmd/x509/src/lib.rs",
-        "crates/baldssl/tests/golden.rs",
+        "crates/baldssl-bin/tests/golden.rs",
         "fuzz/fuzz_targets/x509.rs",
     ],
 )
