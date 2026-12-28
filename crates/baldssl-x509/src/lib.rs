@@ -62,6 +62,7 @@ mod dn;
 pub mod error;
 mod ext;
 mod extension;
+mod identity;
 mod inspect;
 mod issue;
 mod name;
@@ -85,6 +86,7 @@ pub use dn::{
 pub use extension::{
     Extension, ExtensionValue, Extensions, GeneralName, Ia5String, KeyUsage,
 };
+pub use identity::{CheckFlag, CheckFlags, NameCheck};
 pub use inspect::BasicConstraints;
 pub use issue::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
@@ -106,7 +108,7 @@ pub use profile::OpenSsl41;
 pub use profile::{
     AlgorithmPair, BfCbcOid, BnSignByte, CertificateTimes, DigestWithRsa,
     DuplicateExtensions, EcKeySize, FullNameEnd, OtherNameLabel, Profile,
-    RepeatedFields, WithProfile,
+    RepeatedFields, SubjectCheck, WithProfile,
 };
 pub use text::{Compat, DateFormat, OpensslTime, TextLayout, serial_line};
 pub use verify::{

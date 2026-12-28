@@ -82,6 +82,20 @@ pub enum CertificateTimes {
     PosixCompared,
 }
 
+/// When a host or email check consults the subject's common name or email
+/// attribute ([`Profile::SUBJECT_CHECK`]): `do_x509_check` in
+/// `crypto/x509/v3_utl.c`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubjectCheck {
+    /// When the certificate has no alternative name of the kind checked,
+    /// and with [`CheckFlag::AlwaysCheckSubject`](crate::CheckFlag)
+    /// (OpenSSL 3.0 to 4.0).
+    WithoutAltNames,
+    /// Only with [`CheckFlag::AlwaysCheckSubject`](crate::CheckFlag)
+    /// (OpenSSL 4.1).
+    WhenAsked,
+}
+
 /// Whether path validation refuses a certificate with two extensions of one
 /// type ([`Profile::DUPLICATE_EXTENSIONS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,6 +291,11 @@ pub trait Profile: sealed::Sealed + 'static {
     /// The object identifier named `bf-cbc`, in printing and in parsing
     /// (`crypto/objects/objects.txt` of the line's latest release).
     const BF_CBC: BfCbcOid = BfCbcOid::Moved;
+
+    /// When a host or email check consults the subject: without an
+    /// alternative name of the kind checked up to OpenSSL 4.0, only when
+    /// asked in 4.1 (`do_x509_check`, `crypto/x509/v3_utl.c`).
+    const SUBJECT_CHECK: SubjectCheck = SubjectCheck::WithoutAltNames;
 }
 
 /// OpenSSL 3.0.
@@ -379,6 +398,7 @@ impl Profile for OpenSsl41 {
     const REPEATED_FIELDS: RepeatedFields = RepeatedFields::Refused;
     const RSA_WITH_TRUNCATED_SHA512: AlgorithmPair = AlgorithmPair::Listed;
     const PSS_SALT_LENGTH: SaltLengthSyntax = SaltLengthSyntax::Strict;
+    const SUBJECT_CHECK: SubjectCheck = SubjectCheck::WhenAsked;
 }
 
 /// A release line compiled in, for tests whose subject does not depend on
