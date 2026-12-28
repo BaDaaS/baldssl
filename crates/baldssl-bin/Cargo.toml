@@ -1,5 +1,5 @@
 [package]
-name = "baldssl"
+name = "baldssl-bin"
 description = "A Rust reimplementation of the OpenSSL command-line tool"
 version.workspace = true
 edition.workspace = true

@@ -428,7 +428,7 @@
         "cargo install \\",
         "  --git \\",
         "  https://github.com/BaDaaS/baldssl \\",
-        "  baldssl"
+        "  baldssl-bin"
       ]
     },
     {
@@ -440,7 +440,7 @@
         "  https://github.com/BaDaaS/baldssl \\",
         "  --no-default-features \\",
         "  --features openssl-4-1 \\",
-        "  baldssl"
+        "  baldssl-bin"
       ]
     },
     {
@@ -452,7 +452,7 @@
         "  https://github.com/BaDaaS/baldssl \\",
         "  --no-default-features \\",
         "  --features openssl-4 \\",
-        "  baldssl"
+        "  baldssl-bin"
       ]
     },
     {
@@ -464,7 +464,7 @@
         "  https://github.com/BaDaaS/baldssl \\",
         "  --no-default-features \\",
         "  --features openssl-3-6 \\",
-        "  baldssl"
+        "  baldssl-bin"
       ]
     },
     {
@@ -476,7 +476,7 @@
         "  https://github.com/BaDaaS/baldssl \\",
         "  --no-default-features \\",
         "  --features openssl-3-0 \\",
-        "  baldssl"
+        "  baldssl-bin"
       ]
     },
     {

@@ -158,7 +158,7 @@ def main() -> int:
     with Path(out_path).open("w", encoding="utf-8") as fh:
         fh.write('{\n  "openssl": ["3.5", "4.1"],\n  "commands": [\n')
         # One object per line: diff-friendly, and parsed line by line by
-        # crates/baldssl/tests/commands.rs.
+        # crates/baldssl-bin/tests/commands.rs.
         fh.write(
             ",\n".join(
                 "    " + json.dumps(c, ensure_ascii=True) for c in commands

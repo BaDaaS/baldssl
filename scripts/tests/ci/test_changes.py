@@ -52,7 +52,7 @@ def test_the_wasi_host_needs_the_wasm_job_only() -> None:
         assert {"wasm", "website-examples"} <= groups, path
         assert "rust" not in groups, path
         assert "lean" not in groups, path
-    assert "wasm" in on(["crates/baldssl/src/main.rs"])
+    assert "wasm" in on(["crates/baldssl-bin/src/main.rs"])
 
 
 def test_os_rng_follows_os_rng_and_its_platforms() -> None:

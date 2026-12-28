@@ -1,7 +1,7 @@
 """The OpenSSL release lines baldssl imitates, and the line of a version.
 
 baldssl imitates one release line, chosen by a Cargo feature when it is built
-(`crates/baldssl/Cargo.toml`; README, "OpenSSL compatibility profiles"). The
+(`crates/baldssl-bin/Cargo.toml`; README, "OpenSSL compatibility profiles"). The
 harness compares baldssl with an OpenSSL of the same line, and a case that
 cannot hold on a line says so by naming the line. `make build-for-openssl`
 asks the harness for the feature of an OpenSSL (`--feature`), so this is the

@@ -39,7 +39,7 @@ build: ## Build in debug mode
 build-for-openssl: ## Build baldssl for the release line of $(OPENSSL)
 	feature=$$(python3 -m scripts.interop --feature \
 		--openssl $(OPENSSL)) && \
-		cargo build -p baldssl --no-default-features --features "$$feature"
+		cargo build -p baldssl-bin --no-default-features --features "$$feature"
 
 .PHONY: build-release
 build-release: ## Build in release mode
@@ -53,7 +53,7 @@ check: ## Check for compilation errors
 build-wasm: ## Build the libraries (browser) and the CLI (WASI) for WebAssembly
 	cargo build --target wasm32-unknown-unknown \
 		-p baldssl-core -p baldssl-math -p baldssl-crypto -p baldssl-x509
-	cargo build --release --target wasm32-wasip1 -p baldssl
+	cargo build --release --target wasm32-wasip1 -p baldssl-bin
 
 .PHONY: test-wasm
 test-wasm: build-wasm fixtures ## Run the library tests and the golden suite as WebAssembly (needs wasmtime)
@@ -61,7 +61,7 @@ test-wasm: build-wasm fixtures ## Run the library tests and the golden suite as 
 		cargo test --release --target wasm32-wasip1 \
 		-p baldssl-core -p baldssl-math -p baldssl-crypto -p baldssl-x509
 	BALDSSL_BIN=$(CURDIR)/scripts/platforms/wasmtime-baldssl.sh \
-		cargo test -p baldssl --test golden --test commands
+		cargo test -p baldssl-bin --test golden --test commands
 
 # The website's in-memory WASI host (website/src/wasi.ts), which runs the
 # WASI build in the browser: its own tests, then the golden suite through it
@@ -70,7 +70,7 @@ test-wasm: build-wasm fixtures ## Run the library tests and the golden suite as 
 test-wasi-js: build-wasm fixtures ## Test the website's WASI host, and run the golden suite through it (needs Node)
 	node --test website/test/wasi.test.ts
 	BALDSSL_BIN=$(CURDIR)/website/test/baldssl-node.ts \
-		cargo test -p baldssl --test golden --test commands </dev/null
+		cargo test -p baldssl-bin --test golden --test commands </dev/null
 
 .PHONY: check-aeneas
 check-aeneas: ## Check the Lean-extraction subset builds with --cfg aeneas
@@ -121,11 +121,11 @@ PROFILES := openssl-3-0 openssl-3-5 openssl-3-6 openssl-4 openssl-4-1
 .PHONY: check-profiles
 check-profiles: fixtures ## Lint and test each OpenSSL release line compiled alone
 	for p in $(PROFILES); do \
-		cargo clippy -p baldssl-x509 -p baldssl-cli -p baldssl \
+		cargo clippy -p baldssl-x509 -p baldssl-cli -p baldssl-bin \
 			$(COMMAND_CRATES:%=-p %) \
 			--no-default-features --features $$p --all-targets \
 			-- -D warnings && \
-		cargo test -p baldssl-x509 -p baldssl-cli -p baldssl \
+		cargo test -p baldssl-x509 -p baldssl-cli -p baldssl-bin \
 			$(COMMAND_CRATES:%=-p %) \
 			--no-default-features --features $$p || exit 1; \
 	done
@@ -401,7 +401,7 @@ interop: build-for-openssl fixtures ## Diff baldssl against $(OPENSSL) (VERBOSE=
 interop-wasi: fixtures ## Diff the WASI build against $(OPENSSL) via wasmtime
 	feature=$$(python3 -m scripts.interop --feature \
 		--openssl $(OPENSSL)) && \
-		cargo build --release --target wasm32-wasip1 -p baldssl \
+		cargo build --release --target wasm32-wasip1 -p baldssl-bin \
 		--no-default-features --features "$$feature"
 	python3 -m scripts.interop --openssl $(OPENSSL) \
 		--baldssl scripts/platforms/wasmtime-baldssl-cwd.sh --platform wasi \
@@ -491,7 +491,7 @@ WEBSITE_LINES = $(shell python3 -c 'import json, sys; \
 website-wasm: ## Build the WASI modules the website's try page runs, one per release line
 	mkdir -p target/website-wasm
 	for feature in $(WEBSITE_LINES); do \
-		cargo build --release --target wasm32-wasip1 -p baldssl \
+		cargo build --release --target wasm32-wasip1 -p baldssl-bin \
 			--no-default-features --features "$$feature" && \
 		cp target/wasm32-wasip1/release/baldssl.wasm \
 			"target/website-wasm/$$feature.wasm" || exit 1; \
@@ -542,7 +542,7 @@ website-examples: build-for-openssl ## Run every command shown on the website ($
 website-examples-wasi: ## Run every command shown on the website with the WASI build in the website's host ($(OPENSSL), needs Node)
 	feature=$$(python3 -m scripts.interop --feature \
 		--openssl $(OPENSSL)) && \
-		cargo build --release --target wasm32-wasip1 -p baldssl \
+		cargo build --release --target wasm32-wasip1 -p baldssl-bin \
 		--no-default-features --features "$$feature"
 	scripts/checks/website_examples.py --openssl $(OPENSSL) \
 		--baldssl website/test/baldssl-node.ts </dev/null

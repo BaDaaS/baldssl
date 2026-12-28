@@ -23,7 +23,7 @@ LIBRARIES = (
 order: shared types and encodings, the mathematics, the cryptographic
 schemes, the key formats, the certificates."""
 
-EDGE_CRATES = ("baldssl", "baldssl-cli", "baldssl-os")
+EDGE_CRATES = ("baldssl-bin", "baldssl-cli", "baldssl-os")
 """The binary, the command line, and the operating system."""
 
 COMMAND_PREFIX = "baldssl-cmd-"
