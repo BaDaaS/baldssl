@@ -64,13 +64,16 @@ pub mod key {
 }
 
 /// Certificates: what one says before it is signed, signing it, and reading
-/// one.
+/// one: [`certificate::Certificate`]'s readers give its extensions
+/// (`subject_alt_names`, `key_usage`, `extended_key_usage`,
+/// `basic_constraints`, `is_ca`) and its `fingerprint`.
 pub mod certificate {
+    pub use baldssl_core::der::syntax::ObjectId;
     pub use baldssl_crypto::hash::Algorithm as Hash;
     pub use baldssl_x509::{
-        Certificate, CertificateTemplate, GeneralName, Ia5String, Leaf,
-        LeafPurpose, SelfSignedAuthorityKeyId, SerialNumber,
-        SignatureAlgorithm, Validity, ValidityError,
+        BasicConstraints, Certificate, CertificateTemplate, GeneralName,
+        Ia5String, KeyUsage, Leaf, LeafPurpose, SelfSignedAuthorityKeyId,
+        SerialNumber, SignatureAlgorithm, Validity, ValidityError,
     };
 }
 
