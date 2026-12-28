@@ -11,7 +11,8 @@ use std::{
 use baldssl::{
     certificate::{
         Certificate, CertificateTemplate, GeneralName, Leaf, LeafPurpose,
-        SelfSignedAuthorityKeyId, SerialNumber, SignatureAlgorithm, Validity,
+        LeafSubject, SelfSignedAuthorityKeyId, SerialNumber,
+        SignatureAlgorithm, Validity,
     },
     key::{Algorithm, AnyPrivateKey, PublicKey},
     name::DistinguishedName,
@@ -55,8 +56,10 @@ fn bundle() -> Result<String, Box<dyn Error>> {
         .build();
     let public_key = PublicKey::from(&key(2)?);
     let leaf = Leaf {
-        subject: &subject,
-        public_key: &public_key,
+        subject: LeafSubject::Key {
+            name: &subject,
+            public_key: &public_key,
+        },
         purpose: LeafPurpose::Server,
         names: vec![GeneralName::Ip(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)))],
         serial: SerialNumber::from(2u8),
