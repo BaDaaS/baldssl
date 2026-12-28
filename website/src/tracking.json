@@ -160,6 +160,8 @@
     "x509-dates": [29],
     "x509-dates-iso": [518],
     "x509-fingerprint": [29],
+    "server-cert": [724],
+    "x509-checkhost": [724],
     "x509-to-der": [29],
     "x509-from-der": [29]
   },
