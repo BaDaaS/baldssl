@@ -1022,9 +1022,10 @@ fn identity_line(label: &str, value: &OsStr, matches: bool) -> Vec<u8> {
 /// `print_cert_checks` (3.0) and `check_cert_attributes` (3.2 to 4.0):
 /// a line for each identity given, host, email, then IP. A host is matched
 /// on 1 alone; an email or an IP address is said to match on any nonzero
-/// result, an error included, which is OpenSSL's bug (#723): `-checkip`
-/// with a text that is no address prints "does match". Only 3.2 to 4.0
-/// fail, when one is not matched.
+/// result, an error included, which is OpenSSL's bug: `apps/lib/apps.c`
+/// tests the result as a truth value, and the check returns -2 for an
+/// error, so `-checkip` with a text that is no address prints "does
+/// match". Only 3.2 to 4.0 fail, when one is not matched.
 fn checked_attributes(
     identity: &Identity,
     cert: &Certificate<'_>,
@@ -1930,7 +1931,7 @@ Q@x\n\
 
     /// The identity check of each kind of line, on a certificate without
     /// alternative names: an unmatched host, and an IP address that is no
-    /// address, which 3.0 to 4.0 say matches (OpenSSL's bug, #723) and 4.1
+    /// address, which 3.0 to 4.0 say matches (OpenSSL's bug) and 4.1
     /// refuses before verifying.
     #[test]
     fn identity_check() {

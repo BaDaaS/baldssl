@@ -171,7 +171,8 @@ SUBJECT_IDENTITIES = "identity/subject.crt"
 SUBJECT_ONLY = "/CN=client.example/emailAddress=user@example.com"
 # The arguments of the identity checks on `IDENTITIES`: matches and
 # mismatches of each kind, an IP address with leading zeros (read by 3.0
-# only) and one that is no address (OpenSSL's bug in 3.0 to 4.0, #723),
+# only) and one that is no address (said to match by OpenSSL's bug in
+# 3.0 to 4.0),
 # values OpenSSL 4 refuses, the three at once, an empty host, a repeated
 # option, the place of the lines among the other outputs, and -checkend,
 # which skips them.
