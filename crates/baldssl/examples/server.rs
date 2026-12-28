@@ -14,6 +14,7 @@ use std::{
     fs,
     net::{IpAddr, Ipv4Addr},
     path::PathBuf,
+    time::{Duration, SystemTime},
 };
 
 use baldssl::{
@@ -25,13 +26,12 @@ use baldssl::{
     name::DistinguishedName,
     pem,
     random::OsRandomness,
-    time::unix_now,
 };
 
-/// A year, in seconds: the server certificate's validity period.
-const YEAR_SECONDS: u64 = 365 * 86_400;
+/// A year: the server certificate's validity period.
+const YEAR: Duration = Duration::from_hours(365 * 24);
 /// Ten years: the CA's.
-const DECADE_SECONDS: u64 = 10 * YEAR_SECONDS;
+const DECADE: Duration = Duration::from_hours(10 * 365 * 24);
 
 #[allow(
     clippy::disallowed_types,
@@ -42,19 +42,18 @@ const DECADE_SECONDS: u64 = 10 * YEAR_SECONDS;
 fn main() -> Result<(), Box<dyn Error>> {
     let dir = PathBuf::from(env::args_os().nth(1).ok_or("usage: server DIR")?);
     let algorithm = SignatureAlgorithm::Ecdsa(Hash::Sha256);
-    let now = unix_now()?;
+    let now = SystemTime::now();
 
     let ca_key = AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
     let ca_name = DistinguishedName::builder()
         .organization("Example")?
         .common_name("Example CA")?
         .build();
-    let ca_end = now.checked_add(DECADE_SECONDS).ok_or("too late")?;
     let ca_der = CertificateTemplate::self_signed(
         &ca_name,
         &PublicKey::from(&ca_key),
         SerialNumber::random(&mut OsRandomness)?,
-        Validity::from_unix_seconds(now, ca_end),
+        Validity::starting_at(now, DECADE)?,
         SelfSignedAuthorityKeyId::Written,
     )
     .sign(&ca_key, algorithm)?;
@@ -66,7 +65,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         .common_name("example.com")?
         .build();
     let public_key = PublicKey::from(&server_key);
-    let end = now.checked_add(YEAR_SECONDS).ok_or("too late")?;
     let leaf = Leaf {
         subject: &subject,
         public_key: &public_key,
@@ -77,7 +75,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             GeneralName::Ip(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1))),
         ],
         serial: SerialNumber::random(&mut OsRandomness)?,
-        validity: Validity::from_unix_seconds(now, end),
+        validity: Validity::starting_at(now, YEAR)?,
     };
     let server_der = CertificateTemplate::leaf(leaf, &ca, &ca_key)?
         .sign(&ca_key, algorithm)?;

@@ -1,6 +1,6 @@
 //! baldssl as a Rust library: what a program needs to generate keys and
 //! issue X.509 certificates ([RFC 5280]) without the command line, from one
-//! crate. The `baldssl` binary is the package `baldssl-bin`; this crate
+//! crate. Times are [`std::time::SystemTime`]. The `baldssl` binary is the package `baldssl-bin`; this crate
 //! re-exports the libraries it is built on (`baldssl-pkey`,
 //! `baldssl-x509`, `baldssl-os`), grouped by task.
 //!
@@ -18,8 +18,8 @@
 //!     name::DistinguishedName,
 //!     pem,
 //!     random::OsRandomness,
-//!     time::unix_now,
 //! };
+//! use std::time::{Duration, SystemTime};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let key = AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
@@ -27,12 +27,12 @@
 //!     .organization("Example")?
 //!     .common_name("example.com")?
 //!     .build();
-//! let now = unix_now()?;
+//! let year = Duration::from_hours(365 * 24);
 //! let template = CertificateTemplate::self_signed(
 //!     &subject,
 //!     &PublicKey::from(&key),
 //!     SerialNumber::random(&mut OsRandomness)?,
-//!     Validity::from_unix_seconds(now, now + 365 * 86_400),
+//!     Validity::starting_at(SystemTime::now(), year)?,
 //!     SelfSignedAuthorityKeyId::Written,
 //! );
 //! let der = template.sign(&key, SignatureAlgorithm::Ecdsa(Hash::Sha256))?;
@@ -70,7 +70,7 @@ pub mod certificate {
     pub use baldssl_x509::{
         Certificate, CertificateTemplate, GeneralName, Ia5String, Leaf,
         LeafPurpose, SelfSignedAuthorityKeyId, SerialNumber,
-        SignatureAlgorithm, Validity,
+        SignatureAlgorithm, Validity, ValidityError,
     };
 }
 
@@ -91,15 +91,10 @@ pub mod random {
     pub use baldssl_os::OsRandomness;
 }
 
-/// The system clock, in seconds since the Unix epoch, for validity periods.
-pub mod time {
-    pub use baldssl_os::unix_now;
-}
-
 /// The errors of the libraries this crate re-exports, each a
 /// [`std::error::Error`].
 pub mod error {
-    pub use baldssl_core::Error as CoreError;
+    pub use baldssl_core::{Error as CoreError, der::TimeRangeError};
     pub use baldssl_os::error::Error as OsError;
-    pub use baldssl_x509::Error as X509Error;
+    pub use baldssl_x509::{Error as X509Error, ValidityError};
 }

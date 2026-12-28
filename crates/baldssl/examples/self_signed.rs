@@ -6,7 +6,10 @@
 //! openssl verify -CAfile cert.pem cert.pem
 //! ```
 
-use std::error::Error;
+use std::{
+    error::Error,
+    time::{Duration, SystemTime},
+};
 
 use baldssl::{
     certificate::{
@@ -17,11 +20,10 @@ use baldssl::{
     name::DistinguishedName,
     pem::{self, Pem},
     random::OsRandomness,
-    time::unix_now,
 };
 
-/// A year, in seconds: the validity period of the certificate.
-const YEAR_SECONDS: u64 = 365 * 86_400;
+/// A year: the validity period of the certificate.
+const YEAR: Duration = Duration::from_hours(365 * 24);
 
 #[allow(
     clippy::disallowed_types,
@@ -38,11 +40,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .build();
     let public = PublicKey::from(&key);
     let serial = SerialNumber::random(&mut OsRandomness)?;
-    let now = unix_now()?;
-    let end = now
-        .checked_add(YEAR_SECONDS)
-        .ok_or("the clock is too late")?;
-    let validity = Validity::from_unix_seconds(now, end);
+    let now = SystemTime::now();
+    let validity = Validity::starting_at(now, YEAR)?;
     let template = CertificateTemplate::self_signed(
         &subject,
         &public,

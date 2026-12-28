@@ -1369,10 +1369,92 @@ impl Time {
     }
 }
 
+/// Why a [`std::time::SystemTime`] and a [`Time`] do not convert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeRangeError {
+    /// Before the Unix epoch, 1970-01-01T00:00:00Z, where
+    /// [`Time::from_unix_seconds`] starts.
+    BeforeUnixEpoch,
+    /// After 9999-12-31T23:59:59Z, the last instant a four-digit year
+    /// writes.
+    AfterYear9999,
+    /// A time the platform's `SystemTime` cannot hold (Windows counts from
+    /// 1601, and a GeneralizedTime from year 0).
+    NotASystemTime,
+}
+
+#[cfg(not(aeneas))]
+impl core::fmt::Display for TimeRangeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            TimeRangeError::BeforeUnixEpoch => {
+                write!(f, "a time before 1970-01-01T00:00:00Z")
+            }
+            TimeRangeError::AfterYear9999 => {
+                write!(f, "a time after 9999-12-31T23:59:59Z")
+            }
+            TimeRangeError::NotASystemTime => {
+                write!(f, "a time this system's clock cannot hold")
+            }
+        }
+    }
+}
+
+#[cfg(not(aeneas))]
+impl core::error::Error for TimeRangeError {}
+
+/// The time a [`std::time::SystemTime`] names, to the second below
+/// ([`Time::from_unix_seconds_opt`]): certificates carry no fraction of a
+/// second. A retraction of `SystemTime::from`: the round trip from a time to
+/// its system time and back is the identity on what
+/// [`Time::from_unix_seconds`] writes.
+///
+/// # Errors
+///
+/// [`TimeRangeError::BeforeUnixEpoch`] and
+/// [`TimeRangeError::AfterYear9999`] outside the range a certificate time
+/// writes here.
+#[cfg(not(aeneas))]
+impl TryFrom<std::time::SystemTime> for Time {
+    type Error = TimeRangeError;
+
+    fn try_from(time: std::time::SystemTime) -> Result<Self, TimeRangeError> {
+        let since = time
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| TimeRangeError::BeforeUnixEpoch)?;
+        Time::from_unix_seconds_opt(since.as_secs())
+            .ok_or(TimeRangeError::AfterYear9999)
+    }
+}
+
+/// The system time of a [`Time`], to the second: a fraction of a
+/// GeneralizedTime is dropped, as [`Time::to_unix_seconds`] drops it.
+///
+/// # Errors
+///
+/// [`TimeRangeError::NotASystemTime`] when the platform's `SystemTime`
+/// cannot hold it.
+#[cfg(not(aeneas))]
+impl TryFrom<&Time> for std::time::SystemTime {
+    type Error = TimeRangeError;
+
+    fn try_from(time: &Time) -> Result<Self, TimeRangeError> {
+        let seconds = time.to_unix_seconds();
+        let offset = core::time::Duration::from_secs(seconds.unsigned_abs());
+        let at = if seconds < 0 {
+            std::time::UNIX_EPOCH.checked_sub(offset)
+        } else {
+            std::time::UNIX_EPOCH.checked_add(offset)
+        };
+        at.ok_or(TimeRangeError::NotASystemTime)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     /// Re-encodes a header; the inverse of `parse_tlv` on its image.
     fn encode_header(octet: u8, len: usize) -> Vec<u8> {
@@ -1676,6 +1758,53 @@ mod tests {
             let der = raw.as_bytes();
             let kind = if der[0] == tag::UTC_TIME { TimeKind::Utc } else { TimeKind::Generalized };
             prop_assert_eq!(Time::parse(kind, &der[2..]), Ok(time));
+        }
+    }
+
+    /// A system time converts to the time of its whole seconds, and back to
+    /// those seconds; outside 1970 to 9999 it is refused.
+    #[test]
+    fn system_times() {
+        let at = |seconds: u64| UNIX_EPOCH + Duration::from_secs(seconds);
+        assert_eq!(Time::try_from(UNIX_EPOCH), Ok(Time::from_unix_seconds(0)));
+        let fraction = at(1_798_761_600) + Duration::from_millis(999);
+        assert_eq!(
+            Time::try_from(fraction),
+            Ok(Time::from_unix_seconds(1_798_761_600))
+        );
+        let end = Time::try_from(at(253_402_300_799)).unwrap();
+        assert_eq!(end.to_der().as_bytes(), b"\x18\x0f99991231235959Z");
+        assert_eq!(
+            Time::try_from(at(253_402_300_800)),
+            Err(TimeRangeError::AfterYear9999)
+        );
+        assert_eq!(
+            Time::try_from(UNIX_EPOCH - Duration::from_secs(1)),
+            Err(TimeRangeError::BeforeUnixEpoch)
+        );
+        // A UTCTime of 1950 is a system time before the epoch, which does
+        // not convert back.
+        let before = Time::parse(TimeKind::Utc, b"500101000000Z").unwrap();
+        let system = SystemTime::try_from(&before).unwrap();
+        assert_eq!(
+            UNIX_EPOCH.duration_since(system).unwrap().as_secs(),
+            631_152_000
+        );
+        assert_eq!(
+            Time::try_from(system),
+            Err(TimeRangeError::BeforeUnixEpoch)
+        );
+    }
+
+    proptest! {
+        /// From 1970 to 9999, the system time of a time converts back to
+        /// it, and a system time to the time of its seconds.
+        #[test]
+        fn system_time_round_trip(seconds in 0u64..=253_402_300_799) {
+            let system = UNIX_EPOCH + Duration::from_secs(seconds);
+            let time = Time::from_unix_seconds(seconds);
+            prop_assert_eq!(Time::try_from(system), Ok(time.clone()));
+            prop_assert_eq!(SystemTime::try_from(&time), Ok(system));
         }
     }
 

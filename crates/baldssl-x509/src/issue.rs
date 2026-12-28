@@ -46,12 +46,16 @@
 //! [RFC 5280 section 4.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1
 //! [RFC 5280 section 4.2.1.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.2
 
-use std::str::FromStr;
+use core::fmt;
+use std::{
+    str::FromStr,
+    time::{Duration, SystemTime},
+};
 
 use crate::error::{Error, ParseError, Result};
 use baldssl_core::{
     der::{
-        Integer, Time,
+        Integer, Time, TimeRangeError,
         syntax::{
             Any, BitString, Explicit, ObjectId, Optional, RawTlv, Sequence,
             SequenceOf, Signed, encode,
@@ -335,7 +339,78 @@ impl Validity {
             not_after: Time::from_unix_seconds(not_after),
         }
     }
+
+    /// From `not_before` to `not_after`, each to the second below, encoded
+    /// as [`Validity::from_unix_seconds`] encodes them. The two may be
+    /// equal: a certificate valid for one second.
+    ///
+    /// # Errors
+    ///
+    /// [`ValidityError::Time`] for a time before 1970 or after 9999, and
+    /// [`ValidityError::EndBeforeStart`] when `not_after` is before
+    /// `not_before`.
+    pub fn between(
+        not_before: SystemTime,
+        not_after: SystemTime,
+    ) -> Result<Self, ValidityError> {
+        let start = Time::try_from(not_before)?;
+        let end = Time::try_from(not_after)?;
+        if end.to_unix_seconds() < start.to_unix_seconds() {
+            return Err(ValidityError::EndBeforeStart);
+        }
+        Ok(Validity {
+            not_before: start,
+            not_after: end,
+        })
+    }
+
+    /// From `not_before` for `duration`: [`Validity::between`]
+    /// `not_before` and `not_before + duration`.
+    ///
+    /// # Errors
+    ///
+    /// [`ValidityError::Time`] for a start before 1970 or an end after 9999.
+    pub fn starting_at(
+        not_before: SystemTime,
+        duration: Duration,
+    ) -> Result<Self, ValidityError> {
+        // A sum the platform cannot hold is far past 9999 on every platform.
+        let not_after = not_before
+            .checked_add(duration)
+            .ok_or(ValidityError::Time(TimeRangeError::AfterYear9999))?;
+        Validity::between(not_before, not_after)
+    }
 }
+
+/// Why a validity period cannot be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValidityError {
+    /// A time a certificate cannot hold.
+    Time(TimeRangeError),
+    /// `notAfter` before `notBefore`: a certificate never valid, which
+    /// OpenSSL's `req` and `x509` refuse from 3.2.
+    EndBeforeStart,
+}
+
+impl From<TimeRangeError> for ValidityError {
+    fn from(error: TimeRangeError) -> Self {
+        ValidityError::Time(error)
+    }
+}
+
+/// The reason, for a person: the time's own message, or the order.
+impl fmt::Display for ValidityError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ValidityError::Time(error) => write!(f, "{error}"),
+            ValidityError::EndBeforeStart => {
+                write!(f, "the end of the validity is before its start")
+            }
+        }
+    }
+}
+
+impl core::error::Error for ValidityError {}
 
 /// Whether `openssl x509 -req` was given an extension file (`-extfile`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

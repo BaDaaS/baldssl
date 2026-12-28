@@ -87,7 +87,7 @@ pub use extension::{
 pub use issue::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
     IssuedExtensions, Leaf, LeafPurpose, SelfSignedAuthorityKeyId,
-    SerialNumber,
+    SerialNumber, ValidityError,
 };
 pub use name::{Name, NameHash, NameLayout, NameStyle};
 pub use objects::ObjectNames;

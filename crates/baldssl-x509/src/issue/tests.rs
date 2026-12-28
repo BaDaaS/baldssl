@@ -22,6 +22,7 @@ use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
 mod leaf;
+mod validity;
 
 use super::{
     CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
