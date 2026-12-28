@@ -224,6 +224,32 @@
       "lines": ["openssl x509 -in cert.crt \\", "  -noout -fingerprint -sha256"]
     },
     {
+      "id": "server-cert",
+      "section": "tasks",
+      "title": "Create a self-signed certificate for a host name",
+      "explanation": "Creates a key (server-key.pem) and a certificate for the host name host.test, given as a subject alternative name, which clients match, rather than only as the common name.",
+      "status": "supported",
+      "deterministic": false,
+      "lines": [
+        "openssl req -x509 -newkey ec \\",
+        "  -pkeyopt ec_paramgen_curve:P-256 \\",
+        "  -noenc -keyout server-key.pem \\",
+        "  -out server.crt -days 365 \\",
+        "  -subj \"/CN=host.test\" \\",
+        "  -addext subjectAltName=DNS:host.test"
+      ],
+      "verify": ["openssl x509 -in server.crt -noout -checkhost host.test"]
+    },
+    {
+      "id": "x509-checkhost",
+      "section": "tasks",
+      "title": "Check that a certificate is for a host name",
+      "explanation": "Prints whether the certificate matches the host name, as a TLS client checks it; -checkip and -checkemail do the same for an IP address and an email address.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl x509 -in server.crt \\", "  -noout -checkhost host.test"]
+    },
+    {
       "id": "x509-to-der",
       "section": "tasks",
       "title": "Convert a certificate from PEM to DER",
