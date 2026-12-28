@@ -52,6 +52,7 @@
 //! [RFC 5280 section 6]: https://www.rfc-editor.org/rfc/rfc5280#section-6
 
 use core::fmt;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{Error, Result};
 use baldssl_core::der::{Reader, syntax::ObjectId, tag};
@@ -644,6 +645,26 @@ where
     Ok(first)
 }
 
+/// The seconds from the Unix epoch to `time`, rounded down: negative before
+/// the epoch. A count past what an `i64` holds, some 292 billion years
+/// away, saturates, which keeps its order against every certificate time
+/// (years 0 to 9999).
+fn unix_seconds_floor(time: SystemTime) -> i64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_secs()).unwrap_or(i64::MAX),
+        Err(before) => {
+            let before = before.duration();
+            let whole = before.as_secs();
+            let seconds = if before.subsec_nanos() == 0 {
+                whole
+            } else {
+                whole.saturating_add(1)
+            };
+            i64::try_from(seconds).map_or(i64::MIN, |s| -s)
+        }
+    }
+}
+
 /// The trust anchors and the intermediates a certificate is verified
 /// against, as `-CAfile` and `-untrusted` give them.
 pub struct TrustStore<'c, 'a> {
@@ -670,6 +691,26 @@ impl<'c, 'a> TrustStore<'c, 'a> {
                 .map(Node::new)
                 .collect::<Result<_>>()?,
         })
+    }
+
+    /// [`TrustStore::verify`] at the system time `at`, to the second below
+    /// (a time before 1970 is a negative count, which the checks compare as
+    /// any other).
+    ///
+    /// # Errors
+    ///
+    /// What baldssl cannot check (see the module).
+    pub fn verify_at<P, C>(
+        &self,
+        target: &'c Certificate<'a>,
+        at: SystemTime,
+        callback: &C,
+    ) -> Result<Verification<'c, 'a>>
+    where
+        P: Profile,
+        C: Callback,
+    {
+        self.verify::<P, C>(target, unix_seconds_floor(at), callback)
     }
 
     /// Verifies `target` at `now`, seconds after the Unix epoch, as the

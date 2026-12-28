@@ -10,17 +10,18 @@ use baldssl_core::der::{
 };
 use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
 use proptest::prelude::*;
+use std::time::{Duration, UNIX_EPOCH};
 
 use super::{
     Callback, HANDLED_CRITICAL, Node, Reported, StopAtFirst, TrustStore,
-    Verification, VerifyError,
+    Verification, VerifyError, unix_seconds_floor,
 };
 use crate::{
     Certificate, CertificateTemplate, CertificateTimes, CertificationRequest,
     Compat, DefaultKeyIdentifiers, Extension, ExtensionFile, ExtensionValue,
-    Extensions, IssuedExtensions, Profile, SelfSignedAuthorityKeyId,
-    SerialNumber, SignatureAlgorithm, Validity, WithProfile,
-    dn::DistinguishedName, profile::AnyProfile,
+    Extensions, IssuedExtensions, OpenSsl35, OpenSsl41, Profile,
+    SelfSignedAuthorityKeyId, SerialNumber, SignatureAlgorithm, Validity,
+    WithProfile, dn::DistinguishedName, profile::AnyProfile,
 };
 
 /// What a profile says: how it compares times, and its message for a
@@ -682,5 +683,82 @@ fn display_is_the_shared_message() {
                 }
             }
         }
+    }
+}
+
+/// A system time is the seconds of the Unix epoch to it, rounded down, also
+/// before the epoch.
+#[test]
+fn system_time_seconds() {
+    let after = |s: u64, ms: u64| {
+        UNIX_EPOCH + Duration::from_secs(s) + Duration::from_millis(ms)
+    };
+    let before = |s: u64, ms: u64| {
+        UNIX_EPOCH - Duration::from_secs(s) - Duration::from_millis(ms)
+    };
+    assert_eq!(unix_seconds_floor(UNIX_EPOCH), 0);
+    assert_eq!(unix_seconds_floor(after(1, 500)), 1);
+    assert_eq!(unix_seconds_floor(before(0, 500)), -1);
+    assert_eq!(unix_seconds_floor(before(1, 0)), -1);
+    assert_eq!(unix_seconds_floor(before(1, 500)), -2);
+}
+
+/// A day in seconds, signed, for times on both sides of the epoch.
+const SIGNED_DAY: i64 = 86_400;
+
+/// What a verification gives, comparable: the chain's length, or the
+/// errors.
+fn outcome(verification: Verification<'_, '_>) -> Result<usize, Vec<Reported>> {
+    match verification {
+        Verification::Verified(chain) => Ok(chain.len()),
+        Verification::Failed(failure) => Err(failure.errors),
+    }
+}
+
+proptest! {
+    /// Verifying at a system time is verifying at its seconds, rounded
+    /// down, on both sides of the chain's validity and of the epoch, as
+    /// OpenSSL 3.5 and 4.1 compare times.
+    #[test]
+    fn verify_at_is_verify_at_its_seconds(
+        seconds in -2 * SIGNED_DAY..4 * SIGNED_DAY,
+        millis in 0u64..1_000,
+    ) {
+        let root_key = key(1);
+        let leaf_key = key(2);
+        let ca = root(&root_key, 0, 2 * DAY);
+        let leaf = issue(
+            "/CN=leaf",
+            &leaf_key,
+            &ca,
+            &root_key,
+            (DAY, 3 * DAY),
+            false,
+        );
+        let trusted = parse(&[&ca]);
+        let target = Certificate::from_der(&leaf).unwrap();
+        let store = TrustStore::new(&trusted, &[]).unwrap();
+        let whole = Duration::from_secs(seconds.unsigned_abs());
+        let at = if seconds < 0 {
+            UNIX_EPOCH - whole + Duration::from_millis(millis)
+        } else {
+            UNIX_EPOCH + whole + Duration::from_millis(millis)
+        };
+        let floor = unix_seconds_floor(at);
+        prop_assert_eq!(floor, seconds);
+        let by_time = store
+            .verify_at::<OpenSsl35, _>(&target, at, &StopAtFirst)
+            .unwrap();
+        let by_seconds = store
+            .verify::<OpenSsl35, _>(&target, floor, &StopAtFirst)
+            .unwrap();
+        prop_assert_eq!(outcome(by_time), outcome(by_seconds));
+        let by_time = store
+            .verify_at::<OpenSsl41, _>(&target, at, &StopAtFirst)
+            .unwrap();
+        let by_seconds = store
+            .verify::<OpenSsl41, _>(&target, floor, &StopAtFirst)
+            .unwrap();
+        prop_assert_eq!(outcome(by_time), outcome(by_seconds));
     }
 }
