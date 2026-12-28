@@ -100,3 +100,42 @@ def test_dev_dependencies_do_not_count() -> None:
 def test_reachable_follows_cycles_without_looping() -> None:
     graph = {"a": {"b"}, "b": {"a", "c"}, "c": set()}
     assert check_layers.reachable(graph, "a") == {"a", "b", "c"}
+
+
+def test_the_facade_on_the_libraries_and_the_os_is_fine() -> None:
+    metadata = {
+        "packages": [
+            package("baldssl-core"),
+            package("baldssl-os", "baldssl-core"),
+            package("baldssl-x509", "baldssl-core"),
+            package("baldssl", "baldssl-x509", "baldssl-os"),
+        ]
+    }
+    graph = check_layers.dependencies(metadata)
+    assert check_layers.violations(graph) == []
+
+
+def test_the_facade_on_the_command_line_is_caught() -> None:
+    metadata = {
+        "packages": [
+            package("baldssl-cli"),
+            package("baldssl-cmd-x509", "baldssl-cli"),
+            package("baldssl", "baldssl-cmd-x509"),
+        ]
+    }
+    graph = check_layers.dependencies(metadata)
+    assert check_layers.violations(graph) == [
+        "baldssl depends on baldssl-cli",
+        "baldssl depends on baldssl-cmd-x509",
+    ]
+
+
+def test_a_library_on_the_facade_is_caught() -> None:
+    metadata = {
+        "packages": [
+            package("baldssl"),
+            package("baldssl-x509", "baldssl"),
+        ]
+    }
+    graph = check_layers.dependencies(metadata)
+    assert check_layers.violations(graph) == ["baldssl-x509 depends on baldssl"]

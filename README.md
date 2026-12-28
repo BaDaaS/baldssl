@@ -29,6 +29,19 @@ The toolchain is pinned in `rust-toolchain.toml` (latest stable). Formatting
 uses nightly `rustfmt` and `taplo`; `make setup` installs the tools. `make ci`
 also needs Node (the website) and wasmtime (the WebAssembly tests).
 
+## as a library
+
+A Rust program uses baldssl without the command line through the crate `baldssl`
+(`crates/baldssl`): keys, distinguished names and certificates, re-exported from
+the library crates, with the operating system's random generator and clock. The
+binary is the package `baldssl-bin`. An example writes a self-signed certificate
+and its key:
+
+```sh
+cargo run -p baldssl --example self_signed > cert.pem
+openssl verify -CAfile cert.pem cert.pem
+```
+
 ## OpenSSL compatibility profiles
 
 OpenSSL's release lines differ in their `-text` layouts, in some messages and

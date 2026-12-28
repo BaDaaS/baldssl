@@ -1,0 +1,19 @@
+[package]
+name = "baldssl"
+description = "baldssl as a Rust library: keys, names and certificates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+baldssl-core.workspace = true
+baldssl-crypto.workspace = true
+baldssl-os.workspace = true
+baldssl-pkey.workspace = true
+# The release line of what depends on one is the latest (see src/lib.rs).
+baldssl-x509 = { workspace = true, features = ["openssl-4-1"] }
+
+[lints]
+workspace = true

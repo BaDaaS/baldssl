@@ -1,0 +1,104 @@
+//! baldssl as a Rust library: what a program needs to generate keys and
+//! issue X.509 certificates ([RFC 5280]) without the command line, from one
+//! crate. The `baldssl` binary is the package `baldssl-bin`; this crate
+//! re-exports the libraries it is built on (`baldssl-pkey`,
+//! `baldssl-x509`, `baldssl-os`), grouped by task.
+//!
+//! A self-signed certificate, written as PEM (Privacy-Enhanced Mail,
+//! [RFC 7468]): base64 of its DER (Distinguished Encoding Rules,
+//! [X.690]) encoding between `BEGIN` and `END` lines.
+//!
+//! ```
+//! use baldssl::{
+//!     certificate::{
+//!         Certificate, CertificateTemplate, Hash, SelfSignedAuthorityKeyId,
+//!         SerialNumber, SignatureAlgorithm, Validity,
+//!     },
+//!     key::{Algorithm, AnyPrivateKey, PublicKey},
+//!     name::DistinguishedName,
+//!     pem,
+//!     random::OsRandomness,
+//!     time::unix_now,
+//! };
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let key = AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+//! let subject = DistinguishedName::builder()
+//!     .organization("Example")?
+//!     .common_name("example.com")?
+//!     .build();
+//! let now = unix_now()?;
+//! let template = CertificateTemplate::self_signed(
+//!     &subject,
+//!     &PublicKey::from(&key),
+//!     SerialNumber::random(&mut OsRandomness)?,
+//!     Validity::from_unix_seconds(now, now + 365 * 86_400),
+//!     SelfSignedAuthorityKeyId::Written,
+//! );
+//! let der = template.sign(&key, SignatureAlgorithm::Ecdsa(Hash::Sha256))?;
+//! let text = pem::encode(Certificate::LABEL, &der);
+//! assert!(text.starts_with("-----BEGIN CERTIFICATE-----\n"));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Where a library's output differs between OpenSSL release lines, this
+//! crate builds the latest line (the `openssl-4-1` feature of
+//! `baldssl-x509`).
+//!
+//! [RFC 5280]: https://www.rfc-editor.org/rfc/rfc5280
+//! [RFC 7468]: https://www.rfc-editor.org/rfc/rfc7468
+//! [X.690]: https://www.itu.int/rec/T-REC-X.690
+
+/// Distinguished names: the subject and the issuer of a certificate, built
+/// from typed attributes.
+pub mod name {
+    pub use baldssl_x509::{
+        Attribute, DistinguishedName, NameBuilder, NameError, ValueError,
+    };
+}
+
+/// Private and public keys: generating them, and their encodings.
+pub mod key {
+    pub use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
+}
+
+/// Certificates: what one says before it is signed, signing it, and reading
+/// one.
+pub mod certificate {
+    pub use baldssl_crypto::hash::Algorithm as Hash;
+    pub use baldssl_x509::{
+        Certificate, CertificateTemplate, SelfSignedAuthorityKeyId,
+        SerialNumber, SignatureAlgorithm, Validity,
+    };
+}
+
+/// PEM armour: [`pem::encode`] writes a block, and the [`pem::Pem`] trait
+/// gives the armour of a type that has one (a private or public key).
+pub mod pem {
+    pub use baldssl_core::pem::{Pem, encode};
+}
+
+/// The operating system's cryptographic random generator, for generating
+/// keys and serial numbers.
+pub mod random {
+    #[allow(
+        clippy::disallowed_types,
+        reason = "the library's caller is the edge that draws from the \
+                  operating system, as the commands' world is"
+    )]
+    pub use baldssl_os::OsRandomness;
+}
+
+/// The system clock, in seconds since the Unix epoch, for validity periods.
+pub mod time {
+    pub use baldssl_os::unix_now;
+}
+
+/// The errors of the libraries this crate re-exports, each a
+/// [`std::error::Error`].
+pub mod error {
+    pub use baldssl_core::Error as CoreError;
+    pub use baldssl_os::error::Error as OsError;
+    pub use baldssl_x509::Error as X509Error;
+}

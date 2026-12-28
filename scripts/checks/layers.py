@@ -3,7 +3,8 @@
 on the crates that talk to the operating system or make the command line:
 the computations stay free of both. The libraries are layered, and each
 depends only on the layers before it: the mathematics knows no scheme, and
-the schemes no format.
+the schemes no format. The facade, the library callers depend on, sits on
+the libraries and the operating system, and never reaches the command line.
 
 Usage: cargo metadata --format-version 1 --no-deps | scripts/checks/layers.py
 """
@@ -23,8 +24,14 @@ LIBRARIES = (
 order: shared types and encodings, the mathematics, the cryptographic
 schemes, the key formats, the certificates."""
 
-EDGE_CRATES = ("baldssl-bin", "baldssl-cli", "baldssl-os")
-"""The binary, the command line, and the operating system."""
+FACADE = "baldssl"
+"""The library callers depend on, which re-exports the others."""
+
+EDGE_CRATES = (FACADE, "baldssl-bin", "baldssl-cli", "baldssl-os")
+"""The facade, the binary, the command line, and the operating system."""
+
+COMMAND_LINE = ("baldssl-bin", "baldssl-cli")
+"""The binary and the command line, which the facade must not reach."""
 
 COMMAND_PREFIX = "baldssl-cmd-"
 """The prefix of a command's crate."""
@@ -33,6 +40,12 @@ COMMAND_PREFIX = "baldssl-cmd-"
 def is_edge(name: str) -> bool:
     """Whether `name` is a crate a library must not reach."""
     return name in EDGE_CRATES or name.startswith(COMMAND_PREFIX)
+
+
+def is_command_line(name: str) -> bool:
+    """Whether `name` is a crate of the command line, which the facade must
+    not reach."""
+    return name in COMMAND_LINE or name.startswith(COMMAND_PREFIX)
 
 
 def is_above(library: str, other: str) -> bool:
@@ -72,12 +85,18 @@ def reachable(graph: dict[str, set[str]], start: str) -> set[str]:
 def violations(graph: dict[str, set[str]]) -> list[str]:
     """Each library and an edge crate or a later layer it reaches,
     sorted."""
-    return sorted(
+    layered = [
         f"{library} depends on {other}"
         for library in LIBRARIES
         for other in reachable(graph, library)
         if is_edge(other) or is_above(library, other)
-    )
+    ]
+    facade = [
+        f"{FACADE} depends on {other}"
+        for other in reachable(graph, FACADE)
+        if is_command_line(other)
+    ]
+    return sorted(layered + facade)
 
 
 def main() -> int:
@@ -89,7 +108,7 @@ def main() -> int:
         return 1
     print(
         "the libraries depend on no OS, command-line or command crate, "
-        "and on no later layer"
+        "and on no later layer; the facade on no command-line crate"
     )
     return 0
 
