@@ -11,7 +11,8 @@
 //! [`agreement`] (X25519 and X448, [RFC 7748][rfc7748]),
 //! [`keys`] (key pairs whose public part is derived from the secret),
 //! [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
-//! [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
+//! [FIPS 202][fips202]), [`kem`] (ML-KEM, [FIPS 203][fips203]),
+//! [`mac`] (HMAC, [RFC 2104][rfc2104]) and
 //! [`drbg`] (HMAC_DRBG, [NIST SP 800-90A][sp800-90a]), [`lattice`] (the
 //! rings of ML-KEM and ML-DSA, as instances of the generic lattice code of
 //! `baldssl-math`), with [`randomness`]
@@ -50,6 +51,11 @@
 //! - **DER**, Distinguished Encoding Rules, the canonical encoding of ASN.1
 //!   (Abstract Syntax Notation One) values ([ITU-T X.690][x690]), in which
 //!   ECDSA signatures are encoded.
+//! - **KEM**, key-encapsulation mechanism; **ML-KEM**, the
+//!   Module-Lattice-Based KEM of [FIPS 203][fips203]; **ML-DSA**, the
+//!   Module-Lattice-Based Digital Signature Algorithm of [FIPS
+//!   204][fips204]; **ACVP**, NIST's Automated Cryptographic Validation
+//!   Protocol, whose test vectors the ML-KEM tests use.
 //! - **PKCS#8**, Public-Key Cryptography Standards #8, the format of
 //!   private keys ([RFC 5958][rfc5958]), which stores both the secret and
 //!   the public key of a pair.
@@ -61,6 +67,8 @@
 //! [rfc7748]: https://www.rfc-editor.org/rfc/rfc7748
 //! [fips186]: https://csrc.nist.gov/pubs/fips/186-5/final
 //! [fips202]: https://csrc.nist.gov/pubs/fips/202/final
+//! [fips203]: https://csrc.nist.gov/pubs/fips/203/final
+//! [fips204]: https://csrc.nist.gov/pubs/fips/204/final
 //! [rfc6979]: https://www.rfc-editor.org/rfc/rfc6979
 //! [rfc-editor]: https://www.rfc-editor.org/
 //! [sec1]: https://www.secg.org/sec1-v2.pdf
@@ -75,6 +83,7 @@
 pub mod agreement;
 pub mod drbg;
 pub mod hash;
+pub mod kem;
 pub mod keys;
 pub mod lattice;
 pub mod mac;
