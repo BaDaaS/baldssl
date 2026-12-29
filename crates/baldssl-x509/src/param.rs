@@ -204,15 +204,15 @@ impl PeerIdentity {
     ///
     /// # Errors
     ///
-    /// A text that writes no address; the address is then cleared.
+    /// A text that writes no address; the address before it is then kept,
+    /// as `set1_ip_asc` reads the text before it changes anything.
     pub fn set_ip_text<P>(&mut self, text: &[u8]) -> Result<()>
     where
         P: Profile,
     {
-        self.ip = ip_from_text_opt::<P>(text);
-        if self.ip.is_none() {
-            return Err(Error::invalid(PARAM_REFUSED));
-        }
+        let ip = ip_from_text_opt::<P>(text)
+            .ok_or_else(|| Error::invalid(PARAM_REFUSED))?;
+        self.ip = Some(ip);
         Ok(())
     }
 }

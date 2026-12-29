@@ -649,6 +649,70 @@ where
     O: Clone,
 {
     let mut options = Vec::new();
+    let mut parsed =
+        read_line_as::<P, O>(command, args, specs, unknown, &mut options)?;
+    parsed.options = options;
+    Ok(parsed)
+}
+
+/// The options of a command line in order, and then its operands or the
+/// usage error that ended the reading: what an application needs that acts
+/// on each option as it reads it, as OpenSSL's applications do in their
+/// `opt_next` loops, so that an option refused when applied ends the
+/// command before an error further on the line is seen. The undeclared
+/// option is refused ([`Unknown::Refused`]).
+#[derive(Debug)]
+pub struct InOrder<O> {
+    /// The options read, in command-line order, up to the first that does
+    /// not read.
+    pub options: Vec<Given<O>>,
+    /// The operands, or the error that ended the reading, which the
+    /// application raises once it has applied `options`.
+    pub operands: Result<Vec<OsString>>,
+}
+
+/// The command line read as [`parse_with_operands`] reads it with
+/// [`Unknown::Refused`], keeping the options read before a usage error.
+#[must_use]
+pub fn parse_in_order<O>(
+    command: &str,
+    args: &[OsString],
+    specs: &[Spec<O>],
+) -> InOrder<O>
+where
+    O: Clone,
+{
+    let mut options = Vec::new();
+    let operands = read_line_as::<Line, O>(
+        command,
+        args,
+        specs,
+        Unknown::Refused,
+        &mut options,
+    )
+    .and_then(|parsed| parsed.into_options(command))
+    .map(|(_, operands)| operands);
+    InOrder { options, operands }
+}
+
+/// The reading of [`parse_line_as`], the declared options pushed to
+/// `options` as they are read, so that a caller keeps those read before an
+/// error; the [`Parsed`] it gives holds no options.
+///
+/// # Errors
+///
+/// As [`parse_line`].
+fn read_line_as<P, O>(
+    command: &str,
+    args: &[OsString],
+    specs: &[Spec<O>],
+    unknown: Unknown<O>,
+    options: &mut Vec<Given<O>>,
+) -> Result<Parsed<O>>
+where
+    P: Apps,
+    O: Clone,
+{
     let mut operands = Vec::new();
     let mut undeclared: Option<Undeclared> = None;
     let mut it = args.iter();
@@ -714,7 +778,7 @@ where
         options.push(Given { name, option });
     }
     Ok(Parsed {
-        options,
+        options: Vec::new(),
         operands,
         unknown,
         undeclared,
@@ -1117,6 +1181,43 @@ mod tests {
         .unwrap();
         assert_eq!(o, []);
         assert_eq!(rest, os(&["-text"]));
+    }
+
+    /// Reading in order gives what [`parse_with_operands`] gives when the
+    /// line reads, and otherwise the options before the error, then the
+    /// same error.
+    #[test]
+    fn in_order() {
+        let lines: [&[&str]; 3] = [
+            &["-text", "a", "-in", "b"],
+            &["--", "-text"],
+            &["-in", "f", "-text"],
+        ];
+        for line in lines {
+            let args = os(line);
+            let InOrder { options, operands } =
+                parse_in_order("x", &args, SPECS);
+            let (o, rest) =
+                parse_with_operands("x", &args, SPECS, Unknown::Refused)
+                    .unwrap();
+            assert_eq!(options, o);
+            assert_eq!(operands.unwrap(), rest);
+        }
+        let failing: [&[&str]; 2] =
+            [&["-text", "-nope", "-in", "f"], &["-text", "-in"]];
+        for line in failing {
+            let args = os(line);
+            let InOrder { options, operands } =
+                parse_in_order("x", &args, SPECS);
+            let whole =
+                parse_with_operands("x", &args, SPECS, Unknown::Refused)
+                    .unwrap_err();
+            assert_eq!(options.len(), 1, "{line:?}");
+            assert_eq!(
+                format!("{:?}", operands.unwrap_err()),
+                format!("{whole:?}")
+            );
+        }
     }
 
     proptest! {

@@ -3,6 +3,8 @@
 //! name" and "Invalid email address" exactly when `X509_VERIFY_PARAM`
 //! refuses the value.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use super::EmailForm;
 use crate::{
     Compat, Ipv4Text, ParamValidation, Profile, WithProfile,
@@ -105,7 +107,9 @@ impl WithProfile for Setters {
             peer.set_email::<P>("caf\u{e9}@example.com".as_bytes())
                 .is_ok(),
             peer.set_ip_text::<P>(b"192.000.2.1").is_ok(),
-            peer.set_ip_text::<P>(b"not-an-ip").is_err() && peer.ip.is_none(),
+            peer.set_ip_text::<P>(b"192.0.2.1").is_ok()
+                && peer.set_ip_text::<P>(b"not-an-ip").is_err()
+                && peer.ip == Some(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1))),
         ];
         (P::PARAM_VALIDATION, P::IPV4_TEXT, kept)
     }
@@ -115,7 +119,7 @@ impl WithProfile for Setters {
 /// email, the empty email included, OpenSSL 4 only those that validate,
 /// an `SmtpUTF8Mailbox` address among them; an IPv4 address with leading zeros reads only in 3.0; an empty host clears
 /// the hosts, a later value replaces an earlier one, and a refused IP
-/// address leaves none.
+/// address leaves the one before it.
 #[test]
 fn setters_by_line() {
     for compat in Compat::ALL {

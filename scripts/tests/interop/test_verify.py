@@ -52,8 +52,21 @@ def test_case_names_are_unique_and_count_as_the_bashs(keypairs: Path) -> None:
         + len(verify.SUBJECT_ARGUMENTS)
         + 2 * len(verify.MAILBOX_ARGUMENTS)
     )
+    orders = len(verify.ORDER_ARGUMENTS)
     assert len(names) == (
-        chains + 16 + 9 + 18 + 8 + 3 + 9 + 1 + 4 + 11 + rsa + identities
+        chains
+        + 16
+        + 9
+        + 18
+        + 8
+        + 3
+        + 9
+        + 1
+        + 4
+        + 11
+        + rsa
+        + identities
+        + orders
     )
     assert "-attime leaf.pem enddate +1" in names
     assert "RSA sha256" in names

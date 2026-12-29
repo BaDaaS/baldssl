@@ -601,6 +601,7 @@ def cases() -> list[Case]:
     ]
     out += rsa_cases()
     out += identity_cases()
+    out += order_cases()
     return out
 
 
@@ -627,6 +628,30 @@ def identity_cases() -> list[Case]:
             (LATIN1_LEAF, MAILBOX_ARGUMENTS),
         )
         for args in sets
+    ]
+
+
+# Options applied as they are read, as `verify_main`'s `opt_next` loop
+# applies them: a value refused (an IP address that does not read, from
+# OpenSSL 4 a host name that does not validate), an untrusted file that
+# does not load or an -attime that does not read ends the command before a
+# later unknown option or a missing value is seen; an unknown option first
+# ends it before them.
+ORDER_ARGUMENTS = (
+    ("-verify_ip", "not-an-ip", "-unknown"),
+    ("-verify_ip", "not-an-ip", "-CAfile"),
+    ("-verify_hostname", "a", "-unknown"),
+    ("-untrusted", "missing.pem", "-unknown"),
+    ("-attime", "x", "-unknown"),
+    ("-unknown", "-verify_ip", "not-an-ip"),
+)
+
+
+def order_cases() -> list[Case]:
+    """Options that end the command at their place on the line."""
+    return [
+        _case(f"order {' '.join(args)!r}", *args, files={})
+        for args in ORDER_ARGUMENTS
     ]
 
 
