@@ -2,5 +2,5 @@
 # https://github.com/BaDaaS/baldssl-fixtures, pinned by tag and SHA-256.
 # `make fixtures` downloads it into tests/fixtures. To use a new set, publish
 # a release there (see its README) and update both values.
-FIXTURES_TAG = v21
-FIXTURES_SHA256 = efce74f40a68de203d3317d933280aa84aee3243a768305b2df5326ffd3bad9d
+FIXTURES_TAG = v22
+FIXTURES_SHA256 = cd98c69bc344ed22234c8fe38c5e553358560257317cecfc213762d7b60a9ba2
