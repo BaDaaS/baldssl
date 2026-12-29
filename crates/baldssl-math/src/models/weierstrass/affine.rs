@@ -8,7 +8,10 @@
 //!
 //! [sec1]: https://www.secg.org/sec1-v2.pdf
 
-use crate::{algebra::neutral::Zero, ct::ChoiceVartime};
+use crate::{
+    algebra::{field::PrimeFieldVartime, neutral::Zero},
+    ct::ChoiceVartime,
+};
 use core::{marker::PhantomData, ops::Neg};
 
 use super::{IDENTITY, UNCOMPRESSED, projective::Projective};
@@ -21,7 +24,7 @@ use crate::{
         field::{Field, PrimeField},
         model::{AffineModel, Base, CurveModel},
     },
-    ct::{Choice, ConstantTime, CtEq, CtOption, CtSelect},
+    ct::{Choice, ConstantTime, CtEq, CtOption, CtSelect, Vartime},
 };
 
 /// A point of the curve `C` in affine coordinates, or the identity.
@@ -94,6 +97,38 @@ where
 }
 
 impl<C> crate::sealed::Sealed for Affine<C> where C: ShortWeierstrass {}
+
+impl<C> Vartime for Affine<C> where C: ShortWeierstrass {}
+
+/// The variable-time operations of an affine point, for public points (a
+/// signature's $R$, a public key).
+pub trait AffineVartime: Vartime {
+    /// The curve's group order's field, where the result lives.
+    type Scalar;
+
+    /// $x(P) \bmod n$, the map from the base field to the scalar field
+    /// that ECDSA's $r$ is ([FIPS 186-5, section 6.4.1][fips186-5], step
+    /// 6): the coordinate $x$, read as an integer, minus $n$ when it is $n$
+    /// or more. `None` for the identity, which has no $x$. The reduction is
+    /// a single subtraction, as $x < p < 2n$ on the curves here (Hasse's
+    /// bound, $|n - (p + 1)| \le 2 \sqrt{p}$, for a curve of cofactor 1);
+    /// it branches on whether $x \geq n$.
+    ///
+    /// [fips186-5]: https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf
+    fn x_scalar_vartime_opt(&self) -> Option<Self::Scalar>;
+}
+
+impl<C> AffineVartime for Affine<C>
+where
+    C: ShortWeierstrass,
+{
+    type Scalar = C::Scalar;
+
+    fn x_scalar_vartime_opt(&self) -> Option<C::Scalar> {
+        self.coordinates_opt()
+            .map(|(x, _)| C::Scalar::reduce_once_vartime(&x.to_bytes_be()))
+    }
+}
 
 /// Equality of points: both identities are equal whatever the stored
 /// coordinates, and otherwise the coordinates are compared.

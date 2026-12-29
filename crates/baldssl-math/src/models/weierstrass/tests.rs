@@ -13,8 +13,11 @@ use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
 use super::{
-    affine::Affine, coefficient::CoefficientA, compressed::Compressed,
-    jacobian::Jacobian, projective::Projective,
+    affine::{Affine, AffineVartime},
+    coefficient::CoefficientA,
+    compressed::Compressed,
+    jacobian::Jacobian,
+    projective::Projective,
 };
 use crate::{
     algebra::{
@@ -644,4 +647,64 @@ fn openssl_key_pairs() {
         seen += 1;
     }
     assert_eq!(seen, 16);
+}
+
+/// `bytes`, a big-endian integer, plus `k`, carrying through every byte.
+fn add_be(bytes: &[u8], k: u8) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    let mut carry = u16::from(k);
+    for b in out.iter_mut().rev() {
+        let [low, high] = (u16::from(*b) + carry).to_le_bytes();
+        *b = low;
+        carry = u16::from(high);
+    }
+    out
+}
+
+/// $x(P) \bmod n$ on `C`: `None` for the identity; $x$ itself for the
+/// multiples of the generator below, whose $x$ is below $n$; and, for the
+/// first point whose $x$ is $n + k$ (found by decoding the compressed
+/// encodings of $n, n + 1, \dots$), the scalar $k$: the one branch that
+/// subtracts $n$, which random points reach with probability about
+/// $(p - n) / p$, negligible.
+fn check_x_scalar<C>()
+where
+    C: ShortWeierstrass,
+{
+    assert_eq!(Affine::<C>::zero().x_scalar_vartime_opt(), None);
+    for k in 1..=8u64 {
+        let point = affine(&mul_generator::<C>(&scalar::<C>(k)));
+        let (x, _) = point.coordinates_opt().unwrap();
+        let reduced = point.x_scalar_vartime_opt().unwrap();
+        assert_eq!(
+            reduced.to_bytes_be(),
+            x.to_bytes_be(),
+            "{} [{k}]G",
+            C::NAME
+        );
+    }
+    let n = C::Scalar::modulus_be();
+    let mut width = vec![0u8; C::Base::BYTES - n.len()];
+    width.extend_from_slice(&n);
+    let (k, point) = (0..=u8::MAX)
+        .find_map(|k| {
+            let mut encoding = vec![0x02];
+            encoding.extend(add_be(&width, k));
+            Compressed::<C>::decode(&encoding).ok().map(|c| (k, c.0))
+        })
+        .expect("a point with x in [n, n + 255]");
+    assert_eq!(
+        point.x_scalar_vartime_opt(),
+        Some(scalar::<C>(u64::from(k))),
+        "{}: x = n + {k}",
+        C::NAME
+    );
+}
+
+#[test]
+fn x_scalar() {
+    check_x_scalar::<P256>();
+    check_x_scalar::<P384>();
+    check_x_scalar::<P521>();
+    check_x_scalar::<Secp256k1>();
 }
