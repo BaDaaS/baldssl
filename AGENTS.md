@@ -32,15 +32,21 @@ practices" says what the project does; this file says how to work in it.
   crate that carries a key or a DER element calls that crate's decoder and
   checks. A new dependency between baldssl's crates, or an item no crate's scope
   covers, is the maintainers' decision.
-- `baldssl-math` holds mathematical structures, their laws and their instances
-  (numerals, natural numbers and residues, fields, groups, curves and their
-  models), never a scheme, a hash or a source of randomness: a structure a new
-  scheme needs (a polynomial ring) goes there, and the scheme into
-  `baldssl-crypto`. The library crates are layered in the order above, each
-  depending only on those before it (`make check-layers`). The seal of the
-  math's traits is shared by the library crates, which implement it for their
-  own types where they implement those traits, and by no other crate
-  (`make check-seal`).
+- `baldssl-math` holds generic mathematical structures and their laws (numerals,
+  natural numbers and residues, fields, groups, curves and their models,
+  polynomial rings and the modules over them), never a scheme, a hash or a
+  source of randomness: a structure a new scheme needs (a polynomial ring) goes
+  there, and the scheme into `baldssl-crypto`. What a standard fixes is a
+  parameter of the generic code, never a constant in it: a degree, a modulus, a
+  root of unity, a rank or a width is a type or const parameter, and the math's
+  tests run on several parameter sets, toy ones included. The standards'
+  instances (ML-KEM's and ML-DSA's rings) are chosen in `baldssl-crypto`, by
+  implementing the math's traits, and tested there against the standards' known
+  answers; the curves of `baldssl-math::instances` are the exception. The
+  library crates are layered in the order above, each depending only on those
+  before it (`make check-layers`). The seal of the math's traits is shared by
+  the library crates, which implement it for their own types where they
+  implement those traits, and by no other crate (`make check-seal`).
 - Search before defining a constant, a type, a function or an algorithm: by the
   name you would give it, by the literal value, by the standard and section, and
   by the name OpenSSL's source uses. A near copy is a copy (the same fields, an

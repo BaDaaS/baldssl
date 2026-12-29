@@ -12,7 +12,9 @@
 //! [`keys`] (key pairs whose public part is derived from the secret),
 //! [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
 //! [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
-//! [`drbg`] (HMAC_DRBG, [NIST SP 800-90A][sp800-90a]), with [`randomness`]
+//! [`drbg`] (HMAC_DRBG, [NIST SP 800-90A][sp800-90a]), [`lattice`] (the
+//! rings of ML-KEM and ML-DSA, as instances of the generic lattice code of
+//! `baldssl-math`), with [`randomness`]
 //! (the source of randomness a caller gives). The crate performs no IO and
 //! uses no `unsafe`: the operating system's generator is in `baldssl-os`.
 //!
@@ -74,6 +76,7 @@ pub mod agreement;
 pub mod drbg;
 pub mod hash;
 pub mod keys;
+pub mod lattice;
 pub mod mac;
 pub mod randomness;
 pub mod signature;
