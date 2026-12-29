@@ -53,6 +53,7 @@ from .checks import (
 )
 from .lines import Line
 from .tools import ROOT
+from .wasi import utf8_skips
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 
@@ -620,6 +621,7 @@ def identity_cases() -> list[Case]:
             *args,
             leaf,
             files=files,
+            skips=utf8_skips(args),
         )
         for leaf, sets in (
             (IDENTITY_LEAF, IDENTITY_ARGUMENTS),

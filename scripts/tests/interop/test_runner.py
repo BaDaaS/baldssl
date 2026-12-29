@@ -27,6 +27,7 @@ from interop.checks import SameExit, SameFile, SameMode, SameStdout
 from interop.lines import Line
 from interop.runner import Outcome, Result, printable, run_all, run_case
 from interop.tools import Pair, Platform, SetupError, Tool, probe
+from interop.wasi import UTF8_ARGUMENTS, utf8_skips
 
 
 def named(case: Case) -> Named:
@@ -337,4 +338,11 @@ def test_a_value_the_setup_did_not_record_fails_the_case(
     assert result.outcome is Outcome.FAIL
     assert "value absent was not recorded by the setup of suite t" in (
         result.detail
+    )
+
+
+def test_utf8_skips_only_arguments_that_are_not_utf8() -> None:
+    assert utf8_skips(("-checkemail", "caf\u00e9@example.com")) == ()
+    assert utf8_skips(("-checkemail", "\udce9@example.com")) == (
+        UTF8_ARGUMENTS,
     )

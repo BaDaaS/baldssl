@@ -36,6 +36,7 @@ from .checks import (
 )
 from .lines import Line
 from .tools import ROOT, SetupError
+from .wasi import utf8_skips
 
 FIXTURES = ROOT / "tests" / "fixtures" / "certs"
 ARGUMENT_SETS = ROOT / "tests" / "fixtures" / "cases.txt"
@@ -421,6 +422,7 @@ def identity_cases() -> list[Case]:
             ("x509", "-in", CERT, *args),
             checks,
             files={CERT: Shared(cert)},
+            skips=utf8_skips(args),
         )
         for name, cert, sets in (
             ("names", IDENTITIES, IDENTITY_ARGUMENTS),
