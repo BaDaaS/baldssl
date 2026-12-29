@@ -196,6 +196,46 @@ pub trait PrimeField: Field {
     /// the order of a group uses it.
     fn modulus_be() -> Vec<u8>;
 
+    /// `bits2int` ([RFC 6979 section 2.3.2][rfc6979-2.3.2]; [FIPS 186-5
+    /// section 6.4.1][fips186-5]): the leftmost [`PrimeField::BITS`] bits of
+    /// `bytes`, read big-endian, as an integer written big-endian on
+    /// [`PrimeField::BYTES`] bytes; a shorter input is that integer itself,
+    /// padded with zeros on the left. Not reduced: the result is below
+    /// $2^{\mathrm{BITS}}$, so below $2p$, but may be $p$ or more. Constant
+    /// time in the contents of `bytes`, which may be secret (an RFC 6979
+    /// nonce candidate); only its length, public, chooses the branch.
+    ///
+    /// [rfc6979-2.3.2]: https://www.rfc-editor.org/rfc/rfc6979#section-2.3.2
+    /// [fips186-5]: https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf
+    #[must_use]
+    fn bits2int(bytes: &[u8]) -> Vec<u8> {
+        let qlen = u32_to_usize(Self::BITS);
+        let rlen = Self::BYTES;
+        let blen = bytes.len().saturating_mul(8);
+        if blen <= qlen {
+            let mut out = vec![0u8; rlen.saturating_sub(bytes.len())];
+            out.extend_from_slice(bytes);
+            return out;
+        }
+        // Keep the first rlen bytes (there are at least that many, as
+        // blen > qlen > 8 (rlen - 1)), then shift right by the bits beyond
+        // qlen, SPARE_BITS, which is below 8.
+        let shift = Self::SPARE_BITS;
+        let mut out = vec![0u8; rlen];
+        if shift == 0 {
+            for (o, &b) in out.iter_mut().zip(bytes) {
+                *o = b;
+            }
+            return out;
+        }
+        let mut carry = 0u8;
+        for (o, &b) in out.iter_mut().zip(bytes) {
+            *o = (b >> shift) | carry;
+            carry = b << (8 - shift);
+        }
+        out
+    }
+
     /// A uniformly random nonzero element, by rejection sampling: draw
     /// [`PrimeField::BITS`] random bits (big-endian, the bits above `BITS`
     /// in the first byte cleared) from `fill`, and draw again while the value

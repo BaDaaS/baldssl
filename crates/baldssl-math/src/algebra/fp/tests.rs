@@ -650,6 +650,33 @@ fn a_wrong_kernel_is_refused() {
     laws::montgomery_kernel::<WrongAdd, P256Base, 4>(F::ONE, F::ONE);
 }
 
+/// The bits of `bytes`, most significant first.
+fn bit_string(bytes: &[u8]) -> Vec<bool> {
+    bytes
+        .iter()
+        .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1 == 1))
+        .collect()
+}
+
+/// `bits2int`'s law, against a reference on bit strings: the result is
+/// [`PrimeField::BYTES`] bytes long, has at most [`PrimeField::BITS`]
+/// significant bits, and they are the input's leading bits (all of them
+/// when the input is shorter).
+fn bits2int_law<M, const N: usize>(bytes: &[u8])
+where
+    M: Modulus<N>,
+{
+    let qlen = u32_to_usize(Fp::<M, N>::BITS);
+    let out = Fp::<M, N>::bits2int(bytes);
+    assert_eq!(out.len(), Fp::<M, N>::BYTES, "{} length", M::NAME);
+    let input = bit_string(bytes);
+    let kept: Vec<bool> = input.iter().copied().take(qlen).collect();
+    let got = bit_string(&out);
+    let (high, low) = got.split_at(got.len() - kept.len());
+    assert!(high.iter().all(|&b| !b), "{} leading zeros", M::NAME);
+    assert_eq!(low, kept.as_slice(), "{} leading bits", M::NAME);
+}
+
 fn bytes(len: usize) -> impl Strategy<Value = Vec<u8>> {
     prop::collection::vec(any::<u8>(), len)
 }
@@ -675,6 +702,17 @@ proptest! {
     }
 
     /// Digits round-trip, for every modulus.
+    /// `bits2int` on scalar fields with 0, 2, 3 and 7 spare bits (P-256,
+    /// edwards448, edwards25519, P-521), on inputs shorter and longer than
+    /// the field.
+    #[test]
+    fn bits2int(a in prop::collection::vec(any::<u8>(), 0..80)) {
+        bits2int_law::<P256Scalar, 4>(&a);
+        bits2int_law::<Ed448Scalar, 7>(&a);
+        bits2int_law::<Ed25519Scalar, 4>(&a);
+        bits2int_law::<P521Scalar, 9>(&a);
+    }
+
     #[test]
     fn digits_round_trip(a in bytes(72)) {
         digits::<P256Base, 4>(&a);
