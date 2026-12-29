@@ -45,11 +45,9 @@ from .checks import (
     SameStdout,
     without_trailing_newlines,
 )
+from .keypairs import KEYPAIRS, Algorithm, KeyPair, read
 from .lines import Line
-from .tools import ROOT
 from .wasi import NO_DEV_NULL, ONESHOT_ON_UNIX, UTF8_ARGUMENTS
-
-KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 
 # A line of OpenSSL's error stack, wherever `:error:` falls in it.
 ERROR_ANYWHERE = re.compile(rb".*:error:")
@@ -271,20 +269,14 @@ ED25519_REFUSED = Skip(
 )
 
 
-def keys() -> list[tuple[str, bytes]]:
-    """Each key of keypairs.txt: its curve, and its PKCS#8 DER."""
-    out = []
-    for line in KEYPAIRS.read_text().splitlines():
-        if line.startswith("#") or not line.strip():
-            continue
-        fields = line.split()
-        out.append((fields[0], bytes.fromhex(fields[-1])))
-    return out
+def keys() -> list[KeyPair]:
+    """Each key of keypairs.txt."""
+    return read(KEYPAIRS)
 
 
-def digests_of(curve: str) -> tuple[str, ...]:
-    """The digests a key signs with: Ed25519 takes none."""
-    return ("",) if curve == "ED25519" else SIGNING_DIGESTS
+def digests_of(algorithm: Algorithm) -> tuple[str, ...]:
+    """The digests a key signs with: an EdDSA key takes none."""
+    return ("",) if algorithm.is_eddsa() else SIGNING_DIGESTS
 
 
 def label(digest: str) -> str:
@@ -446,11 +438,12 @@ def _key_files(n: int, digest: str) -> dict[str, Input]:
 def _signature_cases() -> list[Case]:
     out = []
     args: tuple[str, ...]
-    for n, (curve, _) in enumerate(keys(), 1):
-        ed = curve == "ED25519"
+    for n, key in enumerate(keys(), 1):
+        curve = key.algorithm.label
+        ed = key.algorithm.is_eddsa()
         prefix = f"key {n} {curve}: "
         skips = (NO_ED25519,) if ed else ()
-        for d in digests_of(curve):
+        for d in digests_of(key.algorithm):
             dd = (d,) if d else ()
             files = _key_files(n, d)
             what = f"key {n} {curve} {label(d)}"
@@ -909,11 +902,11 @@ def setup(s: SuiteSetup) -> None:
     (s.directory / "abc.txt").write_bytes(INPUTS["abc.txt"])
     no_ed25519 = s.pair.line is Line.V3_0
     last = b""
-    for n, (curve, der) in enumerate(keys(), 1):
+    for n, key in enumerate(keys(), 1):
         d = s.directory / "keys" / str(n)
         d.mkdir(parents=True)
         k = f"keys/{n}"
-        (d / "key.der").write_bytes(der)
+        (d / "key.der").write_bytes(key.pkcs8)
         s.run(
             openssl,
             "pkey",
@@ -933,9 +926,9 @@ def setup(s: SuiteSetup) -> None:
             "-out",
             f"{k}/pub.pem",
         )
-        for digest in digests_of(curve):
+        for digest in digests_of(key.algorithm):
             (d / label(digest)).mkdir()
-            if curve == "ED25519" and no_ed25519:
+            if key.algorithm.is_eddsa() and no_ed25519:
                 continue
             dd = (digest,) if digest else ()
             sig = f"{k}/{label(digest)}"
@@ -952,8 +945,12 @@ def setup(s: SuiteSetup) -> None:
                 )
             last = (s.directory / sig / "b.sig").read_bytes()
         (d / "last-b.sig").write_bytes(last)
-    ed = next(n for n, (c, _) in enumerate(keys(), 1) if c == "ED25519")
-    ec = next(n for n, (c, _) in enumerate(keys(), 1) if c == "P-256")
+    ed = next(
+        n for n, k in enumerate(keys(), 1) if k.algorithm is Algorithm.ED25519
+    )
+    ec = next(
+        n for n, k in enumerate(keys(), 1) if k.algorithm is Algorithm.P256
+    )
     for name, source in (
         ("ed.pem", f"keys/{ed}/key.pem"),
         ("ec.pem", f"keys/{ec}/key.pem"),

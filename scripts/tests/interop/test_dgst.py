@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from interop import dgst
 from interop.cases import Case
+from interop.keypairs import Algorithm
 from interop.lines import Line
 from interop.tools import Platform
 
@@ -91,9 +92,9 @@ def test_the_skips_by_line(keypairs: Path) -> None:
 
 
 def test_ed25519_signs_with_its_default_digest_only() -> None:
-    assert dgst.digests_of("ED25519") == ("",)
-    assert dgst.digests_of("P-256")[-1] == ""
-    assert len(dgst.digests_of("P-256")) == len(dgst.DIGESTS) + 1
+    assert dgst.digests_of(Algorithm.ED25519) == ("",)
+    assert dgst.digests_of(Algorithm.P256)[-1] == ""
+    assert len(dgst.digests_of(Algorithm.P256)) == len(dgst.DIGESTS) + 1
 
 
 def test_without_the_fixtures_one_case_names_what_is_missing(
