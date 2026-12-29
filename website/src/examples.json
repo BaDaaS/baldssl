@@ -250,6 +250,19 @@
       "lines": ["openssl x509 -in server.crt \\", "  -noout -checkhost host.test"]
     },
     {
+      "id": "verify-hostname",
+      "section": "tasks",
+      "title": "Verify a certificate for a host name",
+      "explanation": "Verifies the chain as a TLS client does, and fails with error 62, hostname mismatch, when the certificate is not for the host; -verify_ip and -verify_email do the same for an IP address and an email address.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": [
+        "openssl verify -CAfile server.crt \\",
+        "  -verify_hostname host.test \\",
+        "  server.crt"
+      ]
+    },
+    {
       "id": "x509-to-der",
       "section": "tasks",
       "title": "Convert a certificate from PEM to DER",

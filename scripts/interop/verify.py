@@ -78,7 +78,48 @@ CONFIGS = {
     "noid.cnf": b"basicConstraints=CA:FALSE\n"
     b"subjectKeyIdentifier=none\nauthorityKeyIdentifier=none\n",
     "dup.cnf": b"1.2.3.4=DER:0500\n1.2.3.5=DER:0500\n",
+    "identity.cnf": b"basicConstraints=CA:FALSE\n"
+    b"subjectAltName=DNS:example.com,DNS:*.example.org,IP:192.0.2.1,"
+    b"IP:2001:db8::1,email:User@Example.COM\n",
 }
+# The leaves of -verify_hostname, -verify_email and -verify_ip: one for the
+# names of `identity.cnf`, one whose identities are only in its subject.
+IDENTITY_LEAF = "identity.pem"
+SUBJECT_LEAF = "subject-identity.pem"
+SUBJECT_IDENTITIES = "/CN=client.example/emailAddress=user@example.com"
+# The identities asked of `IDENTITY_LEAF`: matches and mismatches of each
+# kind, values OpenSSL 4 refuses, an empty host and email, IP addresses
+# with leading zeros (read by 3.0 only), IPv4-mapped and invalid, repeated
+# options (the last wins), and two mismatches (the first is reported).
+IDENTITY_ARGUMENTS = (
+    ("-verify_hostname", "example.com"),
+    ("-verify_hostname", "EXAMPLE.COM"),
+    ("-verify_hostname", "a.example.org"),
+    ("-verify_hostname", ".example.org"),
+    ("-verify_hostname", "other.example"),
+    ("-verify_hostname", "a"),
+    ("-verify_hostname", "*.example.org"),
+    ("-verify_hostname", ""),
+    ("-verify_hostname", "x", "-verify_hostname", "example.com"),
+    ("-verify_hostname", "example.com", "-verify_hostname", "other.test"),
+    ("-verify_email", "User@example.com"),
+    ("-verify_email", "user@example.com"),
+    ("-verify_email", "user"),
+    ("-verify_email", ""),
+    ("-verify_ip", "192.0.2.1"),
+    ("-verify_ip", "2001:DB8:0:0:0:0:0:1"),
+    ("-verify_ip", "192.0.2.9"),
+    ("-verify_ip", "::ffff:192.0.2.1"),
+    ("-verify_ip", "192.000.2.1"),
+    ("-verify_ip", "not-an-ip"),
+    ("-verify_ip", "192.0.2.9", "-verify_ip", "192.0.2.1"),
+    ("-verify_hostname", "other.example", "-verify_ip", "192.0.2.9"),
+)
+# On `SUBJECT_LEAF`: the subject is consulted up to 4.0, not in 4.1.
+SUBJECT_ARGUMENTS = (
+    ("-verify_hostname", "client.example"),
+    ("-verify_email", "user@example.com"),
+)
 # The keys roots are made on: each root's intermediate is on the next key.
 ROOTS = (1, 5, 9, 13)
 # How long the certificates the setup makes are valid.
@@ -548,7 +589,54 @@ def cases() -> list[Case]:
         ),
     ]
     out += rsa_cases()
+    out += identity_cases()
+    out += order_cases()
     return out
+
+
+def identity_cases() -> list[Case]:
+    """-verify_hostname, -verify_email and -verify_ip on the leaves made
+    for them, below `root.pem` and `mid.pem`."""
+    files = _shared("root.pem", "mid.pem", IDENTITY_LEAF, SUBJECT_LEAF)
+    chain = ("-CAfile", "root.pem", "-untrusted", "mid.pem")
+    return [
+        _case(
+            f"identity {leaf} {' '.join(args)!r}",
+            *chain,
+            *args,
+            leaf,
+            files=files,
+        )
+        for leaf, sets in (
+            (IDENTITY_LEAF, IDENTITY_ARGUMENTS),
+            (SUBJECT_LEAF, SUBJECT_ARGUMENTS),
+        )
+        for args in sets
+    ]
+
+
+# Options applied as they are read, as `verify_main`'s `opt_next` loop
+# applies them: a value refused (an IP address that does not read, from
+# OpenSSL 4 a host name that does not validate), an untrusted file that
+# does not load or an -attime that does not read ends the command before a
+# later unknown option or a missing value is seen; an unknown option first
+# ends it before them.
+ORDER_ARGUMENTS = (
+    ("-verify_ip", "not-an-ip", "-unknown"),
+    ("-verify_ip", "not-an-ip", "-CAfile"),
+    ("-verify_hostname", "a", "-unknown"),
+    ("-untrusted", "missing.pem", "-unknown"),
+    ("-attime", "x", "-unknown"),
+    ("-unknown", "-verify_ip", "not-an-ip"),
+)
+
+
+def order_cases() -> list[Case]:
+    """Options that end the command at their place on the line."""
+    return [
+        _case(f"order {' '.join(args)!r}", *args, files={})
+        for args in ORDER_ARGUMENTS
+    ]
 
 
 def rsa_cases() -> list[Case]:
@@ -715,6 +803,14 @@ def setup(s: SuiteSetup) -> None:
     o.issue(k, "/CN=Mid", "root.pem", k, "mid.pem", *days, "-extfile", "ca.cnf")
     o.issue(
         k, "/CN=Leaf", "mid.pem", k, "leaf.pem", *days, "-extfile", "leaf.cnf"
+    )
+    o.issue(
+        *(k, "/CN=names", "mid.pem", k, IDENTITY_LEAF, *days),
+        *("-extfile", "identity.cnf"),
+    )
+    o.issue(
+        *(k, SUBJECT_IDENTITIES, "mid.pem", k, SUBJECT_LEAF, *days),
+        *("-extfile", "leaf.cnf"),
     )
     if s.pair.line is not Line.V3_0:
         dates = (

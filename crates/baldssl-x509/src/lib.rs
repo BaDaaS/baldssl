@@ -114,7 +114,8 @@ pub use profile::OpenSsl41;
 pub use profile::{
     AlgorithmPair, BfCbcOid, BnSignByte, CertificateTimes, DigestWithRsa,
     DuplicateExtensions, EcKeySize, FullNameEnd, IdentityFlags, Ipv4Text,
-    OtherNameLabel, Profile, RepeatedFields, SubjectCheck, WithProfile,
+    OtherNameLabel, ParamValidation, Profile, RepeatedFields, SubjectCheck,
+    WithProfile,
 };
 pub use text::{Compat, DateFormat, OpensslTime, TextLayout, serial_line};
 pub use verify::{

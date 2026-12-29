@@ -5,7 +5,12 @@
 //! certificates; repeatable), `-untrusted` (intermediates, likewise) and
 //! `-attime` (the time to check validity at, in seconds since the epoch,
 //! read as OpenSSL's `opt_intmax` reads numbers; the last one given, and
-//! the current time without one).
+//! the current time without one), and `-verify_hostname`, `-verify_email`
+//! and `-verify_ip`, whom the certificate must be for (errors 62 to 64),
+//! each the last one given, set as the release line's `opt_verify` sets
+//! them: a value it refuses (an IP address that does not read, and from
+//! OpenSSL 4 a host name or an email address that does not validate) ends
+//! the command with exit code 1 and no output.
 //! Each certificate that verifies prints `<file>: OK`; one that does not
 //! prints, on standard error as OpenSSL does, the subject of the
 //! certificate at fault, `error <n> at <depth> depth lookup: <message>`,
@@ -43,12 +48,12 @@ use std::ffi::{OsStr, OsString};
 use baldssl_cli::error::{Error, Result};
 use baldssl_core::{der::syntax::RawTlv, text::Text as _};
 use baldssl_x509::{
-    Callback, Certificate, NameLayout, Profile, Reported, TrustStore,
-    Verification, VerifyError, certificate_der, certificates_der,
+    Callback, Certificate, NameLayout, PeerIdentity, Profile, Reported,
+    TrustStore, Verification, VerifyError, certificate_der, certificates_der,
 };
 
 use baldssl_cli::{
-    args::{self, Kind, Spec, Unknown},
+    args::{self, Given, Kind, Spec},
     line::{Apps as _, CertificateLoadSummary, Line},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
@@ -121,6 +126,12 @@ pub(crate) enum Opt {
     CaPath(OsString),
     /// `-CAstore`.
     CaStore(OsString),
+    /// `-verify_hostname`.
+    VerifyHostname(OsString),
+    /// `-verify_email`.
+    VerifyEmail(OsString),
+    /// `-verify_ip`.
+    VerifyIp(OsString),
 }
 
 /// Every option `baldssl verify` accepts.
@@ -155,6 +166,21 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         kind: Kind::Value(Opt::CaStore),
         help: "A store of trusted certificates (not supported)",
     },
+    Spec {
+        name: "verify_hostname",
+        kind: Kind::Value(Opt::VerifyHostname),
+        help: "expected peer hostname",
+    },
+    Spec {
+        name: "verify_email",
+        kind: Kind::Value(Opt::VerifyEmail),
+        help: "expected peer email",
+    },
+    Spec {
+        name: "verify_ip",
+        kind: Kind::Value(Opt::VerifyIp),
+        help: "expected peer IP address",
+    },
 ];
 
 /// The exit code of `openssl verify` when a certificate does not verify
@@ -165,6 +191,46 @@ const VERIFY_FAILED: u8 = 2;
 /// The exit code of `openssl verify` when an `-untrusted` or `-CAfile`
 /// file does not load: `ret` is still 1, its first value in `apps/verify.c`.
 const LOAD_FAILED: u8 = 1;
+
+/// The exit code of `openssl verify` when `opt_verify` refuses a value
+/// (`X509_VERIFY_PARAM_set1_*` fails): `ret` is still 1, and nothing but
+/// the error stack is printed.
+const PARAM_REFUSED: u8 = 1;
+
+/// `-verify_hostname`, `-verify_email` or `-verify_ip`'s value set on
+/// `peer` as `opt_verify` sets it (`apps/lib/opt.c`), each replacing the
+/// one before.
+///
+/// # Errors
+///
+/// [`Error::Reported`] with exit code 1 and no output for a value the
+/// release line refuses, and what baldssl does not check.
+fn set_peer<P>(peer: &mut PeerIdentity, option: &Opt) -> Result<()>
+where
+    P: Profile,
+{
+    let set = match option {
+        Opt::VerifyHostname(v) => peer.set_host::<P>(v.as_encoded_bytes()),
+        Opt::VerifyEmail(v) => peer.set_email::<P>(v.as_encoded_bytes()),
+        Opt::VerifyIp(v) => peer.set_ip_text::<P>(v.as_encoded_bytes()),
+        Opt::Help
+        | Opt::CaFile(_)
+        | Opt::Untrusted(_)
+        | Opt::AtTime(_)
+        | Opt::CaPath(_)
+        | Opt::CaStore(_) => Ok(()),
+    };
+    match set {
+        Ok(()) => Ok(()),
+        Err(
+            e @ baldssl_x509::Error::Core(baldssl_core::Error::Unsupported(_)),
+        ) => Err(e.into()),
+        Err(_) => Err(Error::Reported {
+            code: PARAM_REFUSED,
+            output: Vec::new(),
+        }),
+    }
+}
 
 /// Why a file gave no certificates.
 enum Unloaded {
@@ -336,6 +402,80 @@ where
     run_as::<Line, W>(raw, world, outputs)
 }
 
+/// What `verify`'s options set.
+struct Settings {
+    /// The `-CAfile` paths, loaded once the options are read, as
+    /// `setup_verify` loads them.
+    trusted_paths: Vec<OsString>,
+    /// The `-untrusted` certificates, loaded as the option is read.
+    untrusted_ders: Vec<RawTlv>,
+    /// The `-attime`, when given.
+    at_time: Option<i64>,
+    /// Whom the certificate must be for.
+    peer: PeerIdentity,
+}
+
+/// What applying `verify`'s options gives.
+enum Applied {
+    /// The settings to verify with.
+    Run(Settings),
+    /// `-help`, whose text is written: nothing else is done.
+    Help,
+}
+
+/// The options applied in order, as `verify_main`'s `opt_next` loop applies
+/// them: an `-untrusted` file that does not load, an `-attime` that does
+/// not read, or a value the release line `P` refuses ends the command at
+/// that option.
+///
+/// # Errors
+///
+/// As each option's.
+fn apply_options<P, W>(
+    options: Vec<Given<Opt>>,
+    world: &mut W,
+    outputs: &mut Outputs,
+) -> Result<Applied>
+where
+    P: Profile,
+    W: ReadInput,
+{
+    let mut settings = Settings {
+        trusted_paths: Vec::new(),
+        untrusted_ders: Vec::new(),
+        at_time: None,
+        peer: PeerIdentity::default(),
+    };
+    for given in options {
+        match given.option {
+            Opt::Help => {
+                outputs.stdout(args::usage(COMMAND, SPECS));
+                return Ok(Applied::Help);
+            }
+            Opt::CaFile(v) => settings.trusted_paths.push(v),
+            Opt::Untrusted(v) => {
+                let ders = load_untrusted(world, outputs, &v)?;
+                settings.untrusted_ders.extend(ders);
+            }
+            Opt::AtTime(v) => {
+                settings.at_time = Some(args::intmax(COMMAND, &v)?);
+            }
+            Opt::CaPath(_) | Opt::CaStore(_) => {
+                return Err(Error::unsupported(format!(
+                    "{COMMAND} -{}",
+                    given.name
+                )));
+            }
+            ref option @ (Opt::VerifyHostname(_)
+            | Opt::VerifyEmail(_)
+            | Opt::VerifyIp(_)) => {
+                set_peer::<P>(&mut settings.peer, option)?;
+            }
+        }
+    }
+    Ok(Applied::Run(settings))
+}
+
 /// `verify` as the release line `P` does it.
 fn run_as<P, W>(
     raw: &[OsString],
@@ -346,30 +486,21 @@ where
     P: Profile,
     W: Clock + ReadInput,
 {
-    let (opts, files) =
-        args::parse_with_operands(COMMAND, raw, SPECS, Unknown::Refused)?;
-    let mut trusted_paths = Vec::new();
-    let mut untrusted_ders = Vec::new();
-    let mut at_time = None;
-    for given in opts {
-        match given.option {
-            Opt::Help => {
-                outputs.stdout(args::usage(COMMAND, SPECS));
-                return Ok(());
-            }
-            Opt::CaFile(v) => trusted_paths.push(v),
-            Opt::Untrusted(v) => {
-                untrusted_ders.extend(load_untrusted(world, outputs, &v)?);
-            }
-            Opt::AtTime(v) => at_time = Some(args::intmax(COMMAND, &v)?),
-            Opt::CaPath(_) | Opt::CaStore(_) => {
-                return Err(Error::unsupported(format!(
-                    "{COMMAND} -{}",
-                    given.name
-                )));
-            }
-        }
-    }
+    // Each option is applied as it is read, as `verify_main`'s `opt_next`
+    // loop applies it: a refused value or an untrusted file that does not
+    // load ends the command before a usage error further on is seen.
+    let args::InOrder { options, operands } =
+        args::parse_in_order(COMMAND, raw, SPECS);
+    let Settings {
+        trusted_paths,
+        untrusted_ders,
+        at_time,
+        peer,
+    } = match apply_options::<P, W>(options, world, outputs)? {
+        Applied::Run(settings) => settings,
+        Applied::Help => return Ok(()),
+    };
+    let files = operands?;
     let mut trusted_ders = Vec::new();
     for path in &trusted_paths {
         trusted_ders.extend(load_trusted(world, outputs, path)?);
@@ -406,7 +537,7 @@ where
             }
         };
         let target = Certificate::from_der(&der)?;
-        match store.verify::<P, _>(&target, now, &OpensslVerify)? {
+        match store.verify_with::<P, _>(&target, now, &peer, &OpensslVerify)? {
             Verification::Verified(_) => {
                 out.extend_from_slice(format!("{label}: OK\n").as_bytes());
             }
