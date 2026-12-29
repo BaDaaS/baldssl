@@ -60,7 +60,7 @@
     {
       "id": "ecdsa",
       "name": "ECDSA",
-      "purpose": "Signing and verifying with P-256, P-384 and P-521 (FIPS 186-5), for certificate requests, signing and verification.",
+      "purpose": "Signing and verifying with P-256, P-384 and P-521 (FIPS 186-5), for certificate requests, signing and verification. Tested on RFC 6979, NIST CAVP, signatures OpenSSL made, and Wycheproof.",
       "status": "implemented",
       "link": "https://github.com/BaDaaS/baldssl/pull/96"
     },
