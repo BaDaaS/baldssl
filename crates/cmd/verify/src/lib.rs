@@ -53,7 +53,7 @@ use baldssl_x509::{
 };
 
 use baldssl_cli::{
-    args::{self, Kind, Spec, Unknown},
+    args::{self, Given, Kind, Spec},
     line::{Apps as _, CertificateLoadSummary, Line},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
@@ -402,6 +402,80 @@ where
     run_as::<Line, W>(raw, world, outputs)
 }
 
+/// What `verify`'s options set.
+struct Settings {
+    /// The `-CAfile` paths, loaded once the options are read, as
+    /// `setup_verify` loads them.
+    trusted_paths: Vec<OsString>,
+    /// The `-untrusted` certificates, loaded as the option is read.
+    untrusted_ders: Vec<RawTlv>,
+    /// The `-attime`, when given.
+    at_time: Option<i64>,
+    /// Whom the certificate must be for.
+    peer: PeerIdentity,
+}
+
+/// What applying `verify`'s options gives.
+enum Applied {
+    /// The settings to verify with.
+    Run(Settings),
+    /// `-help`, whose text is written: nothing else is done.
+    Help,
+}
+
+/// The options applied in order, as `verify_main`'s `opt_next` loop applies
+/// them: an `-untrusted` file that does not load, an `-attime` that does
+/// not read, or a value the release line `P` refuses ends the command at
+/// that option.
+///
+/// # Errors
+///
+/// As each option's.
+fn apply_options<P, W>(
+    options: Vec<Given<Opt>>,
+    world: &mut W,
+    outputs: &mut Outputs,
+) -> Result<Applied>
+where
+    P: Profile,
+    W: ReadInput,
+{
+    let mut settings = Settings {
+        trusted_paths: Vec::new(),
+        untrusted_ders: Vec::new(),
+        at_time: None,
+        peer: PeerIdentity::default(),
+    };
+    for given in options {
+        match given.option {
+            Opt::Help => {
+                outputs.stdout(args::usage(COMMAND, SPECS));
+                return Ok(Applied::Help);
+            }
+            Opt::CaFile(v) => settings.trusted_paths.push(v),
+            Opt::Untrusted(v) => {
+                let ders = load_untrusted(world, outputs, &v)?;
+                settings.untrusted_ders.extend(ders);
+            }
+            Opt::AtTime(v) => {
+                settings.at_time = Some(args::intmax(COMMAND, &v)?);
+            }
+            Opt::CaPath(_) | Opt::CaStore(_) => {
+                return Err(Error::unsupported(format!(
+                    "{COMMAND} -{}",
+                    given.name
+                )));
+            }
+            ref option @ (Opt::VerifyHostname(_)
+            | Opt::VerifyEmail(_)
+            | Opt::VerifyIp(_)) => {
+                set_peer::<P>(&mut settings.peer, option)?;
+            }
+        }
+    }
+    Ok(Applied::Run(settings))
+}
+
 /// `verify` as the release line `P` does it.
 fn run_as<P, W>(
     raw: &[OsString],
@@ -412,34 +486,21 @@ where
     P: Profile,
     W: Clock + ReadInput,
 {
-    let (opts, files) =
-        args::parse_with_operands(COMMAND, raw, SPECS, Unknown::Refused)?;
-    let mut trusted_paths = Vec::new();
-    let mut untrusted_ders = Vec::new();
-    let mut at_time = None;
-    let mut peer = PeerIdentity::default();
-    for given in opts {
-        match given.option {
-            Opt::Help => {
-                outputs.stdout(args::usage(COMMAND, SPECS));
-                return Ok(());
-            }
-            Opt::CaFile(v) => trusted_paths.push(v),
-            Opt::Untrusted(v) => {
-                untrusted_ders.extend(load_untrusted(world, outputs, &v)?);
-            }
-            Opt::AtTime(v) => at_time = Some(args::intmax(COMMAND, &v)?),
-            Opt::CaPath(_) | Opt::CaStore(_) => {
-                return Err(Error::unsupported(format!(
-                    "{COMMAND} -{}",
-                    given.name
-                )));
-            }
-            ref option @ (Opt::VerifyHostname(_)
-            | Opt::VerifyEmail(_)
-            | Opt::VerifyIp(_)) => set_peer::<P>(&mut peer, option)?,
-        }
-    }
+    // Each option is applied as it is read, as `verify_main`'s `opt_next`
+    // loop applies it: a refused value or an untrusted file that does not
+    // load ends the command before a usage error further on is seen.
+    let args::InOrder { options, operands } =
+        args::parse_in_order(COMMAND, raw, SPECS);
+    let Settings {
+        trusted_paths,
+        untrusted_ders,
+        at_time,
+        peer,
+    } = match apply_options::<P, W>(options, world, outputs)? {
+        Applied::Run(settings) => settings,
+        Applied::Help => return Ok(()),
+    };
+    let files = operands?;
     let mut trusted_ders = Vec::new();
     for path in &trusted_paths {
         trusted_ders.extend(load_trusted(world, outputs, path)?);
