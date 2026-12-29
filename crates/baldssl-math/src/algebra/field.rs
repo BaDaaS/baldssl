@@ -86,6 +86,18 @@ pub trait Field:
     /// [`Zero::is_zero`] first).
     #[must_use]
     fn invert(&self) -> Self;
+
+    /// An exponent, as the field writes it.
+    type Exponent;
+
+    /// $a^e$, constant time in both $a$ and $e$: the running time and the
+    /// memory accesses depend on neither, only on the exponent's width. The
+    /// action of the monoid $(\mathbb{N}, +, 0)$ on the multiplicative monoid
+    /// of the field, with the laws $a^0 = 1$ and $a^{e+f} = a^e a^f$, and
+    /// equal to [`FieldVartime::pow_vartime`] on every input. A secret
+    /// exponent is the caller's to keep in a type that wipes it.
+    #[must_use]
+    fn pow_ct(&self, exponent: &Self::Exponent) -> Self;
 }
 
 /// A prime field $\mathbb{F}_p$, with its canonical big-endian encoding.
@@ -233,11 +245,9 @@ pub trait PrimeField: Field {
 /// The variable-time operations of a field: correct for every input, but
 /// the running time depends on an operand, so that operand must be public.
 pub trait FieldVartime: Field + Vartime {
-    /// An exponent, as the field writes it.
-    type Exponent;
-
     /// $a^e$ for a public exponent $e$: constant time in $a$, variable time
-    /// in $e$. Laws: $a^0 = 1$ and $a^{e+1} = a^e a$.
+    /// in $e$. Laws: $a^0 = 1$ and $a^{e+1} = a^e a$. Where the operations
+    /// must not depend on $e$, [`Field::pow_ct`].
     #[must_use]
     fn pow_vartime(&self, exponent: &Self::Exponent) -> Self;
 }

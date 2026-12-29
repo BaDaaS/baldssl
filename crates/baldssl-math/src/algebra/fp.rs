@@ -319,14 +319,14 @@ where
     /// $r^2 = a^{(p + 1)/2} = a \cdot a^{(p - 1)/2}$, which is $a$ exactly when
     /// $a$ is a square (Euler's criterion); squaring $r$ checks it, so no root
     /// is reported for a non-square. $(p + 1)/4 = \lfloor p / 4 \rfloor + 1$,
-    /// computed without overflow. Constant time in $a$: one exponentiation by
-    /// a public exponent, and a comparison.
+    /// computed without overflow. Constant time: one [`Field::pow_ct`], and a
+    /// comparison.
     ///
     /// The caller guarantees $p \equiv 3 \pmod 4$; the instance tests check
     /// it.
     pub(crate) fn sqrt_3_mod_4(&self) -> CtOption<Self> {
-        let r = self
-            .pow_vartime(&Exponent::from(add_one(&shr(&Self::modulus(), 2))));
+        let r =
+            self.pow_ct(&Exponent::from(add_one(&shr(&Self::modulus(), 2))));
         CtOption::new(r, r.square().ct_eq(self))
     }
 
@@ -335,8 +335,7 @@ where
     /// $r = a^{q + 1}$ satisfies $r^2 = \pm a$ when $a$ is a square, since
     /// $a^{(p - 1)/4} = \pm 1$; when $r^2 = -a$, $r \sqrt{-1}$ is the root,
     /// with $\sqrt{-1} = 2^{(p - 1)/4}$ because 2 is not a square modulo such
-    /// a $p$. Constant time in $a$: two exponentiations by public exponents,
-    /// and selections.
+    /// a $p$. Constant time: two [`Field::pow_ct`], and selections.
     ///
     /// The caller guarantees $p \equiv 5 \pmod 8$; the instance tests check
     /// it.
@@ -348,8 +347,8 @@ where
         // modulo 8.
         let root_exp = Exponent::from(add_one(&shr(&p, 3)));
         let sqrt_minus_one =
-            Self::from_u64(2).pow_vartime(&Exponent::from(shr(&p, 2)));
-        let r = self.pow_vartime(&root_exp);
+            Self::from_u64(2).pow_ct(&Exponent::from(shr(&p, 2)));
+        let r = self.pow_ct(&root_exp);
         let direct = r.square().ct_eq(self);
         let r = Self::select(&(r * sqrt_minus_one), &r, direct);
         CtOption::new(r, r.square().ct_eq(self))
@@ -446,11 +445,60 @@ where
     /// One is $R \bmod p$ in Montgomery form.
     const ONE: Self = Self::from_mont(Consts::<M, N>::R);
 
-    /// $a^{-1} = a^{p-2}$ (Fermat's little theorem), and $0$ for $a = 0$.
+    /// $a^{-1} = a^{p-2}$ (Fermat's little theorem), and $0$ for $a = 0$,
+    /// by [`Field::pow_ct`].
     fn invert(&self) -> Self {
-        self.pow_vartime(&Exponent::from(Consts::<M, N>::P_MINUS_2))
+        self.pow_ct(&Exponent::from(Consts::<M, N>::P_MINUS_2))
+    }
+
+    type Exponent = Exponent<N>;
+
+    /// By fixed windows of four bits, from the most significant: for each
+    /// window, four squarings, then a multiplication by $a^d$ for the
+    /// window's digit $d$, read from a table of $a^0, \dots, a^{15}$ by a
+    /// selection over every entry. The number of operations and the entries
+    /// read are the same for every $a$ and $e$.
+    fn pow_ct(&self, exponent: &Exponent<N>) -> Self {
+        let mut table = [Self::ONE; WINDOW_ENTRIES];
+        let mut power = Self::ONE;
+        for entry in &mut table {
+            *entry = power;
+            power = power * *self;
+        }
+        let mut acc = Self::ONE;
+        for &limb in exponent.0.iter().rev() {
+            for window in (0..WINDOWS_PER_LIMB).rev() {
+                for _ in 0..WINDOW_BITS {
+                    acc = acc.square();
+                }
+                let digit = (limb >> (window * WINDOW_BITS)) & WINDOW_MASK;
+                let mut chosen = Self::ONE;
+                for (entry, index) in table.iter().zip(0u64..) {
+                    chosen = Self::select(
+                        &chosen,
+                        entry,
+                        ct::is_zero(digit ^ index),
+                    );
+                }
+                acc = acc * chosen;
+            }
+        }
+        acc
     }
 }
+
+/// The width of a window of [`Fp`]'s constant-time exponentiation, in bits:
+/// four, so that a 64-bit limb is 16 windows and the table 16 powers.
+const WINDOW_BITS: u32 = 4;
+
+/// The windows in a 64-bit limb.
+const WINDOWS_PER_LIMB: u32 = u64::BITS / WINDOW_BITS;
+
+/// The entries of the table of powers, $2^{\text{WINDOW\_BITS}}$.
+const WINDOW_ENTRIES: usize = 1 << WINDOW_BITS;
+
+/// The mask of a window's digit, $2^{\text{WINDOW\_BITS}} - 1$.
+const WINDOW_MASK: u64 = (1 << WINDOW_BITS) - 1;
 
 impl<M, const N: usize> Zero for Fp<M, N>
 where
@@ -500,8 +548,9 @@ where
 ///
 /// Exponentiation is the action of the monoid $(\mathbb{N}, +, 0)$ on the
 /// multiplicative monoid of a field, $a^{e + f} = a^e a^f$ and $a^0 = 1$;
-/// this is the part of $\mathbb{N}$ the exponentiation of [`Fp`] takes. An
-/// exponent is public: [`FieldVartime::pow_vartime`] branches on its bits.
+/// this is the part of $\mathbb{N}$ the exponentiation of [`Fp`] takes.
+/// [`Field::pow_ct`] takes any exponent; [`FieldVartime::pow_vartime`]
+/// branches on its bits, so its exponent must be public.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Exponent<const N: usize>([u64; N]);
 
@@ -517,8 +566,6 @@ impl<M, const N: usize> FieldVartime for Fp<M, N>
 where
     M: Modulus<N>,
 {
-    type Exponent = Exponent<N>;
-
     fn pow_vartime(&self, exponent: &Exponent<N>) -> Self {
         let mut acc = Self::ONE;
         for &limb in exponent.0.iter().rev() {
