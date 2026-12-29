@@ -1,7 +1,7 @@
 //! The run-time choice of a profile.
 
 use super::{Profile, WithProfile};
-use crate::Compat;
+use crate::{Compat, error::Error};
 
 /// The line of the profile it is applied to.
 struct Line;
@@ -31,7 +31,17 @@ fn run_is_the_named_profile() {
         };
         match compat.run(Line) {
             Ok(seen) => assert!(compiled && seen == compat, "{compat:?}"),
-            Err(_) => assert!(!compiled, "{compat:?}"),
+            Err(e) => {
+                assert!(!compiled, "{compat:?}");
+                assert_eq!(
+                    e,
+                    Error::unsupported(format!(
+                        "the OpenSSL {} profile, which this build leaves out \
+                         (its Cargo feature is off)",
+                        compat.name()
+                    ))
+                );
+            }
         }
     }
 }

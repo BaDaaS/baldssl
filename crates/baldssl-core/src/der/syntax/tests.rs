@@ -152,7 +152,14 @@ proptest! {
         if let Ok((raw, _)) = Any.read(&data) {
             let enc = raw.as_bytes();
             for k in 0..enc.len() {
-                prop_assert!(Any.read(&enc[..k]).is_err(), "prefix {k}");
+                // Every proper prefix stops inside the TLV's header or its
+                // contents, before the length it announces.
+                prop_assert_eq!(
+                    Any.read(&enc[..k]).err(),
+                    Some(DerError::UnexpectedEnd),
+                    "prefix {}",
+                    k
+                );
             }
         }
     }
@@ -432,12 +439,19 @@ fn named_bits() {
     assert_eq!(encode(&NamedBits, &0), [0x03, 0x01, 0x00]);
     // A trailing zero bit, or a 65th bit, is refused.
     for bad in [&[0x03, 0x02, 0x04, 0xa0][..], &[0x03, 0x02, 0x00, 0x00]] {
-        assert!(decode(&NamedBits, bad).is_err(), "{bad:02x?}");
+        assert_eq!(
+            decode(&NamedBits, bad).err(),
+            Some(DerError::UnexpectedValue),
+            "{bad:02x?}"
+        );
     }
     let mut long = vec![0x03, 0x0a, 0x07];
     long.extend([0u8; 8]);
     long.push(0x80);
-    assert!(decode(&NamedBits, &long).is_err());
+    assert_eq!(
+        decode(&NamedBits, &long).err(),
+        Some(DerError::UnexpectedValue)
+    );
 }
 
 proptest! {

@@ -149,11 +149,11 @@ fn checked() {
         (&rsa_public, Check::Key),
     ] {
         let refused = key.checked(check, &mut SeededRandomness::numbered(3));
-        assert!(
-            matches!(
-                refused,
-                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-            ),
+        assert_eq!(
+            refused.err(),
+            Some(Error::Library(baldssl_core::Error::unsupported(
+                "pkey: the check of an RSA public key"
+            ))),
             "{check:?}"
         );
     }
@@ -190,18 +190,21 @@ fn option_orders() {
 #[test]
 fn refused() {
     for option in [&["-passin", "pass:x"][..], &["-traditional"]] {
-        assert!(
-            matches!(
-                parse_options(&os(option)),
-                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-            ),
+        assert_eq!(
+            parse_options(&os(option)).err(),
+            Some(Error::Library(baldssl_core::Error::unsupported(format!(
+                "pkey {}",
+                option[0]
+            )))),
             "{option:?}"
         );
     }
-    assert!(matches!(
-        parse_options(&os(&["-outform", "XML"])),
-        Err(Error::Usage(_))
-    ));
+    assert_eq!(
+        parse_options(&os(&["-outform", "XML"])).err(),
+        Some(Error::Usage(String::from(
+            "Bad format \"XML\"\npkey: Invalid format \"XML\" for option -outform\npkey: Use -help for summary."
+        )))
+    );
     assert!(parse_options(&os(&["-help"])).unwrap().is_none());
 }
 
@@ -232,8 +235,10 @@ fn reads_through_its_world() {
     );
     let public = pkey_in(&["-pubout"], &mut world()).unwrap();
     assert!(public.starts_with(b"-----BEGIN PUBLIC KEY-----\n"));
-    assert!(matches!(
-        pkey_in(&["-in", "missing.pem"], &mut world()),
-        Err(Error::NotFound { .. })
-    ));
+    assert_eq!(
+        pkey_in(&["-in", "missing.pem"], &mut world()).err(),
+        Some(Error::NotFound {
+            path: "missing.pem".into()
+        })
+    );
 }

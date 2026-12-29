@@ -527,7 +527,7 @@ where
             enc[len] = x;
             enc
         })
-        .find(|enc| Compressed::<C>::decode(enc).is_err())
+        .find(|enc| Compressed::<C>::decode(enc) == Err(InvalidEncoding))
         .expect("some x has no point");
     assert_eq!(Compressed::<C>::decode(&no_point), Err(InvalidEncoding));
 

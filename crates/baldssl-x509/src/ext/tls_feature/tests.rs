@@ -55,12 +55,12 @@ fn refusals() {
         let value = baldssl_test_utils::hex(hex);
         let text = TlsFeature::try_from(value.as_slice())
             .and_then(|feature| feature.to_text(VALUE_INDENT));
-        assert!(
-            matches!(
-                text,
-                Err(Error::Core(baldssl_core::Error::Unsupported(_)))
-            ),
-            "{hex}: {text:?}"
+        assert_eq!(
+            text.err(),
+            Some(Error::Core(baldssl_core::Error::unsupported(
+                "malformed TLS Feature"
+            ))),
+            "{hex}"
         );
     }
 }

@@ -114,5 +114,10 @@ fn name_reader_accepts_unsorted_set() {
     assert_eq!(firsts, [b"b", b"a"]);
     // An empty RDN is refused by both.
     let empty = [0x30, 0x02, 0x31, 0x00];
-    assert!(Name::from_contents(empty.get(2..).unwrap()).is_err());
+    assert_eq!(
+        Name::from_contents(empty.get(2..).unwrap()).err(),
+        Some(crate::error::Error::Core(baldssl_core::Error::invalid(
+            "empty RelativeDistinguishedName"
+        )))
+    );
 }

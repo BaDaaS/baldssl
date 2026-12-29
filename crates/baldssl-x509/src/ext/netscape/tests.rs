@@ -85,11 +85,14 @@ fn refusals() {
     // A UTF8String, where an IA5String is expected.
     let string = NetscapeString::try_from(&b"\x0c\x01u"[..])
         .and_then(|string| string.to_text(VALUE_INDENT));
-    for text in [cert_type, string] {
-        assert!(matches!(
-            text,
-            Err(Error::Core(baldssl_core::Error::Unsupported(_)))
-        ));
+    for (text, reason) in [
+        (cert_type, "BIT STRING with over 7 unused bits"),
+        (string, "Netscape extension that is not an IA5String"),
+    ] {
+        assert_eq!(
+            text.err(),
+            Some(Error::Core(baldssl_core::Error::unsupported(reason)))
+        );
     }
 }
 

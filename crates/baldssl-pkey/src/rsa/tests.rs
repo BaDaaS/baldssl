@@ -203,7 +203,12 @@ fn openssl_encodings() {
         label: "EC PRIVATE KEY".into(),
         ..traditional
     };
-    assert!(RsaPrivateKey::try_from(&ec).is_err());
+    assert_eq!(
+        RsaPrivateKey::try_from(&ec).err(),
+        Some(baldssl_core::Error::invalid(
+            "PEM: EC PRIVATE KEY where an RSA private key was expected"
+        ))
+    );
 }
 
 /// `openssl pkey -text`, byte for byte, in both release lines' layouts.
@@ -223,16 +228,22 @@ fn openssl_text() {
 fn refusals() {
     let traditional = hex(TRADITIONAL);
     // The version is the INTEGER at offset 4 (after a long-form header).
-    for (version, reason) in [
-        (1, "invalid multi-prime key"),
-        (2, "RSA private keys of version 2"),
+    for (version, error) in [
+        (
+            1,
+            baldssl_core::Error::invalid("RSA key: invalid multi-prime key"),
+        ),
+        (
+            2,
+            baldssl_core::Error::unsupported("RSA private keys of version 2"),
+        ),
     ] {
         let mut other = traditional.clone();
         other[6] = version;
         let record = RsaPrivateKeyRecord::decode(&other).unwrap();
-        assert!(
-            RsaPrivateKey::try_from(&record)
-                .is_err_and(|e| e.to_string().contains(reason)),
+        assert_eq!(
+            RsaPrivateKey::try_from(&record).err(),
+            Some(error),
             "{version}"
         );
     }
@@ -242,29 +253,41 @@ fn refusals() {
     empty.extend_from_slice(&[0x30, 0x00]);
     let length = u16::from_be_bytes([empty[2], empty[3]]) + 2;
     empty[2..4].copy_from_slice(&length.to_be_bytes());
-    assert!(
-        RsaPrivateKeyRecord::decode(&empty)
-            .is_err_and(|e| e.to_string().contains("otherPrimeInfos"))
+    assert_eq!(
+        RsaPrivateKeyRecord::decode(&empty).err(),
+        Some(baldssl_core::Error::invalid(
+            "RSA key: otherPrimeInfos without a prime"
+        ))
     );
     // The coefficient's last byte changed: no longer the inverse of q.
     let mut broken = traditional.clone();
     let last = broken.len() - 1;
     broken[last] ^= 1;
     let record = RsaPrivateKeyRecord::decode(&broken).unwrap();
-    assert!(
-        RsaPrivateKey::try_from(&record)
-            .is_err_and(|e| e.to_string().contains("iqmp not inverse of q"))
+    assert_eq!(
+        RsaPrivateKey::try_from(&record).err(),
+        Some(baldssl_core::Error::invalid(
+            "RSA key: iqmp not inverse of q"
+        ))
     );
     let mut trailing = traditional;
     trailing.push(0);
-    assert!(RsaPrivateKeyRecord::decode(&trailing).is_err());
+    assert_eq!(
+        RsaPrivateKeyRecord::decode(&trailing).err(),
+        Some(baldssl_core::Error::Der(
+            baldssl_core::der::DerError::TrailingData
+        ))
+    );
     let key = key();
     let inner = key.traditional();
     let ed25519 = PrivateKeyRecord::new(
         (crate::asn1::ID_ED25519, (None, ())),
         baldssl_math::secret::SecretBytes::new(inner.expose().to_vec()),
     );
-    assert!(RsaPrivateKey::try_from(&ed25519).is_err());
+    assert_eq!(
+        RsaPrivateKey::try_from(&ed25519).err(),
+        Some(baldssl_core::Error::invalid("not an rsaEncryption key"))
+    );
 }
 
 /// The sizes OpenSSL refuses, with its reason; and `Debug` shows no secret.
@@ -277,28 +300,28 @@ fn generation_errors_and_debug() {
         e: e.clone(),
         primes: TWO_PRIMES,
     };
-    assert!(
+    assert_eq!(
         RsaPrivateKey::generate_vartime(
             &too_small,
             &mut SeededRandomness::numbered(1),
             &mut (),
         )
-        .is_err_and(|err| err.to_string().contains("key size too small"))
+        .err(),
+        Some(baldssl_core::Error::invalid("key size too small"))
     );
     let even = RsaKeyParameters {
         bits: 2048,
         e: BigUint::from(65_536u64),
         primes: TWO_PRIMES,
     };
-    assert!(
+    assert_eq!(
         RsaPrivateKey::generate_vartime(
             &even,
             &mut SeededRandomness::numbered(2),
             &mut (),
         )
-        .is_err_and(|err| {
-            err.to_string().contains("pub exponent out of range")
-        })
+        .err(),
+        Some(baldssl_core::Error::invalid("pub exponent out of range"))
     );
     let debug = format!(
         "{:?}",
@@ -597,5 +620,8 @@ fn any_rsa_encryption_parameters() {
         key: spki.key,
     }
     .encode();
-    assert!(RsaPublicKey::decode(&other).is_err());
+    assert_eq!(
+        RsaPublicKey::decode(&other).err(),
+        Some(baldssl_core::Error::invalid("not an rsaEncryption key"))
+    );
 }

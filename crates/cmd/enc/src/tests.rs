@@ -5,7 +5,11 @@ use std::ffi::OsString;
 use baldssl_cli::error::Error;
 use proptest::prelude::*;
 
-use baldssl_cli::{outputs::Outputs, world::Fixture};
+use baldssl_cli::{
+    line::{Apps as _, ExtraOperands, Line},
+    outputs::Outputs,
+    world::Fixture,
+};
 
 use super::{Layout, Name, encode, run};
 
@@ -105,15 +109,33 @@ fn errors() {
         &["-list"],
     ] {
         let err = run_to_outputs(Name::Enc, args).unwrap_err();
-        assert!(
-            matches!(err, Error::Library(baldssl_core::Error::Unsupported(_))),
-            "{args:?}: {err:?}"
+        assert_eq!(
+            err,
+            Error::Library(baldssl_core::Error::unsupported(format!(
+                "enc {}",
+                args[0]
+            ))),
+            "{args:?}"
         );
     }
-    for args in [&["-aes-128-cbc"][..], &["extra"]] {
+    let help = "base64: Use -help for summary.";
+    let unknown =
+        format!("{}: aes-128-cbc\n{help}", Line::UNKNOWN_CIPHER_MESSAGE);
+    let extra = match Line::EXTRA_OPERANDS {
+        ExtraOperands::HintOnly => "Use -help for summary.".to_owned(),
+        ExtraOperands::Named => format!("Extra option: \"extra\"\n{help}"),
+    };
+    for (args, message) in
+        [(&["-aes-128-cbc"][..], unknown), (&["extra"], extra)]
+    {
         let err = run_to_outputs(Name::Base64, args).unwrap_err();
-        assert!(matches!(err, Error::Usage(_)), "{args:?}: {err:?}");
+        assert_eq!(err, Error::Usage(message), "{args:?}");
     }
     let missing = run_to_outputs(Name::Base64, &["-in", "/nonexistent/x"]);
-    assert!(matches!(missing, Err(Error::NotFound { .. })));
+    assert_eq!(
+        missing.err(),
+        Some(Error::NotFound {
+            path: "/nonexistent/x".into()
+        })
+    );
 }

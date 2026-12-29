@@ -518,23 +518,32 @@ fn rejections() {
         Err(MlKemError::Modulus)
     );
     let mut dk_bytes = dk.expose().to_vec();
-    assert!(
-        DecapsulationKey::<2, 3, 192, 10, 4>::decode(&dk_bytes[1..])
-            .is_err_and(|e| matches!(e, MlKemError::Length { .. }))
+    assert_eq!(
+        DecapsulationKey::<2, 3, 192, 10, 4>::decode(&dk_bytes[1..]).err(),
+        Some(MlKemError::Length {
+            expected: 1632,
+            actual: 1631
+        })
     );
     // A byte of the stored hash, at 768 + 800.
     dk_bytes[768 + 800] ^= 1;
-    assert!(
-        DecapsulationKey::<2, 3, 192, 10, 4>::decode(&dk_bytes)
-            .is_err_and(|e| e == MlKemError::Hash)
+    assert_eq!(
+        DecapsulationKey::<2, 3, 192, 10, 4>::decode(&dk_bytes).err(),
+        Some(MlKemError::Hash)
     );
-    assert!(
-        Ciphertext::<2, 3, 192, 10, 4>::decode(&[0; 767])
-            .is_err_and(|e| matches!(e, MlKemError::Length { .. }))
+    assert_eq!(
+        Ciphertext::<2, 3, 192, 10, 4>::decode(&[0; 767]).err(),
+        Some(MlKemError::Length {
+            expected: 768,
+            actual: 767
+        })
     );
-    assert!(
-        Seed::try_from(&[0u8; KEY_SEED_BYTES - 1][..])
-            .is_err_and(|e| matches!(e, MlKemError::Length { .. }))
+    assert_eq!(
+        Seed::try_from(&[0u8; KEY_SEED_BYTES - 1][..]).err(),
+        Some(MlKemError::Length {
+            expected: KEY_SEED_BYTES,
+            actual: KEY_SEED_BYTES - 1
+        })
     );
 }
 

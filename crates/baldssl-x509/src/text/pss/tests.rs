@@ -142,22 +142,36 @@ fn pss_parameters() {
 /// Parameters OpenSSL fails to decode with errors on standard error: a
 /// non-minimal salt length, a field after the last, a hash with
 /// parameters.
-fn refused_pss_parameters() -> [RawTlv; 3] {
+fn refused_pss_parameters() -> [(RawTlv, crate::error::Error); 3] {
     let mut trailing_fields = field(2, &tlv(tag::INTEGER, &[0x05]));
     trailing_fields.extend_from_slice(NULL);
     let octets = tlv(tag::OCTET_STRING, b"x");
+    let core = crate::error::Error::Core;
     [
-        params(&[field(2, &tlv(tag::INTEGER, &[0x00, 0x05]))]),
-        params(&[trailing_fields]),
-        params(&[field(0, &alg(SHA256, Some(&octets)))]),
+        (
+            params(&[field(2, &tlv(tag::INTEGER, &[0x00, 0x05]))]),
+            core(baldssl_core::Error::Der(
+                baldssl_core::der::DerError::InvalidInteger,
+            )),
+        ),
+        (
+            params(&[trailing_fields]),
+            core(baldssl_core::Error::Der(
+                baldssl_core::der::DerError::TrailingData,
+            )),
+        ),
+        (
+            params(&[field(0, &alg(SHA256, Some(&octets)))]),
+            core(baldssl_core::Error::unsupported("PSS hash with parameters")),
+        ),
     ]
 }
 
 #[test]
 fn refusals() {
-    for parameters in refused_pss_parameters() {
+    for (parameters, error) in refused_pss_parameters() {
         let text = PssSignature::try_from(Some(&parameters))
             .and_then(|parameters| parameters.to_text(at()));
-        assert!(text.is_err(), "{parameters:02x?}");
+        assert_eq!(text.err(), Some(error), "{parameters:02x?}");
     }
 }

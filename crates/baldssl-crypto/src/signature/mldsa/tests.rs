@@ -652,25 +652,28 @@ fn keys_44() -> (
 #[test]
 fn rejections() {
     let (vk, sk) = keys_44();
-    assert!(
-        VerifyingKey::<Params44, 4, 4, 6>::decode(&vk.encode()[1..])
-            .is_err_and(|e| matches!(e, MlDsaError::Length { .. }))
+    assert_eq!(
+        VerifyingKey::<Params44, 4, 4, 6>::decode(&vk.encode()[1..]).err(),
+        Some(MlDsaError::Length {
+            expected: 1312,
+            actual: 1311
+        })
     );
     // The first coefficient of s1 packed as 7, above 2 eta = 4.
     let mut bad = sk.expose().to_vec();
     bad[128] |= 0x07;
-    assert!(
-        SigningKey::<Params44, 4, 4, 6>::decode(&bad)
-            .is_err_and(|e| e == MlDsaError::SecretRange)
+    assert_eq!(
+        SigningKey::<Params44, 4, 4, 6>::decode(&bad).err(),
+        Some(MlDsaError::SecretRange)
     );
     let signature = sk.sign_deterministic(b"message", b"").unwrap();
     // The last hint count above omega = 80.
     let mut bad = signature.encode();
     let last = bad.len() - 1;
     bad[last] = 81;
-    assert!(
-        Signature::<Params44, 4, 4, 6>::decode(&bad)
-            .is_err_and(|e| e == MlDsaError::Hints)
+    assert_eq!(
+        Signature::<Params44, 4, 4, 6>::decode(&bad).err(),
+        Some(MlDsaError::Hints)
     );
     assert_eq!(
         sk.sign_deterministic(b"message", &[0; 256]),

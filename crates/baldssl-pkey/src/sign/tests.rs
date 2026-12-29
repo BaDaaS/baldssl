@@ -80,7 +80,13 @@ where
                     Ok(SignatureCheck::Failed)
                 );
             }
-            None => assert!(any.sign(a, message).is_err(), "{a:?}"),
+            None => assert_eq!(
+                any.sign(a, message).err(),
+                Some(baldssl_core::Error::invalid(
+                    "the signature algorithm does not match the key"
+                )),
+                "{a:?}"
+            ),
         }
     }
 }

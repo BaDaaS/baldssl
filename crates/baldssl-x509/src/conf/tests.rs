@@ -58,10 +58,12 @@ fn sections_and_values() {
             dns("b.example")
         ]))
     );
-    assert!(matches!(
-        config.extensions::<AnyProfile>("missing"),
-        Err(Error::Config(ConfigError::NoExtensionSection { .. }))
-    ));
+    assert_eq!(
+        config.extensions::<AnyProfile>("missing").err(),
+        Some(Error::Config(ConfigError::NoExtensionSection {
+            section: "missing".into(),
+        }))
+    );
 }
 
 /// A name given twice keeps the later value, which moves to the end, as
@@ -89,31 +91,37 @@ fn repeated_names() {
 
 #[test]
 fn refusals() {
-    assert!(matches!(
-        Config::from_str("no equal sign\n"),
-        Err(Error::Config(ConfigError::MissingEquals { line: 1 }))
-    ));
-    assert!(matches!(
-        Config::from_str("[ open\n"),
-        Err(Error::Config(ConfigError::BadSectionHeader { line: 1 }))
-    ));
-    assert!(matches!(
-        Config::from_str("[ ]\n"),
-        Err(Error::Config(ConfigError::BadSectionHeader { line: 1 }))
-    ));
+    assert_eq!(
+        Config::from_str("no equal sign\n").err(),
+        Some(Error::Config(ConfigError::MissingEquals { line: 1 }))
+    );
+    for header in ["[ open\n", "[ ]\n"] {
+        assert_eq!(
+            Config::from_str(header).err(),
+            Some(Error::Config(ConfigError::BadSectionHeader { line: 1 })),
+            "{header:?}"
+        );
+    }
     for unsupported in
         ["a = \"quoted\"\n", "a = $b\n", "a = x\\\n", ".include x\n"]
     {
-        assert!(
-            matches!(
-                Config::from_str(unsupported),
-                Err(Error::Core(baldssl_core::Error::Unsupported(_)))
-            ),
+        assert_eq!(
+            Config::from_str(unsupported).err(),
+            Some(Error::Core(baldssl_core::Error::unsupported(
+                "configuration line 1: quotes, escapes, variables and \
+                 directives"
+            ))),
             "{unsupported:?}"
         );
     }
     let config = Config::from_str("subjectAltName = @none\n").unwrap();
-    assert!(config.extensions::<AnyProfile>("default").is_err());
+    assert_eq!(
+        config.extensions::<AnyProfile>("default").err(),
+        Some(Error::Config(ConfigError::NoValueSection {
+            extension: "subjectAltName".into(),
+            section: "none".into(),
+        }))
+    );
 }
 
 /// The fold law of `replace_push`, stated directly: folding a list keeps,

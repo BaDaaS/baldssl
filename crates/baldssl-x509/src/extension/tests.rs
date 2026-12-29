@@ -55,11 +55,11 @@ fn lists() {
         [pair("URI", Some("http://h.example.com:1/"))]
     );
     for empty in ["DNS:a,,DNS:b", "DNS:", ",", " "] {
-        assert!(
-            matches!(
-                empty.parse::<ConfList>(),
-                Err(Error::Extension(ExtensionError::EmptyItem { .. }))
-            ),
+        assert_eq!(
+            empty.parse::<ConfList>().err(),
+            Some(Error::Extension(ExtensionError::EmptyItem {
+                value: empty.into(),
+            })),
             "{empty:?}"
         );
     }
@@ -218,10 +218,12 @@ fn duplicates() {
     let mut set = Extensions::new();
     set.push_new(pooled(0, 0)).unwrap();
     set.push_new(pooled(1, 0)).unwrap();
-    assert!(matches!(
-        set.push_new(pooled(0, 1)),
-        Err(Error::Extension(ExtensionError::Duplicate { .. }))
-    ));
+    assert_eq!(
+        set.push_new(pooled(0, 1)).err(),
+        Some(Error::Extension(ExtensionError::Duplicate {
+            oid: "2.5.29.15".into(),
+        }))
+    );
     assert_eq!(set.as_slice().len(), 2);
 }
 
@@ -333,10 +335,20 @@ fn repeated_basic_constraints_fields() {
         let twice = |line| compat.run(FromLine(line)).unwrap();
         match compat {
             Compat::V41 => {
-                assert!(twice("basicConstraints = CA:TRUE, CA:FALSE").is_err());
-                assert!(
-                    twice("basicConstraints = pathlen:1, pathlen:2").is_err()
-                );
+                for (line, name) in [
+                    ("basicConstraints = CA:TRUE, CA:FALSE", "CA"),
+                    ("basicConstraints = pathlen:1, pathlen:2", "pathlen"),
+                ] {
+                    assert_eq!(
+                        twice(line).err(),
+                        Some(Error::Extension(
+                            ExtensionError::RepeatedBasicConstraint {
+                                name: name.into(),
+                            }
+                        )),
+                        "{line}"
+                    );
+                }
             }
             Compat::V30 | Compat::V3 | Compat::V36 | Compat::V4 => {
                 assert_eq!(

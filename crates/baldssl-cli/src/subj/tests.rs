@@ -46,6 +46,8 @@ fn matches_openssl() {
                     "{shown}: warnings"
                 );
             }
+            // The fixture records that OpenSSL refused the subject, not
+            // its message, so the error is not compared.
             ("error", Err(_)) => {}
             (expected, got) => {
                 panic!(

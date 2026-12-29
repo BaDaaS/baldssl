@@ -4,11 +4,12 @@
 use baldssl_core::{
     Error,
     der::{
+        DerError,
         syntax::{ObjectIdentifier, RawTlv, decode},
         tag, write,
     },
     encoding::{Decodable, Encodable},
-    pem::{self, Pem, PemBlock},
+    pem::{self, Pem, PemBlock, PemError},
 };
 use baldssl_crypto::randomness::SeededRandomness;
 use baldssl_test_utils::{fixture, hex};
@@ -276,36 +277,32 @@ fn compressed(point: &[u8]) -> Vec<u8> {
     out
 }
 
-fn invalid(r: &Result<AnyPrivateKey, Error>) -> bool {
-    matches!(r, Err(Error::Invalid(_)))
-}
-
-fn unsupported<T>(r: &Result<T, Error>, what: &str) -> bool
-where
-    T: core::fmt::Debug,
-{
-    matches!(r, Err(Error::Unsupported(m)) if m.contains(what))
-}
-
 /// The scalar must be in [1, n - 1]; its OCTET STRING may be shorter or
 /// longer than the order, as OpenSSL reads it.
 #[test]
 fn scalar_range_and_length() {
     let (d, g) = one();
     let p8 = |d: &[u8]| ec_pkcs8(P256, &ec_private_key(1, d, None, None));
-    assert!(
-        invalid(&AnyPrivateKey::decode(p8(&[0u8; 32]).as_bytes())),
+    assert_eq!(
+        AnyPrivateKey::decode(p8(&[0u8; 32]).as_bytes()).err(),
+        Some(Error::invalid("private scalar not in [1, n - 1]")),
         "d = 0"
     );
-    assert!(
-        invalid(&AnyPrivateKey::decode(p8(&hex(N_P256)).as_bytes())),
+    assert_eq!(
+        AnyPrivateKey::decode(p8(&hex(N_P256)).as_bytes()).err(),
+        Some(Error::invalid("private scalar not in [1, n - 1]")),
         "d = n"
     );
-    assert!(
-        invalid(&AnyPrivateKey::decode(p8(&[1u8; 33]).as_bytes())),
+    assert_eq!(
+        AnyPrivateKey::decode(p8(&[1u8; 33]).as_bytes()).err(),
+        Some(Error::invalid("private scalar not in [1, n - 1]")),
         "too long"
     );
-    assert!(invalid(&AnyPrivateKey::decode(p8(&[]).as_bytes())), "empty");
+    assert_eq!(
+        AnyPrivateKey::decode(p8(&[]).as_bytes()).err(),
+        Some(Error::invalid("private scalar not in [1, n - 1]")),
+        "empty"
+    );
     for short_or_long in [vec![1u8], [&[0u8][..], &d].concat()] {
         let key = AnyPrivateKey::decode(p8(&short_or_long).as_bytes()).unwrap();
         assert_eq!(key.public_key_bytes(), g);
@@ -334,20 +331,27 @@ fn embedded_public_key() {
         &mut SeededRandomness::numbered(1),
     )
     .unwrap();
-    assert!(
-        invalid(&AnyPrivateKey::decode(
-            with(&other.public_key_bytes()).as_bytes()
+    assert_eq!(
+        AnyPrivateKey::decode(with(&other.public_key_bytes()).as_bytes()).err(),
+        Some(Error::invalid(
+            "the public key does not match the private key"
         )),
         "mismatch"
     );
     let mut off = g.clone();
     *off.last_mut().unwrap() ^= 1;
-    assert!(
-        invalid(&AnyPrivateKey::decode(with(&off).as_bytes())),
+    assert_eq!(
+        AnyPrivateKey::decode(with(&off).as_bytes()).err(),
+        Some(Error::invalid(
+            "the public key does not match the private key"
+        )),
         "off the curve"
     );
-    assert!(
-        invalid(&AnyPrivateKey::decode(with(&[0x00]).as_bytes())),
+    assert_eq!(
+        AnyPrivateKey::decode(with(&[0x00]).as_bytes()).err(),
+        Some(Error::invalid(
+            "the public key does not match the private key"
+        )),
         "identity"
     );
 }
@@ -358,8 +362,11 @@ fn curve_parameters() {
     let (d, _) = one();
     let named = |c: &str| Some(oid(c));
     let mismatch = ec_pkcs8(P256, &ec_private_key(1, &d, named(P384), None));
-    assert!(
-        invalid(&AnyPrivateKey::decode(mismatch.as_bytes())),
+    assert_eq!(
+        AnyPrivateKey::decode(mismatch.as_bytes()).err(),
+        Some(Error::invalid(
+            "ECPrivateKey: its curve is not the one of PKCS#8"
+        )),
         "two curves"
     );
     let same = ec_pkcs8(P256, &ec_private_key(1, &d, named(P256), None));
@@ -373,8 +380,9 @@ fn curve_parameters() {
         Algorithm::P256
     );
     let no_curve = ec_private_key(1, &d, None, None);
-    assert!(
-        invalid(&AnyPrivateKey::decode(no_curve.as_bytes())),
+    assert_eq!(
+        AnyPrivateKey::decode(no_curve.as_bytes()).err(),
+        Some(Error::invalid("ECPrivateKey: no curve")),
         "no curve"
     );
     let explicit = ec_private_key(
@@ -383,30 +391,35 @@ fn curve_parameters() {
         Some(write::sequence(&[write::small_integer(1)])),
         None,
     );
-    assert!(unsupported(
-        &AnyPrivateKey::decode(explicit.as_bytes()),
-        "explicit"
-    ));
+    assert_eq!(
+        AnyPrivateKey::decode(explicit.as_bytes()).err(),
+        Some(Error::unsupported("explicit EC curve parameters"))
+    );
     let unknown_curve = ec_pkcs8("1.2.3.4", &ec_private_key(1, &d, None, None));
-    assert!(unsupported(
-        &AnyPrivateKey::decode(unknown_curve.as_bytes()),
-        "EC curve"
-    ));
+    assert_eq!(
+        AnyPrivateKey::decode(unknown_curve.as_bytes()).err(),
+        Some(Error::unsupported("EC curve 1.2.3.4"))
+    );
 }
 
 #[test]
 fn versions() {
     let (d, g) = one();
-    assert!(invalid(&AnyPrivateKey::decode(
-        ec_private_key(2, &d, Some(oid(P256)), None).as_bytes()
-    )));
+    assert_eq!(
+        AnyPrivateKey::decode(
+            ec_private_key(2, &d, Some(oid(P256)), None).as_bytes()
+        )
+        .err(),
+        Some(Error::invalid("ECPrivateKey: version 2"))
+    );
     let v2 = write::sequence(&[
         write::small_integer(2),
         write::sequence(&[oid(ID_EC_PUBLIC_KEY), oid(P256)]),
         write::octet_string(ec_private_key(1, &d, None, None).as_bytes()),
     ]);
-    assert!(
-        invalid(&AnyPrivateKey::decode(v2.as_bytes())),
+    assert_eq!(
+        AnyPrivateKey::decode(v2.as_bytes()).err(),
+        Some(Error::invalid("PKCS#8: version 2")),
         "PKCS#8 version 2"
     );
     // A [1] public key needs OneAsymmetricKey version 1 (RFC 5958).
@@ -416,7 +429,10 @@ fn versions() {
         write::octet_string(ec_private_key(1, &d, None, None).as_bytes()),
         tlv(tag::context(1), &[&[0u8][..], &g].concat()),
     ]);
-    assert!(invalid(&AnyPrivateKey::decode(v0_with_public.as_bytes())));
+    assert_eq!(
+        AnyPrivateKey::decode(v0_with_public.as_bytes()).err(),
+        Some(Error::invalid("PKCS#8: a public key needs version 1"))
+    );
 }
 
 /// Ed25519 (RFC 8410): no parameters, a 32-byte seed, and in version 1
@@ -449,16 +465,22 @@ fn ed25519_rules() {
         )
         .is_ok()
     );
-    assert!(invalid(&AnyPrivateKey::decode(
-        p8(1, alg(), &seed, Some(&[0u8; 32])).as_bytes()
-    )));
-    assert!(invalid(&AnyPrivateKey::decode(
-        p8(0, alg(), &seed[..31], None).as_bytes()
-    )));
+    assert_eq!(
+        AnyPrivateKey::decode(p8(1, alg(), &seed, Some(&[0u8; 32])).as_bytes())
+            .err(),
+        Some(Error::invalid(
+            "the public key does not match the private key"
+        ))
+    );
+    assert_eq!(
+        AnyPrivateKey::decode(p8(0, alg(), &seed[..31], None).as_bytes()).err(),
+        Some(Error::invalid("Ed25519 private key: not 32 bytes"))
+    );
     let with_null = write::sequence(&[oid(ID_ED25519), tlv(tag::NULL, &[])]);
-    assert!(invalid(&AnyPrivateKey::decode(
-        p8(0, with_null, &seed, None).as_bytes()
-    )));
+    assert_eq!(
+        AnyPrivateKey::decode(p8(0, with_null, &seed, None).as_bytes()).err(),
+        Some(Error::invalid("Ed25519: parameters must be absent"))
+    );
 }
 
 #[test]
@@ -471,18 +493,13 @@ fn other_algorithms_are_unsupported() {
             write::sequence(&[oid(dotted)]),
             write::octet_string(&[0; 4]),
         ]);
-        assert!(
-            unsupported(&AnyPrivateKey::decode(p8.as_bytes()), name),
-            "{name}"
-        );
+        let expected = Some(Error::unsupported(format!("{name} keys")));
+        assert_eq!(AnyPrivateKey::decode(p8.as_bytes()).err(), expected);
         let spki = write::sequence(&[
             write::sequence(&[oid(dotted)]),
             write::bit_string(&[0; 4]),
         ]);
-        assert!(
-            unsupported(&PublicKey::decode(spki.as_bytes()), name),
-            "{name}"
-        );
+        assert_eq!(PublicKey::decode(spki.as_bytes()).err(), expected);
     }
 }
 
@@ -495,26 +512,28 @@ fn framing() {
     .unwrap();
     let mut trailing = key.encode();
     trailing.push(0);
-    assert!(matches!(
-        AnyPrivateKey::decode(&trailing),
-        Err(Error::Der(_))
-    ));
+    assert_eq!(
+        AnyPrivateKey::decode(&trailing).err(),
+        Some(Error::Der(DerError::TrailingData))
+    );
     let encrypted = pem::encode("ENCRYPTED PRIVATE KEY", &[0x30, 0x00]);
-    assert!(unsupported(
-        &AnyPrivateKey::from_pem(encrypted.as_bytes()),
-        "encrypted"
-    ));
+    assert_eq!(
+        AnyPrivateKey::from_pem(encrypted.as_bytes()).err(),
+        Some(Error::unsupported(
+            "encrypted private keys (ENCRYPTED PRIVATE KEY)"
+        ))
+    );
     let legacy = "-----BEGIN EC PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\
          DEK-Info: AES-128-CBC,00\n\nAAAA\n-----END EC PRIVATE KEY-----\n";
-    assert!(unsupported(
-        &AnyPrivateKey::from_pem(legacy.as_bytes()),
-        "encrypted"
-    ));
-    assert!(matches!(
-        AnyPrivateKey::from_pem(b"no key"),
-        Err(Error::Pem(_))
-    ));
-    assert!(matches!(PublicKey::from_pem(b"no key"), Err(Error::Pem(_))));
+    assert_eq!(
+        AnyPrivateKey::from_pem(legacy.as_bytes()).err(),
+        Some(Error::unsupported(
+            "encrypted PEM keys (Proc-Type and DEK-Info headers)"
+        ))
+    );
+    let no_block = Some(Error::Pem(PemError::NoBlock));
+    assert_eq!(AnyPrivateKey::from_pem(b"no key").err(), no_block);
+    assert_eq!(PublicKey::from_pem(b"no key").err(), no_block);
 }
 
 #[test]
@@ -543,10 +562,10 @@ fn public_key_rules() {
     let mut off = g.clone();
     *off.last_mut().unwrap() ^= 1;
     for bad in [off, vec![0x00], g[..g.len() - 1].to_vec()] {
-        assert!(matches!(
-            PublicKey::decode(spki(&bad).as_bytes()),
-            Err(Error::Invalid(_))
-        ));
+        assert_eq!(
+            PublicKey::decode(spki(&bad).as_bytes()).err(),
+            Some(Error::invalid("public key: not a point of the curve"))
+        );
     }
     let ed = |key: &[u8]| {
         write::sequence(&[
@@ -556,10 +575,10 @@ fn public_key_rules() {
     };
     // Any 32 bytes, as OpenSSL: the point is not decoded.
     assert!(PublicKey::decode(ed(&[0xff; 32]).as_bytes()).is_ok());
-    assert!(matches!(
-        PublicKey::decode(ed(&[1; 31]).as_bytes()),
-        Err(Error::Invalid(_))
-    ));
+    assert_eq!(
+        PublicKey::decode(ed(&[1; 31]).as_bytes()).err(),
+        Some(Error::invalid("ED25519 public key: not 32 bytes"))
+    );
 }
 
 /// A PEM block becomes a key only under its own label: a public key from
@@ -610,7 +629,11 @@ fn pem_blocks() {
     // read, although `decode` alone, which tells the two apart by their
     // structure, accepts it.
     assert!(AnyPrivateKey::decode(&pkcs8).is_ok());
-    assert!(AnyPrivateKey::try_from(&block("EC PRIVATE KEY", &pkcs8)).is_err());
+    // It is read as an ECPrivateKey, whose version must be 1.
+    assert_eq!(
+        AnyPrivateKey::try_from(&block("EC PRIVATE KEY", &pkcs8)).err(),
+        Some(Error::invalid("ECPrivateKey: version 0"))
+    );
 }
 
 /// A public key and its SubjectPublicKeyInfo record convert into each
@@ -676,7 +699,12 @@ fn the_reader_is_lenient() {
         tlv(tag::context(1), &[&[0u8][..], &g].concat()),
     ]);
     for input in [&with_attributes, &v2_with_public] {
-        assert!(decode(&PRIVATE_KEY_INFO, input.as_bytes()).is_err());
+        // The description stops before the attributes, and before a [1]
+        // public key, which it does not list.
+        assert_eq!(
+            decode(&PRIVATE_KEY_INFO, input.as_bytes()).err(),
+            Some(DerError::TrailingData)
+        );
     }
     let curve_inside =
         ec_pkcs8(P256, &ec_private_key(1, &d, Some(oid(P256)), Some(&g)));

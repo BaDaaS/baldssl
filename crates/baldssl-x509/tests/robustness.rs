@@ -46,19 +46,29 @@ fn fixtures_parse_and_keep_their_encoding() {
 }
 
 /// A strict prefix of a certificate is never a certificate: the outer TLV
-/// fixes the length. Likewise trailing bytes are rejected.
+/// fixes the length, so every cut stops before it and reads as the end of
+/// the input. Likewise trailing bytes are rejected as such.
 #[test]
 fn truncation_and_trailing_data_rejected() {
+    let error = |e| {
+        Some(baldssl_x509::error::Error::Core(baldssl_core::Error::Der(
+            e,
+        )))
+    };
     for der in fixture_ders() {
         for cut in 0..der.len() {
-            assert!(
-                Certificate::from_der(&der[..cut]).is_err(),
+            assert_eq!(
+                Certificate::from_der(&der[..cut]).err(),
+                error(baldssl_core::der::DerError::UnexpectedEnd),
                 "prefix {cut}"
             );
         }
         let mut longer = der.clone();
         longer.push(0);
-        assert!(Certificate::from_der(&longer).is_err());
+        assert_eq!(
+            Certificate::from_der(&longer).err(),
+            error(baldssl_core::der::DerError::TrailingData)
+        );
     }
 }
 

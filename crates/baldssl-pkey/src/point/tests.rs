@@ -68,7 +68,13 @@ where
     let read = EcPublicKey::<C, F>::decode(&bytes).unwrap();
     assert_eq!(read, key);
     assert_eq!(read.encode(), bytes);
-    assert!(EcPublicKey::<C, G>::decode(&bytes).is_err());
+    // The other form's prefix fails as a point, not as a form.
+    assert_eq!(
+        EcPublicKey::<C, G>::decode(&bytes).err(),
+        Some(baldssl_core::Error::invalid(
+            "public key: not a point of the curve"
+        ))
+    );
 }
 
 /// Both forms round-trip; the conversions between them are inverse, keep
@@ -110,8 +116,17 @@ where
     for prefix in NOT_A_FORM {
         uncompressed[0] = prefix;
         compressed[0] = prefix;
-        assert!(EcPublicKey::<C, Uncompressed>::decode(&uncompressed).is_err());
-        assert!(EcPublicKey::<C, Compressed>::decode(&compressed).is_err());
+        let not_a_point = Some(baldssl_core::Error::invalid(
+            "public key: not a point of the curve",
+        ));
+        assert_eq!(
+            EcPublicKey::<C, Uncompressed>::decode(&uncompressed).err(),
+            not_a_point
+        );
+        assert_eq!(
+            EcPublicKey::<C, Compressed>::decode(&compressed).err(),
+            not_a_point
+        );
     }
 }
 

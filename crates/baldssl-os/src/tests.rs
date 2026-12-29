@@ -86,10 +86,10 @@ fn files_round_trip() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("f");
     assert_eq!(read_if_present(&path).unwrap(), None);
-    assert!(matches!(
-        read_input(Some(&path)),
-        Err(crate::error::Error::NotFound { .. })
-    ));
+    let not_found = Some(crate::error::Error::NotFound {
+        path: path.display().to_string(),
+    });
+    assert_eq!(read_input(Some(&path)).err(), not_found);
     for access in [Access::Default, Access::OwnerOnly] {
         std::fs::remove_file(&path).ok();
         write_file(&path, access, b"bytes").unwrap();
@@ -107,10 +107,7 @@ fn files_round_trip() {
     // is not a regular file; a missing file does not open.
     #[cfg(unix)]
     assert_eq!(opened_kind(&dir).unwrap(), FileKind::Other);
-    assert!(matches!(
-        opened_kind(&path),
-        Err(crate::error::Error::NotFound { .. })
-    ));
+    assert_eq!(opened_kind(&path).err(), not_found);
     std::fs::remove_dir(&dir).unwrap();
 }
 

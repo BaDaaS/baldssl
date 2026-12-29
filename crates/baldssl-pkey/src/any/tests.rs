@@ -137,14 +137,23 @@ fn rsa_public_refusals() {
         changed
     };
     let refused = [
-        with(sign_byte, 0x80),
-        with(sign_byte + 1, 0x7f),
-        [&der[..], &[0]].concat(),
+        (
+            with(sign_byte, 0x80),
+            baldssl_core::der::DerError::UnexpectedValue,
+        ),
+        (
+            with(sign_byte + 1, 0x7f),
+            baldssl_core::der::DerError::InvalidInteger,
+        ),
+        (
+            [&der[..], &[0]].concat(),
+            baldssl_core::der::DerError::TrailingData,
+        ),
     ];
 
-    for changed in refused {
+    for (changed, error) in refused {
         let read = RsaPublicKey::decode(&changed);
-        assert!(read.is_err(), "{changed:02x?}");
+        assert_eq!(read.err(), Some(Error::Der(error)), "{changed:02x?}");
     }
 }
 
@@ -153,10 +162,22 @@ fn rsa_public_refusals() {
 #[test]
 fn rsa_under_another_label() {
     let traditional = key().traditional();
-    for label in ["PRIVATE KEY", "EC PRIVATE KEY"] {
+    // Under PRIVATE KEY it is read as PKCS#8, whose AlgorithmIdentifier
+    // (a SEQUENCE) is the INTEGER n here; under EC PRIVATE KEY as an
+    // ECPrivateKey, whose version must be 1.
+    for (label, error) in [
+        (
+            "PRIVATE KEY",
+            Error::Der(baldssl_core::der::DerError::UnexpectedTag {
+                expected: 0x30,
+                found: Some(0x02),
+            }),
+        ),
+        ("EC PRIVATE KEY", Error::invalid("ECPrivateKey: version 0")),
+    ] {
         let mislabelled = pem::encode(label, traditional.expose());
         let read = Pkey::from_pem(mislabelled.as_bytes());
-        assert!(read.is_err(), "{label}");
+        assert_eq!(read.err(), Some(error), "{label}");
     }
 }
 
@@ -196,10 +217,26 @@ fn errors() {
     let traditional = Pkey::from_pem(headers.as_bytes());
     let empty = Pkey::decode(&[0x30, 0x00]);
 
-    assert!(matches!(none, Err(Error::Pem(_))));
-    assert!(matches!(pkcs8, Err(Error::Unsupported(_))));
-    assert!(matches!(traditional, Err(Error::Unsupported(_))));
-    assert!(empty.is_err());
+    assert_eq!(
+        none.err(),
+        Some(Error::Pem(baldssl_core::pem::PemError::NoBlock))
+    );
+    assert_eq!(
+        pkcs8.err(),
+        Some(Error::unsupported(
+            "encrypted private keys (ENCRYPTED PRIVATE KEY)"
+        ))
+    );
+    assert_eq!(
+        traditional.err(),
+        Some(Error::unsupported(
+            "encrypted PEM keys (Proc-Type and DEK-Info headers)"
+        ))
+    );
+    assert_eq!(
+        empty.err(),
+        Some(Error::Der(baldssl_core::der::DerError::UnexpectedEnd))
+    );
 }
 
 /// An RSA key through the sum: it signs with PKCS#1 v1.5, and its public
@@ -230,7 +267,10 @@ fn rsa_signatures() {
         let check = public.check_signature(algorithm, message, signature);
         assert_eq!(check, Ok(exp_check), "{algorithm:?}");
     }
-    assert!(key.sign(pss, message).is_err());
+    assert_eq!(
+        key.sign(pss, message).err(),
+        Some(Error::invalid("not an algorithm the key signs with"))
+    );
 }
 
 /// Every key names its type, and signs and checks with its own algorithms

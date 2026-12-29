@@ -162,7 +162,11 @@ fn byte_encode_12() {
     assert_eq!(PolyMlKem::from(c).encode()[..4], [0xbc, 0x3a, 0x12, 0]);
     let mut bytes = [0u8; 384];
     bytes[..2].copy_from_slice(&[0x01, 0x0d]);
-    assert!(PolyMlKem::decode(&bytes).is_err(), "3329 is not below q");
+    assert_eq!(
+        PolyMlKem::decode(&bytes).err(),
+        Some(baldssl_math::lattice::encoding::EncodingError::OutOfRange),
+        "3329 is not below q"
+    );
 }
 
 /// $\mathrm{SamplePolyCBD}_\eta$ (Algorithm 8) worked by hand at $\eta = 2$
