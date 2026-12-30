@@ -163,6 +163,7 @@
     "server-cert": [724],
     "x509-checkhost": [724],
     "verify-hostname": [728],
+    "req-new-rsa": [753],
     "x509-to-der": [29],
     "x509-from-der": [29]
   },
