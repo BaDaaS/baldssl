@@ -54,6 +54,7 @@ def test_case_names_are_unique_and_count_as_the_bashs(keypairs: Path) -> None:
     )
     orders = len(verify.ORDER_ARGUMENTS)
     capath = len(verify.CAPATH_CASES)
+    ca_files = len(verify.CA_FILE_ARGUMENTS)
     assert len(names) == (
         chains
         + 16
@@ -69,6 +70,7 @@ def test_case_names_are_unique_and_count_as_the_bashs(keypairs: Path) -> None:
         + identities
         + orders
         + capath
+        + ca_files
     )
     assert "-attime leaf.pem enddate +1" in names
     assert "RSA sha256" in names
