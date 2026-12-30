@@ -6,8 +6,12 @@ use baldssl_crypto::keys::rsa::RsaKeyParameters;
 use baldssl_math::bignum::BigUint;
 use baldssl_pkey::{Algorithm, KeySpec};
 
-use super::{KeyParameters, KeygenError, Report, RsaOptions, bn_text_opt};
-use crate::{error::Error, world::Fixture};
+use super::{
+    KeyParameters, KeygenError, ProgressCharacters, Report, RsaOptions,
+    bn_text_opt,
+};
+use crate::{error::Error, line::Verbosity, world::Fixture};
+use baldssl_math::bignum::prime::progress::{Progress as _, Step};
 
 /// `-newkey` names the algorithm, case-insensitively, and an EC key takes
 /// its curve from `-pkeyopt` or from a parameters file.
@@ -180,4 +184,20 @@ fn rsa_in_req() {
         p.algorithm(&mut Fixture::default()),
         Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
+}
+
+/// One character per step, as `progress_cb` writes them, and none when
+/// quiet.
+#[test]
+fn progress_characters() {
+    let steps = [Step::Candidate, Step::Round, Step::Found, Step::Prime];
+    for (verbosity, expected) in
+        [(Verbosity::Verbose, &b".+*\n"[..]), (Verbosity::Quiet, b"")]
+    {
+        let mut progress = ProgressCharacters::new(verbosity);
+        for step in steps {
+            progress.step(step);
+        }
+        assert_eq!(progress.written(), expected);
+    }
 }
