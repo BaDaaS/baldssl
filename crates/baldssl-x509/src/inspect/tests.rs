@@ -12,6 +12,11 @@ use baldssl_test_utils::hex;
 use crate::{
     BasicConstraints, Certificate, GeneralName, KeyUsage, LeafPurpose,
     error::Error,
+    extension::ExtensionValue,
+    oid::{
+        ID_CE_BASIC_CONSTRAINTS, ID_CE_EXT_KEY_USAGE, ID_CE_KEY_USAGE,
+        ID_CE_SUBJECT_KEY_IDENTIFIER,
+    },
 };
 
 /// Section `full`: `basicConstraints = critical, CA:FALSE`, `keyUsage =
@@ -155,4 +160,55 @@ fn other_name_is_unsupported() {
     );
     assert_eq!(cert.is_ca(), Ok(false));
     assert_eq!(cert.key_usage(), Ok(None));
+}
+
+/// The typed list of extensions agrees with the reader of each kind, and
+/// keeps no kind it reads opaque: reading every extension then picking one
+/// is reading that one.
+#[test]
+fn extensions_agree_with_the_readers() {
+    for (name, der) in [("full", hex(FULL)), ("ca", hex(CA))] {
+        let cert = Certificate::from_der(&der).unwrap();
+        let mut typed = 0;
+        for extension in cert.extensions().unwrap() {
+            match extension.value {
+                ExtensionValue::BasicConstraints { ca, path_length } => {
+                    let read = Some(BasicConstraints { ca, path_length });
+                    assert_eq!(cert.basic_constraints(), Ok(read), "{name}");
+                    typed += 1;
+                }
+                ExtensionValue::KeyUsage(usage) => {
+                    assert_eq!(cert.key_usage(), Ok(Some(usage)), "{name}");
+                    typed += 1;
+                }
+                ExtensionValue::ExtendedKeyUsage(purposes) => {
+                    let read = cert.extended_key_usage();
+                    assert_eq!(read, Ok(Some(purposes)), "{name}");
+                    typed += 1;
+                }
+                ExtensionValue::SubjectKeyIdentifier(id) => {
+                    let read = cert.subject_key_identifier_opt();
+                    assert_eq!(read, Some(id), "{name}");
+                    typed += 1;
+                }
+                ExtensionValue::Other { oid, .. } => {
+                    let kinds = [
+                        ID_CE_BASIC_CONSTRAINTS,
+                        ID_CE_KEY_USAGE,
+                        ID_CE_EXT_KEY_USAGE,
+                        ID_CE_SUBJECT_KEY_IDENTIFIER,
+                    ];
+                    assert!(
+                        !kinds.contains(&oid),
+                        "{name}: a kind read typed is opaque"
+                    );
+                }
+                ExtensionValue::AuthorityKeyIdentifier(_)
+                | ExtensionValue::SubjectAltName(_) => {
+                    panic!("{name}: a kind the typed reading keeps opaque");
+                }
+            }
+        }
+        assert!(typed >= 3, "{name}: {typed} typed");
+    }
 }

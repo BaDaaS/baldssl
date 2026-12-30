@@ -45,14 +45,16 @@ use baldssl_crypto::signature::SignatureAlgorithm;
 use baldssl_pkey::{AnyPrivateKey, PublicKey};
 
 use crate::{
-    Name,
+    LeafPurpose, Name,
     algorithm::{
         AlgorithmIdentifier, AlgorithmIdentifierSyntax, algorithm_identifier,
     },
     cert::ExtensionViews,
     dn::DistinguishedName,
-    extension::{Extension, Extensions},
-    oid::EXTENSION_REQUEST,
+    extension::{Extension, Extensions, GeneralName},
+    inspect::{general_names, typed_extension},
+    issue::LeafExtensions,
+    oid::{EXTENSION_REQUEST, ID_CE_SUBJECT_ALT_NAME},
 };
 
 /// `CertificationRequestInfo`'s version, `v1(0)`, its only one
@@ -110,6 +112,20 @@ impl RequestedExtensions {
         }
         Ok(out)
     }
+}
+
+/// What the holder of a key asks a CA for in an end-entity certificate, for
+/// [`CertificationRequest::leaf`]: the counterpart of
+/// [`Leaf`](crate::Leaf), which the CA fills in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeafRequest<'a> {
+    /// The subject.
+    pub name: &'a DistinguishedName,
+    /// What the certificate is for.
+    pub purpose: LeafPurpose,
+    /// The subject alternative names, in order: DNS names, IP addresses,
+    /// email addresses or URIs.
+    pub names: Vec<GeneralName>,
 }
 
 /// A certificate signing request.
@@ -182,6 +198,72 @@ impl CertificationRequest {
             algorithm_id,
             signature,
         })
+    }
+
+    /// The request for an end-entity certificate: `request.name` with the
+    /// public key of `key`, signed with `key` and `algorithm`, asking for
+    /// the extensions [`CertificateTemplate::leaf`](crate::CertificateTemplate::leaf)
+    /// writes but the key identifiers, which are the CA's: critical basic
+    /// constraints that are not a CA's, a critical key usage of
+    /// `digitalSignature`, the extended key usage of `request.purpose`, and
+    /// the subject alternative names when there are any.
+    ///
+    /// It is the request `openssl req -new -key ... -subj ... -addext
+    /// "basicConstraints=critical,CA:FALSE" -addext
+    /// "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=..."
+    /// -addext "subjectAltName=..."` writes, byte for byte for an Ed25519
+    /// key.
+    ///
+    /// # Errors
+    ///
+    /// A server's request without a name ([`LeafPurpose::Server`]), and
+    /// when `algorithm` does not match the key.
+    pub fn leaf(
+        request: LeafRequest<'_>,
+        key: &AnyPrivateKey,
+        algorithm: SignatureAlgorithm,
+    ) -> Result<Self> {
+        let LeafRequest {
+            name,
+            purpose,
+            names,
+        } = request;
+        let LeafExtensions { usage, names } = purpose.extensions(names)?;
+        let extensions: Extensions = usage.into_iter().chain(names).collect();
+        CertificationRequest::sign(name, key, algorithm, &extensions)
+    }
+
+    /// The extensions the request asks for, in its order, typed as
+    /// [`Certificate::extensions`](crate::Certificate::extensions) types a
+    /// certificate's; none without an `extensionRequest`.
+    ///
+    /// # Errors
+    ///
+    /// As [`CertificationRequest::subject_alt_names`].
+    pub fn extensions(&self) -> Result<Vec<Extension>> {
+        let requested = self.requested_extensions()?;
+        let views = requested.views()?;
+        views.0.iter().map(typed_extension).collect()
+    }
+
+    /// The subject alternative names the request asks for, in order: none
+    /// when it asks for no such extension. A CA copies them into the
+    /// certificate it issues only when it chooses to, as `openssl x509 -req`
+    /// copies no extension by default: they go in
+    /// [`Leaf::names`](crate::Leaf::names).
+    ///
+    /// # Errors
+    ///
+    /// An attribute other than `extensionRequest`, malformed extensions,
+    /// and, unsupported, a name of a kind [`GeneralName`] does not hold.
+    pub fn subject_alt_names(&self) -> Result<Vec<GeneralName>> {
+        let requested = self.requested_extensions()?;
+        let views = requested.views()?;
+        views
+            .0
+            .iter()
+            .find(|e| e.oid == ID_CE_SUBJECT_ALT_NAME)
+            .map_or_else(|| Ok(Vec::new()), general_names)
     }
 
     /// The identifier of the signature algorithm, as written.
