@@ -1,5 +1,6 @@
 //! Whirlpool, as Barreto and Rijmen specify it in [*The WHIRLPOOL Hashing
-//! Function*][paper] (revised on May 24, 2003), the version ISO/IEC
+//! Function*][paper] (revised on May 24, 2003; the designers' package,
+//! with their test vectors, archived from Barreto's page), the version ISO/IEC
 //! 10118-3 standardizes and OpenSSL's legacy provider computes (`openssl
 //! dgst -whirlpool -provider legacy`).
 //!
@@ -23,7 +24,7 @@
 //! and each row is held as a big-endian `u64`, its first byte the most
 //! significant. The length field is 256 bits, big-endian (section 3.10).
 //!
-//! [paper]: https://web.archive.org/web/2017/http://www.larc.usp.br/~pbarreto/WhirlpoolPage.html
+//! [paper]: https://web.archive.org/web/2017id_/http://www.larc.usp.br/~pbarreto/whirlpool.zip
 #![allow(
     clippy::indexing_slicing,
     reason = "every index is a byte or a position below the length of the \
