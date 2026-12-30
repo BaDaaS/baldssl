@@ -353,3 +353,22 @@ fn public_key_bytes_are_the_subject_public_key() {
         assert_eq!(public.public_key_bytes(), spki.key);
     }
 }
+
+/// The conversions into the keys of any type are their variants, and
+/// commute with taking the public key: the public key of a converted
+/// private key is the converted public key.
+#[test]
+fn conversions_commute_with_the_public_key() {
+    let typed = AnyPrivateKey::generate(
+        Algorithm::Ed25519,
+        &mut SeededRandomness::numbered(1),
+    )
+    .unwrap();
+    let typed_public = PublicKey::from(&typed);
+    assert_eq!(
+        Pkey::from(typed).public_key(),
+        PkeyPublic::from(typed_public)
+    );
+    let rsa_public = RsaPublicKey::from(&key());
+    assert_eq!(Pkey::from(key()).public_key(), PkeyPublic::from(rsa_public));
+}
