@@ -40,7 +40,6 @@ use std::ffi::OsString;
 
 use baldssl_cli::error::Result;
 use baldssl_core::text::Text as _;
-use baldssl_math::bignum::prime::progress::{Progress, Step};
 use baldssl_os::Access;
 use baldssl_pkey::{Pkey, PkeyGenerationVartime as _};
 use baldssl_x509::{Format, TextLayout};
@@ -48,7 +47,7 @@ use baldssl_x509::{Format, TextLayout};
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::format_value,
-    keygen::KeyParameters,
+    keygen::{KeyParameters, ProgressCharacters},
     line::{Announcement, Apps as _, Line, Verbosity},
     outputs::Outputs,
     world::{DrawRandomness, ReadInput},
@@ -128,30 +127,6 @@ const ANNOUNCEMENT: &str = "Generating ";
 /// See [`ANNOUNCEMENT`].
 const ANNOUNCEMENT_END: &str = " key\n";
 
-/// The steps of a generation as `openssl genpkey` writes them on standard
-/// error when verbose (`progress_cb`, `apps/lib/s_cb.c`, and 3.0's
-/// `genpkey_cb`): one character per step.
-struct ProgressCharacters {
-    /// Whether they are written at all.
-    verbosity: Verbosity,
-    /// The characters so far.
-    written: Vec<u8>,
-}
-
-impl Progress for ProgressCharacters {
-    fn step(&mut self, step: Step) {
-        match self.verbosity {
-            Verbosity::Quiet => {}
-            Verbosity::Verbose => self.written.push(match step {
-                Step::Candidate => b'.',
-                Step::Round => b'+',
-                Step::Found => b'*',
-                Step::Prime => b'\n',
-            }),
-        }
-    }
-}
-
 /// Whether the key is followed by its text. `-text` only moves it up: no
 /// option clears it, as in `apps/genpkey.c`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -225,14 +200,12 @@ where
         | (_, Announcement::Silent, _)
         | (Verbosity::Verbose, Announcement::Named, None) => {}
     }
-    let mut progress = ProgressCharacters {
-        verbosity,
-        written: Vec::new(),
-    };
+    let mut progress = ProgressCharacters::new(verbosity);
     let key = Pkey::generate_vartime(&spec, world.randomness(), &mut progress);
     // What was written before a failure stays written, as OpenSSL's.
-    if !progress.written.is_empty() {
-        out.stderr(progress.written);
+    let written = progress.written();
+    if !written.is_empty() {
+        out.stderr(written);
     }
     let key = key?;
     let mut bytes = match format {
@@ -330,24 +303,6 @@ mod tests {
                 ..
             }]
         ));
-    }
-
-    /// Each step is one character, `progress_cb`'s, and none when quiet.
-    #[test]
-    fn progress_characters() {
-        let steps = [Step::Candidate, Step::Round, Step::Found, Step::Prime];
-        for (verbosity, expected) in
-            [(Verbosity::Verbose, &b".+*\n"[..]), (Verbosity::Quiet, b"")]
-        {
-            let mut progress = ProgressCharacters {
-                verbosity,
-                written: Vec::new(),
-            };
-            for step in steps {
-                progress.step(step);
-            }
-            assert_eq!(progress.written, expected);
-        }
     }
 
     /// `-verbose` and `-quiet`, the last one winning, over the release

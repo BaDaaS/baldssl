@@ -16,7 +16,10 @@ use baldssl_math::{
         natural::{NaturalVartime, SemiringVartime},
         neutral::{One, Zero},
     },
-    bignum::BigUint,
+    bignum::{
+        BigUint,
+        prime::progress::{Progress, Step},
+    },
     ct::ChoiceVartime,
 };
 use baldssl_pkey::{Algorithm, KeySpec};
@@ -24,6 +27,7 @@ use baldssl_pkey::{Algorithm, KeySpec};
 use crate::{
     args::utf8,
     error::{Error, Result},
+    line::Verbosity,
     outputs::Outputs,
     world::ReadInput,
 };
@@ -147,6 +151,49 @@ impl KeygenError {
         Error::Reported {
             code: KEYGEN_FAILED,
             output: Vec::new(),
+        }
+    }
+}
+
+/// The steps of a generation as `openssl genpkey` and `openssl req` write
+/// them on standard error (`progress_cb`, `apps/lib/s_cb.c`, and 3.0's
+/// `genpkey_cb` in `apps/genpkey.c` and `apps/req.c`, which write the same
+/// characters): one character per step, none when quiet.
+#[derive(Debug)]
+pub struct ProgressCharacters {
+    /// Whether they are written at all.
+    verbosity: Verbosity,
+    /// The characters so far.
+    written: Vec<u8>,
+}
+
+impl ProgressCharacters {
+    /// None written yet, and more only when `verbosity` is verbose.
+    #[must_use]
+    pub fn new(verbosity: Verbosity) -> Self {
+        ProgressCharacters {
+            verbosity,
+            written: Vec::new(),
+        }
+    }
+
+    /// The characters written, in order.
+    #[must_use]
+    pub fn written(self) -> Vec<u8> {
+        self.written
+    }
+}
+
+impl Progress for ProgressCharacters {
+    fn step(&mut self, step: Step) {
+        match self.verbosity {
+            Verbosity::Quiet => {}
+            Verbosity::Verbose => self.written.push(match step {
+                Step::Candidate => b'.',
+                Step::Round => b'+',
+                Step::Found => b'*',
+                Step::Prime => b'\n',
+            }),
         }
     }
 }
