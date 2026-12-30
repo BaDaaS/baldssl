@@ -62,13 +62,11 @@ fn file_names_are_openssl_s() {
 /// refused.
 #[test]
 fn the_list() {
-    let world = Fixture::default();
-    let lookup =
-        HashDirectories::new(&world, &list(&["a", "", "b", "a"])).unwrap();
+    let lookup = HashDirectories::new(&list(&["a", "", "b", "a"])).unwrap();
     assert_eq!(lookup.directories(), [OsString::from("a"), "b".into()]);
-    let none = HashDirectories::new(&world, &list(&["", ""])).unwrap();
+    let none = HashDirectories::new(&list(&["", ""])).unwrap();
     assert_eq!(none.directories(), Vec::<OsString>::new());
-    assert!(HashDirectories::new(&world, OsStr::new("")).is_err());
+    assert!(HashDirectories::new(OsStr::new("")).is_err());
 }
 
 /// Each directory's files are read by number until one is absent: what
@@ -86,8 +84,8 @@ fn numbering() {
         .with_file(format!("a/{CA_HASH}.5"), CA)
         .with_file(format!("b/{CA_HASH}.0"), CA)
         .with_file(format!("c/{CA_HASH}.1"), CA);
-    let lookup = HashDirectories::new(&world, &list(&["a", "b", "c"])).unwrap();
-    let found = lookup.by_hash(ca_hash()).unwrap();
+    let directories = HashDirectories::new(&list(&["a", "b", "c"])).unwrap();
+    let found = directories.in_world(&world).by_hash(ca_hash()).unwrap();
     assert_eq!(found.len(), 4);
     let ca = CertificateBuf::read_leading(CA.as_bytes()).unwrap();
     assert!(found.iter().all(|c| ca.contains(c)));
@@ -99,6 +97,6 @@ fn numbering() {
 fn what_baldssl_cannot_read() {
     let trusted = CA.replace("CERTIFICATE", "TRUSTED CERTIFICATE");
     let world = Fixture::default().with_file(format!("a/{CA_HASH}.0"), trusted);
-    let lookup = HashDirectories::new(&world, OsStr::new("a")).unwrap();
-    assert!(lookup.by_hash(ca_hash()).is_err());
+    let directories = HashDirectories::new(OsStr::new("a")).unwrap();
+    assert!(directories.in_world(&world).by_hash(ca_hash()).is_err());
 }

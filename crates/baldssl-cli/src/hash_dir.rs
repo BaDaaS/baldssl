@@ -31,31 +31,28 @@ use crate::{
 /// reads: the number is a C `int` (`k` in `get_cert_by_subject_ex`).
 const LAST_NUMBER: i32 = i32::MAX;
 
-/// The directories of a `-CApath` value, read through the world `W`.
-#[derive(Debug)]
-pub struct HashDirectories<'w, W> {
-    /// The world the files are read from.
-    world: &'w W,
+/// The directories of a `-CApath` value. They are read in a world
+/// ([`HashDirectories::in_world`]), which a command also reads its other
+/// inputs from in between.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HashDirectories {
     /// The directories, in order, each once.
     directories: Vec<OsString>,
 }
 
-impl<'w, W> HashDirectories<'w, W>
-where
-    W: ReadInput,
-{
-    /// The directories `list` names, read from `world`. The list is split
-    /// at the separator of paths (`:`, or `;` on Windows), with the
-    /// standard library's [`env::split_paths`], which splits as
-    /// `add_cert_dir` does: on Windows it also takes double quotes as
-    /// quoting, and a Windows path cannot hold one.
+impl HashDirectories {
+    /// The directories `list` names. The list is split at the separator of
+    /// paths (`:`, or `;` on Windows), with the standard library's
+    /// [`env::split_paths`], which splits as `add_cert_dir` does: on
+    /// Windows it also takes double quotes as quoting, and a Windows path
+    /// cannot hold one.
     ///
     /// # Errors
     ///
     /// [`Error::Library`] for an empty list, which OpenSSL refuses
     /// (`X509_R_INVALID_DIRECTORY`); a list of separators alone names no
     /// directory and is accepted.
-    pub fn new(world: &'w W, list: &OsStr) -> Result<Self> {
+    pub fn new(list: &OsStr) -> Result<Self> {
         if list.is_empty() {
             return Err(Error::invalid("an empty list of directories"));
         }
@@ -66,7 +63,7 @@ where
                 directories.push(directory);
             }
         }
-        Ok(HashDirectories { world, directories })
+        Ok(HashDirectories { directories })
     }
 
     /// The directories, in the order they are read.
@@ -74,6 +71,27 @@ where
     pub fn directories(&self) -> &[OsString] {
         &self.directories
     }
+
+    /// The directories as they are in `world`, to look anchors up in.
+    #[must_use]
+    pub fn in_world<'a, W>(&'a self, world: &'a W) -> InWorld<'a, W>
+    where
+        W: ReadInput,
+    {
+        InWorld {
+            directories: self,
+            world,
+        }
+    }
+}
+
+/// [`HashDirectories`] read in the world `W`: an [`AnchorLookup`].
+#[derive(Debug)]
+pub struct InWorld<'a, W> {
+    /// The directories.
+    directories: &'a HashDirectories,
+    /// The world their files are read from.
+    world: &'a W,
 }
 
 /// The path of the file numbered `number` under `hash` in `directory`, as
@@ -86,7 +104,7 @@ fn numbered(directory: &OsStr, hash: NameHash, number: i32) -> OsString {
     path
 }
 
-impl<W> AnchorLookup for HashDirectories<'_, W>
+impl<W> AnchorLookup for InWorld<'_, W>
 where
     W: ReadInput,
 {
@@ -101,7 +119,7 @@ where
         hash: NameHash,
     ) -> baldssl_x509::Result<Vec<CertificateBuf>> {
         let mut found = Vec::new();
-        for directory in &self.directories {
+        for directory in &self.directories.directories {
             for number in 0..=LAST_NUMBER {
                 let path = numbered(directory, hash, number);
                 match self.world.read_entry(&path) {
