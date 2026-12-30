@@ -111,6 +111,41 @@ pub enum PkeyPublic {
     RsaPss(RsaPssPublicKey),
 }
 
+/// A typed private key, as a key of any type: [`Pkey::Typed`].
+impl From<AnyPrivateKey> for Pkey {
+    fn from(key: AnyPrivateKey) -> Self {
+        Pkey::Typed(key)
+    }
+}
+
+/// An RSA private key, as a key of any type: [`Pkey::Rsa`].
+impl From<RsaPrivateKey> for Pkey {
+    fn from(key: RsaPrivateKey) -> Self {
+        Pkey::Rsa(key)
+    }
+}
+
+/// A typed public key, as a key of any type: [`PkeyPublic::Typed`].
+impl From<PublicKey> for PkeyPublic {
+    fn from(key: PublicKey) -> Self {
+        PkeyPublic::Typed(key)
+    }
+}
+
+/// An RSA public key, as a key of any type: [`PkeyPublic::Rsa`].
+impl From<RsaPublicKey> for PkeyPublic {
+    fn from(key: RsaPublicKey) -> Self {
+        PkeyPublic::Rsa(key)
+    }
+}
+
+/// An RSA-PSS public key, as a key of any type: [`PkeyPublic::RsaPss`].
+impl From<RsaPssPublicKey> for PkeyPublic {
+    fn from(key: RsaPssPublicKey) -> Self {
+        PkeyPublic::RsaPss(key)
+    }
+}
+
 /// The public key of a private key ([`Pkey::public_key`]).
 impl From<&Pkey> for PkeyPublic {
     fn from(key: &Pkey) -> Self {
