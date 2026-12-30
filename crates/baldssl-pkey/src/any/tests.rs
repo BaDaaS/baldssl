@@ -397,3 +397,19 @@ fn default_signature_algorithms() {
     .unwrap();
     assert!(Pkey::from(x25519).default_signature_algorithm().is_err());
 }
+
+/// A key from a secret is the typed key from it, and two secrets give two
+/// keys.
+#[test]
+fn from_secret_is_the_typed_key() {
+    let key = Pkey::from_secret(Algorithm::Ed25519, &[1; 32]).unwrap();
+    let typed =
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[1; 32]).unwrap();
+    assert_eq!(
+        key.der(PrivateKeyDer::Pkcs8).expose(),
+        typed.der(PrivateKeyDer::Pkcs8).expose()
+    );
+    let other = Pkey::from_secret(Algorithm::Ed25519, &[2; 32]).unwrap();
+    assert_ne!(key.public_key(), other.public_key());
+    assert!(Pkey::from_secret(Algorithm::Ed25519, &[1; 31]).is_err());
+}
