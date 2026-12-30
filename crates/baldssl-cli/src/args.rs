@@ -352,7 +352,7 @@ pub struct Given<O> {
         reason = "None only off Unix and WASI preview 1"
     )
 )]
-fn os_string_opt(bytes: &[u8]) -> Option<OsString> {
+pub(crate) fn os_string_opt(bytes: &[u8]) -> Option<OsString> {
     #[cfg(any(unix, all(target_os = "wasi", target_env = "p1")))]
     {
         Some(OsStr::from_bytes(bytes).to_os_string())

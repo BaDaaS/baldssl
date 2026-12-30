@@ -42,6 +42,8 @@ disallowed-methods = [
   { path = "std::env::args", reason = "a command's arguments are the parameter of its run" },
   { path = "std::env::args_os", reason = "a command's arguments are the parameter of its run" },
   { path = "std::env::current_dir", reason = "paths are as given, read through the world" },
+  { path = "std::env::split_paths", reason = "unsupported on WASI, where it panics: split the bytes" },
+  { path = "std::env::join_paths", reason = "unsupported on WASI, where it panics" },
   { path = "std::env::temp_dir", reason = "a test gives its files to a Fixture" },
   { path = "std::env::current_exe", reason = "a command's configuration is its arguments" },
   { path = "std::env::home_dir", reason = "a command's configuration is its arguments" },

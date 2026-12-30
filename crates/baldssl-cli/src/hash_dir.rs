@@ -14,18 +14,25 @@
 //! ([`CertificateBuf::read_leading`]), as OpenSSL reads them as PEM and
 //! keeps what it read before a failure.
 
-use std::{
-    env,
-    ffi::{OsStr, OsString},
-};
+use std::ffi::{OsStr, OsString};
 
 use baldssl_os::DirectoryEntry;
 use baldssl_x509::{AnchorLookup, CertificateBuf, NameHash};
 
 use crate::{
+    args::os_string_opt,
     error::{Error, Result},
     world::ReadInput,
 };
+
+/// The separator of a list of directories, OpenSSL's
+/// `LIST_SEPARATOR_CHAR`: `;` on Windows.
+#[cfg(windows)]
+const LIST_SEPARATOR: u8 = b';';
+/// The separator of a list of directories, OpenSSL's
+/// `LIST_SEPARATOR_CHAR`: `:` off Windows.
+#[cfg(not(windows))]
+const LIST_SEPARATOR: u8 = b':';
 
 /// The last number of a directory's files under one hash that OpenSSL
 /// reads: the number is a C `int` (`k` in `get_cert_by_subject_ex`).
@@ -41,25 +48,30 @@ pub struct HashDirectories {
 }
 
 impl HashDirectories {
-    /// The directories `list` names. The list is split at the separator of
-    /// paths (`:`, or `;` on Windows), with the standard library's
-    /// [`env::split_paths`], which splits as `add_cert_dir` does: on
-    /// Windows it also takes double quotes as quoting, and a Windows path
-    /// cannot hold one.
+    /// The directories `list` names, split at [`LIST_SEPARATOR`] as
+    /// `add_cert_dir` splits it: byte by byte, the separator being ASCII,
+    /// with no quoting.
     ///
     /// # Errors
     ///
     /// [`Error::Library`] for an empty list, which OpenSSL refuses
     /// (`X509_R_INVALID_DIRECTORY`); a list of separators alone names no
-    /// directory and is accepted.
+    /// directory and is accepted. Off Unix and WASI preview 1, a directory
+    /// that is not UTF-8 is not supported (see `args::os_string_opt`).
     pub fn new(list: &OsStr) -> Result<Self> {
         if list.is_empty() {
             return Err(Error::invalid("an empty list of directories"));
         }
         let mut directories: Vec<OsString> = Vec::new();
-        for directory in env::split_paths(list) {
-            let directory = directory.into_os_string();
-            if !directory.is_empty() && !directories.contains(&directory) {
+        for part in list
+            .as_encoded_bytes()
+            .split(|&byte| byte == LIST_SEPARATOR)
+            .filter(|part| !part.is_empty())
+        {
+            let directory = os_string_opt(part).ok_or_else(|| {
+                Error::unsupported("a directory whose name is not UTF-8")
+            })?;
+            if !directories.contains(&directory) {
                 directories.push(directory);
             }
         }
