@@ -214,14 +214,14 @@ fn newkey_sizes() {
         parameters
     };
     let alone = read("1024");
-    assert_eq!(alone.newkey_name(), Some("RSA"));
+    assert_eq!(alone.newkey_name_opt(), Some("RSA"));
     assert_eq!(alone.newkey_size(), 1024);
     assert_eq!(
         bits_of(Ok(alone.key_spec(&mut Fixture::default()).unwrap())),
         1024
     );
     let sized = read("rsa:3072x");
-    assert_eq!(sized.newkey_name(), Some("rsa"));
+    assert_eq!(sized.newkey_name_opt(), Some("rsa"));
     assert_eq!(sized.newkey_size(), 3072);
     let default = read("rsa");
     assert_eq!(default.newkey_size(), 2048);
@@ -230,6 +230,6 @@ fn newkey_sizes() {
         2048
     );
     let file = read("ec:p384.pem");
-    assert_eq!(file.newkey_name(), Some("ec"));
+    assert_eq!(file.newkey_name_opt(), Some("ec"));
     assert_eq!(file.newkey_size(), 2048);
 }

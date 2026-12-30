@@ -528,7 +528,9 @@ fn generate<W>(
 where
     W: DrawRandomness + ReadInput,
 {
-    let name = parameters.newkey_name().unwrap_or_default();
+    // A key req generates is one -newkey asked for, which names its type:
+    // the empty name is never printed.
+    let name = parameters.newkey_name_opt().unwrap_or_default();
     if parameters.is_rsa() {
         let size = parameters.newkey_size();
         if size < RSA_MIN_MODULUS_BITS {
