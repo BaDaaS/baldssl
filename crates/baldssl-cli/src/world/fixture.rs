@@ -9,7 +9,7 @@ use std::{
 
 use crate::error::{Error, Result};
 use baldssl_crypto::randomness::SeededRandomness;
-use baldssl_os::FileKind;
+use baldssl_os::{DirectoryEntry, FileKind};
 
 use super::{Clock, DrawRandomness, ReadInput};
 
@@ -24,6 +24,9 @@ pub struct Fixture {
     /// The paths that are devices such as `/dev/null`: they open and read
     /// empty, but are not regular files.
     others: BTreeSet<PathBuf>,
+    /// The paths where something is that does not read, such as a broken
+    /// symbolic link.
+    unreadable: BTreeSet<PathBuf>,
     /// What is left of standard input.
     stdin: Vec<u8>,
     /// The seeded source.
@@ -46,6 +49,7 @@ impl Default for Fixture {
         Fixture {
             files: BTreeMap::new(),
             others: BTreeSet::new(),
+            unreadable: BTreeSet::new(),
             stdin: Vec::new(),
             randomness: seeded(&FIXTURE_SEED),
             now: FIXTURE_TIME,
@@ -98,6 +102,14 @@ impl Fixture {
         self
     }
 
+    /// The world in which something is at `path` that does not read, such
+    /// as a broken symbolic link.
+    #[must_use]
+    pub fn with_unreadable(mut self, path: impl Into<PathBuf>) -> Self {
+        self.unreadable.insert(path.into());
+        self
+    }
+
     /// The world whose standard input is `bytes`.
     #[must_use]
     pub fn with_stdin(mut self, bytes: impl Into<Vec<u8>>) -> Self {
@@ -124,6 +136,19 @@ impl ReadInput for Fixture {
             (true, _) => Ok(FileKind::Regular),
             (false, true) => Ok(FileKind::Other),
             (false, false) => Err(missing(path)),
+        }
+    }
+
+    fn read_entry(&self, path: &OsStr) -> DirectoryEntry {
+        let path = Path::new(path);
+        if let Some(bytes) = self.files.get(path) {
+            DirectoryEntry::Bytes(bytes.clone())
+        } else if self.others.contains(path) {
+            DirectoryEntry::Bytes(Vec::new())
+        } else if self.unreadable.contains(path) {
+            DirectoryEntry::Unreadable
+        } else {
+            DirectoryEntry::Absent
         }
     }
 }

@@ -1,5 +1,6 @@
 //! The operating system, for baldssl: the one crate that talks to it.
-//! Reading input files and standard input, opening output files with the
+//! Reading input files and standard input, the numbered files of a
+//! certificate directory ([`read_entry`]), opening output files with the
 //! access OpenSSL gives them, writing the standard streams, writing
 //! encodings and text forms to any writer, the system clock ([`unix_now`]),
 //! and the operating system's
@@ -293,6 +294,48 @@ pub fn opened_kind(path: &Path) -> Result<FileKind> {
     } else {
         FileKind::Other
     })
+}
+
+/// A numbered file of a certificate directory, as OpenSSL's directory
+/// lookup finds it (`get_cert_by_subject_ex` in `crypto/x509/by_dir.c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DirectoryEntry {
+    /// Nothing is there, not even a symbolic link: `lstat` fails, and the
+    /// lookup stops numbering the directory's files at this one.
+    Absent,
+    /// Something is there that does not read: a symbolic link that does
+    /// not lead to a file (`stat` fails), or a file that does not open or
+    /// read, such as a directory. The lookup passes over it to the next
+    /// number.
+    Unreadable,
+    /// A file, and its bytes.
+    Bytes(Vec<u8>),
+}
+
+/// What is at `path`, as OpenSSL's directory lookup finds a numbered file:
+/// [`DirectoryEntry::Absent`] when `lstat` fails,
+/// [`DirectoryEntry::Unreadable`] when `stat` or the read fails, and its
+/// bytes otherwise. On Windows, where OpenSSL calls `_stat` for both, a
+/// broken link is absent.
+///
+/// No error is returned: OpenSSL takes every failure as one of these
+/// answers.
+#[must_use]
+pub fn read_entry(path: &Path) -> DirectoryEntry {
+    let there = if cfg!(windows) {
+        fs::metadata(path).is_ok()
+    } else {
+        fs::symlink_metadata(path).is_ok()
+    };
+    if !there {
+        return DirectoryEntry::Absent;
+    }
+    if fs::metadata(path).is_err() {
+        return DirectoryEntry::Unreadable;
+    }
+    // A file that does not read is passed over, as OpenSSL passes over a
+    // file that fails to load: the error is the answer, not lost.
+    fs::read(path).map_or(DirectoryEntry::Unreadable, DirectoryEntry::Bytes)
 }
 
 /// The bytes of `path`, or `None` when it does not exist (a serial file

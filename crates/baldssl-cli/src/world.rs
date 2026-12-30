@@ -21,12 +21,12 @@ use std::{ffi::OsStr, path::Path};
 
 use crate::error::{Error, Result};
 use baldssl_crypto::randomness::Randomness;
-use baldssl_os::FileKind;
 #[allow(
     clippy::disallowed_types,
     reason = "Os is the operating system: its randomness is the OS's"
 )]
 use baldssl_os::OsRandomness;
+use baldssl_os::{DirectoryEntry, FileKind};
 
 /// Reading what a command is given: a file, or standard input.
 ///
@@ -35,7 +35,9 @@ use baldssl_os::OsRandomness;
 /// Reading a file twice gives the same result, bytes or error: no command
 /// writes a file while it runs, since it only records what it writes.
 /// Standard input is read once; a second read finds it at its end, empty.
-/// A path's kind is known exactly when the path can be read.
+/// A path's kind is known exactly when the path can be read. A path read as
+/// an entry of a certificate directory gives the bytes the file reads to,
+/// when it reads.
 pub trait ReadInput {
     /// The bytes of the file `path`, or of standard input without one.
     ///
@@ -53,6 +55,12 @@ pub trait ReadInput {
     ///
     /// As [`ReadInput::read_input`], when the file cannot be opened.
     fn opened_kind(&mut self, path: &OsStr) -> Result<FileKind>;
+
+    /// What is at `path`, read as a numbered file of a certificate
+    /// directory ([`baldssl_os::read_entry`]): absent, there but not
+    /// readable, or a file's bytes. No error: each failure is one of these
+    /// answers, as OpenSSL's directory lookup takes it.
+    fn read_entry(&self, path: &OsStr) -> DirectoryEntry;
 }
 
 /// Drawing randomness that secrets may depend on: the world's source, which
@@ -115,6 +123,10 @@ impl ReadInput for Os {
     )]
     fn opened_kind(&mut self, path: &OsStr) -> Result<FileKind> {
         Ok(baldssl_os::opened_kind(Path::new(path))?)
+    }
+
+    fn read_entry(&self, path: &OsStr) -> DirectoryEntry {
+        baldssl_os::read_entry(Path::new(path))
     }
 }
 

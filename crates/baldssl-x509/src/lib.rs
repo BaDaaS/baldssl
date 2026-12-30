@@ -152,6 +152,11 @@ pub fn certificates_der(input: &[u8]) -> Result<Vec<RawTlv>> {
 const PEM_LABELS: &[&str] =
     &[Certificate::<'static>::LABEL, "X509 CERTIFICATE"];
 
+/// The PEM label of a certificate with trust settings after it
+/// (`PEM_STRING_X509_TRUSTED` in `include/openssl/pem.h`), which baldssl
+/// does not read.
+const TRUSTED_LABEL: &str = "TRUSTED CERTIFICATE";
+
 /// The encoding of a certificate, a request or a key: PEM or DER. The
 /// names the command line gives them (`-inform`, `-outform`) are
 /// `baldssl-cli`'s.
@@ -192,7 +197,7 @@ pub fn certificate_der(
         Format::Der => Ok(input.to_vec()),
         Format::Pem => {
             if pem::looks_like_pem(input)
-                && pem::decode_first(input, &["TRUSTED CERTIFICATE"]).is_ok()
+                && pem::decode_first(input, &[TRUSTED_LABEL]).is_ok()
                 && pem::decode_first(input, PEM_LABELS).is_err()
             {
                 return Err(Error::unsupported(
