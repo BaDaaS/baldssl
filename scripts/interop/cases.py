@@ -36,9 +36,17 @@ class Shared:
     name: str
 
 
-Input = bytes | Path | Shared
+@dataclass(frozen=True)
+class Link:
+    """A symbolic link to `target`, as written: relative to the link's
+    directory, and not necessarily there (a broken link)."""
+
+    target: str
+
+
+Input = bytes | Path | Shared | Link
 """What a case's input file holds: these bytes, a copy of the file at this
-path, or a copy of a file the suite's setup wrote."""
+path, a copy of a file the suite's setup wrote, or a symbolic link."""
 
 # Where a suite's setup records the values its cases' arguments read.
 VALUES = "values.json"

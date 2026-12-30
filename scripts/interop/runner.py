@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .arguments import ByLine
-from .cases import VALUES, Named, Shared, Suite, SuiteSetup
+from .cases import VALUES, Link, Named, Shared, Suite, SuiteSetup
 from .checks import Context, Mismatch
 from .lines import Line
 from .observe import Observation, run
@@ -120,6 +120,8 @@ def _prepare(directory: Path, named: Named, shared: Path | None) -> None:
             shutil.copyfile(source, path)
         elif isinstance(content, Path):
             shutil.copyfile(content, path)
+        elif isinstance(content, Link):
+            path.symlink_to(content.target)
         else:
             path.write_bytes(content)
 
