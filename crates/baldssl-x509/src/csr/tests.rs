@@ -10,7 +10,7 @@
 use crate::error::Error;
 use baldssl_core::encoding::{Decodable, Encodable};
 use baldssl_crypto::hash::Algorithm as Hash;
-use baldssl_pkey::{Algorithm, AnyPrivateKey};
+use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey};
 use baldssl_test_utils::{fixture, hex};
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -30,8 +30,10 @@ use crate::{
 
 /// One fixture line: the key, the subject argument, OpenSSL's request.
 struct Case {
+    /// The key's algorithm.
+    algorithm: Algorithm,
     /// The key the request is signed with.
-    key: AnyPrivateKey,
+    key: Pkey,
     /// The bytes of the `-subj` argument.
     subject: Vec<u8>,
     /// The request OpenSSL writes, DER.
@@ -51,7 +53,10 @@ fn cases() -> Vec<Case> {
                 _ => Algorithm::Ed25519,
             };
             Case {
-                key: AnyPrivateKey::from_secret(algorithm, &hex(f[1])).unwrap(),
+                algorithm,
+                key: Pkey::from(
+                    AnyPrivateKey::from_secret(algorithm, &hex(f[1])).unwrap(),
+                ),
                 subject: hex(f[2]),
                 openssl: hex(f[3]),
             }
@@ -71,7 +76,7 @@ fn matches_openssl() {
     for case in &all {
         let what = format!(
             "{:?} {}",
-            case.key.algorithm(),
+            case.algorithm,
             String::from_utf8_lossy(&case.subject)
         );
         let algorithm = case.key.default_signature_algorithm().unwrap();
@@ -124,13 +129,10 @@ fn tampering() {
 #[test]
 fn rejections() {
     let all = cases();
-    let ec = all
-        .iter()
-        .find(|c| c.key.algorithm() == Algorithm::P256)
-        .unwrap();
+    let ec = all.iter().find(|c| c.algorithm == Algorithm::P256).unwrap();
     let ed = all
         .iter()
-        .find(|c| c.key.algorithm() == Algorithm::Ed25519)
+        .find(|c| c.algorithm == Algorithm::Ed25519)
         .unwrap();
     let name = subject(b"/CN=x");
     let mismatch = Some(Error::invalid(
@@ -187,8 +189,10 @@ fn rejections() {
 }
 
 /// The leaf key and the subject of one common name.
-fn leaf_key() -> AnyPrivateKey {
-    AnyPrivateKey::from_secret(Algorithm::Ed25519, &LEAF_SECRET).unwrap()
+fn leaf_key() -> Pkey {
+    Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &LEAF_SECRET).unwrap(),
+    )
 }
 
 /// A subject of one common name.
@@ -307,8 +311,9 @@ fn server_request_without_name() {
 fn request_then_issue_is_issue() {
     let ca_der = hex(CA);
     let ca = Certificate::from_der(&ca_der).unwrap();
-    let ca_key =
-        AnyPrivateKey::from_secret(Algorithm::Ed25519, &CA_SECRET).unwrap();
+    let ca_key = Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &CA_SECRET).unwrap(),
+    );
     let name = common_name("example.com");
     let request = CertificationRequest::leaf(
         LeafRequest {

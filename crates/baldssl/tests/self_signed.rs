@@ -6,7 +6,7 @@ use baldssl::{
         Certificate, CertificateTemplate, Hash, SelfSignedAuthorityKeyId,
         SerialNumber, SignatureAlgorithm, Validity,
     },
-    key::{Algorithm, AnyPrivateKey, PublicKey},
+    key::{Algorithm, PrivateKey, PublicKey},
     name::DistinguishedName,
     random::OsRandomness,
 };
@@ -23,8 +23,7 @@ const NOT_AFTER: u64 = NOT_BEFORE + 365 * 86_400;
               operating system"
 )]
 fn self_signed_reads_back() {
-    let key =
-        AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness).unwrap();
+    let key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness).unwrap();
     let subject = DistinguishedName::builder()
         .organization("Example")
         .unwrap()

@@ -6,7 +6,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use baldssl_core::{der::Integer, encoding::Decodable};
 use baldssl_crypto::signature::SignatureAlgorithm;
-use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
+use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey, PkeyPublic};
 use baldssl_test_utils::hex;
 
 use crate::{
@@ -21,8 +21,8 @@ use crate::{
 };
 
 /// An Ed25519 key from its secret.
-fn key(secret: &[u8; 32]) -> AnyPrivateKey {
-    AnyPrivateKey::from_secret(Algorithm::Ed25519, secret).unwrap()
+fn key(secret: &[u8; 32]) -> Pkey {
+    Pkey::from(AnyPrivateKey::from_secret(Algorithm::Ed25519, secret).unwrap())
 }
 
 /// A positive serial number.
@@ -42,7 +42,7 @@ fn subject(common_name: &str) -> DistinguishedName {
 fn issue(
     leaf: Leaf<'_>,
     ca: &Certificate<'_>,
-    ca_key: &AnyPrivateKey,
+    ca_key: &Pkey,
 ) -> Result<Vec<u8>, Error> {
     CertificateTemplate::leaf(leaf, ca, ca_key)?
         .sign(ca_key, SignatureAlgorithm::Ed25519)
@@ -55,7 +55,7 @@ fn matches_openssl() {
     let ca_der = hex(CA);
     let ca = Certificate::from_der(&ca_der).unwrap();
     let ca_key = key(&CA_SECRET);
-    let public_key = PublicKey::from(&key(&LEAF_SECRET));
+    let public_key = PkeyPublic::from(&key(&LEAF_SECRET));
     let validity = Validity::from_unix_seconds(NOT_BEFORE, NOT_AFTER);
     let server = subject("example.com");
     let server_names = vec![
@@ -108,7 +108,7 @@ fn refusals() {
     let ca = Certificate::from_der(&ca_der).unwrap();
     let ca_key = key(&CA_SECRET);
     let leaf_key = key(&LEAF_SECRET);
-    let public_key = PublicKey::from(&leaf_key);
+    let public_key = PkeyPublic::from(&leaf_key);
     let server = subject("example.com");
     let nameless = Leaf {
         subject: LeafSubject::Key {

@@ -10,7 +10,7 @@ use baldssl_core::der::{
     syntax::{ObjectId, RawTlv},
     tag,
 };
-use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
+use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey, PkeyPublic};
 use proptest::prelude::*;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -59,8 +59,10 @@ fn message(error: VerifyError, compat: Compat) -> &'static str {
     compat.run(Says(error)).unwrap().1
 }
 
-fn key(seed: u8) -> AnyPrivateKey {
-    AnyPrivateKey::from_secret(Algorithm::Ed25519, &[seed; 32]).unwrap()
+fn key(seed: u8) -> Pkey {
+    Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[seed; 32]).unwrap(),
+    )
 }
 
 fn name(subj: &str) -> DistinguishedName {
@@ -68,10 +70,10 @@ fn name(subj: &str) -> DistinguishedName {
 }
 
 /// A root valid over `[from, to]`.
-fn root(k: &AnyPrivateKey, from: u64, to: u64) -> Vec<u8> {
+fn root(k: &Pkey, from: u64, to: u64) -> Vec<u8> {
     CertificateTemplate::self_signed(
         &name("/CN=Root"),
-        &PublicKey::from(k),
+        &PkeyPublic::from(k),
         SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
         Validity::from_unix_seconds(from, to),
         SelfSignedAuthorityKeyId::Written,
@@ -84,9 +86,9 @@ fn root(k: &AnyPrivateKey, from: u64, to: u64) -> Vec<u8> {
 /// not.
 fn issue(
     subject: &str,
-    k: &AnyPrivateKey,
+    k: &Pkey,
     ca: &[u8],
-    ca_key: &AnyPrivateKey,
+    ca_key: &Pkey,
     (from, to): (u64, u64),
     is_ca: bool,
 ) -> Vec<u8> {
@@ -569,7 +571,7 @@ fn duplicate_extensions() {
     };
     let mut template = CertificateTemplate::self_signed(
         &name("/CN=Root"),
-        &PublicKey::from(&rk),
+        &PkeyPublic::from(&rk),
         SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
         Validity::from_unix_seconds(span.0, span.1),
         SelfSignedAuthorityKeyId::Written,
@@ -620,11 +622,13 @@ fn duplicate_extensions() {
 #[test]
 fn issuer_key_type() {
     let (ed, span) = (key(1), (DAY, 100 * DAY));
-    let ec = AnyPrivateKey::from_secret(Algorithm::P256, &[1; 32]).unwrap();
+    let ec = Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::P256, &[1; 32]).unwrap(),
+    );
     let edwards_root = root(&ed, span.0, span.1);
     let p256_root = CertificateTemplate::self_signed(
         &name("/CN=Root"),
-        &PublicKey::from(&ec),
+        &PkeyPublic::from(&ec),
         SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
         Validity::from_unix_seconds(span.0, span.1),
         SelfSignedAuthorityKeyId::Written,

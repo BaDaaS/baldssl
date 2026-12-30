@@ -68,7 +68,7 @@ use baldssl_crypto::{
     Digest, hash::Sha1, randomness::Randomness, signature::SignatureAlgorithm,
 };
 use baldssl_math::bignum::WordOverflow;
-use baldssl_pkey::{AnyPrivateKey, PublicKey};
+use baldssl_pkey::{Pkey, PkeyPublic};
 
 use crate::{
     Certificate, CertificationRequest,
@@ -642,7 +642,7 @@ impl CopyExtensions {
 ///
 /// [RFC 5280 section 4.2.1.2]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.2
 #[must_use]
-pub(crate) fn key_identifier(key: &PublicKey) -> Vec<u8> {
+pub(crate) fn key_identifier(key: &PkeyPublic) -> Vec<u8> {
     Sha1::digest(&key.public_key_bytes())
 }
 
@@ -750,7 +750,7 @@ pub enum LeafSubject<'a> {
         /// `subject`.
         name: &'a DistinguishedName,
         /// `subjectPublicKeyInfo`.
-        public_key: &'a PublicKey,
+        public_key: &'a PkeyPublic,
     },
     /// The subject and the key of a certificate request ([RFC 2986]), whose
     /// self-signature [`CertificateTemplate::leaf`] checks. The extensions
@@ -790,7 +790,7 @@ pub struct CertificateTemplate {
     /// `subject`, a DER `Name`.
     pub subject: RawTlv,
     /// `subjectPublicKeyInfo`.
-    pub public_key: PublicKey,
+    pub public_key: PkeyPublic,
     /// `extensions`, in order.
     pub extensions: Extensions,
 }
@@ -803,7 +803,7 @@ impl CertificateTemplate {
     #[must_use]
     pub fn self_signed(
         subject: &DistinguishedName,
-        key: &PublicKey,
+        key: &PkeyPublic,
         serial: SerialNumber,
         validity: Validity,
         authority_key_id: SelfSignedAuthorityKeyId,
@@ -861,7 +861,7 @@ impl CertificateTemplate {
     pub fn issued(
         request: &CertificationRequest,
         ca: &Certificate<'_>,
-        ca_key: &AnyPrivateKey,
+        ca_key: &Pkey,
         serial: SerialNumber,
         validity: Validity,
         extensions: &IssuedExtensions,
@@ -869,7 +869,7 @@ impl CertificateTemplate {
         if !ca.matches_private_key(ca_key) {
             return Err(Error::invalid(CA_KEY_MISMATCH));
         }
-        let ca_public = PublicKey::from(ca_key);
+        let ca_public = PkeyPublic::from(ca_key);
         let subject_key = request.public_key();
         let ski = || {
             ExtensionValue::SubjectKeyIdentifier(key_identifier(subject_key))
@@ -960,7 +960,7 @@ impl CertificateTemplate {
     pub fn leaf(
         leaf: Leaf<'_>,
         ca: &Certificate<'_>,
-        ca_key: &AnyPrivateKey,
+        ca_key: &Pkey,
     ) -> Result<Self> {
         if !ca.matches_private_key(ca_key) {
             return Err(Error::invalid(CA_KEY_MISMATCH));
@@ -1082,7 +1082,7 @@ impl CertificateTemplate {
     /// identifier, or a name is not one DER TLV.
     pub fn sign(
         &self,
-        issuer_key: &AnyPrivateKey,
+        issuer_key: &Pkey,
         algorithm: SignatureAlgorithm,
     ) -> Result<Vec<u8>> {
         let tbs = self.tbs(algorithm)?;
