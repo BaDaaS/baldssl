@@ -1,6 +1,7 @@
 //! Hash functions: MD4 ([RFC 1320]), MD5 ([RFC 1321]), SHA-1 and SHA-2
 //! ([FIPS 180-4][fips180]),
-//! SHA-512/224 and SHA-512/256 among them (section 6.7).
+//! SHA-512/224 and SHA-512/256 among them (section 6.7), and Whirlpool
+//! (Barreto and Rijmen, the version of ISO/IEC 10118-3).
 //!
 //! The state of a hash that has absorbed a key (HMAC's inner and outer
 //! hashes) is as secret as the key, so each engine overwrites its chaining
@@ -35,6 +36,7 @@ mod sha256;
 mod sha3;
 mod sha512;
 mod sm3;
+mod whirlpool;
 
 pub use blake2::{Blake2b512, Blake2s256};
 pub use md4::Md4;
@@ -49,6 +51,7 @@ pub use sha3::{
 pub use sha256::{Sha224, Sha256};
 pub use sha512::{Sha384, Sha512, Sha512_224, Sha512_256};
 pub use sm3::Sm3;
+pub use whirlpool::Whirlpool;
 
 use baldssl_core::der::syntax::ObjectId;
 
