@@ -506,6 +506,76 @@ def cases() -> list[Case]:
                 files=ext,
             )
         )
+    out += _rsa_cases()
+    return out
+
+
+# An RSA CA (the setup's key and certificate) issuing for an EC request,
+# with the default digest and with -sha384, and the Ed25519 CA issuing for
+# a request on the RSA key: RSASSA-PKCS1-v1_5 and Ed25519 are
+# deterministic, so from 3.5 the certificates are compared whole.
+RSA_ISSUING = (
+    ("RSA CA, P-256 request", "rsaca.crt", "rsa.der", "requests/1.csr", ()),
+    (
+        "RSA CA -sha384, P-256 request",
+        "rsaca.crt",
+        "rsa.der",
+        "requests/1.csr",
+        ("-sha384",),
+    ),
+    ("Ed25519 CA, RSA request", "edca.crt", "edca.der", "rsa.csr", ()),
+)
+
+
+def _rsa_cases() -> list[Case]:
+    """Each of `RSA_ISSUING`: OpenSSL verifies baldssl's certificate, the
+    standard errors agree, and the certificates are identical."""
+    out = []
+    for label, ca, ca_key, request, digest in RSA_ISSUING:
+        files: dict[str, Input] = {
+            "ca.crt": Shared(ca),
+            "ca.der": Shared(ca_key),
+            "r.csr": Shared(request),
+        }
+        args = (
+            "x509",
+            "-req",
+            "-in",
+            "r.csr",
+            "-CA",
+            "ca.crt",
+            "-CAkey",
+            "ca.der",
+            "-CAkeyform",
+            "DER",
+            "-set_serial",
+            "0x0102",
+            *digest,
+            VALIDITY,
+            "-out",
+            "out.pem",
+        )
+        out += [
+            Case(
+                f"{label}: OpenSSL verifies baldssl's certificate",
+                args,
+                (
+                    Succeeds(Side.BALDSSL),
+                    OpenSSLAccepts(["verify", "-CAfile", "ca.crt", "out.pem"]),
+                ),
+                files=files,
+            ),
+            Case(
+                f"{label}: standard error", args, (SameStderr(),), files=files
+            ),
+            Case(
+                f"{label}: identical",
+                args,
+                (SameFile("out.pem"),),
+                files=files,
+                skips=(NOT_ON_30,),
+            ),
+        ]
     return out
 
 
@@ -576,6 +646,45 @@ def setup(s: SuiteSetup) -> None:
         "3650",
         "-out",
         "edca.crt",
+    )
+    openssl(
+        "genpkey",
+        "-quiet",
+        "-algorithm",
+        "RSA",
+        "-pkeyopt",
+        "rsa_keygen_bits:2048",
+        "-outform",
+        "DER",
+        "-out",
+        "rsa.der",
+    )
+    openssl(
+        "req",
+        "-x509",
+        "-new",
+        "-key",
+        "rsa.der",
+        "-keyform",
+        "DER",
+        "-subj",
+        "/CN=RSA CA",
+        "-days",
+        "3650",
+        "-out",
+        "rsaca.crt",
+    )
+    openssl(
+        "req",
+        "-new",
+        "-key",
+        "rsa.der",
+        "-keyform",
+        "DER",
+        "-subj",
+        "/CN=leaf.example/O=Org",
+        "-out",
+        "rsa.csr",
     )
     openssl(
         "req",
