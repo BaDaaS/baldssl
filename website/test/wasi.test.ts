@@ -258,6 +258,51 @@ test('path_open: names', () => {
   assert.equal(open(s, '.', { oflags: DIRECTORY })[0], Errno.SUCCESS);
 });
 
+/** The offset of `filetype` and of `size` in a `filestat`. */
+const FILESTAT_FILETYPE = 16;
+const FILESTAT_SIZE = 32;
+/** File types: a directory and a regular file. */
+const DIRECTORY_TYPE = 3;
+const REGULAR_TYPE = 4;
+
+/** path_filestat_get of `name` in the root: errno, file type and size. */
+const stat = (
+  { wasi, memory }: Setup,
+  name: string,
+): [number, number, bigint] => {
+  const bytes = encoder.encode(name);
+  bytesOf(memory).set(bytes, NAME_AT);
+  const errno = wasi.path_filestat_get(
+    ROOT_FD,
+    NONE,
+    NAME_AT,
+    bytes.length,
+    RESULT_AT,
+  );
+  const view = new DataView(memory.buffer);
+  return [
+    errno,
+    view.getUint8(RESULT_AT + FILESTAT_FILETYPE),
+    view.getBigUint64(RESULT_AT + FILESTAT_SIZE, true),
+  ];
+};
+
+test('path_filestat_get: files, directories, and names that are neither', () => {
+  const s = setup({
+    files: new Map([['certs/a.0', encoder.encode('xyz')]]),
+    dirs: ['certs'],
+  });
+  assert.deepEqual(stat(s, 'certs/a.0'), [Errno.SUCCESS, REGULAR_TYPE, 3n]);
+  assert.deepEqual(stat(s, 'certs').slice(0, 2), [
+    Errno.SUCCESS,
+    DIRECTORY_TYPE,
+  ]);
+  assert.deepEqual(stat(s, '.').slice(0, 2), [Errno.SUCCESS, DIRECTORY_TYPE]);
+  assert.equal(stat(s, 'certs/a.1')[0], Errno.NOENT);
+  assert.equal(stat(s, '../a.0')[0], Errno.NOTCAPABLE);
+  assert.equal(stat(s, 'a\0')[0], Errno.INVAL);
+});
+
 test('path_open: rights decide what a descriptor may do', () => {
   const s = setup({ files: new Map([['a.pem', encoder.encode('x')]]) });
   const [, readOnly] = open(s, 'a.pem', { rights: READ });
@@ -291,6 +336,14 @@ test('every pointer is checked: out of range is EFAULT, never a throw', () => {
       [
         'fd_prestat_dir_name',
         () => wasi.fd_prestat_dir_name(ROOT_FD, ptr, NAME_LEN),
+      ],
+      [
+        'path_filestat_get (path)',
+        () => wasi.path_filestat_get(ROOT_FD, NONE, ptr, NAME_LEN, IN_RANGE),
+      ],
+      [
+        'path_filestat_get (filestat)',
+        () => wasi.path_filestat_get(ROOT_FD, NONE, IN_RANGE, ONE_BYTE, ptr),
       ],
       [
         'path_open (path)',
