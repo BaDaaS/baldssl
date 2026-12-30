@@ -91,6 +91,32 @@ DIGESTS = (
     "blake2b512",
     "blake2s256",
 )
+# The legacy provider's digests, which `-provider legacy` makes available.
+LEGACY_DIGESTS = ("md4", "mdc2", "whirlpool")
+# Every name the legacy provider gives them, in other cases.
+LEGACY_NAMES = (
+    "MD4",
+    "Md4",
+    "1.2.840.113549.2.4",
+    "MDC2",
+    "2.5.8.3.101",
+    "WHIRLPOOL",
+    "WhirlPool",
+    "1.0.10118.3.0.55",
+)
+# Provider options that load the legacy provider, in either order, and some
+# that do not.
+WITH_LEGACY: tuple[tuple[str, ...], ...] = (
+    ("-provider", "legacy"),
+    ("-provider", "default", "-provider", "legacy"),
+    ("-provider", "legacy", "-provider", "base"),
+)
+WITHOUT_LEGACY: tuple[tuple[str, ...], ...] = (
+    (),
+    ("-provider", "default"),
+    ("-provider", "base"),
+    ("-provider", "null"),
+)
 # An HMAC key longer than every digest's block (144 bytes for SHA3-224).
 LONG_KEY = "k" * 200
 # SHAKE output lengths across the rates (168 and 136 bytes) and multiples.
@@ -429,6 +455,58 @@ def _digest_cases() -> list[Case]:
             (SameExit(), SameFile("out.txt")),
             files={"abc.txt": INPUTS["abc.txt"]},
         ),
+    ]
+    return out
+
+
+def _legacy_cases() -> list[Case]:
+    """The legacy provider's digests: computed with `-provider legacy`,
+    wherever it is on the line; without it, accepted and failing when set
+    up to 3.6 (with no provider option), unknown otherwise. A provider
+    baldssl does not have is refused as OpenSSL cannot load it."""
+    files: dict[str, Input] = {"ec.pem": Shared("ec.pem")}
+    out = []
+    for d in LEGACY_DIGESTS:
+        for f in ("empty.txt", "abc.txt", "random.bin"):
+            for more in ((), ("-c",), ("-r",), ("-binary",)):
+                out.append(
+                    _case(("dgst", f"-{d}", *WITH_LEGACY[0], *more, f), f)
+                )
+            out += [
+                _case(("dgst", f"-{d}", *WITH_LEGACY[0], "-hmac", key, f), f)
+                for key in ("secret", LONG_KEY)
+            ]
+        for providers in WITH_LEGACY:
+            out.append(_case(("dgst", *providers, f"-{d}")))
+        for providers in WITHOUT_LEGACY:
+            out += [
+                _case(("dgst", f"-{d}", *providers)),
+                _case(("dgst", f"-{d}", *providers, "-hmac", "k")),
+                _case(
+                    ("dgst", f"-{d}", *providers, "-sign", "ec.pem"),
+                    files=files,
+                ),
+                _case(("dgst", f"-{d}", *providers, "-out", "out.bin")),
+            ]
+        out += [
+            _case(("dgst", f"-{d}", *WITH_LEGACY[0], "-xoflen", "8")),
+            _case(("dgst", f"-{d}", "-xoflen", "8")),
+        ]
+    for name in LEGACY_NAMES:
+        out += [
+            _case(("dgst", f"-{name}", *WITH_LEGACY[0])),
+            _case(("dgst", f"-{name}")),
+        ]
+    out += [
+        _case(("dgst", "-sha256", *providers))
+        # With no provider option, it is a case of `_digest_cases`.
+        for providers in (*WITH_LEGACY, *WITHOUT_LEGACY)
+        if providers
+    ]
+    out += [
+        _case(("dgst", "-md4", "-provider", "nosuch")),
+        _case(("dgst", "-provider", "nosuch", "-provider", "legacy", "-md4")),
+        _case(("dgst", "-provider", "legacy", "-provider", "nosuch", "-md4")),
     ]
     return out
 
@@ -898,6 +976,7 @@ def cases() -> list[Case]:
         *_rsa_cases(),
         *_output_cases(),
         *_ed448_cases(),
+        *_legacy_cases(),
     ]
 
 
