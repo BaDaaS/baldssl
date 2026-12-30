@@ -186,7 +186,7 @@ impl Pkey {
 
     /// The public key.
     #[must_use]
-    pub fn public(&self) -> PkeyPublic {
+    pub fn public_key(&self) -> PkeyPublic {
         match self {
             Pkey::Typed(k) => PkeyPublic::Typed(PublicKey::from(k)),
             Pkey::Rsa(k) => PkeyPublic::Rsa(RsaPublicKey::from(k)),

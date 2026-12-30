@@ -126,8 +126,8 @@ fn checked() {
         )
         .unwrap(),
     );
-    let rsa_public = Key::Public(prime.public());
-    let ec_public = Key::Public(ec.public());
+    let rsa_public = Key::Public(prime.public_key());
+    let ec_public = Key::Public(ec.public_key());
     let [composite, prime, ec] = [composite, prime, ec].map(Key::Private);
 
     for (key, check, exp_checked) in [
