@@ -544,7 +544,7 @@ impl KeyParameters {
     /// The key type `-newkey` named, as it was spelled (`RSA` for a size
     /// alone).
     #[must_use]
-    pub fn newkey_name(&self) -> Option<&str> {
+    pub fn newkey_name_opt(&self) -> Option<&str> {
         self.newkey_name.as_deref()
     }
 
