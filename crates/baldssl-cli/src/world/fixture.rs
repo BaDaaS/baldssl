@@ -27,6 +27,8 @@ pub struct Fixture {
     /// The paths where something is that does not read, such as a broken
     /// symbolic link.
     unreadable: BTreeSet<PathBuf>,
+    /// The directories.
+    directories: BTreeSet<PathBuf>,
     /// What is left of standard input.
     stdin: Vec<u8>,
     /// The seeded source.
@@ -50,6 +52,7 @@ impl Default for Fixture {
             files: BTreeMap::new(),
             others: BTreeSet::new(),
             unreadable: BTreeSet::new(),
+            directories: BTreeSet::new(),
             stdin: Vec::new(),
             randomness: seeded(&FIXTURE_SEED),
             now: FIXTURE_TIME,
@@ -110,6 +113,13 @@ impl Fixture {
         self
     }
 
+    /// The world in which `path` is a directory.
+    #[must_use]
+    pub fn with_directory(mut self, path: impl Into<PathBuf>) -> Self {
+        self.directories.insert(path.into());
+        self
+    }
+
     /// The world whose standard input is `bytes`.
     #[must_use]
     pub fn with_stdin(mut self, bytes: impl Into<Vec<u8>>) -> Self {
@@ -150,6 +160,10 @@ impl ReadInput for Fixture {
         } else {
             DirectoryEntry::Absent
         }
+    }
+
+    fn is_directory(&self, path: &OsStr) -> bool {
+        self.directories.contains(Path::new(path))
     }
 }
 
