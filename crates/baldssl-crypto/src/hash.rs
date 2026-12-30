@@ -1,7 +1,8 @@
 //! Hash functions: MD4 ([RFC 1320]), MD5 ([RFC 1321]), SHA-1 and SHA-2
 //! ([FIPS 180-4][fips180]),
-//! SHA-512/224 and SHA-512/256 among them (section 6.7), and Whirlpool
-//! (Barreto and Rijmen, the version of ISO/IEC 10118-3).
+//! SHA-512/224 and SHA-512/256 among them (section 6.7), Whirlpool
+//! (Barreto and Rijmen, the version of ISO/IEC 10118-3), and MDC-2 (ISO/IEC
+//! 10118-2, on DES).
 //!
 //! The state of a hash that has absorbed a key (HMAC's inner and outer
 //! hashes) is as secret as the key, so each engine overwrites its chaining
@@ -30,6 +31,7 @@ mod cavp;
 pub(crate) mod keccak;
 mod md4;
 mod md5;
+mod mdc2;
 mod ripemd160;
 mod sha1;
 mod sha256;
@@ -41,6 +43,7 @@ mod whirlpool;
 pub use blake2::{Blake2b512, Blake2s256};
 pub use md4::Md4;
 pub use md5::Md5;
+pub use mdc2::Mdc2;
 pub use ripemd160::Ripemd160;
 pub use sha1::Sha1;
 pub use sha3::{
