@@ -15,6 +15,7 @@ Usage: python3 -m scripts.interop.certificates OPENSSL OUTPUT_DIR
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,7 @@ from .der import (
     oid,
     oid_contents,
     sequence,
+    set_of,
     string,
     tlv,
     utf8,
@@ -49,6 +51,29 @@ MINIMAL_CONFIG = "[req]\ndistinguished_name = dn\n[dn]\n"
 # not generate.
 USAGE = 2
 FAILED = 1
+
+
+# --- Name hashes -------------------------------------------------------
+
+# id-at-commonName (RFC 5280 appendix A.1,
+# https://www.rfc-editor.org/rfc/rfc5280#appendix-A.1).
+COMMON_NAME = "2.5.4.3"
+
+
+def name_hash(common_name: str) -> str:
+    """The hash a certificate whose subject is `CN=<common_name>` is filed
+    under in a `-CApath` directory, as `x509 -hash` prints it
+    (`X509_NAME_hash_ex`, `crypto/x509/x509_cmp.c`): the first four bytes
+    of the SHA-1 of the name's canonical form, read little-endian, as
+    eight lower-case hexadecimal digits. The canonical form
+    (`x509_name_canon`, `crypto/x509/x_name.c`) of a name of one ASCII
+    common name is its RDN's SET, without the outer SEQUENCE, the value a
+    UTF8String lower-cased, with white space removed at the ends and runs
+    of it inside made one space."""
+    value = " ".join(common_name.split()).lower()
+    canonical = set_of(sequence(oid(COMMON_NAME), utf8(value)))
+    digest = hashlib.sha1(canonical, usedforsecurity=False).digest()
+    return f"{int.from_bytes(digest[:4], 'little'):08x}"
 
 
 # --- Alternative names of the identity checks -------------------------
