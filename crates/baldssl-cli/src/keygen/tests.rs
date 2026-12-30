@@ -10,7 +10,7 @@ use super::{
     KeyParameters, KeygenError, ProgressCharacters, Report, RsaOptions,
     bn_text_opt,
 };
-use crate::{error::Error, line::Verbosity, world::Fixture};
+use crate::{error::Error, line::Verbosity, outputs::Outputs, world::Fixture};
 use baldssl_math::bignum::prime::progress::{Progress as _, Step};
 
 /// `-newkey` names the algorithm, case-insensitively, and an EC key takes
@@ -21,8 +21,9 @@ fn newkey_values() {
         let mut p = KeyParameters::default();
         p.set_newkey(OsStr::new(v))?;
         for o in opts {
-            p.pkeyopt("req", OsStr::new(o))
-                .map_err(super::KeygenError::unreported)?;
+            p.pkeyopt("req", OsStr::new(o)).map_err(|e| {
+                e.report_key_parameter(OsStr::new(o), &mut Outputs::default())
+            })?;
         }
         p.algorithm(&mut Fixture::default())
     };
@@ -200,4 +201,35 @@ fn progress_characters() {
         }
         assert_eq!(progress.written(), expected);
     }
+}
+
+/// `-newkey` as `set_keygen_ctx` reads it: a size alone is an RSA key's,
+/// a type and a size after a colon set the size, and a type and anything
+/// else name a parameters file; the type is kept as spelled.
+#[test]
+fn newkey_sizes() {
+    let read = |value: &str| {
+        let mut parameters = KeyParameters::default();
+        parameters.set_newkey(OsStr::new(value)).unwrap();
+        parameters
+    };
+    let alone = read("1024");
+    assert_eq!(alone.newkey_name(), Some("RSA"));
+    assert_eq!(alone.newkey_size(), 1024);
+    assert_eq!(
+        bits_of(Ok(alone.key_spec(&mut Fixture::default()).unwrap())),
+        1024
+    );
+    let sized = read("rsa:3072x");
+    assert_eq!(sized.newkey_name(), Some("rsa"));
+    assert_eq!(sized.newkey_size(), 3072);
+    let default = read("rsa");
+    assert_eq!(default.newkey_size(), 2048);
+    assert_eq!(
+        bits_of(Ok(default.key_spec(&mut Fixture::default()).unwrap())),
+        2048
+    );
+    let file = read("ec:p384.pem");
+    assert_eq!(file.newkey_name(), Some("ec"));
+    assert_eq!(file.newkey_size(), 2048);
 }
