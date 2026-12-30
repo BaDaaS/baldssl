@@ -17,7 +17,7 @@ use baldssl_core::{
     encoding::{Decodable, Encodable},
 };
 use baldssl_crypto::hash::{Digest as _, Sha1};
-use baldssl_pkey::{AnyPrivateKey, PkeyPublic, PublicKey};
+use baldssl_pkey::{Pkey, PkeyPublic};
 
 use crate::{
     algorithm::{AlgorithmIdentifier, algorithm_identifier},
@@ -372,8 +372,8 @@ impl<'a> Certificate<'a> {
     /// Whether `key` is the private key of this certificate's public key,
     /// as OpenSSL's `X509_check_private_key` asks.
     #[must_use]
-    pub fn matches_private_key(&self, key: &AnyPrivateKey) -> bool {
-        PublicKey::from(key).encode() == self.spki_tlv.encoded()
+    pub fn matches_private_key(&self, key: &Pkey) -> bool {
+        PkeyPublic::from(key).encode() == self.spki_tlv.encoded()
     }
 
     /// The contents of the subject key identifier extension

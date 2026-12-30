@@ -14,7 +14,7 @@
 //!         Certificate, CertificateTemplate, Hash, SelfSignedAuthorityKeyId,
 //!         SerialNumber, SignatureAlgorithm, Validity,
 //!     },
-//!     key::{Algorithm, AnyPrivateKey, PublicKey},
+//!     key::{Algorithm, PrivateKey, PublicKey},
 //!     name::DistinguishedName,
 //!     pem,
 //!     random::OsRandomness,
@@ -22,7 +22,7 @@
 //! use std::time::{Duration, SystemTime};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let key = AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+//! let key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
 //! let subject = DistinguishedName::builder()
 //!     .organization("Example")?
 //!     .common_name("example.com")?
@@ -58,9 +58,19 @@ pub mod name {
     };
 }
 
-/// Private and public keys: generating them, and their encodings.
+/// Private and public keys of every algorithm: [`key::PrivateKey`] and
+/// [`key::PublicKey`]. A key of a typed algorithm (EC, EdDSA, Montgomery)
+/// is generated with `PrivateKey::generate`, and any key, RSA's included,
+/// from a [`key::KeySpec`] with
+/// [`key::PkeyGenerationVartime::generate_vartime`]: an RSA key's primes
+/// are searched for in variable time. Both read and write PEM and DER, and
+/// sign and verify.
 pub mod key {
-    pub use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
+    pub use baldssl_crypto::keys::rsa::RsaKeyParameters;
+    pub use baldssl_pkey::{
+        Algorithm, KeySpec, Pkey as PrivateKey, PkeyGenerationVartime,
+        PkeyPublic as PublicKey,
+    };
 }
 
 /// Certificates: what one says before it is signed, signing it, and reading

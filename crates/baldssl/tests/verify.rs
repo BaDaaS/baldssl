@@ -15,7 +15,7 @@ use baldssl::{
         SignatureAlgorithm, Validity,
     },
     identity::{CheckFlags, CheckLatest, NameCheck},
-    key::{Algorithm, AnyPrivateKey, PublicKey},
+    key::{Algorithm, PrivateKey, PublicKey},
     name::DistinguishedName,
     pem,
     verify::{
@@ -30,8 +30,8 @@ const DAY: Duration = Duration::from_hours(24);
 const START: Duration = Duration::from_hours(499_656);
 
 /// An Ed25519 key from its secret.
-fn key(seed: u8) -> Result<AnyPrivateKey, Box<dyn Error>> {
-    Ok(AnyPrivateKey::from_secret(Algorithm::Ed25519, &[seed; 32])?)
+fn key(seed: u8) -> Result<PrivateKey, Box<dyn Error>> {
+    Ok(PrivateKey::from_secret(Algorithm::Ed25519, &[seed; 32])?)
 }
 
 /// `UNIX_EPOCH + START + days`.

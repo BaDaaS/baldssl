@@ -16,9 +16,9 @@ use baldssl::{
         Certificate, CertificateTemplate, Hash, SelfSignedAuthorityKeyId,
         SerialNumber, SignatureAlgorithm, Validity,
     },
-    key::{Algorithm, AnyPrivateKey, PublicKey},
+    key::{Algorithm, PrivateKey, PublicKey},
     name::DistinguishedName,
-    pem::{self, Pem},
+    pem,
     random::OsRandomness,
 };
 
@@ -33,7 +33,7 @@ const YEAR: Duration = Duration::from_hours(365 * 24);
               system, reads its clock and writes standard output"
 )]
 fn main() -> Result<(), Box<dyn Error>> {
-    let key = AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+    let key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
     let subject = DistinguishedName::builder()
         .organization("Example")?
         .common_name("example.com")?

@@ -16,7 +16,7 @@ use baldssl_core::{
 };
 use baldssl_crypto::Algorithm as Digest;
 use baldssl_os::Access;
-use baldssl_pkey::AnyPrivateKey;
+use baldssl_pkey::Pkey;
 use baldssl_x509::{SerialNumber, SignatureAlgorithm, Validity};
 
 use crate::{
@@ -471,7 +471,7 @@ pub fn signing_digest_opt(digest: Digest) -> Option<Digest> {
 /// [`baldssl_core::Error::Invalid`] for a key that does not sign (X25519,
 /// X448), which OpenSSL refuses when it sets up the signing context.
 pub fn signature_algorithm(
-    key: &AnyPrivateKey,
+    key: &Pkey,
     digest: Option<Digest>,
 ) -> Result<SignatureAlgorithm> {
     let default = key.default_signature_algorithm()?;

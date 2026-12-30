@@ -19,8 +19,8 @@
 //! bytes that were signed. It is made with the key whose public key the
 //! request carries: a request is a proof of possession.
 //!
-//! Signing and verifying are the key's ([`AnyPrivateKey::sign`],
-//! [`PublicKey::verify`]); this module only says what is signed. ECDSA
+//! Signing and verifying are the key's ([`Pkey::sign`],
+//! [`PkeyPublic::verify`]); this module only says what is signed. ECDSA
 //! nonces are deterministic in baldssl ([RFC 6979]) and random in OpenSSL,
 //! so an ECDSA request differs from OpenSSL's in its signature only; an
 //! Ed25519 request is OpenSSL's, byte for byte.
@@ -42,7 +42,7 @@ use baldssl_core::{
     pem::Pem,
 };
 use baldssl_crypto::signature::SignatureAlgorithm;
-use baldssl_pkey::{AnyPrivateKey, PublicKey};
+use baldssl_pkey::{Pkey, PkeyPublic};
 
 use crate::{
     LeafPurpose, Name,
@@ -136,7 +136,7 @@ pub struct CertificationRequest {
     /// The subject, a DER `Name`.
     subject: RawTlv,
     /// The key the request is for.
-    public_key: PublicKey,
+    public_key: PkeyPublic,
     /// The attributes, each a DER `Attribute`.
     attributes: Vec<RawTlv>,
     /// How it is signed.
@@ -157,11 +157,11 @@ impl CertificationRequest {
     /// [`baldssl_core::Error::Invalid`] when `algorithm` does not match the key.
     pub fn sign(
         subject: &DistinguishedName,
-        key: &AnyPrivateKey,
+        key: &Pkey,
         algorithm: SignatureAlgorithm,
         extensions: &Extensions,
     ) -> Result<Self> {
-        let public_key = PublicKey::from(key);
+        let public_key = PkeyPublic::from(key);
         let subject = subject.to_raw();
         let spki = RawTlv::parse(&public_key.encode())?;
         // The extensions, when there are any, as one extensionRequest
@@ -220,7 +220,7 @@ impl CertificationRequest {
     /// when `algorithm` does not match the key.
     pub fn leaf(
         request: LeafRequest<'_>,
-        key: &AnyPrivateKey,
+        key: &Pkey,
         algorithm: SignatureAlgorithm,
     ) -> Result<Self> {
         let LeafRequest {
@@ -302,7 +302,7 @@ impl CertificationRequest {
 
     /// The key the request is for.
     #[must_use]
-    pub fn public_key(&self) -> &PublicKey {
+    pub fn public_key(&self) -> &PkeyPublic {
         &self.public_key
     }
 
@@ -395,7 +395,7 @@ impl Decodable for CertificationRequest {
         Ok(CertificationRequest {
             info,
             subject,
-            public_key: PublicKey::decode(spki.as_bytes())?,
+            public_key: PkeyPublic::decode(spki.as_bytes())?,
             attributes,
             algorithm: SignatureAlgorithm::try_from(&algorithm)?,
             algorithm_id: algorithm,

@@ -17,7 +17,7 @@ use baldssl_core::{
     encoding::Decodable,
 };
 use baldssl_crypto::randomness::SeededRandomness;
-use baldssl_pkey::{Algorithm, AnyPrivateKey, PublicKey};
+use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey, PkeyPublic};
 use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
@@ -58,7 +58,9 @@ fn matches_openssl() {
             "P-521" => Algorithm::P521,
             _ => Algorithm::Ed25519,
         };
-        let key = AnyPrivateKey::from_secret(algorithm, &hex(f[1])).unwrap();
+        let key = Pkey::from(
+            AnyPrivateKey::from_secret(algorithm, &hex(f[1])).unwrap(),
+        );
         let subject = DistinguishedName::from_test_text(
             core::str::from_utf8(&hex(f[2])).unwrap(),
         );
@@ -69,7 +71,7 @@ fn matches_openssl() {
             f[5].parse().unwrap(),
         );
         let theirs = hex(f[6]);
-        let public = PublicKey::from(&key);
+        let public = PkeyPublic::from(&key);
         let signature_algorithm = key.default_signature_algorithm().unwrap();
         let ours = CertificateTemplate::self_signed(
             &subject,
@@ -106,8 +108,10 @@ fn matches_openssl() {
 /// writes a self-signed certificate, and with one, as OpenSSL 3's does.
 #[test]
 fn self_signed_authority_key_identifier() {
-    let key = AnyPrivateKey::from_secret(Algorithm::Ed25519, &[7; 32]).unwrap();
-    let public = PublicKey::from(&key);
+    let key = Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[7; 32]).unwrap(),
+    );
+    let public = PkeyPublic::from(&key);
     let subject = DistinguishedName::from_test_text("/CN=x");
     let has_authority = |authority_key_id| {
         CertificateTemplate::self_signed(
@@ -166,8 +170,9 @@ fn issued_matches(file: &str, key_identifiers: DefaultKeyIdentifiers) {
                 "P-521" => Algorithm::P521,
                 _ => Algorithm::Ed25519,
             };
-            let ca_key =
-                AnyPrivateKey::from_secret(algorithm, &hex(f[1])).unwrap();
+            let ca_key = Pkey::from(
+                AnyPrivateKey::from_secret(algorithm, &hex(f[1])).unwrap(),
+            );
             let ca_der = hex(f[2]);
             let ca = Certificate::from_der(&ca_der).unwrap();
             let request = CertificationRequest::decode(&hex(f[3])).unwrap();
@@ -196,7 +201,7 @@ fn issued_matches(file: &str, key_identifiers: DefaultKeyIdentifiers) {
             let (our_tbs, our_signature) = split(&ours);
             let (their_tbs, their_signature) = split(&theirs);
             assert_eq!(our_tbs, their_tbs, "{what}: TBSCertificate");
-            let ca_public = PublicKey::from(&ca_key);
+            let ca_public = PkeyPublic::from(&ca_key);
             for signature in [our_signature, their_signature] {
                 assert!(
                     ca_public.verify(
@@ -225,8 +230,9 @@ fn issued_needs_the_ca_key() {
     let ca_der = hex(f[2]);
     let ca = Certificate::from_der(&ca_der).unwrap();
     let request = CertificationRequest::decode(&hex(f[3])).unwrap();
-    let other =
-        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[9; 32]).unwrap();
+    let other = Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[9; 32]).unwrap(),
+    );
     assert!(
         CertificateTemplate::issued(
             &request,
@@ -244,14 +250,15 @@ fn issued_needs_the_ca_key() {
 /// would name the issuer and serial in the authority key identifier.
 #[test]
 fn issued_needs_a_ca_key_identifier() {
-    let ca_key =
-        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[5; 32]).unwrap();
+    let ca_key = Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[5; 32]).unwrap(),
+    );
     let name = |subj: &[u8]| {
         DistinguishedName::from_test_text(core::str::from_utf8(subj).unwrap())
     };
     let mut ca = CertificateTemplate::self_signed(
         &name(b"/CN=CA"),
-        &PublicKey::from(&ca_key),
+        &PkeyPublic::from(&ca_key),
         SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
         Validity::from_unix_seconds(0, 1),
         SelfSignedAuthorityKeyId::Written,
@@ -259,8 +266,9 @@ fn issued_needs_a_ca_key_identifier() {
     ca.extensions = crate::extension::Extensions::new();
     let ca_der = ca.sign(&ca_key, SignatureAlgorithm::Ed25519).unwrap();
     let ca = Certificate::from_der(&ca_der).unwrap();
-    let leaf =
-        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[6; 32]).unwrap();
+    let leaf = Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[6; 32]).unwrap(),
+    );
     let request = CertificationRequest::sign(
         &name(b"/CN=leaf"),
         &leaf,
