@@ -49,7 +49,9 @@ from .checks import (
     SameStdout,
     Side,
     Succeeds,
+    without_error_stack,
 )
+from .genpkey import PROGRESS
 from .lines import Line
 from .observe import Observation
 from .tools import ROOT
@@ -1074,6 +1076,7 @@ def cases() -> list[Case]:
         *_serial_cases(),
         *_newkey_cases(),
         *_rsa_cases(),
+        *_newkey_rsa_cases(),
         *_last_cases(),
     ]
 
@@ -1120,6 +1123,125 @@ def _rsa_cases() -> list[Case]:
                     (NO_DATES_ON_30,),
                 )
             )
+    return out
+
+
+# -newkey with an RSA key, which req generates with its steps on standard
+# error (`progress_cb`): those runs of lines are masked (`PROGRESS`).
+NEWKEY_RSA = (
+    "rsa",
+    "rsa:1024",
+    "1024",
+    "RSA:1024",
+    "rsa:1024 -pkeyopt rsa_keygen_bits:1536",
+    "rsa:1024 -pkeyopt rsa_keygen_pubexp:3",
+)
+# What req refuses: a size the key generation refuses (below
+# RSA_MIN_MODULUS_BITS, which a later -pkeyopt does not save), an option
+# the key type refuses, and options the generation refuses. OpenSSL's
+# error stack is not compared.
+NEWKEY_RSA_REFUSED = (
+    "rsa:256",
+    "rsa:100 -pkeyopt rsa_keygen_bits:2048",
+    "rsa:1024 -pkeyopt rsa_keygen_bits:abc",
+    "rsa:1024 -pkeyopt rsa_keygen_primes:9",
+    "Rsa:1024 -pkeyopt rsa_keygen_pubexp:4",
+)
+
+
+def _newkey_rsa_cases() -> list[Case]:
+    """-newkey with an RSA key: OpenSSL verifies the request, the key is
+    the request's, the standard errors agree once the steps are masked,
+    and the key file's mode; then what req refuses, by its report."""
+    out = []
+    for spec in NEWKEY_RSA:
+        label = f"-newkey {spec}"
+        args = (
+            "req",
+            "-newkey",
+            *spec.split(),
+            "-noenc",
+            "-subj",
+            "/CN=new.example",
+            "-out",
+            "r.csr",
+        )
+        out += [
+            _case(
+                f"{label}: OpenSSL verifies the request",
+                args,
+                (OpenSSLAccepts(["req", "-in", "r.csr", "-verify", "-noout"]),),
+                {},
+            ),
+            _case(
+                f"{label}: the key is the request's",
+                args,
+                (
+                    OpenSSLViewsAgree(
+                        ["pkey", "-in", "privkey.pem", "-pubout"],
+                        ["req", "-in", "r.csr", "-noout", "-pubkey"],
+                    ),
+                ),
+                {},
+            ),
+            _case(
+                f"{label}: standard error",
+                args,
+                (SameExit(), SameStderr(PROGRESS, PROGRESS)),
+                {},
+            ),
+            _case(
+                f"{label}: key file mode",
+                args,
+                (SameMode("privkey.pem"),),
+                {},
+                (NO_FILE_MODES,),
+            ),
+        ]
+    for spec in NEWKEY_RSA_REFUSED:
+        out.append(
+            _case(
+                f"-newkey {spec} (refused)",
+                (
+                    "req",
+                    "-newkey",
+                    *spec.split(),
+                    "-noenc",
+                    "-subj",
+                    "/CN=x",
+                    "-out",
+                    "r.csr",
+                ),
+                (
+                    SameExit(),
+                    SameStderr(
+                        Compose(PROGRESS, without_error_stack), PROGRESS
+                    ),
+                ),
+                {},
+            )
+        )
+    args = (
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:1024",
+        "-noenc",
+        "-keyout",
+        "ca-key.pem",
+        "-subj",
+        "/CN=ca.example",
+        "-out",
+        "ca.pem",
+    )
+    out.append(
+        _case(
+            "-x509 -newkey rsa:1024: OpenSSL verifies the certificate",
+            args,
+            (OpenSSLAccepts(["verify", "-CAfile", "ca.pem", "ca.pem"]),),
+            {},
+        )
+    )
     return out
 
 

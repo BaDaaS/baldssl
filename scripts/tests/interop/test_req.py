@@ -37,8 +37,12 @@ def test_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
     # An RSA request and certificate per key form and digest; the
     # certificate needs -not_before.
     rsa = len(req.RSA_KEYS) * len(req.RSA_DIGESTS)
-    assert ran(cases, Line.V4_1) == 799 + 2 * (dated + undated) + 2 * rsa
-    assert ran(cases, Line.V3_0) == 710 + 2 * undated + rsa
+    # Four cases per RSA -newkey, one per refusal, and -x509 -newkey.
+    newkey_rsa = 4 * len(req.NEWKEY_RSA) + len(req.NEWKEY_RSA_REFUSED) + 1
+    assert ran(cases, Line.V4_1) == (
+        799 + 2 * (dated + undated) + 2 * rsa + newkey_rsa
+    )
+    assert ran(cases, Line.V3_0) == 710 + 2 * undated + rsa + newkey_rsa
 
 
 def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
