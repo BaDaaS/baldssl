@@ -70,7 +70,7 @@ use std::{ffi::OsString, fmt::Write as _};
 use baldssl_cli::error::{Error, Result};
 use baldssl_core::{encoding::Decodable as _, num::atoi};
 use baldssl_crypto::{
-    hash::Algorithm,
+    hash::{Algorithm, LegacyAlgorithm},
     signature::{
         SignatureAlgorithm,
         rsa::pss::{PssParameters, SaltLength},
@@ -91,6 +91,7 @@ use baldssl_cli::{
     },
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
+    provider::{LegacyLookup, Providers},
     world::ReadInput,
 };
 
@@ -133,8 +134,13 @@ pub(crate) enum Opt {
     Macopt(OsString),
     /// `-list`.
     List,
+    /// `-provider`.
+    Provider(OsString),
     /// `-<digest>`, a digest baldssl has.
     Digest(DigestChoice),
+    /// `-<digest>`, a digest of the legacy provider, which the provider
+    /// options decide on once they are all read.
+    LegacyDigest(LegacyAlgorithm),
     /// `-<digest>`, a digest OpenSSL has and baldssl does not.
     UnimplementedDigest,
 }
@@ -231,6 +237,11 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         kind: Kind::Flag(Opt::List),
         help: "List digests (not supported)",
     },
+    Spec {
+        name: "provider",
+        kind: Kind::Value(Opt::Provider),
+        help: "Provider to load (can be specified multiple times)",
+    },
 ];
 
 /// The option a `-<digest>` names, if any.
@@ -240,6 +251,7 @@ fn digest_option_opt(name: &str) -> Option<Opt> {
             Opt::Digest(DigestChoice::Hash(algorithm))
         }
         DigestName::Xof(xof) => Opt::Digest(DigestChoice::Xof(xof)),
+        DigestName::Legacy(legacy) => Opt::LegacyDigest(legacy),
         DigestName::Unimplemented => Opt::UnimplementedDigest,
     })
 }
@@ -273,6 +285,10 @@ const KEY_TYPE_UNSUPPORTED: &str = "Key type not supported for this operation";
 /// Its error for a digest named with a key that does not take it: any with
 /// Ed25519, and BLAKE2 with RSA.
 const ERROR_SETTING_CONTEXT: &str = "Error setting context";
+/// Its error for a digest it cannot set up without a key
+/// (`EVP_DigestInit_ex` failing in `apps/dgst.c`): a legacy digest named
+/// without the legacy provider, to 3.6.
+const ERROR_SETTING_DIGEST: &str = "Error setting digest";
 /// Its error, before the quoted `-sigopt`, for a signature parameter the
 /// key does not take.
 const SIGNATURE_PARAMETER_ERROR: &str = "Signature parameter error";
@@ -398,6 +414,12 @@ impl KeyRole {
 struct Options {
     /// The digest named, if any.
     digest: Option<DigestChoice>,
+    /// A digest of the legacy provider named without it, which 3.x's table
+    /// of names accepts ([`LegacyLookup::Unfetchable`]): it fails where
+    /// the digest is set up.
+    unfetched: Option<LegacyAlgorithm>,
+    /// What `-provider` loads.
+    providers: Providers,
     /// `-hex` or `-binary`, the last given.
     encoding: Option<Encoding>,
     /// `-c` or `-r`: how a hexadecimal result is laid out, the last given.
@@ -437,6 +459,20 @@ impl Options {
     fn purpose_opt(&self) -> Option<Purpose> {
         self.role.map(KeyRole::purpose)
     }
+
+    /// The digest of the default provider that hashes, MACs or signs: the
+    /// one named, or SHA-256, OpenSSL's default; Ed25519 uses none. An
+    /// extendable-output function never reaches a MAC or a key, which
+    /// [`prepare`] refuses, so the SHA-256 it is given is never used; nor
+    /// is a legacy digest's, which [`process`] computes itself.
+    fn default_provider_digest(&self) -> Algorithm {
+        match self.digest {
+            Some(DigestChoice::Hash(algorithm)) => algorithm,
+            Some(DigestChoice::Xof(_) | DigestChoice::Legacy(_)) | None => {
+                Algorithm::Sha256
+            }
+        }
+    }
 }
 
 /// The options of `command`, `dgst` or a shortcut that presets its digest;
@@ -457,6 +493,9 @@ fn parse_options(
         files,
         ..Options::default()
     };
+    // A digest of the legacy provider, as named, until the providers are
+    // known: `opt_md` reads the name after every option.
+    let mut legacy = None;
     for given in opts {
         match given.option {
             Opt::Help => return Ok(None),
@@ -486,7 +525,15 @@ fn parse_options(
                 o.xoflen = u32::try_from(len).ok().filter(|&n| n > 0);
             }
             Opt::Sigopt(v) => o.sigopts.push(v),
-            Opt::Digest(algorithm) => o.digest = Some(algorithm),
+            Opt::Provider(name) => o.providers.load(&name)?,
+            Opt::Digest(algorithm) => {
+                o.digest = Some(algorithm);
+                legacy = None;
+            }
+            Opt::LegacyDigest(algorithm) => {
+                o.digest = None;
+                legacy = Some((given.name, algorithm));
+            }
             Opt::UnimplementedDigest => {
                 return Err(Error::unsupported(format!(
                     "digest {}",
@@ -498,6 +545,17 @@ fn parse_options(
                     "{command} -{}",
                     given.name
                 )));
+            }
+        }
+    }
+    if let Some((name, algorithm)) = legacy {
+        match o.providers.legacy_lookup() {
+            LegacyLookup::Fetched => {
+                o.digest = Some(DigestChoice::Legacy(algorithm));
+            }
+            LegacyLookup::Unfetchable => o.unfetched = Some(algorithm),
+            LegacyLookup::Unknown => {
+                return Err(args::unknown_digest(command, &name));
             }
         }
     }
@@ -679,7 +737,7 @@ fn mgf1_digest(name: &str) -> core::result::Result<Algorithm, SigoptRefusal> {
             DigestWithRsa::Allowed => Ok(digest),
             DigestWithRsa::Refused => Err(SigoptRefusal::Parameter),
         },
-        Some(DigestName::Unimplemented) => {
+        Some(DigestName::Legacy(_) | DigestName::Unimplemented) => {
             let option = format!("dgst -sigopt rsa_mgf1_md:{name}");
             Err(SigoptRefusal::Unsupported(Error::unsupported(option)))
         }
@@ -946,6 +1004,7 @@ where
     if rsa_refuses(&operation, o.digest) {
         return Err(report(out, ERROR_SETTING_CONTEXT));
     }
+    legacy_refusal(out, command, o, &operation)?;
     let padding = sigopts(out, o, &operation)?;
     // OpenSSL reads `-signature` whenever there is a key, MAC keys too.
     if let Some(path) = &o.signature {
@@ -980,6 +1039,45 @@ where
             }
         };
     }
+    xoflen_refusal(out, o)?;
+    Ok(Prepared { operation, padding })
+}
+
+/// Refuses a legacy digest no provider computes, where OpenSSL sets it up:
+/// on the key's context, or on the digest itself; and, as unsupported, a
+/// legacy digest with a signing key.
+fn legacy_refusal(
+    out: &mut Outputs,
+    command: &str,
+    o: &Options,
+    operation: &Operation,
+) -> Result<()> {
+    if o.unfetched.is_some() {
+        return Err(report(
+            out,
+            match *operation {
+                Operation::Digest => ERROR_SETTING_DIGEST,
+                Operation::Hmac(_)
+                | Operation::Sign(_)
+                | Operation::Verify(..)
+                | Operation::VerifyWhileSigning(_) => ERROR_SETTING_CONTEXT,
+            },
+        ));
+    }
+    if let (Some(DigestChoice::Legacy(legacy)), Some(_)) =
+        (o.digest, operation.key_type_opt())
+    {
+        return Err(Error::unsupported(format!(
+            "{command} -{} with a signing key",
+            legacy.name()
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses `-xoflen` with a digest that is not an extendable-output
+/// function, and a length baldssl does not give.
+fn xoflen_refusal(out: &mut Outputs, o: &Options) -> Result<()> {
     match (o.xoflen, o.digest) {
         (Some(len), Some(DigestChoice::Xof(_))) if len > XOF_MAX => {
             return Err(Error::unsupported(format!(
@@ -987,13 +1085,23 @@ where
             )));
         }
         (Some(_), Some(DigestChoice::Xof(_)))
-        | (None, Some(DigestChoice::Xof(_) | DigestChoice::Hash(_)) | None) => {
-        }
-        (Some(_), Some(DigestChoice::Hash(_)) | None) => {
+        | (
+            None,
+            Some(
+                DigestChoice::Xof(_)
+                | DigestChoice::Hash(_)
+                | DigestChoice::Legacy(_),
+            )
+            | None,
+        ) => {}
+        (
+            Some(_),
+            Some(DigestChoice::Hash(_) | DigestChoice::Legacy(_)) | None,
+        ) => {
             return Err(report(out, XOF_ONLY));
         }
     }
-    Ok(Prepared { operation, padding })
+    Ok(())
 }
 
 /// Whether the operation has an RSA key, which does not take `digest`
@@ -1007,9 +1115,10 @@ fn rsa_refuses(operation: &Operation, digest: Option<DigestChoice>) -> bool {
             DigestWithRsa::Allowed => false,
             DigestWithRsa::Refused => true,
         },
+        // A legacy digest with a key is refused as unsupported later.
         (
             Some(PkeyType::Rsa | PkeyType::RsaPss),
-            Some(DigestChoice::Xof(_)) | None,
+            Some(DigestChoice::Xof(_) | DigestChoice::Legacy(_)) | None,
         )
         | (
             Some(
@@ -1283,13 +1392,7 @@ fn process(
             _,
         ) => {}
     }
-    // No digest named is SHA-256, OpenSSL's default; Ed25519 uses none.
-    // An extendable-output function never reaches a MAC or a key, which
-    // [`prepare`] refuses, so the SHA-256 it is given here is never used.
-    let digest = match o.digest {
-        Some(DigestChoice::Hash(algorithm)) => algorithm,
-        Some(DigestChoice::Xof(_)) | None => Algorithm::Sha256,
-    };
+    let digest = o.default_provider_digest();
     // The algorithm of a key of this type.
     let algorithm = |key_type| match key_type {
         PkeyType::Ed25519 => Ok(SignatureAlgorithm::Ed25519),
@@ -1314,7 +1417,13 @@ fn process(
                 None => return Ok(Outcome::Failed),
             }
         }
+        (Operation::Digest, _, Some(DigestChoice::Legacy(legacy))) => {
+            legacy.digest(data)
+        }
         (Operation::Digest, _, _) => digest.digest(data),
+        (Operation::Hmac(key), _, Some(DigestChoice::Legacy(legacy))) => {
+            legacy.hmac(key.expose(), data).as_bytes().to_vec()
+        }
         (Operation::Hmac(key), _, _) => {
             digest.hmac(key.expose(), data).as_bytes().to_vec()
         }

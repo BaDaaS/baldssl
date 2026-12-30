@@ -6,7 +6,7 @@ use std::ffi::OsString;
 
 use baldssl_cli::{error::Error, world::Fixture};
 use baldssl_crypto::{
-    hash::Algorithm,
+    hash::{Algorithm, LegacyAlgorithm},
     signature::{
         SignatureAlgorithm,
         rsa::pss::{PssParameters, SaltLength},
@@ -24,8 +24,9 @@ use super::{
     key_load_line, mapping_failure_opt, parse_options, prepare, process, run,
 };
 use baldssl_cli::{
+    args,
     digest::DigestChoice,
-    line::{Line, compat as compat_built},
+    line::{Apps as _, DigestNameTable, Line, compat as compat_built},
     load::LoadFailure,
     outputs::Outputs,
 };
@@ -483,4 +484,105 @@ fn reads_through_its_world() {
         })
     ));
     assert!(partial.contains(SHA256_ABC), "{partial}");
+}
+
+/// MD4("abc"), from RFC 1320 appendix A.5.
+const MD4_ABC: &str = "a448017aaf21d8525fc10ae87aa6729d";
+
+/// A legacy digest is decided once every option is read: computed under
+/// `-provider legacy` wherever it is; unknown under other providers;
+/// without any, as the release line's table of names says.
+#[test]
+fn legacy_digests() {
+    let md4 = Some(DigestChoice::Legacy(LegacyAlgorithm::Md4));
+    for args in [
+        &["-md4", "-provider", "legacy"][..],
+        &["-provider", "legacy", "-MD4"][..],
+        &[
+            "-1.2.840.113549.2.4",
+            "-provider",
+            "default",
+            "-provider",
+            "legacy",
+        ][..],
+    ] {
+        let o = options(args);
+        assert_eq!((o.digest, o.unfetched), (md4, None), "{args:?}");
+    }
+    for args in [
+        &["-md4", "-provider", "default"][..],
+        &["-provider", "base", "-md4"][..],
+    ] {
+        assert_eq!(
+            parse_options("dgst", None, &os(args)).map(|_| ()),
+            Err(args::unknown_digest("dgst", "md4")),
+            "{args:?}"
+        );
+    }
+    let alone = parse_options("dgst", None, &os(&["-md4"]));
+    match Line::DIGEST_NAME_TABLE {
+        DigestNameTable::WithoutProviderOptions => {
+            let o = alone.unwrap().unwrap();
+            assert_eq!(
+                (o.digest, o.unfetched),
+                (None, Some(LegacyAlgorithm::Md4))
+            );
+        }
+        DigestNameTable::Never => assert_eq!(
+            alone.map(|_| ()),
+            Err(args::unknown_digest("dgst", "md4"))
+        ),
+    }
+    // A later digest of the default provider replaces it, and the default
+    // provider stays in use under `-provider legacy`.
+    let o = options(&["-provider", "legacy", "-sha256"]);
+    assert_eq!(o.digest, Some(DigestChoice::Hash(Algorithm::Sha256)));
+}
+
+/// What `dgst` writes for the legacy provider's digests.
+#[test]
+fn legacy_runs() {
+    let run_in = |args: &[&str]| {
+        let mut world = Fixture::default().with_stdin(b"abc".to_vec());
+        let mut out = Outputs::default();
+        let result = run("dgst", None, &os(args), &mut world, &mut out);
+        (
+            result,
+            String::from_utf8(out.stdout_bytes()).unwrap(),
+            String::from_utf8(out.stderr_bytes()).unwrap(),
+        )
+    };
+    let (result, stdout, _) = run_in(&["-md4", "-provider", "legacy"]);
+    assert_eq!(result, Ok(()));
+    assert_eq!(stdout, format!("MD4(stdin)= {MD4_ABC}\n"));
+    let (_, stdout, _) = run_in(&["-mdc2", "-provider", "legacy", "-r"]);
+    assert_eq!(stdout, "3ff42120ee863f5d910cf2ee5064f82f *stdin\n");
+    if let DigestNameTable::WithoutProviderOptions = Line::DIGEST_NAME_TABLE {
+        for (args, line) in [
+            (&["-md4"][..], "Error setting digest\n"),
+            (&["-whirlpool", "-hmac", "k"][..], "Error setting context\n"),
+        ] {
+            let (result, stdout, stderr) = run_in(args);
+            assert!(
+                matches!(
+                    result,
+                    Err(Error::Reported {
+                        code: DGST_FAILED,
+                        ..
+                    })
+                ),
+                "{args:?}"
+            );
+            assert_eq!((stdout.as_str(), stderr.as_str()), ("", line));
+        }
+    }
+    let (result, _, _) = run_in(&["-md4", "-provider", "nosuch"]);
+    assert_eq!(
+        result,
+        Err(Error::Usage(
+            "unable to load provider nosuch\nHint: use -provider-path option \
+             or OPENSSL_MODULES environment variable."
+                .into()
+        ))
+    );
 }

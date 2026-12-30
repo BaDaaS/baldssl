@@ -601,7 +601,11 @@ fn digest_option_opt(name: &str) -> Option<Opt> {
             Opt::Digest(DigestChoice::Hash(algorithm))
         }
         DigestName::Xof(xof) => Opt::Digest(DigestChoice::Xof(xof)),
-        DigestName::Unimplemented => Opt::UnimplementedDigest,
+        // `x509` takes no `-provider`, so baldssl refuses the legacy
+        // provider's digests as it refuses the digests it lacks.
+        DigestName::Legacy(_) | DigestName::Unimplemented => {
+            Opt::UnimplementedDigest
+        }
     })
 }
 
@@ -904,6 +908,13 @@ where
             return Err(Error::unsupported(format!(
                 "x509 -req: digest {}",
                 x.name()
+            )));
+        }
+        // Refused where it is named ([`digest_option_opt`]).
+        Some(DigestChoice::Legacy(l)) => {
+            return Err(Error::unsupported(format!(
+                "x509 -req: digest {}",
+                l.name()
             )));
         }
     };
@@ -1400,6 +1411,16 @@ fn printed(
                         code: X509_FAILED,
                         output: out,
                     });
+                }
+                // Refused where it is named ([`digest_option_opt`]).
+                Fingerprint {
+                    algorithm: DigestChoice::Legacy(l),
+                    ..
+                } => {
+                    return Err(Error::unsupported(format!(
+                        "x509 -fingerprint: digest {}",
+                        l.name()
+                    )));
                 }
             },
             Print::Text => out.extend(cert.to_text(TextLayout::of::<Line>())?),
