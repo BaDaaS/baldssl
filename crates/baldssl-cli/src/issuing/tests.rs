@@ -10,8 +10,14 @@ use baldssl_os::Access;
 use super::{
     DAYS_TOO_SMALL, END_BEFORE_START, Lifetime, MissingSerialFile,
     SerialSource, ValidityTime, default_serial_file, following_serial_file_opt,
-    serial_file, set_serial, signing_digest_opt, validity_time,
+    serial_file, set_serial, signature_algorithm, signing_digest_opt,
+    validity_time,
 };
+use baldssl_crypto::{
+    hash::Algorithm as Hash, keys::rsa::RsaKeyParameters,
+    randomness::SeededRandomness, signature::SignatureAlgorithm,
+};
+use baldssl_pkey::{Algorithm, KeySpec, Pkey, PkeyGenerationVartime as _};
 use baldssl_x509::{Compat, SerialNumber};
 
 use crate::{
@@ -296,5 +302,46 @@ fn serial_file_format() {
     );
     for bad in ["", "\n", "xyz", " 1f \n"] {
         assert_eq!(following_serial_file_opt(bad.as_bytes()), None, "{bad:?}");
+    }
+}
+
+/// A digest option sets the hash of ECDSA and of RSASSA-PKCS1-v1_5, and
+/// not EdDSA's, which fixes its own; without one, the key's default.
+#[test]
+fn signature_algorithms() {
+    let rsa = Pkey::generate_vartime(
+        // The smallest key OpenSSL generates, which keeps the test fast.
+        &KeySpec::Rsa(RsaKeyParameters {
+            bits: 512,
+            ..RsaKeyParameters::default()
+        }),
+        &mut SeededRandomness::numbered(1),
+        &mut (),
+    )
+    .unwrap();
+    let ec = Pkey::from_secret(Algorithm::P256, &[1; 32]).unwrap();
+    let ed = Pkey::from_secret(Algorithm::Ed25519, &[1; 32]).unwrap();
+    for (key, default, with_sha384) in [
+        (
+            &rsa,
+            SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256),
+            SignatureAlgorithm::RsaPkcs1v15(Hash::Sha384),
+        ),
+        (
+            &ec,
+            SignatureAlgorithm::Ecdsa(Hash::Sha256),
+            SignatureAlgorithm::Ecdsa(Hash::Sha384),
+        ),
+        (
+            &ed,
+            SignatureAlgorithm::Ed25519,
+            SignatureAlgorithm::Ed25519,
+        ),
+    ] {
+        assert_eq!(signature_algorithm(key, None).unwrap(), default);
+        assert_eq!(
+            signature_algorithm(key, Some(Digest::Sha384)).unwrap(),
+            with_sha384
+        );
     }
 }
