@@ -111,6 +111,13 @@ pub enum PkeyPublic {
     RsaPss(RsaPssPublicKey),
 }
 
+/// The public key of a private key ([`Pkey::public_key`]).
+impl From<&Pkey> for PkeyPublic {
+    fn from(key: &Pkey) -> Self {
+        key.public_key()
+    }
+}
+
 /// A key's type, as OpenSSL names it (`EVP_PKEY_get0_type_name`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PkeyType {
@@ -324,6 +331,21 @@ impl PkeyPublic {
     pub fn from_pem(input: &[u8]) -> Result<Self> {
         let block = pem::decode_first(input, &[Self::LABEL])?;
         Self::decode(&block.contents)
+    }
+
+    /// The bits of the key's `subjectPublicKey`, the BIT STRING of its
+    /// `SubjectPublicKeyInfo` ([RFC 5280 section 4.1.2.7]): the point or the
+    /// Edwards or Montgomery key's bytes ([`PublicKey::public_key_bytes`]),
+    /// or an RSA key's `RSAPublicKey` in DER. What a key identifier hashes.
+    ///
+    /// [RFC 5280 section 4.1.2.7]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.7
+    #[must_use]
+    pub fn public_key_bytes(&self) -> Vec<u8> {
+        match self {
+            PkeyPublic::Typed(k) => k.public_key_bytes(),
+            PkeyPublic::Rsa(k) => SubjectPublicKeyInfo::from(k).key,
+            PkeyPublic::RsaPss(k) => SubjectPublicKeyInfo::from(k).key,
+        }
     }
 
     /// Whether `algorithm` is one of this key's: ECDSA for an EC key,
