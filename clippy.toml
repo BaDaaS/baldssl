@@ -28,6 +28,8 @@ disallowed-methods = [
   { path = "baldssl_os::read_input", reason = "read through the world's ReadInput" },
   { path = "baldssl_os::read_if_present", reason = "read through the world's ReadInput" },
   { path = "baldssl_os::opened_kind", reason = "ask the world's ReadInput::opened_kind" },
+  { path = "baldssl_os::read_entry", reason = "ask the world's ReadInput::read_entry" },
+  { path = "baldssl_os::is_directory", reason = "ask the world's ReadInput::is_directory" },
   { path = "baldssl_os::write_file", reason = "record the file in Outputs" },
   { path = "baldssl_os::write_chunks", reason = "record the output in Outputs" },
   { path = "baldssl_os::write_stdout", reason = "record standard output in Outputs" },

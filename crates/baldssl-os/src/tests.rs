@@ -8,8 +8,8 @@ use baldssl_crypto::randomness::Randomness as _;
 
 use super::{
     Access, DirectoryEntry, FileKind, WritePem as _, WriteText as _,
-    create_owner_only, opened_kind, read_entry, read_if_present, read_input,
-    write_file,
+    create_owner_only, is_directory, opened_kind, read_entry, read_if_present,
+    read_input, write_file,
 };
 
 /// A value whose encoding is fixed bytes.
@@ -160,6 +160,9 @@ fn directory_entries() {
         assert_eq!(read_entry(&link), DirectoryEntry::Unreadable);
         std::fs::remove_file(&link).unwrap();
     }
+    assert!(is_directory(&inner));
+    assert!(!is_directory(&file));
+    assert!(!is_directory(&dir.join("missing")));
     std::fs::remove_dir(&inner).unwrap();
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_dir(&dir).unwrap();
