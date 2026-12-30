@@ -104,6 +104,8 @@ impl WithProfile for Setters {
             peer.set_email::<P>(b"").is_ok(),
             peer.set_email::<P>(b"user@example.com").is_ok()
                 && peer.email.as_deref() == Some(&b"user@example.com"[..]),
+            peer.set_email::<P>("caf\u{e9}@example.com".as_bytes())
+                .is_ok(),
             peer.set_ip_text::<P>(b"192.000.2.1").is_ok(),
             peer.set_ip_text::<P>(b"192.0.2.1").is_ok()
                 && peer.set_ip_text::<P>(b"not-an-ip").is_err()
@@ -114,8 +116,8 @@ impl WithProfile for Setters {
 }
 
 /// The setters, on every line compiled in: OpenSSL 3 keeps any host and
-/// email, the empty email included, OpenSSL 4 only those that validate; an
-/// IPv4 address with leading zeros reads only in 3.0; an empty host clears
+/// email, the empty email included, OpenSSL 4 only those that validate,
+/// an `SmtpUTF8Mailbox` address among them; an IPv4 address with leading zeros reads only in 3.0; an empty host clears
 /// the hosts, a later value replaces an earlier one, and a refused IP
 /// address leaves the one before it.
 #[test]
@@ -128,7 +130,7 @@ fn setters_by_line() {
         let scanf = ipv4 == Ipv4Text::Scanf;
         assert_eq!(
             kept,
-            [names, true, true, names, true, scanf, true],
+            [names, true, true, names, true, true, scanf, true],
             "{compat:?}"
         );
     }

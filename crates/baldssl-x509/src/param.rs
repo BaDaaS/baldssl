@@ -134,10 +134,6 @@ impl PeerIdentity {
 const PARAM_REFUSED: &str = "a host name, email address or IP address \
                              X509_VERIFY_PARAM refuses";
 
-/// Why baldssl refuses an email address: an `SmtpUTF8Mailbox`, which OpenSSL
-/// 4 checks against a kind of name baldssl does not read.
-const SMTP_UTF8_ADDRESS: &str = "verification against an SmtpUTF8Mailbox";
-
 /// The C string `value` holds: up to its first NUL byte, as `opt_verify`
 /// passes a value with a length of 0, which the `set1` functions measure
 /// with `strlen`.
@@ -183,8 +179,7 @@ impl PeerIdentity {
     ///
     /// # Errors
     ///
-    /// The address OpenSSL 4 refuses, and, unsupported, an `SmtpUTF8Mailbox`
-    /// address there, which baldssl does not check.
+    /// The address OpenSSL 4 refuses.
     pub fn set_email<P>(&mut self, email: &[u8]) -> Result<()>
     where
         P: Profile,
@@ -194,12 +189,8 @@ impl PeerIdentity {
         match P::PARAM_VALIDATION {
             ParamValidation::NulOnly => {}
             ParamValidation::Names => {
-                match PeerIdentity::email_form_opt(email) {
-                    Some(EmailForm::Rfc822) => {}
-                    Some(EmailForm::SmtpUtf8) => {
-                        return Err(Error::unsupported(SMTP_UTF8_ADDRESS));
-                    }
-                    None => return Err(Error::invalid(PARAM_REFUSED)),
+                if PeerIdentity::email_form_opt(email).is_none() {
+                    return Err(Error::invalid(PARAM_REFUSED));
                 }
             }
         }

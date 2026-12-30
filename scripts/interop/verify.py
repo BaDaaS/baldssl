@@ -42,6 +42,7 @@ from .cases import (
     SuiteSetup,
     skip_on,
 )
+from .certificates import LATIN1_AFTER_MAILBOX, MAILBOX_NAMES, MAILBOX_QUERIES
 from .checks import (
     Compose,
     SameExit,
@@ -52,6 +53,7 @@ from .checks import (
 )
 from .lines import Line
 from .tools import ROOT
+from .wasi import utf8_skips
 
 KEYPAIRS = ROOT / "tests" / "fixtures" / "keys" / "keypairs.txt"
 
@@ -81,6 +83,10 @@ CONFIGS = {
     "identity.cnf": b"basicConstraints=CA:FALSE\n"
     b"subjectAltName=DNS:example.com,DNS:*.example.org,IP:192.0.2.1,"
     b"IP:2001:db8::1,email:User@Example.COM\n",
+    "mailbox.cnf": b"basicConstraints=CA:FALSE\n"
+    + f"{MAILBOX_NAMES}\n".encode(),
+    "latin1.cnf": b"basicConstraints=CA:FALSE\n"
+    + f"{LATIN1_AFTER_MAILBOX}\n".encode(),
 }
 # The leaves of -verify_hostname, -verify_email and -verify_ip: one for the
 # names of `identity.cnf`, one whose identities are only in its subject.
@@ -120,6 +126,12 @@ SUBJECT_ARGUMENTS = (
     ("-verify_hostname", "client.example"),
     ("-verify_email", "user@example.com"),
 )
+# A leaf with an `SmtpUTF8Mailbox` name and the subject of `SUBJECT_LEAF`,
+# and one with a mailbox before a Latin-1 `rfc822Name`, asked the same
+# addresses.
+MAILBOX_LEAF = "mailbox-identity.pem"
+LATIN1_LEAF = "latin1-identity.pem"
+MAILBOX_ARGUMENTS = tuple(("-verify_email", query) for query in MAILBOX_QUERIES)
 # The keys roots are made on: each root's intermediate is on the next key.
 ROOTS = (1, 5, 9, 13)
 # How long the certificates the setup makes are valid.
@@ -597,7 +609,10 @@ def cases() -> list[Case]:
 def identity_cases() -> list[Case]:
     """-verify_hostname, -verify_email and -verify_ip on the leaves made
     for them, below `root.pem` and `mid.pem`."""
-    files = _shared("root.pem", "mid.pem", IDENTITY_LEAF, SUBJECT_LEAF)
+    files = _shared(
+        *("root.pem", "mid.pem", IDENTITY_LEAF, SUBJECT_LEAF),
+        *(MAILBOX_LEAF, LATIN1_LEAF),
+    )
     chain = ("-CAfile", "root.pem", "-untrusted", "mid.pem")
     return [
         _case(
@@ -606,10 +621,13 @@ def identity_cases() -> list[Case]:
             *args,
             leaf,
             files=files,
+            skips=utf8_skips(args),
         )
         for leaf, sets in (
             (IDENTITY_LEAF, IDENTITY_ARGUMENTS),
             (SUBJECT_LEAF, SUBJECT_ARGUMENTS),
+            (MAILBOX_LEAF, MAILBOX_ARGUMENTS),
+            (LATIN1_LEAF, MAILBOX_ARGUMENTS),
         )
         for args in sets
     ]
@@ -811,6 +829,14 @@ def setup(s: SuiteSetup) -> None:
     o.issue(
         *(k, SUBJECT_IDENTITIES, "mid.pem", k, SUBJECT_LEAF, *days),
         *("-extfile", "leaf.cnf"),
+    )
+    o.issue(
+        *(k, SUBJECT_IDENTITIES, "mid.pem", k, MAILBOX_LEAF, *days),
+        *("-extfile", "mailbox.cnf"),
+    )
+    o.issue(
+        *(k, "/CN=latin1", "mid.pem", k, LATIN1_LEAF, *days),
+        *("-extfile", "latin1.cnf"),
     )
     if s.pair.line is not Line.V3_0:
         dates = (

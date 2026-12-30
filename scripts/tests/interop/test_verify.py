@@ -47,7 +47,11 @@ def test_case_names_are_unique_and_count_as_the_bashs(keypairs: Path) -> None:
     # each namesake issued against each alone and all together.
     namesakes = len(verify.NAMESAKES)
     rsa = len(verify.RSA_SIGNATURES) + 3 + namesakes * (namesakes + 1)
-    identities = len(verify.IDENTITY_ARGUMENTS) + len(verify.SUBJECT_ARGUMENTS)
+    identities = (
+        len(verify.IDENTITY_ARGUMENTS)
+        + len(verify.SUBJECT_ARGUMENTS)
+        + 2 * len(verify.MAILBOX_ARGUMENTS)
+    )
     orders = len(verify.ORDER_ARGUMENTS)
     assert len(names) == (
         chains

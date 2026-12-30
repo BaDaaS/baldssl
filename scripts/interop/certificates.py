@@ -51,6 +51,54 @@ USAGE = 2
 FAILED = 1
 
 
+# --- Alternative names of the identity checks -------------------------
+
+# id-on-SmtpUTF8Mailbox, the otherName of an internationalized address
+# (RFC 8398 section 3, https://www.rfc-editor.org/rfc/rfc8398#section-3).
+SMTP_UTF8_MAILBOX = "1.3.6.1.5.5.7.8.9"
+# id-ce-subjectAltName (RFC 5280 section 4.2.1.6,
+# https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6).
+SUBJECT_ALT_NAME = "2.5.29.17"
+
+
+def mailbox(address: str) -> bytes:
+    """An `SmtpUTF8Mailbox` `otherName`: `[0] { type-id, [0] EXPLICIT
+    UTF8String }`, the address encoded in UTF-8."""
+    return explicit(0, oid(SMTP_UTF8_MAILBOX), explicit(0, utf8(address)))
+
+
+def rfc822(octets: bytes) -> bytes:
+    """An `rfc822Name` of the octets `octets`: `[1] IMPLICIT IA5String`."""
+    return implicit(1, octets)
+
+
+def alt_names_extension(*names: bytes) -> str:
+    """The `subjectAltName` holding `names`, as an extension line of raw
+    DER (`2.5.29.17=DER:HEX`) that `-addext` and `-extfile` both read."""
+    return f"{SUBJECT_ALT_NAME}=DER:{sequence(*names).hex()}"
+
+
+# A mailbox whose local part is not ASCII, which OpenSSL's configuration
+# syntax cannot write (it reads `UTF8:` values as Latin-1).
+MAILBOX_NAMES = alt_names_extension(mailbox("caf\u00e9@example.com"))
+# A mailbox, then an `rfc822Name` whose local part is the octet 0xE9: once
+# it has read a mailbox, OpenSSL 3 compares the `rfc822Name`s converted
+# from Latin-1 to UTF-8, and OpenSSL 4 compares them as they are.
+LATIN1_AFTER_MAILBOX = alt_names_extension(
+    mailbox("x@y"), rfc822(b"\xe9@example.com")
+)
+# The addresses asked of them: the mailbox, the subject's address, the
+# octet 0xE9 converted to UTF-8 and as it is (`\udce9`, which the command
+# line passes as that octet), and the other mailbox.
+MAILBOX_QUERIES = (
+    "caf\u00e9@example.com",
+    "user@example.com",
+    "\u00e9@example.com",
+    "\udce9@example.com",
+    "x@y",
+)
+
+
 # --- Keys -------------------------------------------------------------
 
 

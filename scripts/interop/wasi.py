@@ -27,6 +27,20 @@ UTF8_ARGUMENTS = skip_for(
     reason='wasmtime refuses an argument that is not UTF-8 ("failed to '
     'convert ... to utf-8"), so the WASI build cannot be given one',
 )
+
+
+def utf8_skips(args: tuple[str, ...]) -> tuple[Skip, ...]:
+    """`UTF8_ARGUMENTS` when one of `args` holds a byte that is not UTF-8
+    (a surrogate escape, which UTF-8 cannot encode), and nothing
+    otherwise."""
+    for arg in args:
+        try:
+            arg.encode("utf-8")
+        except UnicodeEncodeError:
+            return (UTF8_ARGUMENTS,)
+    return ()
+
+
 NO_DEV_NULL = skip_for(
     Platform.WASI,
     reason='under wasmtime the WASI build cannot open /dev/null ("No such '

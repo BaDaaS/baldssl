@@ -1022,9 +1022,10 @@ fn identity_line(label: &str, value: &OsStr, matches: bool) -> Vec<u8> {
 /// `print_cert_checks` (3.0) and `check_cert_attributes` (3.2 to 4.0):
 /// a line for each identity given, host, email, then IP. A host is matched
 /// on 1 alone; an email or an IP address is said to match on any nonzero
-/// result, an error included, which is OpenSSL's bug (#723): `-checkip`
-/// with a text that is no address prints "does match". Only 3.2 to 4.0
-/// fail, when one is not matched.
+/// result, an error included, which is OpenSSL's bug: `apps/lib/apps.c`
+/// tests the result as a truth value, and the check returns -2 for an
+/// error, so `-checkip` with a text that is no address prints "does
+/// match". Only 3.2 to 4.0 fail, when one is not matched.
 fn checked_attributes(
     identity: &Identity,
     cert: &Certificate<'_>,
@@ -1145,10 +1146,14 @@ fn set_identity(identity: &Identity) -> Setting<'_> {
 /// in `X509_verify_cert`'s order: the extensions' ([`check_error_opt`]),
 /// then the host name, the email address and the IP address (`check_id`).
 ///
+/// The email address is checked as the list `set1_email` put it in says:
+/// an `rfc822Name` address against the `rfc822Name`s and the subject, an
+/// `SmtpUTF8Mailbox` one against the mailboxes alone (`check_email` of
+/// `crypto/x509/x509_vfy.c`).
+///
 /// # Errors
 ///
-/// Unsupported for an `SmtpUTF8Mailbox` address, which baldssl does not
-/// check, and for a certificate it does not read.
+/// Unsupported for a certificate baldssl does not read.
 fn first_error_opt(
     cert: &Certificate<'_>,
     set: &SetIdentity<'_>,
@@ -1165,14 +1170,9 @@ fn first_error_opt(
     if let Some((address, form)) = set.email {
         let f = match form {
             EmailForm::Rfc822 => {
-                found(cert.check_email::<Line>(address, none))?
+                found(cert.check_rfc822::<Line>(address, none))?
             }
-            EmailForm::SmtpUtf8 => {
-                return Err(baldssl_core::Error::unsupported(
-                    "x509 -checkemail with an SmtpUTF8Mailbox address",
-                )
-                .into());
-            }
+            EmailForm::SmtpUtf8 => found(cert.check_smtp_utf8(address, none))?,
         };
         if f != Found::Match {
             return Ok(Some(VerifyError::EmailMismatch));
@@ -1930,7 +1930,7 @@ Q@x\n\
 
     /// The identity check of each kind of line, on a certificate without
     /// alternative names: an unmatched host, and an IP address that is no
-    /// address, which 3.0 to 4.0 say matches (OpenSSL's bug, #723) and 4.1
+    /// address, which 3.0 to 4.0 say matches (OpenSSL's bug) and 4.1
     /// refuses before verifying.
     #[test]
     fn identity_check() {

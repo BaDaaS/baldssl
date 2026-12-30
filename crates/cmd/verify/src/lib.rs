@@ -204,7 +204,7 @@ const PARAM_REFUSED: u8 = 1;
 /// # Errors
 ///
 /// [`Error::Reported`] with exit code 1 and no output for a value the
-/// release line refuses, and what baldssl does not check.
+/// release line refuses.
 fn set_peer<P>(peer: &mut PeerIdentity, option: &Opt) -> Result<()>
 where
     P: Profile,
@@ -220,16 +220,11 @@ where
         | Opt::CaPath(_)
         | Opt::CaStore(_) => Ok(()),
     };
-    match set {
-        Ok(()) => Ok(()),
-        Err(
-            e @ baldssl_x509::Error::Core(baldssl_core::Error::Unsupported(_)),
-        ) => Err(e.into()),
-        Err(_) => Err(Error::Reported {
-            code: PARAM_REFUSED,
-            output: Vec::new(),
-        }),
-    }
+    // Every refusal of the setters is OpenSSL's: `set1` returned 0.
+    set.map_err(|_| Error::Reported {
+        code: PARAM_REFUSED,
+        output: Vec::new(),
+    })
 }
 
 /// Why a file gave no certificates.
