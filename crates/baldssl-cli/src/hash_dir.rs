@@ -48,9 +48,9 @@ pub struct HashDirectories {
 }
 
 impl HashDirectories {
-    /// The directories `list` names, split at [`LIST_SEPARATOR`] as
-    /// `add_cert_dir` splits it: byte by byte, the separator being ASCII,
-    /// with no quoting.
+    /// The directories `list` names, split at the separator of lists (`:`,
+    /// or `;` on Windows) as `add_cert_dir` splits it: byte by byte, the
+    /// separator being ASCII, with no quoting.
     ///
     /// # Errors
     ///
