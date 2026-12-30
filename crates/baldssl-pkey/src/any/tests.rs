@@ -331,3 +331,25 @@ fn generation_is_the_typed_generation() {
 const RSA_BITS: usize = 512;
 /// The public exponent `RSA_F4` (`include/openssl/rsa.h`).
 const RSA_F4: u64 = 65_537;
+
+/// A public key's bytes are the `subjectPublicKey` of its encoding, for a
+/// typed key and for an RSA key, and the public key of a private key is
+/// [`Pkey::public_key`].
+#[test]
+fn public_key_bytes_are_the_subject_public_key() {
+    let rsa = Pkey::Rsa(key());
+    let typed = Pkey::Typed(
+        AnyPrivateKey::generate(
+            Algorithm::P256,
+            &mut SeededRandomness::numbered(1),
+        )
+        .unwrap(),
+    );
+    for private in [rsa, typed] {
+        let public = PkeyPublic::from(&private);
+        assert_eq!(public, private.public_key());
+        let spki = crate::asn1::SubjectPublicKeyInfo::decode(&public.encode())
+            .unwrap();
+        assert_eq!(public.public_key_bytes(), spki.key);
+    }
+}
