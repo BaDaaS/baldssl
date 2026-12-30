@@ -80,7 +80,7 @@ impl PkeyGenerationVartime for Pkey {
     {
         Ok(match spec {
             KeySpec::Typed(algorithm) => {
-                Pkey::Typed(AnyPrivateKey::generate(*algorithm, randomness)?)
+                Pkey::generate(*algorithm, randomness)?
             }
             KeySpec::Rsa(parameters) => {
                 Pkey::Rsa(RsaPrivateKey::generate_vartime(
@@ -224,6 +224,21 @@ impl Pkey {
     pub fn from_pem(input: &[u8]) -> Result<Self> {
         let block = PrivateKeyLabel::first_block(input)?;
         Self::try_from(&block)
+    }
+
+    /// A new key of a typed algorithm (an EC, EdDSA or Montgomery key), from
+    /// `randomness` ([`AnyPrivateKey::generate`]). An RSA key, whose primes
+    /// are searched for in variable time, is
+    /// [`PkeyGenerationVartime::generate_vartime`]'s.
+    ///
+    /// # Errors
+    ///
+    /// The error of `randomness`.
+    pub fn generate<R>(algorithm: Algorithm, randomness: &mut R) -> Result<Self>
+    where
+        R: Randomness,
+    {
+        Ok(Pkey::Typed(AnyPrivateKey::generate(algorithm, randomness)?))
     }
 
     /// The public key.
