@@ -183,8 +183,8 @@ const newKey = (type: string): string[] =>
     : ['-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${type}`];
 
 /**
- * The key types `genpkey` makes: those of `req`, RSA, which `req -newkey`
- * does not generate yet, and those that agree keys and cannot sign.
+ * The key types `genpkey` makes: those of `req`, RSA, which the `req` form
+ * does not offer, and those that agree keys and cannot sign.
  */
 const RSA_2048 = 'rsa-2048';
 const GENKEY_TYPES = [
