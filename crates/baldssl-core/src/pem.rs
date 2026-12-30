@@ -205,6 +205,28 @@ pub fn decode_all(
     Ok(out)
 }
 
+/// Every block of `input`, in order and whatever its label, each decoded
+/// or the reason it does not decode: what OpenSSL's `PEM_read_bio_ex`
+/// (`crypto/pem/pem_lib.c`) reads one call at a time, decoding the base64
+/// of a block before its caller looks at the label. A reader that goes on
+/// past a block it does not want, and stops at the first that fails, as
+/// OpenSSL's loaders do, is a walk over these.
+pub fn decode_each(
+    input: &[u8],
+) -> impl Iterator<Item = Result<PemBlock, PemError>> + '_ {
+    blocks(input).map(|block| {
+        let RawBlock { label, body } = block?;
+        let contents = base64::decode(&body).map_err(PemError::Base64)?;
+        Ok(PemBlock {
+            // A label that is not UTF-8 gets replacement characters, so it
+            // matches none of the ASCII labels a caller compares it with,
+            // as its bytes would not.
+            label: String::from_utf8_lossy(&label).into_owned(),
+            contents,
+        })
+    })
+}
+
 /// Encodes a PEM block with lines of 64 base64 characters, the last one
 /// shorter (RFC 7468 section 2), and LF line endings, as `PEM_write` does.
 #[must_use]
@@ -294,6 +316,37 @@ mod tests {
             ),
             Err(PemError::Base64(_))
         ));
+    }
+
+    /// Every block in order, whatever its label, and each failure where it
+    /// is: a block that does not decode does not end the walk.
+    #[test]
+    fn each_block() {
+        let input = format!(
+            "intro\n{}{}-----BEGIN X-----\nZm9\n-----END X-----\n{}",
+            encode("CERTIFICATE", b"one"),
+            encode("PRIVATE KEY", b"two"),
+            encode("CERTIFICATE", b"three"),
+        );
+        let blocks: Vec<_> = decode_each(input.as_bytes()).collect();
+        assert_eq!(blocks.len(), 4);
+        assert_eq!(
+            blocks[0],
+            Ok(PemBlock {
+                label: "CERTIFICATE".into(),
+                contents: b"one".to_vec(),
+            })
+        );
+        assert_eq!(
+            blocks[1].as_ref().map(|b| b.label.as_str()),
+            Ok("PRIVATE KEY")
+        );
+        assert!(matches!(blocks[2], Err(PemError::Base64(_))));
+        assert_eq!(
+            blocks[3].as_ref().map(|b| b.contents.as_slice()),
+            Ok(&b"three"[..])
+        );
+        assert_eq!(decode_each(b"no block").count(), 0);
     }
 
     #[test]
