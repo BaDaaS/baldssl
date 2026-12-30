@@ -3,11 +3,13 @@
 //!
 //! Supported:
 //!
-//! - creating a request: `-new -key <file> -subj <name>`, with `-keyform`,
+//! - creating a request: `-new -key <file> -subj <name>`, the key EC,
+//!   EdDSA or RSA (signing with ECDSA, EdDSA or RSASSA-PKCS1-v1_5), with
+//!   `-keyform`,
 //!   `-utf8` (`-subj` is otherwise read as Latin-1, as in OpenSSL),
 //!   `-multivalue-rdn` (accepted; multi-valued RDNs are always on, as in
-//!   OpenSSL 3), and a digest (`-sha224`, `-sha256`, `-sha384`, `-sha512`;
-//!   SHA-256 by default, and none for Ed25519);
+//!   OpenSSL 3), and a digest (SHA-2 from `-sha224` to `-sha512`, or SHA-3;
+//!   SHA-256 by default, and none for EdDSA);
 //! - generating the key as well: `-newkey ec` with `-pkeyopt
 //!   ec_paramgen_curve:<curve>`, `-newkey ec:<parameters file>` (as
 //!   `openssl ecparam` writes it) or `-newkey ed25519`, which implies
@@ -42,7 +44,9 @@
 //!
 //! As in OpenSSL, `-key` does not imply `-new`: without `-new`, `-newkey`
 //! or `-x509`, a request is read. Not supported, and reported as such:
-//! `-config`, RSA and other key algorithms, encrypting
+//! `-config`, `-newkey rsa`, RSASSA-PSS (`-sigopt`), the digests ECDSA
+//! has no identifier for and SHA-1, which baldssl does not sign with,
+//! encrypting
 //! the generated key (`-newkey` without `-noenc`), `-x509` with `-in`
 //! (signing an existing request), `-x509` with `-verify`, negative or zero
 //! serials, the interactive prompts (a request is created only with
@@ -473,9 +477,7 @@ where
         None => Err(Error::unsupported(
             "req -new without -key or -newkey (a key from the configuration)",
         )),
-        Some(KeySource::File(path)) => {
-            Ok(Pkey::from(read_key(world, path, o.keyform)?))
-        }
+        Some(KeySource::File(path)) => read_key(world, path, o.keyform),
         Some(KeySource::New(new)) => {
             let algorithm = new.parameters.algorithm(world)?;
             let key = AnyPrivateKey::generate(algorithm, world.randomness())?;

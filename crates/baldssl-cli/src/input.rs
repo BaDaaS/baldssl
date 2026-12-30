@@ -8,7 +8,7 @@ use baldssl_core::{
     encoding::Decodable,
     pem::{self, Pem},
 };
-use baldssl_pkey::AnyPrivateKey;
+use baldssl_pkey::Pkey;
 use baldssl_x509::{CertificationRequest, Format};
 
 use crate::{args, world::ReadInput};
@@ -91,10 +91,10 @@ impl OutputForm {
 /// # Errors
 ///
 /// Bytes that are not a key baldssl reads.
-pub fn decode_key(bytes: &[u8], form: Option<Format>) -> Result<AnyPrivateKey> {
+pub fn decode_key(bytes: &[u8], form: Option<Format>) -> Result<Pkey> {
     match Format::given_or_detected(form, bytes) {
-        Format::Pem => Ok(AnyPrivateKey::from_pem(bytes)?),
-        Format::Der => Ok(AnyPrivateKey::decode(bytes)?),
+        Format::Pem => Ok(Pkey::from_pem(bytes)?),
+        Format::Der => Ok(Pkey::decode(bytes)?),
     }
 }
 
@@ -126,7 +126,7 @@ pub fn read_key<W>(
     input: &mut W,
     path: &OsStr,
     form: Option<Format>,
-) -> Result<AnyPrivateKey>
+) -> Result<Pkey>
 where
     W: ReadInput,
 {

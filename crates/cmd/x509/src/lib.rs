@@ -67,7 +67,7 @@ use baldssl_core::{
 use baldssl_crypto::Algorithm;
 use baldssl_math::numeral::ToHex as _;
 use baldssl_os::Access;
-use baldssl_pkey::{Pkey, PkeyPublic};
+use baldssl_pkey::PkeyPublic;
 use baldssl_x509::{
     Certificate, CertificateTemplate, CheckFlags, Config, CopyExtensions,
     DateFormat, DuplicateExtensions, EmailForm, ExtensionFile, Extensions,
@@ -883,11 +883,8 @@ where
     let ca = Certificate::from_der(&ca_der)?;
     // Without -CAkey the key is read from the -CA file, as OpenSSL's x509
     // reads it (`CAkeyfile = CAfile`).
-    let ca_key = Pkey::from(read_key(
-        world,
-        s.ca_key.as_deref().unwrap_or(ca_path),
-        s.ca_key_form,
-    )?);
+    let ca_key =
+        read_key(world, s.ca_key.as_deref().unwrap_or(ca_path), s.ca_key_form)?;
     if !ca.matches_private_key(&ca_key) {
         out.diagnostic(message::CA_KEY_MISMATCH);
         return Err(Error::invalid(
