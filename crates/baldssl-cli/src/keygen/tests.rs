@@ -4,11 +4,9 @@ use std::ffi::OsStr;
 
 use baldssl_crypto::keys::rsa::RsaKeyParameters;
 use baldssl_math::bignum::BigUint;
-use baldssl_pkey::Algorithm;
+use baldssl_pkey::{Algorithm, KeySpec};
 
-use super::{
-    KeyParameters, KeySpec, KeygenError, Report, RsaOptions, bn_text_opt,
-};
+use super::{KeyParameters, KeygenError, Report, RsaOptions, bn_text_opt};
 use crate::{error::Error, world::Fixture};
 
 /// `-newkey` names the algorithm, case-insensitively, and an EC key takes

@@ -19,7 +19,7 @@ use baldssl_math::{
     bignum::BigUint,
     ct::ChoiceVartime,
 };
-use baldssl_pkey::Algorithm;
+use baldssl_pkey::{Algorithm, KeySpec};
 
 use crate::{
     args::utf8,
@@ -149,16 +149,6 @@ impl KeygenError {
             output: Vec::new(),
         }
     }
-}
-
-/// The key `genpkey` generates: one of the typed algorithms, or an RSA key
-/// of these parameters.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum KeySpec {
-    /// An EC or Ed25519 key.
-    Typed(Algorithm),
-    /// An RSA key.
-    Rsa(RsaKeyParameters),
 }
 
 /// `rsa_keygen_bits`'s default (`gctx->nbits = 2048` in

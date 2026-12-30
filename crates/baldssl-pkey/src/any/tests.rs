@@ -9,18 +9,20 @@ use baldssl_core::{
 };
 use baldssl_crypto::{
     hash::Algorithm as Hash,
+    keys::rsa::{RsaKeyParameters, TWO_PRIMES},
     randomness::SeededRandomness,
     signature::{
         SignatureAlgorithm,
         rsa::pss::{PssParameters, SaltLength},
     },
 };
+use baldssl_math::bignum::BigUint;
 use baldssl_test_utils::hex;
 
-use super::{Pkey, PkeyPublic};
+use super::{KeySpec, Pkey, PkeyGenerationVartime as _, PkeyPublic, PkeyType};
 use crate::{
-    Algorithm, AnyPrivateKey, PrivateKeyDer, PublicKey, RsaPublicKey,
-    SignatureCheck,
+    Algorithm, AnyPrivateKey, PrivateKeyDer, PublicKey,
+    RsaGenerationVartime as _, RsaPrivateKey, RsaPublicKey, SignatureCheck,
     rsa::tests::{LAYOUT_3_5, LAYOUT_4_1, assert_same, key},
 };
 
@@ -275,3 +277,57 @@ fn keys_and_algorithms() {
         assert!(signature.len() <= public.max_signature_len().unwrap());
     }
 }
+
+/// Generating a key through the run-time spec gives the key the typed
+/// path gives from the same randomness, for every typed algorithm and for
+/// RSA, and of the type the spec names.
+#[test]
+fn generation_is_the_typed_generation() {
+    for algorithm in Algorithm::ALL {
+        let spec = KeySpec::Typed(algorithm);
+        let key = Pkey::generate_vartime(
+            &spec,
+            &mut SeededRandomness::numbered(1),
+            &mut (),
+        )
+        .unwrap();
+        let typed = AnyPrivateKey::generate(
+            algorithm,
+            &mut SeededRandomness::numbered(1),
+        )
+        .unwrap();
+        assert_eq!(key.key_type(), PkeyType::from(algorithm));
+        assert_eq!(
+            key.der(PrivateKeyDer::Pkcs8).expose(),
+            typed.der(PrivateKeyDer::Pkcs8).expose()
+        );
+    }
+    let parameters = RsaKeyParameters {
+        bits: RSA_BITS,
+        e: BigUint::from(RSA_F4),
+        primes: TWO_PRIMES,
+    };
+    let key = Pkey::generate_vartime(
+        &KeySpec::Rsa(parameters.clone()),
+        &mut SeededRandomness::numbered(1),
+        &mut (),
+    )
+    .unwrap();
+    let typed = RsaPrivateKey::generate_vartime(
+        &parameters,
+        &mut SeededRandomness::numbered(1),
+        &mut (),
+    )
+    .unwrap();
+    assert_eq!(key.key_type(), PkeyType::Rsa);
+    assert_eq!(
+        key.der(PrivateKeyDer::Pkcs8).expose(),
+        typed.pkcs8().expose()
+    );
+}
+
+/// The smallest RSA key OpenSSL generates, in bits, which keeps the test
+/// fast (`RSA_MIN_MODULUS_BITS`, `include/openssl/rsa.h`).
+const RSA_BITS: usize = 512;
+/// The public exponent `RSA_F4` (`include/openssl/rsa.h`).
+const RSA_F4: u64 = 65_537;
