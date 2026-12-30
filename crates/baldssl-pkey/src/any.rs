@@ -17,18 +17,79 @@ use baldssl_core::{
     pem::{self, Pem, PemBlock},
     text::Text,
 };
-use baldssl_crypto::signature::SignatureAlgorithm;
-use baldssl_math::{numeral::BigEndianBytes, secret::SecretBytes};
+use baldssl_crypto::{
+    keys::rsa::RsaKeyParameters, randomness::Randomness,
+    signature::SignatureAlgorithm,
+};
+use baldssl_math::{
+    bignum::prime::progress::Progress, numeral::BigEndianBytes,
+    secret::SecretBytes,
+};
 
 use crate::{
     Algorithm, AnyPrivateKey, KeyLayout, PrivateKeyDer, PublicKey,
-    RsaPrivateKey, RsaPssPublicKey, RsaPublicKey, SignatureCheck,
+    RsaGenerationVartime, RsaPrivateKey, RsaPssPublicKey, RsaPublicKey,
+    SignatureCheck,
     asn1::{
         ID_RSASSA_PSS, PrivateKeyRecord, RSA_ENCRYPTION, SubjectPublicKeyInfo,
     },
     parse::PrivateKeyLabel,
     rsa::RsaPrivateKeyRecord,
 };
+
+/// The key to generate: one of the typed algorithms, or an RSA key of
+/// these parameters, as `openssl genpkey` is asked for one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeySpec {
+    /// An EC, EdDSA or Montgomery key.
+    Typed(Algorithm),
+    /// An RSA key.
+    Rsa(RsaKeyParameters),
+}
+
+/// The generation of a key of any algorithm from a source of randomness.
+/// Variable time: an RSA key's primes are searched for in variable time,
+/// as OpenSSL searches for them.
+pub trait PkeyGenerationVartime: Sized {
+    /// A new key as `spec` asks, reporting the steps of an RSA key's
+    /// search for primes to `progress` (`()` for none).
+    ///
+    /// # Errors
+    ///
+    /// The error of `randomness`, and an RSA key's, with OpenSSL's reason
+    /// ([`RsaGenerationVartime::generate_vartime`]).
+    fn generate_vartime<R, P>(
+        spec: &KeySpec,
+        randomness: &mut R,
+        progress: &mut P,
+    ) -> Result<Self>
+    where
+        R: Randomness,
+        P: Progress;
+}
+
+impl PkeyGenerationVartime for Pkey {
+    fn generate_vartime<R, P>(
+        spec: &KeySpec,
+        randomness: &mut R,
+        progress: &mut P,
+    ) -> Result<Self>
+    where
+        R: Randomness,
+        P: Progress,
+    {
+        Ok(match spec {
+            KeySpec::Typed(algorithm) => {
+                Pkey::Typed(AnyPrivateKey::generate(*algorithm, randomness)?)
+            }
+            KeySpec::Rsa(parameters) => {
+                Pkey::Rsa(RsaPrivateKey::generate_vartime(
+                    parameters, randomness, progress,
+                )?)
+            }
+        })
+    }
+}
 
 /// A private key of any type baldssl reads.
 #[derive(Debug)]

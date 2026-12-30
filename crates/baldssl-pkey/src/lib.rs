@@ -167,7 +167,7 @@ mod sign;
 mod text;
 
 pub use agree::{Agreeing, AgreeingKey, AgreementError, NotAgreeing};
-pub use any::{Pkey, PkeyPublic, PkeyType};
+pub use any::{KeySpec, Pkey, PkeyGenerationVartime, PkeyPublic, PkeyType};
 pub use asn1::{ID_MGF1, PrivateKeyRecord};
 pub use parse::{Ed25519PublicKey, EdwardsPublicKey, PublicKey};
 use point::WithForm;
