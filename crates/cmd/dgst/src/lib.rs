@@ -843,7 +843,7 @@ where
                 }
                 (Err(_), PublicKeyLoading::PrivateFallback) => {
                     private_key(&bytes, format)
-                        .map(|k| Operation::Verify(k.public(), Vec::new()))
+                        .map(|k| Operation::Verify(k.public_key(), Vec::new()))
                         .map_err(|_| fail(LoadFailure::Undecoded))
                 }
             }
@@ -909,7 +909,7 @@ where
         (Some(path), Some(role), _) => {
             match (load_key(input, out, o, path, role)?, role.purpose()) {
                 (Operation::Sign(private), Purpose::Verifies) => {
-                    Operation::Verify(private.public(), Vec::new())
+                    Operation::Verify(private.public_key(), Vec::new())
                 }
                 (key, Purpose::Signs | Purpose::Verifies) => key,
             }
@@ -955,7 +955,7 @@ where
                 Operation::Verify(public, signature)
             }
             Operation::Sign(key) => {
-                read_signature(input, out, path, &key.public())?;
+                read_signature(input, out, path, &key.public_key())?;
                 Operation::VerifyWhileSigning(key)
             }
             Operation::Hmac(_) => {

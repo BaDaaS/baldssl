@@ -197,7 +197,7 @@ impl Key {
     /// The public key.
     fn public(&self) -> PkeyPublic {
         match self {
-            Key::Private(k) => k.public(),
+            Key::Private(k) => k.public_key(),
             Key::Public(p) => p.clone(),
         }
     }

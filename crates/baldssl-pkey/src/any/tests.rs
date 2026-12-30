@@ -106,7 +106,7 @@ fn rsa_operations_commute() {
 fn rsa_public() {
     let exp_der = hex(SPKI);
 
-    let public = Pkey::Rsa(key()).public();
+    let public = Pkey::Rsa(key()).public_key();
     let der = public.encode();
     let from_der = PkeyPublic::decode(&exp_der).unwrap();
     let from_pem = PkeyPublic::from_pem(public.to_pem().as_bytes()).unwrap();
@@ -179,7 +179,7 @@ fn typed_keys() {
 
         assert!(matches!(from_pem, Pkey::Typed(_)));
         assert!(matches!(from_der, Pkey::Typed(_)));
-        assert_eq!(from_pem.public(), exp_public);
+        assert_eq!(from_pem.public_key(), exp_public);
         assert_eq!(public, exp_public);
     }
 }
@@ -210,7 +210,7 @@ fn errors() {
 #[test]
 fn rsa_signatures() {
     let key = Pkey::Rsa(key());
-    let public = key.public();
+    let public = key.public_key();
     let message = b"abc";
     let pkcs1 = SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256);
     let pss = SignatureAlgorithm::RsaPss(PssParameters {
@@ -261,7 +261,7 @@ fn keys_and_algorithms() {
         pkcs1,
     ];
     for ((key, own), exp_name) in &keys {
-        let public = key.public();
+        let public = key.public_key();
         assert_eq!(key.key_type().name(), *exp_name);
         assert_eq!(public.key_type(), key.key_type());
         for algorithm in algorithms {
