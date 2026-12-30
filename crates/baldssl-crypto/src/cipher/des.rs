@@ -195,7 +195,8 @@ impl Des {
     /// The cipher under `key` (64 bits, big-endian; the parity bits 8, 16,
     /// ..., 64 are not read), its key schedule `KS` computed (Appendix 1):
     /// `PC-1` splits the key into `C0` and `D0`, each rotated left by
-    /// [`SHIFTS`] before each iteration, and `PC-2` selects `K_n` from
+    /// one or two bits before each iteration, as the standard's schedule
+    /// of left shifts says, and `PC-2` selects `K_n` from
     /// `C_n D_n`.
     #[must_use]
     pub fn new(key: &[u8; 8]) -> Self {
