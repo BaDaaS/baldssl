@@ -373,6 +373,15 @@
       "lines": ["openssl dgst -sha256 cert.pem"]
     },
     {
+      "id": "dgst-legacy",
+      "section": "tasks",
+      "title": "Hash with a legacy digest",
+      "explanation": "Prints the MD4 digest of a file, which old protocols and file formats still use. OpenSSL 3 keeps MD4, MDC-2 and Whirlpool in its legacy provider, which -provider legacy loads; without it, the digest is refused.",
+      "status": "supported",
+      "deterministic": true,
+      "lines": ["openssl dgst -md4 -provider legacy \\", "  cert.pem"]
+    },
+    {
       "id": "dgst-sign",
       "section": "tasks",
       "title": "Sign a file with an RSA key",
