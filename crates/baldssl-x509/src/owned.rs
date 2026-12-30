@@ -9,10 +9,13 @@
 
 use baldssl_core::{
     encoding::{Decodable, Encodable},
-    pem::Pem,
+    pem::{self, Pem, PemError},
 };
 
-use crate::{Certificate, certificates_der, error::Result};
+use crate::{
+    Certificate, Error, PEM_LABELS, TRUSTED_LABEL, certificates_der,
+    error::Result,
+};
 
 /// The DER of a certificate that decodes ([`Certificate::from_der`]).
 ///
@@ -65,6 +68,60 @@ impl CertificateBuf {
             .iter()
             .map(|der| CertificateBuf::try_from(der.as_bytes()))
             .collect()
+    }
+
+    /// The certificates of a PEM file up to the first that does not read,
+    /// as `openssl verify -CApath` loads a file of its directory
+    /// (`X509_load_cert_file_ex` in `crypto/x509/by_file.c`): a lenient
+    /// reader, where [`CertificateBuf::read_all`] refuses the whole file.
+    /// OpenSSL adds each certificate to the store as it reads it, and the
+    /// directory lookup ignores the failure that ends the file, so what was
+    /// read before it stays.
+    ///
+    /// Blocks are read in order. One that does not decode, or whose body is
+    /// empty, ends the file whatever its label, since OpenSSL decodes a
+    /// block before it looks at the label (`PEM_read_bio_ex`,
+    /// `crypto/pem/pem_lib.c`); so does a certificate block that does not
+    /// decode as a certificate. Other labels are passed over. A file with
+    /// no PEM block, a DER file among them, gives nothing.
+    ///
+    /// # Errors
+    ///
+    /// What OpenSSL reads and baldssl does not, rather than a different
+    /// set of certificates: a `TRUSTED CERTIFICATE` (one with trust
+    /// settings) and a block with headers, both reached before the file
+    /// ends.
+    pub fn read_leading(input: &[u8]) -> Result<Vec<Self>> {
+        let mut out = Vec::new();
+        for block in pem::decode_each(input) {
+            let block = match block {
+                Ok(block) if !block.contents.is_empty() => block,
+                Err(PemError::HeadersUnsupported) => {
+                    return Err(Error::unsupported(
+                        "PEM headers in a file of a certificate directory",
+                    ));
+                }
+                Ok(_)
+                | Err(
+                    PemError::NoBlock
+                    | PemError::Unterminated
+                    | PemError::Base64(_),
+                ) => break,
+            };
+            if block.label == TRUSTED_LABEL {
+                return Err(Error::unsupported(
+                    "TRUSTED CERTIFICATE (certificates with trust settings)",
+                ));
+            }
+            if !PEM_LABELS.contains(&block.label.as_str()) {
+                continue;
+            }
+            match CertificateBuf::try_from(block.contents) {
+                Ok(certificate) => out.push(certificate),
+                Err(_) => break,
+            }
+        }
+        Ok(out)
     }
 }
 
