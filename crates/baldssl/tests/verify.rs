@@ -1,5 +1,5 @@
 //! A CA and a server certificate made through the facade, read back from a
-//! PEM bundle, verify with `verify_latest` within their validity, and fail
+//! PEM bundle into owned certificates, verify with `verify_latest` within their validity, and fail
 //! before it and without the CA.
 
 use std::{
@@ -10,8 +10,8 @@ use std::{
 
 use baldssl::{
     certificate::{
-        Certificate, CertificateTemplate, GeneralName, Leaf, LeafPurpose,
-        LeafSubject, SelfSignedAuthorityKeyId, SerialNumber,
+        Certificate, CertificateBuf, CertificateTemplate, GeneralName, Leaf,
+        LeafPurpose, LeafSubject, SelfSignedAuthorityKeyId, SerialNumber,
         SignatureAlgorithm, Validity,
     },
     identity::{CheckFlags, CheckLatest, NameCheck},
@@ -87,12 +87,9 @@ fn outcome(verification: Verification<'_, '_>) -> Result<usize, Vec<Reported>> {
 #[test]
 fn verifies_within_its_validity() {
     let text = bundle().unwrap();
-    let blocks =
-        pem::decode_all(text.as_bytes(), &[Certificate::LABEL]).unwrap();
-    let certificates: Vec<Certificate<'_>> = blocks
-        .iter()
-        .map(|block| Certificate::from_der(&block.contents).unwrap())
-        .collect();
+    let owned = CertificateBuf::read_all(text.as_bytes()).unwrap();
+    let certificates: Vec<Certificate<'_>> =
+        owned.iter().map(|c| c.view().unwrap()).collect();
     let [ca, leaf] = certificates.as_slice() else {
         panic!("two certificates");
     };

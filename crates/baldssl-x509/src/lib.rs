@@ -70,6 +70,7 @@ mod name;
 mod objects;
 mod objects_table;
 mod oid;
+mod owned;
 mod param;
 mod profile;
 #[cfg(test)]
@@ -100,6 +101,7 @@ pub use issue::{
 };
 pub use name::{Name, NameHash, NameLayout, NameStyle};
 pub use objects::ObjectNames;
+pub use owned::CertificateBuf;
 pub use param::EmailForm;
 #[cfg(feature = "openssl-4")]
 pub use profile::OpenSsl4;
