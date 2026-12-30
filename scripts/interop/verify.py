@@ -36,13 +36,19 @@ from .arguments import Arg, Value
 from .cases import (
     Case,
     Input,
+    Link,
     Shared,
     Skip,
     Suite,
     SuiteSetup,
     skip_on,
 )
-from .certificates import LATIN1_AFTER_MAILBOX, MAILBOX_NAMES, MAILBOX_QUERIES
+from .certificates import (
+    LATIN1_AFTER_MAILBOX,
+    MAILBOX_NAMES,
+    MAILBOX_QUERIES,
+    name_hash,
+)
 from .checks import (
     Compose,
     SameExit,
@@ -603,6 +609,7 @@ def cases() -> list[Case]:
     out += rsa_cases()
     out += identity_cases()
     out += order_cases()
+    out += capath_cases()
     return out
 
 
@@ -647,6 +654,157 @@ ORDER_ARGUMENTS = (
     ("-attime", "x", "-unknown"),
     ("-unknown", "-verify_ip", "not-an-ip"),
 )
+
+
+# -CApath: the directory `certs`, filed by the hash of each subject as
+# `openssl rehash` files it, and `empty`, a directory with no certificate.
+CAPATH = "certs"
+EMPTY = "empty"
+ROOT_FILE = f"{CAPATH}/{name_hash('Root')}"
+MID_FILE = f"{CAPATH}/{name_hash('Mid')}"
+# A PEM block whose base64 does not decode, which ends the file it is in
+# whatever its label.
+BROKEN_BLOCK = b"-----BEGIN X-----\nZm9\n-----END X-----\n"
+# The chain to verify, its intermediate given.
+WITH_MID = ("-untrusted", "mid.pem", "leaf.pem")
+
+
+@dataclass(frozen=True)
+class CaPath:
+    """A -CApath case: its name, the files of its directory, and the
+    arguments after `-CApath certs`."""
+
+    name: str
+    directory: dict[str, Input]
+    args: tuple[str, ...] = WITH_MID
+
+
+ROOT_PEM = Shared("root.pem")
+CAPATH_CASES = (
+    CaPath("the root", {f"{ROOT_FILE}.0": ROOT_PEM}),
+    CaPath(
+        "the root after a broken link",
+        {f"{ROOT_FILE}.0": Link("missing.pem"), f"{ROOT_FILE}.1": ROOT_PEM},
+    ),
+    CaPath("the root after a missing number", {f"{ROOT_FILE}.1": ROOT_PEM}),
+    CaPath(
+        "the root after a file with no certificate",
+        {f"{ROOT_FILE}.0": b"not a certificate\n", f"{ROOT_FILE}.1": ROOT_PEM},
+    ),
+    CaPath(
+        "the root after a directory",
+        {f"{ROOT_FILE}.0/x": b"", f"{ROOT_FILE}.1": ROOT_PEM},
+    ),
+    CaPath(
+        "the root before a broken block",
+        {f"{ROOT_FILE}.0": Shared("root-then-broken.pem")},
+    ),
+    CaPath(
+        "the root after a broken block",
+        {f"{ROOT_FILE}.0": Shared("broken-then-root.pem")},
+    ),
+    CaPath("the root in DER", {f"{ROOT_FILE}.0": Shared("root.der")}),
+    CaPath(
+        "a namesake of the root, then the root",
+        {
+            f"{ROOT_FILE}.0": Shared("root-other.pem"),
+            f"{ROOT_FILE}.1": ROOT_PEM,
+        },
+    ),
+    CaPath(
+        "the root and the intermediate",
+        {f"{ROOT_FILE}.0": ROOT_PEM, f"{MID_FILE}.0": Shared("mid.pem")},
+        ("leaf.pem",),
+    ),
+    CaPath(
+        "the root and the intermediate, three certificates",
+        {f"{ROOT_FILE}.0": ROOT_PEM, f"{MID_FILE}.0": Shared("mid.pem")},
+        ("leaf.pem", "mid.pem", "root.pem"),
+    ),
+    CaPath(
+        "the root, which verifies itself",
+        {f"{ROOT_FILE}.0": ROOT_PEM},
+        ("root.pem",),
+    ),
+    CaPath(
+        "the root, and a namesake in -CAfile",
+        {f"{ROOT_FILE}.0": ROOT_PEM},
+        ("-CAfile", "root-other.pem", *WITH_MID),
+    ),
+    CaPath(
+        "the root, and the root in -CAfile",
+        {f"{ROOT_FILE}.0": ROOT_PEM},
+        ("-CAfile", "root.pem", *WITH_MID),
+    ),
+    CaPath("nothing", {f"{CAPATH}/x": b""}),
+    CaPath(
+        "the root, then an empty directory last",
+        {f"{ROOT_FILE}.0": ROOT_PEM, f"{EMPTY}/x": b""},
+        ("-CApath", EMPTY, *WITH_MID),
+    ),
+    CaPath(
+        "the root, the directory spelled otherwise",
+        {f"{ROOT_FILE}.0": ROOT_PEM, f"{EMPTY}/x": b""},
+        ("-CApath", f"{EMPTY}/../{CAPATH}/", *WITH_MID),
+    ),
+    CaPath("a file", {f"{CAPATH}/x": b""}, ("-CApath", "leaf.pem", *WITH_MID)),
+    CaPath(
+        "a missing directory",
+        {f"{CAPATH}/x": b""},
+        ("-CApath", "missing", *WITH_MID),
+    ),
+    CaPath(
+        "a list of directories",
+        {f"{ROOT_FILE}.0": ROOT_PEM},
+        ("-CApath", f"{CAPATH}:{CAPATH}", *WITH_MID),
+    ),
+)
+"""The -CApath cases. The directory is consulted for a name no anchor
+has: numbering stops at the first missing number, a broken link, a
+directory and a file that does not load are passed over, a file gives
+the certificates before the first block that fails, DER gives nothing,
+and what was loaded stays for the next certificate. A value that is not a
+directory, a list among them, is refused as the option is read."""
+
+
+def capath_cases() -> list[Case]:
+    """`verify -CApath certs`, with the files of each `CaPath`."""
+    shared = _shared("root.pem", "mid.pem", "leaf.pem", "root-other.pem")
+    out = []
+    for c in CAPATH_CASES:
+        args = ("-CApath", CAPATH, *c.args)
+        files = {n: v for n, v in shared.items() if n in args}
+        out.append(
+            Case(
+                f"capath {c.name}",
+                ("verify", *args),
+                SAME,
+                files={**files, **c.directory},
+            )
+        )
+    return out
+
+
+def capath_files(o: _Issuer, days: tuple[str, str]) -> None:
+    """The files of the -CApath cases: the root in DER, the root before and
+    after a broken block, and a self-signed namesake of the root on another
+    key."""
+    d = o.s.directory
+    o.openssl("x509", "-in", "root.pem", "-outform", "DER", "-out", "root.der")
+    root = (d / "root.pem").read_bytes()
+    (d / "root-then-broken.pem").write_bytes(root + BROKEN_BLOCK)
+    (d / "broken-then-root.pem").write_bytes(BROKEN_BLOCK + root)
+    o.openssl(
+        "genpkey",
+        "-quiet",
+        "-algorithm",
+        "ED25519",
+        "-outform",
+        "DER",
+        "-out",
+        "kother.der",
+    )
+    o.root("kother.der", "/CN=Root", "root-other.pem", *days)
 
 
 def order_cases() -> list[Case]:
@@ -984,6 +1142,7 @@ def setup(s: SuiteSetup) -> None:
         + body
         + b"\n-----END CERTIFICATE-----\n"
     )
+    capath_files(o, days)
     rsa_chains(o, days)
     namesakes(o, days)
     for cert in CHAIN:
