@@ -156,6 +156,26 @@ pub struct RsaKeyParameters {
     pub primes: usize,
 }
 
+/// The size of a key by default, in bits (`gctx->nbits = 2048` in
+/// `providers/implementations/keymgmt/rsa_kmgmt.c`).
+pub const DEFAULT_BITS: usize = 2048;
+
+/// The public exponent by default, `RSA_F4` (`include/openssl/rsa.h`).
+pub const F4: u64 = 65_537;
+
+/// OpenSSL's defaults: a key of [`DEFAULT_BITS`], the public exponent
+/// [`F4`], and [`TWO_PRIMES`], as `openssl genpkey -algorithm RSA`
+/// generates one without options.
+impl Default for RsaKeyParameters {
+    fn default() -> Self {
+        RsaKeyParameters {
+            bits: DEFAULT_BITS,
+            e: BigUint::from(F4),
+            primes: TWO_PRIMES,
+        }
+    }
+}
+
 /// The primes of a key by default, and the only number of the FIPS 186-5
 /// generation (`RSA_DEFAULT_PRIME_NUM`, `include/crypto/rsa.h`).
 pub const TWO_PRIMES: usize = 2;
