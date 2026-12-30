@@ -1073,8 +1073,54 @@ def cases() -> list[Case]:
         *_days_cases(),
         *_serial_cases(),
         *_newkey_cases(),
+        *_rsa_cases(),
         *_last_cases(),
     ]
+
+
+# The RSA key the setup generates, in PKCS#8 PEM as genpkey writes it, in
+# PKCS#1 (`RSA PRIVATE KEY`) and in DER, and the digest options it signs
+# with: RSASSA-PKCS1-v1_5 is deterministic, so what both sides sign with
+# one key is compared byte for byte.
+RSA_KEYS = (
+    ("rsa.pem",),
+    ("rsa-pkcs1.pem",),
+    ("rsa.der", "-keyform", "DER"),
+)
+RSA_DIGESTS = ((), ("-sha384",), ("-sha3-256",))
+
+
+def _rsa_cases() -> list[Case]:
+    """A request and a self-signed certificate with an RSA key, in each
+    form, and with each digest."""
+    files: dict[str, Input] = {
+        name: Shared(name) for name in ("rsa.pem", "rsa-pkcs1.pem", "rsa.der")
+    }
+    out = []
+    for key in RSA_KEYS:
+        for digest in RSA_DIGESTS:
+            label = " ".join((*key, *digest))
+            signing = ("-key", *key, "-subj", "/CN=x", *digest)
+            written = ("-outform", "DER", "-out", "out.der")
+            checks = (SameExit(), SameStderr(), SameFile("out.der"))
+            out.append(
+                _case(
+                    f"RSA {label}: request",
+                    ("req", "-new", *signing, *written),
+                    checks,
+                    files,
+                )
+            )
+            out.append(
+                _case(
+                    f"RSA {label}: self-signed certificate",
+                    ("req", "-x509", *signing, *FIXED, *written),
+                    checks,
+                    files,
+                    (NO_DATES_ON_30,),
+                )
+            )
+    return out
 
 
 def setup(s: SuiteSetup) -> None:
@@ -1118,6 +1164,29 @@ def setup(s: SuiteSetup) -> None:
             bad[-1] ^= 1
             (d / p / "bad.der").write_bytes(bytes(bad))
     (d / "ed.der").write_bytes(keys()[first_ed25519() - 1][1])
+    s.run(
+        openssl,
+        "genpkey",
+        "-quiet",
+        "-algorithm",
+        "RSA",
+        "-pkeyopt",
+        "rsa_keygen_bits:2048",
+        "-out",
+        "rsa.pem",
+    )
+    s.run(
+        openssl,
+        "pkey",
+        "-in",
+        "rsa.pem",
+        "-traditional",
+        "-out",
+        "rsa-pkcs1.pem",
+    )
+    s.run(
+        openssl, "pkey", "-in", "rsa.pem", "-outform", "DER", "-out", "rsa.der"
+    )
     (d / "addext").mkdir()
     for i, line in enumerate(ADDEXTS):
         s.run(

@@ -34,8 +34,11 @@ def test_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
     # then the refused serials, a second -set_serial and the far -days.
     dated = len(req.SERIALS) + len(req.EDGE_VALIDITIES)
     undated = len(req.BAD_SERIALS) + 1 + len(req.FAR_DAYS)
-    assert ran(cases, Line.V4_1) == 799 + 2 * (dated + undated)
-    assert ran(cases, Line.V3_0) == 710 + 2 * undated
+    # An RSA request and certificate per key form and digest; the
+    # certificate needs -not_before.
+    rsa = len(req.RSA_KEYS) * len(req.RSA_DIGESTS)
+    assert ran(cases, Line.V4_1) == 799 + 2 * (dated + undated) + 2 * rsa
+    assert ran(cases, Line.V3_0) == 710 + 2 * undated + rsa
 
 
 def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
@@ -46,7 +49,11 @@ def test_x509_req_counts_as_the_bash_on_each_line(keypairs: Path) -> None:
     serial_files = len(x509_req.authorities()) * (
         len(x509_req.SERIAL_FILES) + 1
     )
-    assert ran(cases, Line.V4_1) == ran(cases, Line.V3_0) == 240 + serial_files
+    # Per RSA issuing: verified and standard error on every line, and
+    # identical from 3.5.
+    rsa = len(x509_req.RSA_ISSUING)
+    assert ran(cases, Line.V4_1) == 240 + serial_files + 3 * rsa
+    assert ran(cases, Line.V3_0) == 240 + serial_files + 2 * rsa
 
 
 def test_the_cas_are_the_first_key_of_each_curve(keypairs: Path) -> None:
