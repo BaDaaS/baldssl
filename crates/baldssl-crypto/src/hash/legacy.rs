@@ -25,8 +25,7 @@ impl LegacyAlgorithm {
         LegacyAlgorithm::Whirlpool,
     ];
 
-    /// The lower-case name OpenSSL accepts as `-<name>`, and names its
-    /// command by (`apps/progs.pl`).
+    /// The lower-case name OpenSSL accepts as `-<name>`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
