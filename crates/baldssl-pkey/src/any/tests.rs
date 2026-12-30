@@ -372,3 +372,28 @@ fn conversions_commute_with_the_public_key() {
     let rsa_public = RsaPublicKey::from(&key());
     assert_eq!(Pkey::from(key()).public_key(), PkeyPublic::from(rsa_public));
 }
+
+/// The default signature algorithm: the typed key's, and RSASSA-PKCS1-v1_5
+/// with SHA-256 for an RSA key, as OpenSSL signs by default.
+#[test]
+fn default_signature_algorithms() {
+    assert_eq!(
+        Pkey::Rsa(key()).default_signature_algorithm().unwrap(),
+        SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256)
+    );
+    let ec = AnyPrivateKey::generate(
+        Algorithm::P256,
+        &mut SeededRandomness::numbered(1),
+    )
+    .unwrap();
+    assert_eq!(
+        Pkey::from(ec).default_signature_algorithm().unwrap(),
+        SignatureAlgorithm::Ecdsa(Hash::Sha256)
+    );
+    let x25519 = AnyPrivateKey::generate(
+        Algorithm::X25519,
+        &mut SeededRandomness::numbered(1),
+    )
+    .unwrap();
+    assert!(Pkey::from(x25519).default_signature_algorithm().is_err());
+}

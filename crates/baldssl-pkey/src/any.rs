@@ -18,8 +18,8 @@ use baldssl_core::{
     text::Text,
 };
 use baldssl_crypto::{
-    keys::rsa::RsaKeyParameters, randomness::Randomness,
-    signature::SignatureAlgorithm,
+    hash::Algorithm as Hash, keys::rsa::RsaKeyParameters,
+    randomness::Randomness, signature::SignatureAlgorithm,
 };
 use baldssl_math::{
     bignum::prime::progress::Progress, numeral::BigEndianBytes,
@@ -241,6 +241,23 @@ impl Pkey {
         match self {
             Pkey::Typed(k) => PkeyType::from(k.algorithm()),
             Pkey::Rsa(_) => PkeyType::Rsa,
+        }
+    }
+
+    /// What OpenSSL signs with by default: the typed key's default
+    /// ([`AnyPrivateKey::default_signature_algorithm`]), and for an RSA
+    /// key RSASSA-PKCS1-v1_5 with SHA-256, the default digest of OpenSSL's
+    /// RSA keys (`RSA_DEFAULT_MD`,
+    /// `providers/implementations/keymgmt/rsa_kmgmt.c`) and its default
+    /// padding.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a key that does not sign (X25519, X448).
+    pub fn default_signature_algorithm(&self) -> Result<SignatureAlgorithm> {
+        match self {
+            Pkey::Typed(k) => k.default_signature_algorithm(),
+            Pkey::Rsa(_) => Ok(SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256)),
         }
     }
 
