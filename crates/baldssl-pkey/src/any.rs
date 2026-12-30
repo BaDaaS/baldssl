@@ -241,6 +241,17 @@ impl Pkey {
         Ok(Pkey::Typed(AnyPrivateKey::generate(algorithm, randomness)?))
     }
 
+    /// The key of a typed algorithm with this secret
+    /// ([`AnyPrivateKey::from_secret`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a wrong length or a scalar outside
+    /// $[1, n - 1]$.
+    pub fn from_secret(algorithm: Algorithm, secret: &[u8]) -> Result<Self> {
+        Ok(Pkey::Typed(AnyPrivateKey::from_secret(algorithm, secret)?))
+    }
+
     /// The public key.
     #[must_use]
     pub fn public_key(&self) -> PkeyPublic {
