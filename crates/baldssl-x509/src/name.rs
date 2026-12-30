@@ -44,7 +44,7 @@ mod oneline;
 /// digest, read little-endian (`X509_NAME_hash_ex` and `X509_NAME_hash_old`
 /// in `crypto/x509/x509_cmp.c`). Displayed as OpenSSL prints it, eight
 /// lower-case hexadecimal digits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NameHash(u32);
 
 impl NameHash {
@@ -225,8 +225,7 @@ impl<'a> Name<'a> {
     ///
     /// A string that does not convert to UTF-8.
     pub fn hash(&self) -> Result<NameHash> {
-        let encoding = self.canonical()?.encoding();
-        Ok(NameHash::from_digest(&Sha1::digest(&encoding)))
+        Ok(self.canonical()?.hash())
     }
 
     /// The name's hash before OpenSSL 1.0.0 (`X509_NAME_hash_old`): of the
@@ -415,6 +414,13 @@ fn push_utf8(c: u32, out: &mut Vec<u8>) -> Result<()> {
 pub(crate) struct CanonicalName(Vec<Vec<RawTlv>>);
 
 impl CanonicalName {
+    /// The name's hash ([`Name::hash`]): of the SHA-1 of the form's
+    /// encoding, under which a directory of trust anchors files the
+    /// certificates with this subject.
+    pub(crate) fn hash(&self) -> NameHash {
+        NameHash::from_digest(&Sha1::digest(&self.encoding()))
+    }
+
     /// The form's encoding (`i2d_name_canon`, `crypto/x509/x_name.c`): each
     /// RDN a SET of its sorted attributes, one after the other, without the
     /// SEQUENCE around them; nothing for the empty name.

@@ -15,7 +15,7 @@ use crate::{
     test_vectors::{CA, CLIENT_WITHOUT_NAMES, SERVER},
 };
 
-/// 2027-05-31T00:00:00Z: within the certificates' validity.
+/// 2027-06-01T00:00:00Z: within the certificates' validity.
 const AT: i64 = 1_811_808_000;
 
 /// The certificate `name` of the identity corpus, which [`CA`] issued.

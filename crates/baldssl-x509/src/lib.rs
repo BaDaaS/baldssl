@@ -121,8 +121,8 @@ pub use profile::{
 };
 pub use text::{Compat, DateFormat, OpensslTime, TextLayout, serial_line};
 pub use verify::{
-    Callback, Failure, PeerIdentity, Reported, StopAtFirst, TrustStore,
-    Verification, VerifyError,
+    AnchorLookup, Callback, Failure, PeerIdentity, Reported, StopAtFirst,
+    TrustStore, Verification, VerifyError,
 };
 
 use baldssl_core::{der::syntax::RawTlv, pem};
