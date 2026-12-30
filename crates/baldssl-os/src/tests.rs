@@ -7,8 +7,9 @@ use baldssl_core::{encoding::Encodable, pem::Pem, text::Text};
 use baldssl_crypto::randomness::Randomness as _;
 
 use super::{
-    Access, FileKind, WritePem as _, WriteText as _, create_owner_only,
-    opened_kind, read_if_present, read_input, write_file,
+    Access, DirectoryEntry, FileKind, WritePem as _, WriteText as _,
+    create_owner_only, opened_kind, read_entry, read_if_present, read_input,
+    write_file,
 };
 
 /// A value whose encoding is fixed bytes.
@@ -135,4 +136,31 @@ fn os_randomness_draws_differ() {
 #[test]
 fn the_clock_is_past_2026() {
     assert!(super::unix_now().unwrap() > 1_767_225_600);
+}
+
+/// A numbered file of a certificate directory: a file reads to its bytes,
+/// a missing one is absent, and a directory, and on Unix a broken symbolic
+/// link, are there but do not read.
+#[test]
+fn directory_entries() {
+    let dir = std::env::temp_dir()
+        .join(format!("baldssl-os-entries-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("1a2b3c4d.0");
+    std::fs::write(&file, b"bytes").unwrap();
+    assert_eq!(read_entry(&file), DirectoryEntry::Bytes(b"bytes".to_vec()));
+    assert_eq!(read_entry(&dir.join("1a2b3c4d.1")), DirectoryEntry::Absent);
+    let inner = dir.join("1a2b3c4d.2");
+    std::fs::create_dir(&inner).unwrap();
+    assert_eq!(read_entry(&inner), DirectoryEntry::Unreadable);
+    #[cfg(unix)]
+    {
+        let link = dir.join("1a2b3c4d.3");
+        std::os::unix::fs::symlink(dir.join("missing"), &link).unwrap();
+        assert_eq!(read_entry(&link), DirectoryEntry::Unreadable);
+        std::fs::remove_file(&link).unwrap();
+    }
+    std::fs::remove_dir(&inner).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
 }
