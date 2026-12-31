@@ -964,8 +964,27 @@ def _ed448_cases() -> list[Case]:
 def _legacy_shortcut_cases() -> list[Case]:
     """The legacy digests' shortcuts: to 3.6 `dgst -<name>`, the name
     resolved after the options; from 4.0, `md4` and `mdc2` compute SHA-256
-    whatever the options load, and `whirlpool` is no command."""
+    whatever the options load, and `whirlpool` is no command. And every
+    shortcut under provider options: to 3.6 they leave the default provider
+    out unless they name it, from 4.0 it stays."""
     out = []
+    for d in ("sha256", "md5", "sha3-256"):
+        # With no provider option, it is a case of `_digest_cases`.
+        out += [
+            _case((d, *providers, "abc.txt"))
+            for providers in (*WITH_LEGACY, *WITHOUT_LEGACY)
+            if providers
+        ]
+        out += [
+            _case((d, "-provider", "legacy", "-hmac", "k", "abc.txt")),
+            _case((d, "-provider", "base", "-out", "out.bin", "abc.txt")),
+            _case((d, "-provider", "legacy", "-md4", "abc.txt")),
+        ]
+    out += [
+        _case(("md4", "-provider", "legacy", "-hmac", "k", "-out", "out.bin")),
+        _case(("md4", "-provider", "legacy", "-provider", "default", "-sha1")),
+        _case(("dgst", "-provider", "legacy", "-hmac", "k", "abc.txt")),
+    ]
     for d in LEGACY_DIGESTS:
         for providers in (*WITH_LEGACY, *WITHOUT_LEGACY):
             out += [
