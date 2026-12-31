@@ -11,8 +11,15 @@
 //! base` alone. Loading a provider also brings the legacy provider's
 //! digests, which only it computes, and changes how a digest name is looked
 //! up ([`Apps::DIGEST_NAME_TABLE`]).
+//!
+//! `-provider-path` sets the directory OpenSSL searches for the modules of
+//! the providers loaded after it (`OSSL_PROVIDER_set_default_search_path`).
+//! baldssl's providers are all built in, so the directory changes nothing
+//! it loads: where OpenSSL fails to load the legacy provider from a
+//! directory without its module (`unable to load provider legacy`),
+//! baldssl loads it. Given, it still counts as a provider option.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 
 use crate::{
     error::{Error, Result},
@@ -90,6 +97,10 @@ pub struct Providers {
     loaded: Vec<Provider>,
     /// Whether the default provider was activated before them.
     fallback: Fallback,
+    /// The directory `-provider-path` gave last, if any. It changes
+    /// nothing baldssl loads; that one was given changes how a name is
+    /// looked up ([`Providers::legacy_lookup`]).
+    search_path: Option<OsString>,
 }
 
 /// How a name the legacy provider gives a digest is looked up.
@@ -106,6 +117,15 @@ pub enum LegacyLookup {
     Unknown,
 }
 
+/// Whether a command line gave a provider option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProviderOption {
+    /// It gave none.
+    Absent,
+    /// It gave one or more.
+    Given,
+}
+
 impl Providers {
     /// No provider loaded yet, the default one activated before or not.
     #[must_use]
@@ -113,7 +133,16 @@ impl Providers {
         Providers {
             loaded: Vec::new(),
             fallback,
+            search_path: None,
         }
+    }
+
+    /// Takes `-provider-path path`, which OpenSSL takes as one directory,
+    /// whatever it holds (`:` separates nothing), for the providers loaded
+    /// after it. Every provider baldssl loads is built in, so it loads them
+    /// the same whatever the directory.
+    pub fn set_search_path(&mut self, path: &OsStr) {
+        self.search_path = Some(path.to_os_string());
     }
 
     /// Whether the default provider computes its algorithms: activated as a
@@ -160,15 +189,26 @@ impl Providers {
         if self.is_loaded(Provider::Legacy) {
             return LegacyLookup::Fetched;
         }
-        // Every provider option counts (`opt_provider_option_given`), and
-        // only `-provider` is taken, so one was given exactly when one was
-        // loaded: an unloadable one stops the command.
-        match (Line::DIGEST_NAME_TABLE, self.loaded.is_empty()) {
-            (DigestNameTable::WithoutProviderOptions, true) => {
-                LegacyLookup::Unfetchable
-            }
-            (DigestNameTable::WithoutProviderOptions, false)
+        match (Line::DIGEST_NAME_TABLE, self.option_given()) {
+            (
+                DigestNameTable::WithoutProviderOptions,
+                ProviderOption::Absent,
+            ) => LegacyLookup::Unfetchable,
+            (
+                DigestNameTable::WithoutProviderOptions,
+                ProviderOption::Given,
+            )
             | (DigestNameTable::Never, _) => LegacyLookup::Unknown,
+        }
+    }
+
+    /// Whether a provider option was given (`opt_provider_option_given`):
+    /// a `-provider` loaded, as an unloadable one stops the command, or a
+    /// `-provider-path`.
+    fn option_given(&self) -> ProviderOption {
+        match (self.loaded.is_empty(), &self.search_path) {
+            (true, None) => ProviderOption::Absent,
+            (false, _) | (true, Some(_)) => ProviderOption::Given,
         }
     }
 }

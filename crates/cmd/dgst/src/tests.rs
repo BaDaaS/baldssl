@@ -682,3 +682,55 @@ fn legacy_shortcuts() {
         }
     }
 }
+
+/// `-provider-path`: the providers loaded load the same, before or after
+/// it, and, alone, it counts as a provider option, so a legacy digest named
+/// without its provider is unknown on every line.
+#[test]
+fn provider_path() {
+    let run_in = |name: &str, preset: Preset, args: &[&str]| {
+        let mut world = Fixture::default().with_stdin(b"abc".to_vec());
+        let mut out = Outputs::default();
+        let result = run(name, preset, &os(args), &mut world, &mut out);
+        (result, String::from_utf8(out.stdout_bytes()).unwrap())
+    };
+    let md4_abc = format!("MD4(stdin)= {MD4_ABC}\n");
+    let path = "/nonexistent";
+    for args in [
+        &["-provider-path", path, "-provider", "legacy", "-md4"][..],
+        &["-provider", "legacy", "-provider-path", path, "-md4"][..],
+        &["-provider-path", "", "-provider", "legacy", "-md4"][..],
+    ] {
+        assert_eq!(
+            run_in("dgst", Preset::Nothing, args),
+            (Ok(()), md4_abc.clone()),
+            "{args:?}"
+        );
+    }
+    assert_eq!(
+        run_in("dgst", Preset::Nothing, &["-provider-path", path, "-sha1"]),
+        (
+            Ok(()),
+            "SHA1(stdin)= a9993e364706816aba3e25717850c26c9cd0d89d\n".into()
+        )
+    );
+    let (alone, stdout) =
+        run_in("dgst", Preset::Nothing, &["-provider-path", path, "-md4"]);
+    assert_eq!(
+        (alone, stdout),
+        (Err(args::unknown_digest("dgst", "md4")), String::new())
+    );
+    let md4 = Shortcut::Legacy(LegacyAlgorithm::Md4);
+    let (shortcut, stdout) =
+        run_in("md4", md4.preset(), &["-provider-path", path]);
+    match Line::DIGEST_NAME_TABLE {
+        DigestNameTable::WithoutProviderOptions => assert_eq!(
+            (shortcut, stdout),
+            (Err(args::unknown_digest("md4", "md4")), String::new())
+        ),
+        DigestNameTable::Never => assert_eq!(
+            (shortcut, stdout),
+            (Ok(()), format!("SHA256(stdin)= {SHA256_ABC}\n"))
+        ),
+    }
+}
