@@ -24,6 +24,7 @@ use baldssl_core::num::C_SPACE;
 use crate::{
     line::{Apps, ExtraOperands, Line, UndeclaredOptions},
     outputs::Outputs,
+    world::ReadInput,
 };
 
 /// The messages of OpenSSL's option parser, `apps/lib/opt.c`, after the
@@ -68,6 +69,9 @@ mod message {
         ("0X", "a hexadecimal"),
         ("0", "an octal"),
     ];
+    /// `opt_next`: the value of an option of kind `/` that is not a
+    /// directory, before the value.
+    pub(super) const NOT_A_DIRECTORY: &str = "Not a directory:";
     /// `opt_number_error`: a refused value without one of those prefixes.
     pub(super) const A_NUMBER: &str = "a";
     /// `opt_int`: a number that does not fit an `int`, around the value
@@ -154,6 +158,32 @@ pub fn intmax(command: &str, value: &OsStr) -> Result<i64> {
             )),
         )
     })
+}
+
+/// The value of an option OpenSSL declares a directory (kind `/` in an
+/// application's options table): `opt_next` (`apps/lib/opt.c`) refuses one
+/// that `opt_isdir` does not find to be a directory, the whole value taken
+/// as one path, before the option is applied.
+///
+/// # Errors
+///
+/// [`Error::Usage`] with `opt_next`'s message for a value that is not a
+/// directory in `world`.
+pub fn directory<W>(command: &str, world: &W, value: &OsStr) -> Result<()>
+where
+    W: ReadInput,
+{
+    if world.is_directory(value) {
+        return Ok(());
+    }
+    Err(opthelp(
+        command,
+        Some(&format!(
+            "{} {}",
+            message::NOT_A_DIRECTORY,
+            value.to_string_lossy()
+        )),
+    ))
 }
 
 /// A usage error as OpenSSL's applications end one (`goto opthelp`): the
@@ -822,6 +852,29 @@ pub fn utf8<'a>(option: &str, value: &'a OsStr) -> Result<&'a str> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    /// A directory is accepted; anything else is refused with
+    /// `opt_next`'s message, the whole value named.
+    #[test]
+    fn directories() {
+        let world = crate::world::Fixture::default()
+            .with_directory("certs")
+            .with_file("file.pem", b"".to_vec());
+        assert!(directory("verify", &world, OsStr::new("certs")).is_ok());
+        for value in ["file.pem", "missing", "certs:certs", ""] {
+            let Err(Error::Usage(m)) =
+                directory("verify", &world, OsStr::new(value))
+            else {
+                panic!("{value} is not a directory");
+            };
+            assert_eq!(
+                m,
+                format!(
+                    "Not a directory: {value}\nverify: Use -help for summary."
+                )
+            );
+        }
+    }
 
     /// Values OpenSSL 3.5.9 and 4.1.0 accept and refuse for `verify
     /// -attime`, with the message each refusal prints.

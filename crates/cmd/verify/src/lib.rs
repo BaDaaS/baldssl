@@ -27,8 +27,18 @@
 //! are still verified, as `check` in `apps/verify.c` does; the command then
 //! exits 2.
 //!
+//! `-CApath` names a directory of trust anchors filed by subject name hash
+//! (`<hash>.0`, `<hash>.1`, ..., as `openssl rehash` makes them); the last
+//! one given is read, and a value that is not a directory is a usage
+//! error, as `opt_next` refuses it. The directory is consulted as
+//! OpenSSL's store consults it: for the issuer of each certificate the
+//! chain reaches, when no anchor has that subject. What it gives stays a
+//! trust anchor for the certificates verified after, as OpenSSL keeps one
+//! store for them all (see `baldssl_cli::hash_dir` and
+//! [`baldssl_x509::AnchorLookup`]).
+//!
 //! Unlike OpenSSL, baldssl has no default trust store: without `-CAfile`
-//! nothing is trusted. Not supported, and reported as such: `-CApath`,
+//! or `-CApath` nothing is trusted. Not supported, and reported as such:
 //! `-CAstore`, CRLs, policies and purposes, and the chains
 //! [`baldssl_x509::TrustStore::verify`] refuses.
 //!
@@ -48,12 +58,14 @@ use std::ffi::{OsStr, OsString};
 use baldssl_cli::error::{Error, Result};
 use baldssl_core::{der::syntax::RawTlv, text::Text as _};
 use baldssl_x509::{
-    Callback, Certificate, NameLayout, PeerIdentity, Profile, Reported,
-    TrustStore, Verification, VerifyError, certificate_der, certificates_der,
+    AnchorLookup as _, Callback, Certificate, CertificateBuf, NameLayout,
+    PeerIdentity, Profile, Reported, TrustStore, Verification, VerifyError,
+    certificate_der, certificates_der,
 };
 
 use baldssl_cli::{
     args::{self, Given, Kind, Spec},
+    hash_dir::HashDirectories,
     line::{Apps as _, CertificateLoadSummary, Line},
     load::{Credential, LoadFailure, load_line},
     outputs::Outputs,
@@ -159,7 +171,7 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
     Spec {
         name: "CApath",
         kind: Kind::Value(Opt::CaPath),
-        help: "A directory of trusted certificates (not supported)",
+        help: "A directory of trusted certificates, by subject name hash",
     },
     Spec {
         name: "CAstore",
@@ -379,6 +391,19 @@ fn parse_all(ders: &[RawTlv]) -> Result<Vec<Certificate<'_>>> {
         .collect::<baldssl_x509::Result<_>>()?)
 }
 
+/// The trust anchors: those of the `-CAfile`s, then those the directories
+/// gave so far.
+fn anchors<'a>(
+    trusted: &[Certificate<'a>],
+    loaded: &'a [CertificateBuf],
+) -> Result<Vec<Certificate<'a>>> {
+    let mut anchors = trusted.to_vec();
+    for owned in loaded {
+        anchors.push(owned.view()?);
+    }
+    Ok(anchors)
+}
+
 /// Verifies each certificate named, and records what `verify` writes.
 ///
 /// # Errors
@@ -402,6 +427,8 @@ struct Settings {
     /// The `-CAfile` paths, loaded once the options are read, as
     /// `setup_verify` loads them.
     trusted_paths: Vec<OsString>,
+    /// The last `-CApath`, read as `setup_verify` adds it.
+    directories: Option<OsString>,
     /// The `-untrusted` certificates, loaded as the option is read.
     untrusted_ders: Vec<RawTlv>,
     /// The `-attime`, when given.
@@ -437,6 +464,7 @@ where
 {
     let mut settings = Settings {
         trusted_paths: Vec::new(),
+        directories: None,
         untrusted_ders: Vec::new(),
         at_time: None,
         peer: PeerIdentity::default(),
@@ -455,7 +483,11 @@ where
             Opt::AtTime(v) => {
                 settings.at_time = Some(args::intmax(COMMAND, &v)?);
             }
-            Opt::CaPath(_) | Opt::CaStore(_) => {
+            Opt::CaPath(v) => {
+                args::directory(COMMAND, &*world, &v)?;
+                settings.directories = Some(v);
+            }
+            Opt::CaStore(_) => {
                 return Err(Error::unsupported(format!(
                     "{COMMAND} -{}",
                     given.name
@@ -488,6 +520,7 @@ where
         args::parse_in_order(COMMAND, raw, SPECS);
     let Settings {
         trusted_paths,
+        directories,
         untrusted_ders,
         at_time,
         peer,
@@ -502,7 +535,13 @@ where
     }
     let trusted = parse_all(&trusted_ders)?;
     let untrusted = parse_all(&untrusted_ders)?;
-    let store = TrustStore::new(&trusted, &untrusted)?;
+    let directories = directories
+        .as_deref()
+        .map(HashDirectories::new)
+        .transpose()?;
+    // What the directories gave stays in the store for the next
+    // certificate, as OpenSSL's store keeps it.
+    let mut loaded: Vec<CertificateBuf> = Vec::new();
     let now = match at_time {
         Some(seconds) => seconds,
         None => world.posix_now()?,
@@ -532,6 +571,15 @@ where
             }
         };
         let target = Certificate::from_der(&der)?;
+        if let Some(directories) = &directories {
+            let anchors = anchors(&trusted, &loaded)?;
+            let found = directories
+                .in_world(&*world)
+                .load_for::<P>(&target, &anchors, &untrusted, now)?;
+            loaded.extend(found);
+        }
+        let anchors = anchors(&trusted, &loaded)?;
+        let store = TrustStore::new(&anchors, &untrusted)?;
         match store.verify_with::<P, _>(&target, now, &peer, &OpensslVerify)? {
             Verification::Verified(_) => {
                 out.extend_from_slice(format!("{label}: OK\n").as_bytes());

@@ -14,6 +14,7 @@ from conftest import (
 from interop.arguments import Value
 from interop.cases import (
     Case,
+    Link,
     Named,
     Shared,
     Skip,
@@ -81,6 +82,24 @@ def test_a_case_passes_with_inputs_in_each_sides_directory(
         assert (
             tmp_path / "run" / side / "out.txt"
         ).read_bytes() == b"from a path"
+
+
+def test_a_link_input_is_a_symbolic_link_in_each_sides_directory(
+    pair: Pair, tmp_path: Path
+) -> None:
+    case = Case(
+        "link",
+        ("x509", "-noout"),
+        (SameExit(),),
+        files={"dir/broken.0": Link("missing.pem")},
+    )
+    result = run_case(pair, named(case), tmp_path / "run", 10)
+    assert result.outcome is Outcome.PASS, result.detail
+    for side in ("openssl", "baldssl"):
+        link = tmp_path / "run" / side / "dir" / "broken.0"
+        assert link.is_symlink()
+        assert link.readlink() == Path("missing.pem")
+        assert not link.exists()
 
 
 def test_a_deliberately_different_stdout_fails_with_a_diff(

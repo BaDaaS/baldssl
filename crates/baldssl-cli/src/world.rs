@@ -61,6 +61,9 @@ pub trait ReadInput {
     /// readable, or a file's bytes. No error: each failure is one of these
     /// answers, as OpenSSL's directory lookup takes it.
     fn read_entry(&self, path: &OsStr) -> DirectoryEntry;
+
+    /// Whether `path` names a directory ([`baldssl_os::is_directory`]).
+    fn is_directory(&self, path: &OsStr) -> bool;
 }
 
 /// Drawing randomness that secrets may depend on: the world's source, which
@@ -125,8 +128,20 @@ impl ReadInput for Os {
         Ok(baldssl_os::opened_kind(Path::new(path))?)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Os is the operating system: it reads the files"
+    )]
     fn read_entry(&self, path: &OsStr) -> DirectoryEntry {
         baldssl_os::read_entry(Path::new(path))
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Os is the operating system: it examines the files"
+    )]
+    fn is_directory(&self, path: &OsStr) -> bool {
+        baldssl_os::is_directory(Path::new(path))
     }
 }
 

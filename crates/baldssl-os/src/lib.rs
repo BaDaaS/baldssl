@@ -338,6 +338,14 @@ pub fn read_entry(path: &Path) -> DirectoryEntry {
     fs::read(path).map_or(DirectoryEntry::Unreadable, DirectoryEntry::Bytes)
 }
 
+/// Whether `path` names a directory, following symbolic links, as
+/// OpenSSL's `opt_isdir` (`apps/lib/opt.c`) asks `stat` (or Windows'
+/// `GetFileAttributes`); a path that cannot be examined is not one.
+#[must_use]
+pub fn is_directory(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|metadata| metadata.is_dir())
+}
+
 /// The bytes of `path`, or `None` when it does not exist (a serial file
 /// `-CAcreateserial` creates).
 ///

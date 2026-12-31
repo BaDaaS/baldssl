@@ -26,6 +26,7 @@ from interop.certificates import (
     SelfSigned,
     Weierstrass,
     Xdh,
+    name_hash,
 )
 
 # DER values and their encoding, from ITU-T X.690's rules: a long length,
@@ -235,3 +236,15 @@ def test_a_failed_certificate_is_reported(tmp_path: Path) -> None:
 
     assert [f.name for f in failures] == ["x448"]
     assert failures[0].report().startswith("error generating x448:\n")
+
+
+def test_name_hash_is_openssl_s() -> None:
+    # `openssl x509 -noout -hash` on certificates with these subjects;
+    # 3.5.10 and 4.1.1 agree.
+    for common_name, known in (
+        ("Root", "dcaaf7f0"),
+        ("Mid", "1f7ef6b3"),
+        ("Leaf", "e0a1e0e2"),
+        ("  Mixed   Case ", "3c7db4e9"),
+    ):
+        assert name_hash(common_name) == known

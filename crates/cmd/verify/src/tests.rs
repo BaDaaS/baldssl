@@ -29,19 +29,22 @@ fn help_and_refusals() {
             .unwrap()
             .contains(" -CAfile")
     );
-    for option in ["-CApath", "-CAstore"] {
-        assert!(
-            matches!(
-                run(
-                    &os(&[option, "x"]),
-                    &mut Fixture::default(),
-                    &mut Outputs::default()
-                ),
-                Err(Error::Library(baldssl_core::Error::Unsupported(_)))
-            ),
-            "{option}"
-        );
-    }
+    assert!(matches!(
+        run(
+            &os(&["-CAstore", "x"]),
+            &mut Fixture::default(),
+            &mut Outputs::default()
+        ),
+        Err(Error::Library(baldssl_core::Error::Unsupported(_)))
+    ));
+    let Err(Error::Usage(message)) = run(
+        &os(&["-CApath", "x"]),
+        &mut Fixture::default(),
+        &mut Outputs::default(),
+    ) else {
+        panic!("-CApath x is not a directory");
+    };
+    assert!(message.starts_with("Not a directory: x\n"), "{message}");
     assert!(matches!(
         run(
             &os(&["-purpose", "sslserver"]),
@@ -200,4 +203,66 @@ fn verifies_at_the_world_time() {
     assert_eq!(stdout, "root.pem: OK\n");
     let (result, _) = verify_at(Fixture::default());
     assert_eq!(exit_code_opt(&result), Some(VERIFY_FAILED));
+}
+
+/// The hash of [`SELF_SIGNED`]'s subject, as `openssl x509 -hash` prints
+/// it (3.0.22 and 4.1.1 agree): the name of its file in a directory.
+const SELF_SIGNED_HASH: &str = "40088b81";
+
+/// A world at [`IN_VALIDITY`] with [`SELF_SIGNED`] as `root.pem`, the
+/// directory `certs` holding it under its hash, and the empty directory
+/// `empty`.
+fn with_directories() -> Fixture {
+    Fixture::default()
+        .with_time(IN_VALIDITY)
+        .with_file("root.pem", SELF_SIGNED.as_bytes())
+        .with_directory("certs")
+        .with_file(format!("certs/{SELF_SIGNED_HASH}.0"), SELF_SIGNED)
+        .with_directory("empty")
+}
+
+/// A certificate filed in the `-CApath` directory under its subject's hash
+/// is a trust anchor: the self-signed certificate verifies against it, and
+/// not against an empty directory. The last `-CApath` is the one read.
+#[test]
+fn anchors_from_a_directory() {
+    for (args, verifies) in [
+        (&["-CApath", "certs", "root.pem"][..], true),
+        (&["-CApath", "empty", "root.pem"], false),
+        (&["-CApath", "empty", "-CApath", "certs", "root.pem"], true),
+        (&["-CApath", "certs", "-CApath", "empty", "root.pem"], false),
+    ] {
+        let mut out = Outputs::default();
+        let result = run(&os(args), &mut with_directories(), &mut out);
+        if verifies {
+            assert!(result.is_ok(), "{args:?}: {result:?}");
+            assert_eq!(out.stdout_bytes(), b"root.pem: OK\n");
+        } else {
+            assert_eq!(exit_code_opt(&result), Some(VERIFY_FAILED), "{args:?}");
+        }
+    }
+}
+
+/// A `-CApath` that is not a directory ends the command when it is read,
+/// before a later `-untrusted` file that does not load.
+#[test]
+fn a_directory_that_is_not_one() {
+    let (result, stderr) = run_in(
+        &mut with_directories(),
+        &[
+            "-CApath",
+            "root.pem",
+            "-untrusted",
+            "missing.pem",
+            "root.pem",
+        ],
+    );
+    let Err(Error::Usage(message)) = result else {
+        panic!("{result:?}");
+    };
+    assert!(
+        message.starts_with("Not a directory: root.pem\n"),
+        "{message}"
+    );
+    assert_eq!(stderr, "");
 }

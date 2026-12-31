@@ -201,6 +201,13 @@ export interface Wasi {
     fdflags: number,
     out: Ptr,
   ): Errno;
+  path_filestat_get(
+    fd: number,
+    flags: number,
+    path: Ptr,
+    pathLen: Ptr,
+    out: Ptr,
+  ): Errno;
   proc_exit(code: number): never;
   random_get(buf: Ptr, len: Ptr): Errno;
 }
@@ -220,6 +227,7 @@ const CALLS: Readonly<Record<keyof Wasi, true>> = Object.freeze({
   fd_read: true,
   fd_write: true,
   path_open: true,
+  path_filestat_get: true,
   proc_exit: true,
   random_get: true,
 });
@@ -428,6 +436,23 @@ const filetype = (entry: Entry): Filetype => {
 };
 
 /**
+ * Writes a `filestat` of a file of `type` and `size` bytes into `bytes`, its
+ * `Filestat.SIZE` bytes: one link, and the fields this host does not keep
+ * (device, inode, times) at zero.
+ */
+const writeFilestat = (
+  bytes: Uint8Array<ArrayBuffer>,
+  type: Filetype,
+  size: number,
+): void => {
+  bytes.fill(UNSET);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, Filestat.SIZE);
+  view.setUint8(Filestat.FILETYPE, type);
+  view.setBigUint64(Filestat.NLINK, LINKS, true);
+  view.setBigUint64(Filestat.FILE_SIZE, BigInt(size), true);
+};
+
+/**
  * The state of one run: the file system, the descriptors and the memory.
  * Exported for the tests, which call the imports on a memory of their own.
  */
@@ -603,6 +628,9 @@ export class Host {
         fdflags,
         out,
       ) => this.open(dirfd, path, pathLen, oflags, rightsBase, fdflags, out),
+      // No symbolic link is held, so following them or not is the same.
+      path_filestat_get: (dirfd, _flags, path, pathLen, out) =>
+        this.pathFilestat(dirfd, path, pathLen, out),
       proc_exit: code => {
         throw new Exit(code);
       },
@@ -764,14 +792,63 @@ export class Host {
     if (!entry) {
       return Errno.BADF;
     }
-    bytes.fill(UNSET);
-    const view = new DataView(bytes.buffer, bytes.byteOffset, Filestat.SIZE);
     const size =
       entry.kind === 'file' ? (this.files.get(entry.path)?.length ?? 0) : 0;
-    view.setUint8(Filestat.FILETYPE, filetype(entry));
-    view.setBigUint64(Filestat.NLINK, LINKS, true);
-    view.setBigUint64(Filestat.FILE_SIZE, BigInt(size), true);
+    writeFilestat(bytes, filetype(entry), size);
     return Errno.SUCCESS;
+  }
+
+  /** The `filestat` of the file or directory `path` names from `dirfd`. */
+  private pathFilestat(
+    dirfd: number,
+    pathPtr: Ptr,
+    pathLen: Ptr,
+    out: Ptr,
+  ): Errno {
+    const bytes = this.range(out, Filestat.SIZE);
+    if (!bytes) {
+      return Errno.FAULT;
+    }
+    const path = this.target(dirfd, pathPtr, pathLen);
+    if (typeof path === 'number') {
+      return path;
+    }
+    if (this.dirs.has(path)) {
+      writeFilestat(bytes, Filetype.DIRECTORY, 0);
+      return Errno.SUCCESS;
+    }
+    const file = this.files.get(path);
+    if (!file) {
+      return Errno.NOENT;
+    }
+    writeFilestat(bytes, Filetype.REGULAR_FILE, file.length);
+    return Errno.SUCCESS;
+  }
+
+  /**
+   * The path `pathPtr` names from the directory `dirfd`, resolved, or the
+   * error: EFAULT out of memory, EBADF or ENOTDIR for `dirfd`, EILSEQ for a
+   * name that is not UTF-8, EINVAL for a NUL, and resolve's errors.
+   */
+  private target(dirfd: number, pathPtr: Ptr, pathLen: Ptr): string | Errno {
+    const base = this.fds.get(dirfd);
+    const name = this.range(pathPtr, pathLen);
+    if (!name) {
+      return Errno.FAULT;
+    }
+    if (base?.kind !== 'dir') {
+      return base ? Errno.NOTDIR : Errno.BADF;
+    }
+    let relative: string;
+    try {
+      relative = decoder.decode(name);
+    } catch {
+      return Errno.ILSEQ;
+    }
+    if (relative.includes(NUL)) {
+      return Errno.INVAL;
+    }
+    return resolve(base.path, relative);
   }
 
   private prestat(fd: number, out: Ptr): Errno {
@@ -811,25 +888,11 @@ export class Host {
     fdflags: number,
     out: Ptr,
   ): Errno {
-    const base = this.fds.get(dirfd);
-    const name = this.range(pathPtr, pathLen);
     const fdOut = this.view(out, U32_BYTES);
-    if (!name || !fdOut) {
+    if (!fdOut) {
       return Errno.FAULT;
     }
-    if (base?.kind !== 'dir') {
-      return base ? Errno.NOTDIR : Errno.BADF;
-    }
-    let relative: string;
-    try {
-      relative = decoder.decode(name);
-    } catch {
-      return Errno.ILSEQ;
-    }
-    if (relative.includes(NUL)) {
-      return Errno.INVAL;
-    }
-    const path = resolve(base.path, relative);
+    const path = this.target(dirfd, pathPtr, pathLen);
     if (typeof path === 'number') {
       return path;
     }
