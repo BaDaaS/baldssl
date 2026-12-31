@@ -266,3 +266,55 @@ fn a_directory_that_is_not_one() {
     );
     assert_eq!(stderr, "");
 }
+
+/// Another self-signed CA, which did not issue [`SELF_SIGNED`]: the CA of
+/// `baldssl-x509`'s test vectors, as `openssl x509 -outform PEM` writes it
+/// (`openssl req -x509 -new -key ca -subj "/O=Example/CN=Example CA"
+/// -set_serial 1 -not_before 20270101000000Z -not_after 20370101000000Z`,
+/// with the Ed25519 key whose secret is 32 bytes `01`).
+const CA_OTHER: &str = "-----BEGIN CERTIFICATE-----
+MIIBUDCCAQKgAwIBAgIBATAFBgMrZXAwJzEQMA4GA1UECgwHRXhhbXBsZTETMBEG
+A1UEAwwKRXhhbXBsZSBDQTAeFw0yNzAxMDEwMDAwMDBaFw0zNzAxMDEwMDAwMDBa
+MCcxEDAOBgNVBAoMB0V4YW1wbGUxEzARBgNVBAMMCkV4YW1wbGUgQ0EwKjAFBgMr
+ZXADIQCKiOPddAnxlf1S2y08ul1yymcJvx2UEhvzdIgBtA9vXKNTMFEwHQYDVR0O
+BBYEFJrRng8W7vcUy5DG8ZXbzmbpRYD5MB8GA1UdIwQYMBaAFJrRng8W7vcUy5DG
+8ZXbzmbpRYD5MA8GA1UdEwEB/wQFMAMBAf8wBQYDK2VwA0EAOF4IRtMhn74h2NGZ
+6hAK9fMBe3BF36LaFmwJ0OQFLVHNumc4DVfsyjQ1UNGgxXi8MbD3CfhACaQ/+pwD
+Irm7Cw==
+-----END CERTIFICATE-----
+";
+
+/// Only the last `-CAfile` is trusted, as `verify_main` keeps one: the
+/// self-signed certificate verifies when its file is last, and not when
+/// another follows it; an earlier file is not even loaded, so a missing
+/// one is not reported.
+#[test]
+fn the_last_ca_file() {
+    let world = || {
+        Fixture::default()
+            .with_time(IN_VALIDITY)
+            .with_file("root.pem", SELF_SIGNED.as_bytes())
+            .with_file("other.pem", CA_OTHER)
+    };
+    for (args, verifies) in [
+        (
+            &["-CAfile", "other.pem", "-CAfile", "root.pem", "root.pem"][..],
+            true,
+        ),
+        (
+            &["-CAfile", "root.pem", "-CAfile", "other.pem", "root.pem"],
+            false,
+        ),
+        (
+            &["-CAfile", "missing.pem", "-CAfile", "root.pem", "root.pem"],
+            true,
+        ),
+    ] {
+        let (result, stderr) = run_in(&mut world(), args);
+        if verifies {
+            assert!(result.is_ok(), "{args:?}: {result:?} {stderr}");
+        } else {
+            assert_eq!(exit_code_opt(&result), Some(VERIFY_FAILED), "{args:?}");
+        }
+    }
+}

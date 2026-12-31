@@ -610,6 +610,7 @@ def cases() -> list[Case]:
     out += identity_cases()
     out += order_cases()
     out += capath_cases()
+    out += ca_file_cases()
     return out
 
 
@@ -805,6 +806,26 @@ def capath_files(o: _Issuer, days: tuple[str, str]) -> None:
         "kother.der",
     )
     o.root("kother.der", "/CN=Root", "root-other.pem", *days)
+
+
+# Two -CAfile: `verify_main` keeps the last (`CAfile = opt_arg()`), so an
+# earlier one is neither loaded nor trusted, and only a missing last one is
+# reported.
+CA_FILE_ARGUMENTS = (
+    ("-CAfile", "root1.pem", "-CAfile", "root.pem"),
+    ("-CAfile", "root.pem", "-CAfile", "root1.pem"),
+    ("-CAfile", "missing.pem", "-CAfile", "root.pem"),
+    ("-CAfile", "root.pem", "-CAfile", "missing.pem"),
+)
+
+
+def ca_file_cases() -> list[Case]:
+    """The chain of `leaf.pem` with each pair of `CA_FILE_ARGUMENTS`."""
+    files = _shared("root.pem", "root1.pem", "mid.pem", "leaf.pem")
+    return [
+        _case(f"cafile {' '.join(args)!r}", *args, *WITH_MID, files=files)
+        for args in CA_FILE_ARGUMENTS
+    ]
 
 
 def order_cases() -> list[Case]:

@@ -1,8 +1,9 @@
 //! `baldssl verify`: verify certificate chains, like `openssl verify`.
 //!
 //! Supported: the certificates to verify as arguments (PEM or DER; standard
-//! input without one), `-CAfile` (trust anchors, PEM files of any number of
-//! certificates; repeatable), `-untrusted` (intermediates, likewise) and
+//! input without one), `-CAfile` (trust anchors, a PEM file of any number
+//! of certificates; the last one given, as `verify_main` keeps it),
+//! `-untrusted` (intermediates, likewise, every one given) and
 //! `-attime` (the time to check validity at, in seconds since the epoch,
 //! read as OpenSSL's `opt_intmax` reads numbers; the last one given, and
 //! the current time without one), and `-verify_hostname`, `-verify_email`
@@ -20,7 +21,8 @@
 //!
 //! Files load as OpenSSL loads them, and those that do not are reported
 //! with its loader's lines (see the `load` module). An `-untrusted` file
-//! loads when its option is read and each `-CAfile` once all options are,
+//! loads when its option is read and the last `-CAfile` once all options
+//! are,
 //! and either failing ends the command with exit code 1 (`Error loading
 //! file <file>` for a `-CAfile`, from `setup_verify` in `apps/lib/apps.c`).
 //! A certificate to verify that does not load is reported, and the others
@@ -424,9 +426,10 @@ where
 
 /// What `verify`'s options set.
 struct Settings {
-    /// The `-CAfile` paths, loaded once the options are read, as
-    /// `setup_verify` loads them.
-    trusted_paths: Vec<OsString>,
+    /// The last `-CAfile`, loaded once the options are read, as
+    /// `setup_verify` loads it: `verify_main` keeps one (`CAfile =
+    /// opt_arg()`), so an earlier one is neither loaded nor trusted.
+    trusted_path: Option<OsString>,
     /// The last `-CApath`, read as `setup_verify` adds it.
     directories: Option<OsString>,
     /// The `-untrusted` certificates, loaded as the option is read.
@@ -463,7 +466,7 @@ where
     W: ReadInput,
 {
     let mut settings = Settings {
-        trusted_paths: Vec::new(),
+        trusted_path: None,
         directories: None,
         untrusted_ders: Vec::new(),
         at_time: None,
@@ -475,7 +478,7 @@ where
                 outputs.stdout(args::usage(COMMAND, SPECS));
                 return Ok(Applied::Help);
             }
-            Opt::CaFile(v) => settings.trusted_paths.push(v),
+            Opt::CaFile(v) => settings.trusted_path = Some(v),
             Opt::Untrusted(v) => {
                 let ders = load_untrusted(world, outputs, &v)?;
                 settings.untrusted_ders.extend(ders);
@@ -519,7 +522,7 @@ where
     let args::InOrder { options, operands } =
         args::parse_in_order(COMMAND, raw, SPECS);
     let Settings {
-        trusted_paths,
+        trusted_path,
         directories,
         untrusted_ders,
         at_time,
@@ -529,10 +532,10 @@ where
         Applied::Help => return Ok(()),
     };
     let files = operands?;
-    let mut trusted_ders = Vec::new();
-    for path in &trusted_paths {
-        trusted_ders.extend(load_trusted(world, outputs, path)?);
-    }
+    let trusted_ders = match &trusted_path {
+        Some(path) => load_trusted(world, outputs, path)?,
+        None => Vec::new(),
+    };
     let trusted = parse_all(&trusted_ders)?;
     let untrusted = parse_all(&untrusted_ders)?;
     let directories = directories
