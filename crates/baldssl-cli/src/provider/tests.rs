@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 
-use super::{LegacyLookup, Provider, Providers};
+use super::{Fallback, LegacyLookup, Provider, Providers};
 use crate::{
     error::Error,
     line::{Apps, DigestNameTable, Line},
@@ -62,5 +62,39 @@ fn legacy_lookup() {
         (&["base", "null"][..], LegacyLookup::Unknown),
     ] {
         assert_eq!(loaded(names).legacy_lookup(), expected, "{names:?}");
+    }
+}
+
+/// The default provider: in use whatever is loaded once it was activated
+/// before the options; otherwise only with no provider loaded, or with it
+/// loaded by name, in any position.
+#[test]
+fn default_in_use() {
+    let with = |fallback, names: &[&str]| {
+        let mut providers = Providers::new(fallback);
+        for name in names {
+            providers.load(OsStr::new(name)).unwrap();
+        }
+        providers.default_in_use()
+    };
+    for names in [
+        &[][..],
+        &["legacy"][..],
+        &["base"][..],
+        &["null"][..],
+        &["legacy", "default"][..],
+    ] {
+        assert!(with(Fallback::Activated, names), "{names:?}");
+    }
+    assert_eq!(Providers::default(), Providers::new(Fallback::Activated));
+    for (names, expected) in [
+        (&[][..], true),
+        (&["legacy"][..], false),
+        (&["base"][..], false),
+        (&["null", "legacy"][..], false),
+        (&["legacy", "default"][..], true),
+        (&["default", "base"][..], true),
+    ] {
+        assert_eq!(with(Fallback::Pending, names), expected, "{names:?}");
     }
 }

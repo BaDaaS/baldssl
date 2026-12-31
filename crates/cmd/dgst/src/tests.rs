@@ -595,8 +595,9 @@ const WHIRLPOOL_ABC: &str = "4e2448a4c6f486bb16b6562c73b4020bf3043e3a731bce721ae
                              7181eebdb6c57e277d0e34957114cbd6c797fc9d95d8b582d225292076d4eef5";
 
 /// The legacy digests' shortcuts, as OpenSSL runs them on `abc`: to 3.6
-/// `dgst -<name>`, the name resolved after the options; from 4.0 `dgst`
-/// with no digest, which computes SHA-256.
+/// `dgst -<name>`, the name resolved after the options, and a `-provider`
+/// option leaves the default provider out unless it names it; from 4.0
+/// `dgst` with no digest, which computes SHA-256.
 #[test]
 fn legacy_shortcuts() {
     let run_in = |name: &str, preset: Preset, args: &[&str]| {
@@ -605,21 +606,50 @@ fn legacy_shortcuts() {
         let result = run(name, preset, &os(args), &mut world, &mut out);
         (result, String::from_utf8(out.stdout_bytes()).unwrap())
     };
+    let sha1_abc = "SHA1(stdin)= a9993e364706816aba3e25717850c26c9cd0d89d\n";
+    let sha256_abc = format!("SHA256(stdin)= {SHA256_ABC}\n");
     let md4 = Shortcut::Legacy(LegacyAlgorithm::Md4);
+    let sha256 = Shortcut::Default(DigestChoice::Hash(Algorithm::Sha256));
     let legacy = ["-provider", "legacy"];
     let (result, stdout) = run_in("md4", md4.preset(), &legacy);
     assert_eq!(result, Ok(()));
-    let (_, sha1) =
+    let (sha1, sha1_stdout) =
         run_in("md4", md4.preset(), &["-provider", "legacy", "-sha1"]);
-    assert_eq!(
-        sha1,
-        "SHA1(stdin)= a9993e364706816aba3e25717850c26c9cd0d89d\n"
-    );
     let (default, _) = run_in("md4", md4.preset(), &["-provider", "default"]);
+    let (sha256_legacy, sha256_stdout) =
+        run_in("sha256", sha256.preset(), &legacy);
+    let (hmac, hmac_stdout) =
+        run_in("md4", md4.preset(), &["-provider", "legacy", "-hmac", "k"]);
+    // Named, the default provider is in use on every line, and `dgst`
+    // keeps it under `-provider legacy`.
+    let (_, both) = run_in(
+        "md4",
+        md4.preset(),
+        &["-provider", "legacy", "-provider", "default", "-sha1"],
+    );
+    assert_eq!(both, sha1_abc);
+    let (_, dgst) = run_in("dgst", Preset::Nothing, &legacy);
+    assert_eq!(dgst, sha256_abc);
     match Line::DIGEST_NAME_TABLE {
         DigestNameTable::WithoutProviderOptions => {
             assert_eq!(stdout, format!("MD4(stdin)= {MD4_ABC}\n"));
             assert_eq!(default, Err(args::unknown_digest("md4", "md4")));
+            assert_eq!(sha1, Err(args::unknown_digest("md4", "sha1")));
+            assert_eq!(
+                sha256_legacy,
+                Err(args::unknown_digest("sha256", "sha256"))
+            );
+            assert!(matches!(
+                hmac,
+                Err(Error::Reported {
+                    code: DGST_FAILED,
+                    ..
+                })
+            ));
+            assert_eq!(
+                (sha1_stdout, sha256_stdout, hmac_stdout),
+                (String::new(), String::new(), String::new())
+            );
             let whirlpool = Shortcut::Legacy(LegacyAlgorithm::Whirlpool);
             let (_, stdout) = run_in("whirlpool", whirlpool.preset(), &legacy);
             assert_eq!(stdout, format!("WHIRLPOOL(stdin)= {WHIRLPOOL_ABC}\n"));
@@ -633,8 +663,22 @@ fn legacy_shortcuts() {
             ));
         }
         DigestNameTable::Never => {
-            assert_eq!(stdout, format!("SHA256(stdin)= {SHA256_ABC}\n"));
+            assert_eq!(stdout, sha256_abc);
             assert_eq!(default, Ok(()));
+            assert_eq!((sha1, sha1_stdout.as_str()), (Ok(()), sha1_abc));
+            assert_eq!(sha256_legacy, Ok(()));
+            assert_eq!(
+                sha256_stdout,
+                format!("SHA2-256(stdin)= {SHA256_ABC}\n")
+            );
+            assert_eq!(hmac, Ok(()));
+            // HMAC-SHA256 of `abc` under the key `k`, as OpenSSL 4.1 gives
+            // it: no key type on standard input.
+            assert_eq!(
+                hmac_stdout,
+                "SHA256(stdin)= 342e519ce0ad6c03a36b98eeb3f1d130db4813b9\
+                 df4d1160eda488d712dc78ee\n"
+            );
         }
     }
 }

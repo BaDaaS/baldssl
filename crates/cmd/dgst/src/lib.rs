@@ -490,15 +490,21 @@ fn parse_options(
     )?;
     let mut o = Options {
         files,
+        providers: Providers::new(preset.fallback()),
         ..Options::default()
     };
-    // A digest of the legacy provider, as named, until the providers are
-    // known: `opt_md` reads the name after every option. A shortcut's name
-    // is the command's.
+    // The digest named last, with its name as given, until the providers
+    // are known: `opt_md` reads it after every option. A shortcut's name is
+    // the command's. A digest of the legacy provider waits in `legacy`, one
+    // of the default provider in `o.digest`, with its name in `default`.
     let mut legacy = None;
+    let mut default = None;
     match preset {
         Preset::Nothing => {}
-        Preset::Digest(digest) => o.digest = Some(digest),
+        Preset::Digest(digest) => {
+            o.digest = Some(digest);
+            default = Some(command.to_owned());
+        }
         Preset::LegacyName(algorithm) => {
             legacy = Some((command.to_owned(), algorithm));
         }
@@ -535,10 +541,12 @@ fn parse_options(
             Opt::Provider(name) => o.providers.load(&name)?,
             Opt::Digest(algorithm) => {
                 o.digest = Some(algorithm);
+                default = Some(given.name);
                 legacy = None;
             }
             Opt::LegacyDigest(algorithm) => {
                 o.digest = None;
+                default = None;
                 legacy = Some((given.name, algorithm));
             }
             Opt::UnimplementedDigest => {
@@ -565,6 +573,15 @@ fn parse_options(
                 return Err(args::unknown_digest(command, &name));
             }
         }
+    }
+    // A digest of the default provider, which a shortcut's `-provider`
+    // options may have left out ([`Preset::fallback`]): no provider fetches
+    // it, and a provider option was given, so `opt_md` does not ask the
+    // table of names either.
+    if let Some(name) = default
+        && !o.providers.default_in_use()
+    {
+        return Err(args::unknown_digest(command, &name));
     }
     Ok(Some(o))
 }
@@ -978,6 +995,15 @@ where
                 }
                 (key, Purpose::Signs | Purpose::Verifies) => key,
             }
+        }
+        // HMAC keys are the default provider's: without it, making the key
+        // (`EVP_PKEY_new_raw_private_key`) fails, and OpenSSL prints only
+        // its error stack.
+        (_, _, Some(_)) if !o.providers.default_in_use() => {
+            return Err(Error::Reported {
+                code: DGST_FAILED,
+                output: Vec::new(),
+            });
         }
         // The key is the argument's bytes, as OpenSSL takes them.
         (_, _, Some(hmac)) => {

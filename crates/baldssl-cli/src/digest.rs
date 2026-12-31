@@ -3,7 +3,10 @@
 
 use baldssl_crypto::hash::{Algorithm, LegacyAlgorithm, XofAlgorithm};
 
-use crate::line::{Apps, DigestNameTable, Line};
+use crate::{
+    line::{Apps, DigestNameTable, Line},
+    provider::Fallback,
+};
 
 /// The digests OpenSSL has that baldssl does not implement, each with every
 /// name `-<digest>` takes: the default provider's names that 3.5 and 4.1
@@ -142,10 +145,35 @@ pub enum Preset {
     LegacyName(LegacyAlgorithm),
 }
 
+impl Preset {
+    /// Whether the default provider is activated before the options of the
+    /// command that gives `dgst` this preset. `dgst_main` (`apps/dgst.c`)
+    /// first looks its own name up. From 4.0 it fetches it
+    /// (`EVP_MD_fetch`), which activates the default provider. To 3.6 it
+    /// asks libcrypto's table of names (`EVP_get_digestbyname`, in
+    /// `crypto/evp/names.c`), which fetches only a name the table does not
+    /// know: `dgst`, not a shortcut's digest. So to 3.6 a shortcut's
+    /// `-provider` options leave the default provider out unless one names
+    /// it.
+    #[must_use]
+    pub fn fallback(self) -> Fallback {
+        match (Line::DIGEST_NAME_TABLE, self) {
+            (DigestNameTable::Never, _)
+            | (DigestNameTable::WithoutProviderOptions, Preset::Nothing) => {
+                Fallback::Activated
+            }
+            (
+                DigestNameTable::WithoutProviderOptions,
+                Preset::Digest(_) | Preset::LegacyName(_),
+            ) => Fallback::Pending,
+        }
+    }
+}
+
 impl Shortcut {
     /// The shortcuts OpenSSL's `help` lists, on every release line: one per
     /// digest of the default provider, then the legacy provider's that
-    /// `apps/progs.pl` lists ([`LISTED_LEGACY_COMMANDS`]).
+    /// `apps/progs.pl` lists (`md4` and `mdc2`).
     pub fn listed() -> impl Iterator<Item = Shortcut> {
         DigestChoice::all()
             .map(Shortcut::Default)
@@ -240,6 +268,26 @@ mod tests {
                 assert_eq!(md4.preset(), Preset::Nothing);
             }
         }
+        // Whether the default provider comes before the options: always
+        // from 4.0; to 3.6 for `dgst` alone.
+        for shortcut in &all {
+            let expected = match Line::DIGEST_NAME_TABLE {
+                DigestNameTable::WithoutProviderOptions => Fallback::Pending,
+                DigestNameTable::Never => Fallback::Activated,
+            };
+            match shortcut.preset() {
+                Preset::Nothing => {
+                    assert_eq!(
+                        shortcut.preset().fallback(),
+                        Fallback::Activated
+                    );
+                }
+                Preset::Digest(_) | Preset::LegacyName(_) => {
+                    assert_eq!(shortcut.preset().fallback(), expected);
+                }
+            }
+        }
+        assert_eq!(Preset::Nothing.fallback(), Fallback::Activated);
         // The listed ones are the first, on every line.
         let listed: Vec<Shortcut> = Shortcut::listed().collect();
         assert_eq!(all[..listed.len()], listed);
