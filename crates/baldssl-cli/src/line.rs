@@ -234,7 +234,9 @@ pub trait Apps: Profile {
     /// names (`EVP_get_digestbyname`), which knows the legacy provider's
     /// digests: `dgst -md4` is accepted, and fails when the digest is set
     /// up ("Error setting digest"). From 4.0 nowhere: `-md4` without the
-    /// legacy provider is an unknown digest.
+    /// legacy provider is an unknown digest. The same table decides the
+    /// legacy digests' shortcut commands
+    /// ([`Shortcut`](crate::digest::Shortcut)).
     const DIGEST_NAME_TABLE: DigestNameTable =
         DigestNameTable::WithoutProviderOptions;
 

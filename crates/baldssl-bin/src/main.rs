@@ -30,7 +30,7 @@ use baldssl_x509::Profile;
 
 use baldssl_cli::{
     command::{Command as _, World},
-    digest::DigestChoice,
+    digest::{DigestChoice, Preset, Shortcut},
     outputs::Outputs,
     world::{DrawRandomness, Os},
 };
@@ -61,8 +61,8 @@ enum Command {
     /// `x509`.
     X509,
     /// A digest shortcut, named after its digest (`sha256` is
-    /// `dgst -sha256`), one for each of [`DigestChoice::all`].
-    Digest(DigestChoice),
+    /// `dgst -sha256`), one for each of [`Shortcut::all`].
+    Digest(Shortcut),
 }
 
 /// The other spellings of `help`, as OpenSSL accepts them.
@@ -85,15 +85,22 @@ impl Command {
         Command::X509,
     ];
 
-    /// Every command, the digest shortcuts included, in the order `help`
-    /// lists them: by name.
-    fn all() -> Vec<Command> {
-        let mut all: Vec<Command> = Command::NAMED
+    /// The commands `help` lists, by name: every one but the digest
+    /// shortcuts OpenSSL runs without listing them ([`Shortcut::listed`]).
+    fn listed() -> Vec<Command> {
+        let mut listed: Vec<Command> = Command::NAMED
             .into_iter()
-            .chain(DigestChoice::all().map(Command::Digest))
+            .chain(Shortcut::listed().map(Command::Digest))
             .collect();
-        all.sort_by_key(|c| c.name());
-        all
+        listed.sort_by_key(|c| c.name());
+        listed
+    }
+
+    /// Every command, the digest shortcuts included.
+    fn all() -> impl Iterator<Item = Command> {
+        Command::NAMED
+            .into_iter()
+            .chain(Shortcut::all().map(Command::Digest))
     }
 
     /// The name it is called by.
@@ -115,7 +122,7 @@ impl Command {
             Command::Verify => baldssl_cmd_verify::Verify::NAME,
             Command::Version => "version",
             Command::X509 => baldssl_cmd_x509::X509::NAME,
-            Command::Digest(algorithm) => algorithm.name(),
+            Command::Digest(shortcut) => shortcut.name(),
         }
     }
 
@@ -138,11 +145,22 @@ impl Command {
             Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
             Command::Version => "Print the baldssl version".into(),
             Command::X509 => baldssl_cmd_x509::X509::ABOUT.into(),
-            Command::Digest(algorithm) => format!(
-                "Hash files with {} (dgst -{})",
-                algorithm.fetched_name(),
-                algorithm.name()
-            ),
+            Command::Digest(shortcut) => match shortcut.preset() {
+                Preset::Digest(digest) => format!(
+                    "Hash files with {} (dgst -{})",
+                    digest.fetched_name(),
+                    digest.name()
+                ),
+                Preset::LegacyName(legacy) => format!(
+                    "Hash files with {} (dgst -{} -provider legacy)",
+                    legacy.fetched_name(),
+                    legacy.name()
+                ),
+                Preset::Nothing => format!(
+                    "Hash files with {}, as OpenSSL does (dgst)",
+                    DigestChoice::DGST_DEFAULT.fetched_name()
+                ),
+            },
         }
     }
 
@@ -165,9 +183,9 @@ impl Command {
             Command::Enc(baldssl_cmd_enc::Name::Base64) => {
                 baldssl_cmd_enc::Base64::run(args, world, out)
             }
-            Command::Digest(algorithm) => baldssl_cmd_dgst::run(
+            Command::Digest(shortcut) => baldssl_cmd_dgst::run(
                 self.name(),
-                Some(algorithm),
+                shortcut.preset(),
                 args,
                 world,
                 out,
@@ -234,7 +252,6 @@ impl FromStr for Command {
             return Ok(Command::Help);
         }
         Command::all()
-            .into_iter()
             .find(|c| c.name() == name)
             .ok_or_else(|| UnknownCommand(name.into()))
     }
@@ -243,7 +260,7 @@ impl FromStr for Command {
 /// The list of commands.
 fn help() -> String {
     let mut s = String::from("Commands:\n");
-    for command in Command::all() {
+    for command in Command::listed() {
         // Writing to a String cannot fail.
         let _ = writeln!(s, "  {:<10} {}", command.name(), command.about());
     }
@@ -301,10 +318,10 @@ mod tests {
         for command in Command::all() {
             assert_eq!(command.name().parse::<Command>().unwrap(), command);
         }
-        for digest in DigestChoice::all() {
+        for shortcut in Shortcut::all() {
             assert_eq!(
-                digest.name().parse::<Command>().unwrap(),
-                Command::Digest(digest)
+                shortcut.name().parse::<Command>(),
+                Ok(Command::Digest(shortcut))
             );
         }
         for alias in HELP_ALIASES {
@@ -336,7 +353,7 @@ mod tests {
         );
     }
 
-    /// `help` lists every command, once, in order.
+    /// `help` lists the listed commands, once, in order.
     #[test]
     fn help_lists_every_command() {
         let listed: Vec<String> = help()
@@ -345,7 +362,7 @@ mod tests {
             .filter_map(|l| l.split_whitespace().next().map(String::from))
             .collect();
         let names: Vec<&str> =
-            Command::all().into_iter().map(Command::name).collect();
+            Command::listed().into_iter().map(Command::name).collect();
         assert_eq!(listed, names);
     }
 }

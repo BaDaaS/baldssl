@@ -25,7 +25,7 @@ use super::{
 };
 use baldssl_cli::{
     args,
-    digest::DigestChoice,
+    digest::{DigestChoice, Preset, Shortcut},
     line::{Apps as _, DigestNameTable, Line, compat as compat_built},
     load::LoadFailure,
     outputs::Outputs,
@@ -36,7 +36,9 @@ fn os(v: &[&str]) -> Vec<OsString> {
 }
 
 fn options(v: &[&str]) -> Options {
-    parse_options("dgst", None, &os(v)).unwrap().unwrap()
+    parse_options("dgst", Preset::Nothing, &os(v))
+        .unwrap()
+        .unwrap()
 }
 
 /// SHA-256("abc"), FIPS 180-4 example (NIST CSRC, "Examples with
@@ -147,7 +149,7 @@ fn digest_labels() {
     assert_eq!(options(&[]).digest_label_opt(&hmac), Some("SHA256"));
     let preset = parse_options(
         "sha1",
-        Algorithm::from_name_opt("sha1").map(DigestChoice::Hash),
+        Preset::Digest(DigestChoice::Hash(Algorithm::Sha1)),
         &[],
     )
     .unwrap()
@@ -170,15 +172,15 @@ fn checks() {
     assert!(refused(&["-hmac", "x", "-sign", "k"]));
     assert!(refused(&["-xoflen", "3"]));
     assert!(matches!(
-        parse_options("dgst", None, &os(&["-md5-sha1"])),
+        parse_options("dgst", Preset::Nothing, &os(&["-md5-sha1"])),
         Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
     assert!(matches!(
-        parse_options("dgst", None, &os(&["-mac", "x"])),
+        parse_options("dgst", Preset::Nothing, &os(&["-mac", "x"])),
         Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
     assert!(matches!(
-        parse_options("dgst", None, &os(&["-keyform", "XYZ"])),
+        parse_options("dgst", Preset::Nothing, &os(&["-keyform", "XYZ"])),
         Err(Error::Usage(_))
     ));
 }
@@ -463,7 +465,7 @@ fn reads_through_its_world() {
             .with_stdin(b"abc".to_vec());
         let mut out = Outputs::default();
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        let result = run("dgst", None, &args, &mut world, &mut out);
+        let result = run("dgst", Preset::Nothing, &args, &mut world, &mut out);
         (result, String::from_utf8(out.stdout_bytes()).unwrap())
     };
     let (result, stdin) = run_in(&["-sha256"]);
@@ -514,12 +516,12 @@ fn legacy_digests() {
         &["-provider", "base", "-md4"][..],
     ] {
         assert_eq!(
-            parse_options("dgst", None, &os(args)).map(|_| ()),
+            parse_options("dgst", Preset::Nothing, &os(args)).map(|_| ()),
             Err(args::unknown_digest("dgst", "md4")),
             "{args:?}"
         );
     }
-    let alone = parse_options("dgst", None, &os(&["-md4"]));
+    let alone = parse_options("dgst", Preset::Nothing, &os(&["-md4"]));
     match Line::DIGEST_NAME_TABLE {
         DigestNameTable::WithoutProviderOptions => {
             let o = alone.unwrap().unwrap();
@@ -545,7 +547,8 @@ fn legacy_runs() {
     let run_in = |args: &[&str]| {
         let mut world = Fixture::default().with_stdin(b"abc".to_vec());
         let mut out = Outputs::default();
-        let result = run("dgst", None, &os(args), &mut world, &mut out);
+        let result =
+            run("dgst", Preset::Nothing, &os(args), &mut world, &mut out);
         (
             result,
             String::from_utf8(out.stdout_bytes()).unwrap(),
@@ -585,4 +588,53 @@ fn legacy_runs() {
                 .into()
         ))
     );
+}
+
+/// Whirlpool of `abc`, as OpenSSL computes it.
+const WHIRLPOOL_ABC: &str = "4e2448a4c6f486bb16b6562c73b4020bf3043e3a731bce721ae1b303d97e6d4c\
+                             7181eebdb6c57e277d0e34957114cbd6c797fc9d95d8b582d225292076d4eef5";
+
+/// The legacy digests' shortcuts, as OpenSSL runs them on `abc`: to 3.6
+/// `dgst -<name>`, the name resolved after the options; from 4.0 `dgst`
+/// with no digest, which computes SHA-256.
+#[test]
+fn legacy_shortcuts() {
+    let run_in = |name: &str, preset: Preset, args: &[&str]| {
+        let mut world = Fixture::default().with_stdin(b"abc".to_vec());
+        let mut out = Outputs::default();
+        let result = run(name, preset, &os(args), &mut world, &mut out);
+        (result, String::from_utf8(out.stdout_bytes()).unwrap())
+    };
+    let md4 = Shortcut::Legacy(LegacyAlgorithm::Md4);
+    let legacy = ["-provider", "legacy"];
+    let (result, stdout) = run_in("md4", md4.preset(), &legacy);
+    assert_eq!(result, Ok(()));
+    let (_, sha1) =
+        run_in("md4", md4.preset(), &["-provider", "legacy", "-sha1"]);
+    assert_eq!(
+        sha1,
+        "SHA1(stdin)= a9993e364706816aba3e25717850c26c9cd0d89d\n"
+    );
+    let (default, _) = run_in("md4", md4.preset(), &["-provider", "default"]);
+    match Line::DIGEST_NAME_TABLE {
+        DigestNameTable::WithoutProviderOptions => {
+            assert_eq!(stdout, format!("MD4(stdin)= {MD4_ABC}\n"));
+            assert_eq!(default, Err(args::unknown_digest("md4", "md4")));
+            let whirlpool = Shortcut::Legacy(LegacyAlgorithm::Whirlpool);
+            let (_, stdout) = run_in("whirlpool", whirlpool.preset(), &legacy);
+            assert_eq!(stdout, format!("WHIRLPOOL(stdin)= {WHIRLPOOL_ABC}\n"));
+            let (alone, _) = run_in("md4", md4.preset(), &[]);
+            assert!(matches!(
+                alone,
+                Err(Error::Reported {
+                    code: DGST_FAILED,
+                    ..
+                })
+            ));
+        }
+        DigestNameTable::Never => {
+            assert_eq!(stdout, format!("SHA256(stdin)= {SHA256_ABC}\n"));
+            assert_eq!(default, Ok(()));
+        }
+    }
 }

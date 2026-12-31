@@ -83,7 +83,7 @@ use baldssl_x509::{DigestWithRsa, Format, Profile as _};
 
 use baldssl_cli::{
     args::{self, IntKind, Kind, Spec, Unknown},
-    digest::{DigestChoice, DigestName},
+    digest::{DigestChoice, DigestName, Preset},
     input::format_value,
     line::{
         Apps as _, Line, NumberReading, OneshotInput, OneshotSigning,
@@ -479,7 +479,7 @@ impl Options {
 /// `None` for `-help`.
 fn parse_options(
     command: &str,
-    preset: Option<DigestChoice>,
+    preset: Preset,
     raw: &[OsString],
 ) -> Result<Option<Options>> {
     let (opts, files) = args::parse_with_operands(
@@ -489,13 +489,20 @@ fn parse_options(
         Unknown::Digests(digest_option_opt),
     )?;
     let mut o = Options {
-        digest: preset,
         files,
         ..Options::default()
     };
     // A digest of the legacy provider, as named, until the providers are
-    // known: `opt_md` reads the name after every option.
+    // known: `opt_md` reads the name after every option. A shortcut's name
+    // is the command's.
     let mut legacy = None;
+    match preset {
+        Preset::Nothing => {}
+        Preset::Digest(digest) => o.digest = Some(digest),
+        Preset::LegacyName(algorithm) => {
+            legacy = Some((command.to_owned(), algorithm));
+        }
+    }
     for given in opts {
         match given.option {
             Opt::Help => return Ok(None),
@@ -1496,7 +1503,7 @@ fn process(
 /// checks), after recording whatever was computed.
 pub fn run<W>(
     command: &str,
-    preset: Option<DigestChoice>,
+    preset: Preset,
     raw: &[OsString],
     world: &mut W,
     out: &mut Outputs,
@@ -1564,7 +1571,7 @@ impl baldssl_cli::command::Command for Dgst {
     where
         W: baldssl_cli::command::World,
     {
-        run(Self::NAME, None, args, world, out)
+        run(Self::NAME, Preset::Nothing, args, world, out)
     }
 }
 
