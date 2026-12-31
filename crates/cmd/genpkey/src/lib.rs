@@ -39,19 +39,16 @@
 use std::ffi::OsString;
 
 use baldssl_cli::error::Result;
-use baldssl_core::{pem::Pem, text::Text as _};
-use baldssl_crypto::randomness::Randomness;
+use baldssl_core::text::Text as _;
 use baldssl_math::bignum::prime::progress::{Progress, Step};
 use baldssl_os::Access;
-use baldssl_pkey::{
-    AnyPrivateKey, PrivateKeyDer, RsaGenerationVartime, RsaPrivateKey,
-};
+use baldssl_pkey::{Pkey, PkeyGenerationVartime as _};
 use baldssl_x509::{Format, TextLayout};
 
 use baldssl_cli::{
     args::{self, Kind, Spec, Unknown},
     input::format_value,
-    keygen::{KeyParameters, KeySpec},
+    keygen::KeyParameters,
     line::{Announcement, Apps as _, Line, Verbosity},
     outputs::Outputs,
     world::{DrawRandomness, ReadInput},
@@ -165,81 +162,6 @@ enum Text {
     Printed,
 }
 
-/// A key `genpkey` generated: of a typed algorithm, or RSA.
-enum Generated {
-    /// An EC or Ed25519 key.
-    Typed(AnyPrivateKey),
-    /// An RSA key.
-    Rsa(RsaPrivateKey),
-}
-
-impl Generated {
-    /// A new key of the given kind, from the operating system's randomness.
-    ///
-    /// # Errors
-    ///
-    /// The randomness's errors, and an RSA key's (OpenSSL's reasons).
-    fn new<R, P>(
-        spec: KeySpec,
-        randomness: &mut R,
-        progress: &mut P,
-    ) -> Result<Self>
-    where
-        R: Randomness,
-        P: Progress,
-    {
-        Ok(match spec {
-            KeySpec::Typed(algorithm) => Generated::Typed(
-                AnyPrivateKey::generate(algorithm, randomness)?,
-            ),
-            KeySpec::Rsa(parameters) => {
-                Generated::Rsa(RsaPrivateKey::generate_vartime(
-                    &parameters,
-                    randomness,
-                    progress,
-                )?)
-            }
-        })
-    }
-
-    /// The key in DER, in the form the release line writes
-    /// ([`Apps::GENERATED_KEY_DER`](baldssl_cli::line::Apps::GENERATED_KEY_DER)).
-    fn der(&self) -> Vec<u8> {
-        match self {
-            Generated::Typed(key) => {
-                key.der(Line::GENERATED_KEY_DER).expose().to_vec()
-            }
-            Generated::Rsa(key) => match Line::GENERATED_KEY_DER {
-                PrivateKeyDer::Traditional => key.traditional(),
-                PrivateKeyDer::Pkcs8 => key.pkcs8(),
-            }
-            .expose()
-            .to_vec(),
-        }
-    }
-
-    /// The key in PEM: PKCS#8.
-    fn pem(&self) -> Vec<u8> {
-        match self {
-            Generated::Typed(key) => key.to_pem().into_bytes(),
-            Generated::Rsa(key) => key.to_pem().into_bytes(),
-        }
-    }
-
-    /// The key's text, as `pkey -text` prints it in the release line.
-    ///
-    /// # Errors
-    ///
-    /// As the key's `Text`.
-    fn text(&self) -> Result<Vec<u8>> {
-        let layout = TextLayout::of::<Line>().key_layout();
-        match self {
-            Generated::Typed(key) => Ok(key.to_text(layout)?),
-            Generated::Rsa(key) => Ok(key.to_text(layout)?),
-        }
-    }
-}
-
 /// Generates the key, and records where it is written.
 ///
 /// # Errors
@@ -307,19 +229,23 @@ where
         verbosity,
         written: Vec::new(),
     };
-    let key = Generated::new(spec, world.randomness(), &mut progress);
+    let key = Pkey::generate_vartime(&spec, world.randomness(), &mut progress);
     // What was written before a failure stays written, as OpenSSL's.
     if !progress.written.is_empty() {
         out.stderr(progress.written);
     }
     let key = key?;
     let mut bytes = match format {
-        Format::Der => key.der(),
-        Format::Pem => key.pem(),
+        // In the form the release line writes.
+        Format::Der => key.der(Line::GENERATED_KEY_DER).expose().to_vec(),
+        Format::Pem => key.to_pem().into_bytes(),
     };
     match text {
         Text::Nothing => {}
-        Text::Printed => bytes.extend(key.text()?),
+        Text::Printed => {
+            let layout = TextLayout::of::<Line>().key_layout();
+            bytes.extend(key.to_text(layout)?);
+        }
     }
     out.output(output.as_deref(), Access::OwnerOnly, bytes);
     Ok(())
@@ -344,7 +270,10 @@ impl baldssl_cli::command::Command for Genpkey {
 mod tests {
     use super::*;
     use baldssl_cli::{error::Error, world::Fixture};
-    use baldssl_core::{der::parse_tlv, encoding::Decodable as _};
+    use baldssl_core::{
+        der::parse_tlv, encoding::Decodable as _, pem::Pem as _,
+    };
+    use baldssl_pkey::{AnyPrivateKey, RsaPrivateKey};
 
     fn os(v: &[&str]) -> Vec<OsString> {
         v.iter().map(OsString::from).collect()
