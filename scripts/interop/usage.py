@@ -119,6 +119,8 @@ def cases() -> list[Case]:
         )
     )
     out.append(_case("genpkey", "genpkey"))
+    # A name that is no command.
+    out.append(_case("bogus", "bogus", "-x"))
     # RSA's option and generation errors: OpenSSL's line and exit code.
     for opt in RSA_OPTION_ERRORS:
         out.append(

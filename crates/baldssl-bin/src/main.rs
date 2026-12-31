@@ -25,7 +25,7 @@
 
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
 
-use baldssl_cli::error::{Error, Result};
+use baldssl_cli::error::Result;
 use baldssl_x509::Profile;
 
 use baldssl_cli::{
@@ -204,27 +204,39 @@ impl Command {
     }
 }
 
+/// The exit code of a name that is no command (`do_cmd` in
+/// `apps/openssl.c` returns 1).
+const INVALID_COMMAND: u8 = 1;
+
+/// A name that is no command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UnknownCommand(String);
+
+impl UnknownCommand {
+    /// OpenSSL's line for it (`do_cmd` in `apps/openssl.c`), which no
+    /// `<command>: ` precedes.
+    fn line(&self) -> String {
+        format!("Invalid command '{}'; type \"help\" for a list.", self.0)
+    }
+}
+
 /// A command's name, exactly (`sha256` and not `SHA256`), or one of
 /// [`HELP_ALIASES`].
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] with OpenSSL's message for any other name.
+/// [`UnknownCommand`] for any other name.
 impl FromStr for Command {
-    type Err = Error;
+    type Err = UnknownCommand;
 
-    fn from_str(name: &str) -> Result<Self> {
+    fn from_str(name: &str) -> Result<Self, UnknownCommand> {
         if HELP_ALIASES.contains(&name) {
             return Ok(Command::Help);
         }
         Command::all()
             .into_iter()
             .find(|c| c.name() == name)
-            .ok_or_else(|| {
-                Error::Usage(format!(
-                    "Invalid command '{name}'; type \"help\" for a list."
-                ))
-            })
+            .ok_or_else(|| UnknownCommand(name.into()))
     }
 }
 
@@ -252,16 +264,14 @@ where
         out.stdout(help());
         return Ok(());
     };
-    let command: Command = name.to_str().map_or_else(
-        || {
-            Err(Error::Usage(format!(
-                "Invalid command '{}'; type \"help\" for a list.",
-                name.to_string_lossy()
-            )))
-        },
-        str::parse,
-    )?;
-    command.run(rest, world, out)
+    let parsed = name.to_str().map_or_else(
+        || Err(UnknownCommand(name.to_string_lossy().into_owned())),
+        str::parse::<Command>,
+    );
+    match parsed {
+        Ok(command) => command.run(rest, world, out),
+        Err(unknown) => Err(out.fail(INVALID_COMMAND, unknown.line())),
+    }
 }
 
 #[allow(
@@ -301,8 +311,29 @@ mod tests {
             assert_eq!(alias.parse::<Command>().unwrap(), Command::Help);
         }
         for bad in ["bogus", "SHA256"] {
-            assert!(matches!(bad.parse::<Command>(), Err(Error::Usage(_))));
+            assert_eq!(bad.parse::<Command>(), Err(UnknownCommand(bad.into())));
         }
+    }
+
+    /// A name that is no command gets OpenSSL's line alone, which no
+    /// `<command>: ` precedes, and exit code 1.
+    #[test]
+    fn invalid_command() {
+        let mut out = Outputs::default();
+        let mut world = baldssl_cli::world::Fixture::default();
+        let args = [OsString::from("bogus"), OsString::from("-x")];
+        let outcome = dispatch(&args, &mut world, &mut out);
+        assert!(matches!(
+            outcome,
+            Err(baldssl_cli::error::Error::Reported {
+                code: INVALID_COMMAND,
+                ..
+            })
+        ));
+        assert_eq!(
+            out.stderr_bytes(),
+            b"Invalid command 'bogus'; type \"help\" for a list.\n"
+        );
     }
 
     /// `help` lists every command, once, in order.
