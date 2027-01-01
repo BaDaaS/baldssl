@@ -113,7 +113,9 @@ impl From<baldssl_x509::Error> for Error {
             baldssl_x509::Error::Core(e) => e.into(),
             e @ (baldssl_x509::Error::Config(_)
             | baldssl_x509::Error::Extension(_)
-            | baldssl_x509::Error::Parse(_)) => Error::Usage(e.to_string()),
+            | baldssl_x509::Error::Parse(_)
+            | baldssl_x509::Error::Name(_)
+            | baldssl_x509::Error::Validity(_)) => Error::Usage(e.to_string()),
         }
     }
 }

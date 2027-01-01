@@ -45,11 +45,9 @@ const EXCLUDED_ONLY: &str = "300ea10c300a8708c0000280ffffff80";
 
 #[test]
 fn matches_openssl() -> Result<(), Error> {
-    // `NameError` does not convert into `Error`: unwrapped here.
     let dir = DistinguishedName::builder()
-        .country("XX")
-        .and_then(|b| b.organization("Example"))
-        .unwrap()
+        .country("XX")?
+        .organization("Example")?
         .build();
     let every = NameConstraints::new(
         vec![

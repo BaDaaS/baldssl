@@ -1,5 +1,6 @@
 //! The errors of `baldssl-x509`: what went wrong in a certificate, a
-//! request, a configuration or an extension, typed.
+//! request, a configuration, an extension, a name or a validity period,
+//! typed.
 //!
 //! The command line decides how each is reported (as a usage error, in
 //! OpenSSL's words where it has them). `Display` describes the error.
@@ -8,7 +9,7 @@ use core::fmt;
 
 use baldssl_core::{base64::Base64Error, der::DerError, pem::PemError};
 
-use crate::text::Compat;
+use crate::{dn::NameError, issue::ValidityError, text::Compat};
 
 /// What a function of `baldssl-x509` fails with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,11 @@ pub enum Error {
     Extension(ExtensionError),
     /// A name or a number that is not one of a type's values.
     Parse(ParseError),
+    /// A value a distinguished name's attribute does not allow, from the
+    /// name's builder.
+    Name(NameError),
+    /// A validity period a certificate cannot hold.
+    Validity(ValidityError),
 }
 
 /// A result whose error is `baldssl-x509`'s.
@@ -216,6 +222,18 @@ impl From<ParseError> for Error {
     }
 }
 
+impl From<NameError> for Error {
+    fn from(e: NameError) -> Self {
+        Error::Name(e)
+    }
+}
+
+impl From<ValidityError> for Error {
+    fn from(e: ValidityError) -> Self {
+        Error::Validity(e)
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -223,6 +241,8 @@ impl fmt::Display for Error {
             Error::Config(e) => write!(f, "{e}"),
             Error::Extension(e) => write!(f, "{e}"),
             Error::Parse(e) => write!(f, "{e}"),
+            Error::Name(e) => write!(f, "{e}"),
+            Error::Validity(e) => write!(f, "{e}"),
         }
     }
 }
@@ -333,3 +353,6 @@ impl fmt::Display for ParseError {
 impl core::error::Error for ParseError {}
 
 impl std::error::Error for Error {}
+
+#[cfg(test)]
+mod tests;
