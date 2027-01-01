@@ -228,6 +228,16 @@ pub trait Apps: Profile {
     /// opt_int_arg()` from 4.1, the value checked (16 and 8).
     const XOFLEN_VALUE: NumberReading = NumberReading::Atoi;
 
+    /// Where `opt_md` (`apps/lib/opt.c`) looks up a digest name no loaded
+    /// provider fetches. To 3.6, when no provider option was given
+    /// (`opt_legacy_okay` in `apps/lib/apps.c`), in libcrypto's table of
+    /// names (`EVP_get_digestbyname`), which knows the legacy provider's
+    /// digests: `dgst -md4` is accepted, and fails when the digest is set
+    /// up ("Error setting digest"). From 4.0 nowhere: `-md4` without the
+    /// legacy provider is an unknown digest.
+    const DIGEST_NAME_TABLE: DigestNameTable =
+        DigestNameTable::WithoutProviderOptions;
+
     /// What `x509 -days` takes (its entry in `x509_options`, `apps/x509.c`):
     /// any `int` (`'n'`) to 4.0, which lets 0 and -1 through; a positive
     /// one (`'p'`) from 4.1. `req -days` takes a positive one in every line.
@@ -345,6 +355,7 @@ impl Apps for baldssl_x509::OpenSsl36 {
 
 #[cfg(feature = "openssl-4")]
 impl Apps for baldssl_x509::OpenSsl4 {
+    const DIGEST_NAME_TABLE: DigestNameTable = DigestNameTable::Never;
     const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
         SelfSignedAuthorityKeyId::Omitted;
@@ -362,6 +373,7 @@ impl Apps for baldssl_x509::OpenSsl4 {
 
 #[cfg(feature = "openssl-4-1")]
 impl Apps for baldssl_x509::OpenSsl41 {
+    const DIGEST_NAME_TABLE: DigestNameTable = DigestNameTable::Never;
     const END_CHECK: EndCheck = EndCheck::NotBeforeFirst;
     const SELF_SIGNED_AUTHORITY_KEY_ID: SelfSignedAuthorityKeyId =
         SelfSignedAuthorityKeyId::Omitted;
@@ -616,6 +628,21 @@ pub enum NumberReading {
     Atoi,
     /// As checked, in base 0 (`opt_int_arg`).
     Checked,
+}
+
+/// Where a digest name no loaded provider fetches is looked up
+/// ([`Apps::DIGEST_NAME_TABLE`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "a build imitates one release line, which constructs only its \
+              own variant"
+)]
+pub enum DigestNameTable {
+    /// In libcrypto's table of names, when no provider option was given.
+    WithoutProviderOptions,
+    /// Nowhere.
+    Never,
 }
 
 /// What a validity that ends before it starts gives

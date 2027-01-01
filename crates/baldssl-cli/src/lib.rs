@@ -32,6 +32,7 @@ pub mod keygen;
 pub mod line;
 pub mod load;
 pub mod outputs;
+pub mod provider;
 pub mod random;
 pub mod subj;
 pub mod world;

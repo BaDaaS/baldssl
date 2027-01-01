@@ -29,6 +29,7 @@ mod blake2;
 #[cfg(test)]
 mod cavp;
 pub(crate) mod keccak;
+mod legacy;
 mod md4;
 mod md5;
 mod mdc2;
@@ -41,6 +42,7 @@ mod sm3;
 mod whirlpool;
 
 pub use blake2::{Blake2b512, Blake2s256};
+pub use legacy::{LegacyAlgorithm, WithDigest};
 pub use md4::Md4;
 pub use md5::Md5;
 pub use mdc2::Mdc2;

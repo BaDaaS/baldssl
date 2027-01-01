@@ -23,7 +23,7 @@ use baldssl_math::{
 
 use crate::{
     drbg::DrbgHash,
-    hash::{Algorithm, Digest, WithHash},
+    hash::{Algorithm, Digest, LegacyAlgorithm, WithDigest, WithHash},
 };
 
 /// The inner padding byte of RFC 2104 section 2.
@@ -198,12 +198,32 @@ impl Algorithm {
     }
 }
 
+impl LegacyAlgorithm {
+    /// The HMAC tag of `message` under `key` with the legacy digest this
+    /// names: [`Hmac::<H>`](Hmac) for the `H` of [`LegacyAlgorithm::with`].
+    #[must_use]
+    pub fn hmac(self, key: &[u8], message: &[u8]) -> Tag {
+        self.with(HmacWith { key, message })
+    }
+}
+
 /// HMAC of a message, with any hash.
 struct HmacWith<'a> {
     /// The HMAC key, of any length.
     key: &'a [u8],
     /// The message to authenticate.
     message: &'a [u8],
+}
+
+impl WithDigest for HmacWith<'_> {
+    type Output = Tag;
+
+    fn run<H>(self) -> Tag
+    where
+        H: Digest,
+    {
+        Hmac::<H>::mac(self.key, self.message)
+    }
 }
 
 impl WithHash for HmacWith<'_> {

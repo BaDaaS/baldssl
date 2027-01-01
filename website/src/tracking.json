@@ -147,6 +147,7 @@
     "pkcs12-read": [34],
     "s-client": [44],
     "dgst": [16],
+    "dgst-legacy": [767],
     "dgst-sign": [362],
     "dgst-verify": [362],
     "rand": [15],
@@ -204,6 +205,8 @@
     "ripemd160": [173],
     "sm3": [174],
     "blake2": [171],
+    "des": [763],
+    "legacy-digests": [699, 757, 760, 765, 767],
     "more-ciphers": [178, 179, 180, 181],
     "encoding": [158],
     "sha": [159]

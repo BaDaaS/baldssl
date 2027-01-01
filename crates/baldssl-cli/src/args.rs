@@ -198,6 +198,15 @@ pub fn opthelp(command: &str, line: Option<&str>) -> Error {
     })
 }
 
+/// The usage error of `opt_md` (`apps/lib/opt.c`) for a name that is
+/// neither an option nor a digest: `Unknown option or message digest:
+/// <name>`, then the hint at `-help`.
+#[must_use]
+pub fn unknown_digest(command: &str, name: &str) -> Error {
+    let line = format!("{}: {name}", message::UNKNOWN_OPTION_OR_DIGEST);
+    opthelp(command, Some(&line))
+}
+
 /// A usage error whose first line OpenSSL prints as it is, without the
 /// command's name (`BIO_printf(bio_err, line)` and then `goto opthelp`):
 /// `line`, then `<command>: Use -help for summary.`, both on standard error
