@@ -1,4 +1,5 @@
-//! Hash functions: MD5 ([RFC 1321]), SHA-1 and SHA-2 ([FIPS 180-4][fips180]),
+//! Hash functions: MD4 ([RFC 1320]), MD5 ([RFC 1321]), SHA-1 and SHA-2
+//! ([FIPS 180-4][fips180]),
 //! SHA-512/224 and SHA-512/256 among them (section 6.7).
 //!
 //! The state of a hash that has absorbed a key (HMAC's inner and outer
@@ -13,6 +14,7 @@
 //! streaming property tests check.
 //!
 //! [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
+//! [RFC 1320]: https://www.rfc-editor.org/rfc/rfc1320
 //! [RFC 1321]: https://www.rfc-editor.org/rfc/rfc1321
 
 /// The byte that starts the padding: the bit `1` appended to the message,
@@ -25,6 +27,7 @@ mod blake2;
 #[cfg(test)]
 mod cavp;
 pub(crate) mod keccak;
+mod md4;
 mod md5;
 mod ripemd160;
 mod sha1;
@@ -34,6 +37,7 @@ mod sha512;
 mod sm3;
 
 pub use blake2::{Blake2b512, Blake2s256};
+pub use md4::Md4;
 pub use md5::Md5;
 pub use ripemd160::Ripemd160;
 pub use sha1::Sha1;
