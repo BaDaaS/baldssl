@@ -8,7 +8,7 @@
 //! random in OpenSSL, so an ECDSA certificate matches in its
 //! `TBSCertificate`, and each side's signature verifies.
 
-use crate::error::{Error, ParseError};
+use crate::error::{Error, ExtensionError, ParseError};
 use baldssl_core::{
     der::{
         Integer,
@@ -33,7 +33,7 @@ use crate::{
     Certificate, CertificationRequest, SignatureAlgorithm,
     cert::Validity,
     dn::DistinguishedName,
-    extension::{ExtensionValue, Extensions},
+    extension::{Extension, ExtensionValue, Extensions},
 };
 
 /// The parts of a DER certificate: what is signed, and the signature.
@@ -128,6 +128,84 @@ fn self_signed_authority_key_identifier() {
     };
     assert!(has_authority(SelfSignedAuthorityKeyId::Written));
     assert!(!has_authority(SelfSignedAuthorityKeyId::Omitted));
+}
+
+/// The `basicConstraints` extension OpenSSL 4.1.1 writes for
+/// `req -x509 -addext "basicConstraints=critical,CA:TRUE,pathlen:0"`.
+const CA_PATH_LENGTH_0: &str = "30120603551d130101ff040830060101ff020100";
+
+/// A self-signed CA template, of OpenSSL 4's default extensions.
+fn self_signed_ca() -> CertificateTemplate {
+    let key = Pkey::from(
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[7; 32]).unwrap(),
+    );
+    CertificateTemplate::self_signed(
+        &DistinguishedName::from_test_text("/CN=ca.example.com"),
+        &PkeyPublic::from(&key),
+        SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
+        Validity::from_unix_seconds(0, 1),
+        SelfSignedAuthorityKeyId::Omitted,
+    )
+}
+
+/// A path length replaces the basic constraints in their place, critical,
+/// as OpenSSL writes them, and leaves every other extension as it was.
+#[test]
+fn with_path_length() {
+    let ca = self_signed_ca();
+    let limited = ca.clone().with_path_length(0).unwrap();
+    let before = ca.extensions.as_slice();
+    let after = limited.extensions.as_slice();
+    assert_eq!(before.len(), after.len());
+    for (b, a) in before.iter().zip(after) {
+        match &a.value {
+            ExtensionValue::BasicConstraints { .. } => {
+                assert_eq!(a.to_raw().as_bytes(), hex(CA_PATH_LENGTH_0));
+            }
+            ExtensionValue::SubjectKeyIdentifier(_)
+            | ExtensionValue::AuthorityKeyIdentifier(_)
+            | ExtensionValue::KeyUsage(_)
+            | ExtensionValue::SubjectAltName(_)
+            | ExtensionValue::ExtendedKeyUsage(_)
+            | ExtensionValue::NameConstraints(_)
+            | ExtensionValue::Other { .. } => assert_eq!(a, b),
+        }
+    }
+    assert_eq!(
+        CertificateTemplate {
+            extensions: ca.extensions.clone(),
+            ..limited.clone()
+        },
+        ca
+    );
+    // The last one given wins, and the largest length encodes.
+    let twice = limited.with_path_length(u64::MAX).unwrap();
+    assert!(twice.extensions.iter().any(|e| e.value
+        == ExtensionValue::BasicConstraints {
+            ca: true,
+            path_length: Some(u64::MAX),
+        }));
+}
+
+/// Without basic constraints saying CA, a path length is refused.
+#[test]
+fn path_length_needs_a_ca() {
+    let refused = Err(Error::from(ExtensionError::PathLengthWithoutCa));
+    let none = CertificateTemplate {
+        extensions: Extensions::new(),
+        ..self_signed_ca()
+    };
+    assert_eq!(none.with_path_length(0), refused);
+    let leaf = CertificateTemplate {
+        extensions: [Extension::critical(ExtensionValue::BasicConstraints {
+            ca: false,
+            path_length: None,
+        })]
+        .into_iter()
+        .collect(),
+        ..self_signed_ca()
+    };
+    assert_eq!(leaf.with_path_length(0), refused);
 }
 
 /// No extension given, the key identifiers added as `key_identifiers`
