@@ -6,8 +6,12 @@ use baldssl_crypto::keys::rsa::RsaKeyParameters;
 use baldssl_math::bignum::BigUint;
 use baldssl_pkey::{Algorithm, KeySpec};
 
-use super::{KeyParameters, KeygenError, Report, RsaOptions, bn_text_opt};
-use crate::{error::Error, world::Fixture};
+use super::{
+    KeyParameters, KeygenError, ProgressCharacters, Report, RsaOptions,
+    bn_text_opt,
+};
+use crate::{error::Error, line::Verbosity, outputs::Outputs, world::Fixture};
+use baldssl_math::bignum::prime::progress::{Progress as _, Step};
 
 /// `-newkey` names the algorithm, case-insensitively, and an EC key takes
 /// its curve from `-pkeyopt` or from a parameters file.
@@ -17,8 +21,9 @@ fn newkey_values() {
         let mut p = KeyParameters::default();
         p.set_newkey(OsStr::new(v))?;
         for o in opts {
-            p.pkeyopt("req", OsStr::new(o))
-                .map_err(super::KeygenError::unreported)?;
+            p.pkeyopt("req", OsStr::new(o)).map_err(|e| {
+                e.report_key_parameter(OsStr::new(o), &mut Outputs::default())
+            })?;
         }
         p.algorithm(&mut Fixture::default())
     };
@@ -180,4 +185,51 @@ fn rsa_in_req() {
         p.algorithm(&mut Fixture::default()),
         Err(Error::Library(baldssl_core::Error::Unsupported(_)))
     ));
+}
+
+/// One character per step, as `progress_cb` writes them, and none when
+/// quiet.
+#[test]
+fn progress_characters() {
+    let steps = [Step::Candidate, Step::Round, Step::Found, Step::Prime];
+    for (verbosity, expected) in
+        [(Verbosity::Verbose, &b".+*\n"[..]), (Verbosity::Quiet, b"")]
+    {
+        let mut progress = ProgressCharacters::new(verbosity);
+        for step in steps {
+            progress.step(step);
+        }
+        assert_eq!(progress.written(), expected);
+    }
+}
+
+/// `-newkey` as `set_keygen_ctx` reads it: a size alone is an RSA key's,
+/// a type and a size after a colon set the size, and a type and anything
+/// else name a parameters file; the type is kept as spelled.
+#[test]
+fn newkey_sizes() {
+    let read = |value: &str| {
+        let mut parameters = KeyParameters::default();
+        parameters.set_newkey(OsStr::new(value)).unwrap();
+        parameters
+    };
+    let alone = read("1024");
+    assert_eq!(alone.newkey_name_opt(), Some("RSA"));
+    assert_eq!(alone.newkey_size(), 1024);
+    assert_eq!(
+        bits_of(Ok(alone.key_spec(&mut Fixture::default()).unwrap())),
+        1024
+    );
+    let sized = read("rsa:3072x");
+    assert_eq!(sized.newkey_name_opt(), Some("rsa"));
+    assert_eq!(sized.newkey_size(), 3072);
+    let default = read("rsa");
+    assert_eq!(default.newkey_size(), 2048);
+    assert_eq!(
+        bits_of(Ok(default.key_spec(&mut Fixture::default()).unwrap())),
+        2048
+    );
+    let file = read("ec:p384.pem");
+    assert_eq!(file.newkey_name_opt(), Some("ec"));
+    assert_eq!(file.newkey_size(), 2048);
 }

@@ -16,7 +16,10 @@ use baldssl_math::{
         natural::{NaturalVartime, SemiringVartime},
         neutral::{One, Zero},
     },
-    bignum::BigUint,
+    bignum::{
+        BigUint,
+        prime::progress::{Progress, Step},
+    },
     ct::ChoiceVartime,
 };
 use baldssl_pkey::{Algorithm, KeySpec};
@@ -24,6 +27,7 @@ use baldssl_pkey::{Algorithm, KeySpec};
 use crate::{
     args::utf8,
     error::{Error, Result},
+    line::Verbosity,
     outputs::Outputs,
     world::ReadInput,
 };
@@ -64,6 +68,10 @@ impl KeyAlgorithm {
 /// The exit code of `openssl genpkey` and `openssl req` when a key's options
 /// or its generation fail (`ret = 1` in `apps/genpkey.c` and `apps/req.c`).
 const KEYGEN_FAILED: u8 = 1;
+
+/// What `req` prints before a `-pkeyopt` the key type refuses, the option
+/// quoted after it (`apps/req.c`).
+const KEY_PARAMETER_ERROR: &str = "Key parameter error";
 
 /// A failure OpenSSL reports on standard error in a line of its own,
 /// followed by its error stack.
@@ -118,16 +126,55 @@ impl From<Report> for KeygenError {
 }
 
 impl KeygenError {
-    /// The error where no line can be written (`req` reads its options
-    /// before it has an output): only an RSA key's options are reported,
-    /// and `req` signs with its key, which an RSA key does not yet.
+    /// The error as `req` reports a `-pkeyopt` the key type refuses, given
+    /// as `value`: `Key parameter error "<value>"` (`apps/req.c`), exit code
+    /// 1.
     #[must_use]
-    pub fn unreported(self) -> Error {
+    pub fn report_key_parameter(
+        self,
+        value: &OsStr,
+        out: &mut Outputs,
+    ) -> Error {
         match self {
             KeygenError::Error(e) => e,
             KeygenError::Reported(
                 Report::Setting(_) | Report::GeneratingRsa,
-            ) => Error::unsupported("key algorithm rsa for signing"),
+            ) => {
+                out.diagnostic(format!(
+                    "{KEY_PARAMETER_ERROR} \"{}\"",
+                    value.to_string_lossy()
+                ));
+                Error::Reported {
+                    code: KEYGEN_FAILED,
+                    output: Vec::new(),
+                }
+            }
+        }
+    }
+
+    /// The error as `req` reports a key it could not generate:
+    /// `<command>: Error generating <name> key`, with the key type as
+    /// `-newkey` spelled it (`app_keygen`, `apps/lib/apps.c`), exit code 1.
+    #[must_use]
+    pub fn report_generation(
+        self,
+        command: &str,
+        name: &str,
+        out: &mut Outputs,
+    ) -> Error {
+        match self {
+            KeygenError::Error(e) => e,
+            KeygenError::Reported(
+                Report::Setting(_) | Report::GeneratingRsa,
+            ) => {
+                out.diagnostic(format!(
+                    "{command}: Error generating {name} key"
+                ));
+                Error::Reported {
+                    code: KEYGEN_FAILED,
+                    output: Vec::new(),
+                }
+            }
         }
     }
 
@@ -147,6 +194,49 @@ impl KeygenError {
         Error::Reported {
             code: KEYGEN_FAILED,
             output: Vec::new(),
+        }
+    }
+}
+
+/// The steps of a generation as `openssl genpkey` and `openssl req` write
+/// them on standard error (`progress_cb`, `apps/lib/s_cb.c`, and 3.0's
+/// `genpkey_cb` in `apps/genpkey.c` and `apps/req.c`, which write the same
+/// characters): one character per step, none when quiet.
+#[derive(Debug)]
+pub struct ProgressCharacters {
+    /// Whether they are written at all.
+    verbosity: Verbosity,
+    /// The characters so far.
+    written: Vec<u8>,
+}
+
+impl ProgressCharacters {
+    /// None written yet, and more only when `verbosity` is verbose.
+    #[must_use]
+    pub fn new(verbosity: Verbosity) -> Self {
+        ProgressCharacters {
+            verbosity,
+            written: Vec::new(),
+        }
+    }
+
+    /// The characters written, in order.
+    #[must_use]
+    pub fn written(self) -> Vec<u8> {
+        self.written
+    }
+}
+
+impl Progress for ProgressCharacters {
+    fn step(&mut self, step: Step) {
+        match self.verbosity {
+            Verbosity::Quiet => {}
+            Verbosity::Verbose => self.written.push(match step {
+                Step::Candidate => b'.',
+                Step::Round => b'+',
+                Step::Found => b'*',
+                Step::Prime => b'\n',
+            }),
         }
     }
 }
@@ -374,6 +464,30 @@ pub struct KeyParameters {
     parameters: Option<OsString>,
     /// The `rsa_keygen_*` options.
     rsa: RsaOptions,
+    /// The key type `-newkey` named, as it was spelled, or `RSA` for a size
+    /// alone: what `req`'s messages repeat (`keyalgstr` in `apps/req.c`).
+    newkey_name: Option<String>,
+    /// The size `-newkey` gave (`rsa:<bits>`, or `<bits>` alone).
+    newkey_bits: Option<u64>,
+}
+
+/// The key type `set_keygen_ctx` (`apps/req.c`) takes for a `-newkey`
+/// value that is a size alone.
+const NEWKEY_SIZE_ALONE: &str = "RSA";
+
+/// The base `atol` reads a number in.
+const DECIMAL: u64 = 10;
+
+/// The number at the start of `text`, as C's `atol` reads one there: its
+/// leading digits, the rest ignored. A number past `u64` saturates, where
+/// `atol` is undefined; no key of that size can be generated either way.
+fn leading_number(text: &str) -> u64 {
+    text.bytes()
+        .take_while(u8::is_ascii_digit)
+        .fold(0_u64, |n, digit| {
+            n.saturating_mul(DECIMAL)
+                .saturating_add(u64::from(digit - b'0'))
+        })
 }
 
 impl KeyParameters {
@@ -394,13 +508,53 @@ impl KeyParameters {
     /// A value that is not UTF-8.
     pub fn set_newkey(&mut self, value: &OsStr) -> Result<()> {
         let text = utf8("newkey", value)?;
-        let (name, file) = match text.split_once(':') {
-            Some((name, file)) => (name, Some(file)),
-            None => (text, None),
+        let starts_with_digit =
+            |t: &str| t.starts_with(|c: char| c.is_ascii_digit());
+        // As `set_keygen_ctx` (`apps/req.c`) reads it: a size alone is an
+        // RSA key's; after a type and a colon, a size or a parameters file.
+        let (name, bits) = if starts_with_digit(text) {
+            (NEWKEY_SIZE_ALONE, Some(leading_number(text)))
+        } else {
+            match text.split_once(':') {
+                Some((name, rest)) if starts_with_digit(rest) => {
+                    (name, Some(leading_number(rest)))
+                }
+                Some((name, file)) => {
+                    self.parameters = Some(file.into());
+                    (name, None)
+                }
+                None => (text, None),
+            }
         };
         self.algorithm = Some(name.parse());
-        self.parameters = file.map(Into::into);
+        self.newkey_name = Some(name.to_string());
+        if let Some(bits) = bits {
+            self.newkey_bits = Some(bits);
+            self.rsa.bits = bits;
+        }
         Ok(())
+    }
+
+    /// Whether the key to generate is RSA.
+    #[must_use]
+    pub fn is_rsa(&self) -> bool {
+        self.algorithm == Some(Ok(KeyAlgorithm::Rsa))
+    }
+
+    /// The key type `-newkey` named, as it was spelled (`RSA` for a size
+    /// alone).
+    #[must_use]
+    pub fn newkey_name_opt(&self) -> Option<&str> {
+        self.newkey_name.as_deref()
+    }
+
+    /// The size `req` checks an RSA key against its minimum: the one
+    /// `-newkey` gave, or OpenSSL's default (`DEFAULT_KEY_LENGTH` in
+    /// `apps/req.c`, and the `default_bits` of its configuration file).
+    /// A `-pkeyopt rsa_keygen_bits` does not change it, as in OpenSSL.
+    #[must_use]
+    pub fn newkey_size(&self) -> u64 {
+        self.newkey_bits.unwrap_or(RSA_DEFAULT_BITS)
     }
 
     /// `-pkeyopt <option>:<value>`.

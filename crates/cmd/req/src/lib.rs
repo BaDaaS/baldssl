@@ -12,7 +12,10 @@
 //!   SHA-256 by default, and none for EdDSA);
 //! - generating the key as well: `-newkey ec` with `-pkeyopt
 //!   ec_paramgen_curve:<curve>`, `-newkey ec:<parameters file>` (as
-//!   `openssl ecparam` writes it) or `-newkey ed25519`, which implies
+//!   `openssl ecparam` writes it), `-newkey ed25519`, or `-newkey rsa`,
+//!   `rsa:<bits>` or `<bits>` alone, with the `rsa_keygen_*` options
+//!   (2048 bits by default; the steps of the search for its primes are
+//!   written on standard error, as `progress_cb` writes them), which implies
 //!   `-new`; the key is written unencrypted (`-noenc` or `-nodes`, which
 //!   are required) as PKCS#8 PEM to `-keyout`, or to `privkey.pem` as
 //!   OpenSSL's default configuration says, readable by its owner only;
@@ -44,7 +47,8 @@
 //!
 //! As in OpenSSL, `-key` does not imply `-new`: without `-new`, `-newkey`
 //! or `-x509`, a request is read. Not supported, and reported as such:
-//! `-config`, `-newkey rsa`, RSASSA-PSS (`-sigopt`), the digests ECDSA
+//! `-config`, `-quiet` and `-verbose`, `-newkey param:<file>`, RSASSA-PSS
+//! (`-sigopt`), the digests ECDSA
 //! has no identifier for and SHA-1, which baldssl does not sign with,
 //! encrypting
 //! the generated key (`-newkey` without `-noenc`), `-x509` with `-in`
@@ -75,7 +79,7 @@ use baldssl_core::{
 };
 use baldssl_crypto::Algorithm as Digest;
 use baldssl_os::Access;
-use baldssl_pkey::{AnyPrivateKey, Pkey};
+use baldssl_pkey::{Pkey, PkeyGenerationVartime as _};
 use baldssl_x509::{
     Certificate, CertificateTemplate, CertificationRequest, DistinguishedName,
     Extension, Extensions, Format, ObjectNames, TextLayout, UTF8_ONLY,
@@ -88,8 +92,8 @@ use baldssl_cli::{
         Lifetime, SerialSource, set_serial, signature_algorithm,
         signing_digest_opt, validity_time,
     },
-    keygen::{KeyParameters, KeygenError},
-    line::{Apps as _, Line, Stream},
+    keygen::{KeyParameters, KeygenError, ProgressCharacters, Report},
+    line::{Apps as _, Line, Stream, Verbosity},
     outputs::Outputs,
     subj::{self, InputEncoding, ParsedSubject, RdnMode},
     world::{Clock, DrawRandomness, ReadInput},
@@ -106,6 +110,21 @@ const DEFAULT_KEYFILE: &str = "privkey.pem";
 /// What OpenSSL's `apps/req.c` prints on standard error once it has
 /// generated a key.
 const KEY_GENERATED: &str = "-----";
+/// The smallest RSA key OpenSSL generates, in bits
+/// (`RSA_MIN_MODULUS_BITS`, `include/openssl/rsa.h`): `set_keygen_ctx`
+/// (`apps/req.c`) passes the size of `-newkey` to the key generation,
+/// which refuses one below it, before `req_main` would compare it with its
+/// own `MIN_KEY_LENGTH`, the same 512.
+const RSA_MIN_MODULUS_BITS: u64 = 512;
+/// The size above which `req` warns about an RSA key, in bits
+/// (`OPENSSL_RSA_MAX_MODULUS_BITS`, `include/openssl/rsa.h`).
+const RSA_MAX_MODULUS_BITS: u64 = 16_384;
+/// What `req` prints when the key generation refuses the size of
+/// `-newkey` (`set_keygen_ctx`, `apps/req.c`).
+const KEYSIZE_REFUSED: &str = "Error setting keysize";
+/// The exit code of `req` when the key cannot be generated (`ret = 1` in
+/// `apps/req.c`).
+const KEYGEN_FAILED: u8 = 1;
 
 /// `-verify`'s message when the signature verifies (`apps/req.c`).
 const VERIFY_OK: &str = "Certificate request self-signature verify OK";
@@ -479,15 +498,78 @@ where
         )),
         Some(KeySource::File(path)) => read_key(world, path, o.keyform),
         Some(KeySource::New(new)) => {
-            let algorithm = new.parameters.algorithm(world)?;
-            let key = AnyPrivateKey::generate(algorithm, world.randomness())?;
+            let key = generate(&new.parameters, world, out)?;
             // OpenSSL's line for a generated key, the same for every
             // algorithm baldssl generates.
             out.diagnostic(KEY_GENERATED);
             out.file(&new.keyout, Access::OwnerOnly, key.to_pem());
-            Ok(Pkey::from(key))
+            Ok(key)
         }
     }
+}
+
+/// The key `-newkey` asks for, as `req_main` (`apps/req.c`) generates it:
+/// an RSA key is refused below [`RSA_MIN_MODULUS_BITS`] and warned about
+/// above [`RSA_MAX_MODULUS_BITS`], by the size `-newkey` gave; the steps of
+/// its
+/// generation are written on standard error, as `progress_cb` writes
+/// them; and a generation that fails is reported with the key type as
+/// `-newkey` spelled it.
+///
+/// # Errors
+///
+/// [`Error::Reported`] with exit code 1 for a key too short or a
+/// generation refused, and the errors of the key's options.
+fn generate<W>(
+    parameters: &KeyParameters,
+    world: &mut W,
+    out: &mut Outputs,
+) -> Result<Pkey>
+where
+    W: DrawRandomness + ReadInput,
+{
+    // A key req generates is one -newkey asked for, which names its type:
+    // the empty name is never printed.
+    let name = parameters.newkey_name_opt().unwrap_or_default();
+    if parameters.is_rsa() {
+        let size = parameters.newkey_size();
+        if size < RSA_MIN_MODULUS_BITS {
+            out.diagnostic(KEYSIZE_REFUSED);
+            return Err(Error::Reported {
+                code: KEYGEN_FAILED,
+                output: Vec::new(),
+            });
+        }
+        if size > RSA_MAX_MODULUS_BITS {
+            out.diagnostic(format!(
+                "Warning: It is not recommended to use more than \
+                 {RSA_MAX_MODULUS_BITS} bit for RSA keys.\n         Your \
+                 key size is {size}! Larger key size may behave not as \
+                 expected."
+            ));
+        }
+    }
+    let spec = parameters
+        .key_spec(world)
+        .map_err(|e| e.report_generation(COMMAND, name, out))?;
+    let mut progress = ProgressCharacters::new(Verbosity::Verbose);
+    let key = Pkey::generate_vartime(&spec, world.randomness(), &mut progress);
+    // What was written before a failure stays written, as OpenSSL's.
+    let written = progress.written();
+    if !written.is_empty() {
+        out.stderr(written);
+    }
+    key.map_err(|e| match e {
+        baldssl_core::Error::Invalid(_) => {
+            KeygenError::Reported(Report::GeneratingRsa)
+                .report_generation(COMMAND, name, out)
+        }
+        other @ (baldssl_core::Error::Randomness { .. }
+        | baldssl_core::Error::Base64(_)
+        | baldssl_core::Error::Pem(_)
+        | baldssl_core::Error::Der(_)
+        | baldssl_core::Error::Unsupported(_)) => other.into(),
+    })
 }
 
 /// A new request, from `-key` and `-subj`.
@@ -606,7 +688,7 @@ fn parse_options(
             Opt::Newkey(v) => parameters.set_newkey(&v)?,
             Opt::Pkeyopt(v) => parameters
                 .pkeyopt(COMMAND, &v)
-                .map_err(KeygenError::unreported)?,
+                .map_err(|e| e.report_key_parameter(&v, out))?,
             Opt::Keyout(v) => keyout = Some(v),
             Opt::Noenc | Opt::Nodes => encryption = KeyEncryption::Plain,
             Opt::Keyform(v) => {
