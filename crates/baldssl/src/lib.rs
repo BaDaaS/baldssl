@@ -83,15 +83,83 @@ pub mod key {
 /// ([`certificate::LeafSubject`]), which the holder of the key makes with
 /// [`certificate::CertificationRequest::leaf`] and whose names the CA reads
 /// with `subject_alt_names`.
+///
+/// A template's [`certificate::Extensions`] take any
+/// [`certificate::Extension`]: a CA limited to the names under
+/// `example.com` and to no intermediate below it.
+///
+/// ```
+/// use baldssl::{
+///     certificate::{
+///         CertificateTemplate, Extension, ExtensionValue, Hash,
+///         NameConstraints, SelfSignedAuthorityKeyId, SerialNumber,
+///         SignatureAlgorithm, SubtreeBase, Validity,
+///     },
+///     key::{Algorithm, PrivateKey, PublicKey},
+///     name::DistinguishedName,
+///     random::OsRandomness,
+/// };
+/// use std::time::{Duration, SystemTime};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+/// let subject = DistinguishedName::builder()
+///     .common_name("Example CA")?
+///     .build();
+/// let mut template = CertificateTemplate::self_signed(
+///     &subject,
+///     &PublicKey::from(&key),
+///     SerialNumber::random(&mut OsRandomness)?,
+///     Validity::starting_at(SystemTime::now(), Duration::from_hours(24))?,
+///     SelfSignedAuthorityKeyId::Omitted,
+/// )
+/// .with_path_length(0)?;
+/// let constraints = NameConstraints::new(
+///     vec![SubtreeBase::Dns("example.com".parse()?)],
+///     Vec::new(),
+/// )?;
+/// template
+///     .extensions
+///     .push_new(Extension::critical(ExtensionValue::NameConstraints(
+///         constraints,
+///     )))?;
+/// template.sign(&key, SignatureAlgorithm::Ecdsa(Hash::Sha256))?;
+/// # Ok(())
+/// # }
+/// ```
 pub mod certificate {
-    pub use baldssl_core::der::syntax::ObjectId;
+    pub use baldssl_core::der::syntax::{ObjectId, RawTlv};
     pub use baldssl_crypto::hash::Algorithm as Hash;
     pub use baldssl_x509::{
         BasicConstraints, Certificate, CertificateBuf, CertificateTemplate,
-        CertificationRequest, GeneralName, Ia5String, KeyUsage, Leaf,
-        LeafPurpose, LeafRequest, LeafSubject, SelfSignedAuthorityKeyId,
-        SerialNumber, SignatureAlgorithm, Validity, ValidityError,
+        CertificationRequest, Extension, ExtensionValue, Extensions,
+        GeneralName, Ia5String, IpRange, KeyUsage, Leaf, LeafPurpose,
+        LeafRequest, LeafSubject, NameConstraints, SelfSignedAuthorityKeyId,
+        SerialNumber, SignatureAlgorithm, SubtreeBase, Validity, ValidityError,
     };
+}
+
+/// Canonical encodings: [`encoding::Encodable`] writes a value's bytes
+/// (the DER of a name, a general name, a key or a certificate), and
+/// [`encoding::Decodable`] reads them back, refusing any other encoding of
+/// the value.
+///
+/// ```
+/// use baldssl::{
+///     certificate::GeneralName,
+///     encoding::{Decodable, Encodable},
+/// };
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let name = GeneralName::Dns("example.com".parse()?);
+/// let der = name.encode();
+/// assert_eq!(der[0], 0x82); // dNSName [2], IMPLICIT
+/// assert_eq!(GeneralName::decode(&der)?, name);
+/// # Ok(())
+/// # }
+/// ```
+pub mod encoding {
+    pub use baldssl_core::encoding::{Decodable, Encodable};
 }
 
 /// PEM armour: [`pem::encode`] writes a block, [`pem::decode_all`] reads
@@ -291,5 +359,5 @@ pub mod error {
     pub use baldssl_core::{Error as CoreError, der::TimeRangeError};
     pub use baldssl_math::bignum::WordOverflow;
     pub use baldssl_os::error::Error as OsError;
-    pub use baldssl_x509::{Error as X509Error, ValidityError};
+    pub use baldssl_x509::{Error as X509Error, ExtensionError, ValidityError};
 }
