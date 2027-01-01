@@ -9,7 +9,7 @@
 //!
 //! [RFC 5280 section 4.2.1.10]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use baldssl_core::der::syntax::{
     Any, Explicit, Implicit, OctetString, Optional, RawTlv, Sequence,
@@ -46,6 +46,18 @@ pub struct IpRange {
 }
 
 impl IpRange {
+    /// Every IPv4 address: 0.0.0.0/0, encoded as eight zero octets.
+    pub const ALL_V4: IpRange = IpRange {
+        address: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        prefix: 0,
+    };
+
+    /// Every IPv6 address: ::/0, encoded as thirty-two zero octets.
+    pub const ALL_V6: IpRange = IpRange {
+        address: IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+        prefix: 0,
+    };
+
     /// The range of the addresses whose first `prefix` bits are those of
     /// `address` (`192.0.2.0` and 24 for `192.0.2.0/24`).
     ///
@@ -187,6 +199,52 @@ impl NameConstraints {
             permitted,
             excluded,
         })
+    }
+
+    /// The constraints of an authority for these DNS names and nothing
+    /// else: each name a permitted `dNSName` subtree (the name and the
+    /// names below it), and every IPv4 and every IPv6 address excluded
+    /// ([`IpRange::ALL_V4`], [`IpRange::ALL_V6`]), since "Restrictions apply
+    /// only when the specified name form is present" ([RFC 5280 section
+    /// 4.2.1.10]): without the exclusions, the authority could still
+    /// certify any address.
+    ///
+    /// No other name form is excluded, because no subtree excludes it
+    /// whole, as OpenSSL compares names (`crypto/x509/v3_ncons.c`):
+    ///
+    /// - an empty `rfc822Name` base holds only the addresses with an empty
+    ///   domain, and an empty URI base only the URIs with an empty host;
+    /// - an empty `directoryName` base holds every name, and every
+    ///   certificate's subject is checked as a directory name, so
+    ///   excluding it would refuse every certificate below.
+    ///
+    /// Email addresses, URIs and directory names below the authority are
+    /// therefore not constrained. Add the extension with
+    /// [`CertificateTemplate::with_name_constraints`](crate::CertificateTemplate::with_name_constraints),
+    /// which marks it critical.
+    ///
+    /// # Errors
+    ///
+    /// [`ExtensionError::NoDnsName`] for no name, which would permit every
+    /// DNS name.
+    ///
+    /// [RFC 5280 section 4.2.1.10]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10
+    pub fn dns_only<I>(names: I) -> Result<Self>
+    where
+        I: IntoIterator<Item = Ia5String>,
+    {
+        let permitted: Vec<SubtreeBase> =
+            names.into_iter().map(SubtreeBase::Dns).collect();
+        if permitted.is_empty() {
+            return Err(ExtensionError::NoDnsName.into());
+        }
+        NameConstraints::new(
+            permitted,
+            vec![
+                SubtreeBase::Ip(IpRange::ALL_V4),
+                SubtreeBase::Ip(IpRange::ALL_V6),
+            ],
+        )
     }
 
     /// The permitted subtrees.

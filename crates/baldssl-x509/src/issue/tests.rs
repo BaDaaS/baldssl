@@ -21,6 +21,7 @@ use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey, PkeyPublic};
 use baldssl_test_utils::{fixture, hex};
 use proptest::prelude::*;
 
+mod constrained;
 mod leaf;
 mod serial;
 mod validity;

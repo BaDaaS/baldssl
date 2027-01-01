@@ -84,16 +84,20 @@ pub mod key {
 /// [`certificate::CertificationRequest::leaf`] and whose names the CA reads
 /// with `subject_alt_names`.
 ///
-/// A template's [`certificate::Extensions`] take any
-/// [`certificate::Extension`]: a CA limited to the names under
-/// `example.com` and to no intermediate below it.
+/// An authority limited to the names under `example.com`, every IP
+/// address excluded and no intermediate below it
+/// ([`certificate::CertificateTemplate::constrained_authority`]); a server
+/// certificate it issues for one of those names
+/// ([`certificate::CertificateTemplate::server`]); and when that
+/// certificate ends, as a [`std::time::SystemTime`]. A template's
+/// [`certificate::Extensions`] also take any [`certificate::Extension`]
+/// for other cases.
 ///
 /// ```
 /// use baldssl::{
 ///     certificate::{
-///         CertificateTemplate, Extension, ExtensionValue, Hash,
-///         NameConstraints, SelfSignedAuthorityKeyId, SerialNumber,
-///         SignatureAlgorithm, SubtreeBase, Validity,
+///         CertificateTemplate, ConstrainedAuthority, Hash, SerialNumber,
+///         ServerLeaf, SignatureAlgorithm, Validity,
 ///     },
 ///     key::{Algorithm, PrivateKey, PublicKey},
 ///     name::DistinguishedName,
@@ -102,40 +106,52 @@ pub mod key {
 /// use std::time::{Duration, SystemTime};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let day = Duration::from_hours(24);
+/// let algorithm = SignatureAlgorithm::Ecdsa(Hash::Sha256);
+/// let ca_key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+/// let authority = CertificateTemplate::constrained_authority(
+///     ConstrainedAuthority {
+///         subject: &DistinguishedName::from_common_name("Example CA")?,
+///         public_key: &PublicKey::from(&ca_key),
+///         serial: SerialNumber::random(&mut OsRandomness)?,
+///         validity: Validity::starting_at(SystemTime::now(), 365 * day)?,
+///         dns_names: vec!["example.com".parse()?],
+///         path_length: 0,
+///     },
+/// )?
+/// .sign_certificate(&ca_key, algorithm)?;
+///
 /// let key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
-/// let subject = DistinguishedName::builder()
-///     .common_name("Example CA")?
-///     .build();
-/// let mut template = CertificateTemplate::self_signed(
-///     &subject,
-///     &PublicKey::from(&key),
-///     SerialNumber::random(&mut OsRandomness)?,
-///     Validity::starting_at(SystemTime::now(), Duration::from_hours(24))?,
-///     SelfSignedAuthorityKeyId::Omitted,
-/// )
-/// .with_path_length(0)?;
-/// let constraints = NameConstraints::new(
-///     vec![SubtreeBase::Dns("example.com".parse()?)],
-///     Vec::new(),
-/// )?;
-/// template
-///     .extensions
-///     .push_new(Extension::critical(ExtensionValue::NameConstraints(
-///         constraints,
-///     )))?;
-/// template.sign(&key, SignatureAlgorithm::Ecdsa(Hash::Sha256))?;
+/// let server = CertificateTemplate::server(
+///     ServerLeaf {
+///         host: &"www.example.com".parse()?,
+///         public_key: &PublicKey::from(&key),
+///         serial: SerialNumber::random(&mut OsRandomness)?,
+///         validity: Validity::starting_at(SystemTime::now(), 30 * day)?,
+///     },
+///     &authority.view()?,
+///     &ca_key,
+/// )?
+/// .sign_certificate(&ca_key, algorithm)?;
+///
+/// let ends = SystemTime::try_from(&server.view()?.validity.not_after)?;
+/// assert!(ends > SystemTime::now());
 /// # Ok(())
 /// # }
 /// ```
 pub mod certificate {
-    pub use baldssl_core::der::syntax::{ObjectId, RawTlv};
+    pub use baldssl_core::der::{
+        Time,
+        syntax::{ObjectId, RawTlv},
+    };
     pub use baldssl_crypto::hash::Algorithm as Hash;
     pub use baldssl_x509::{
         BasicConstraints, Certificate, CertificateBuf, CertificateTemplate,
-        CertificationRequest, Extension, ExtensionValue, Extensions,
-        GeneralName, Ia5String, IpRange, KeyUsage, Leaf, LeafPurpose,
-        LeafRequest, LeafSubject, NameConstraints, SelfSignedAuthorityKeyId,
-        SerialNumber, SignatureAlgorithm, SubtreeBase, Validity, ValidityError,
+        CertificationRequest, ConstrainedAuthority, Extension, ExtensionValue,
+        Extensions, GeneralName, Ia5String, IpRange, KeyUsage, Leaf,
+        LeafPurpose, LeafRequest, LeafSubject, NameConstraints,
+        SelfSignedAuthorityKeyId, SerialNumber, ServerLeaf, SignatureAlgorithm,
+        SubtreeBase, Validity, ValidityError,
     };
 }
 
