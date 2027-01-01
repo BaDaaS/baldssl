@@ -208,7 +208,7 @@ fn equal_nocase(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// The last `len` octets of `octets`, when it has that many.
-fn tail(octets: &[u8], len: usize) -> Option<&[u8]> {
+fn tail_opt(octets: &[u8], len: usize) -> Option<&[u8]> {
     octets.get(octets.len().checked_sub(len)?..)
 }
 
@@ -225,7 +225,7 @@ fn dns_inside(name: &[u8], base: &[u8]) -> Placed {
     if base.is_empty() {
         return Placed::Inside;
     }
-    let Some(end) = tail(name, base.len()) else {
+    let Some(end) = tail_opt(name, base.len()) else {
         return Placed::Outside;
     };
     if name.len() > base.len() {
@@ -249,7 +249,7 @@ fn email_inside(name: &[u8], base: &[u8]) -> Placed {
     };
     if base_at.is_none() && base.first() == Some(&b'.') {
         let inside = name.len() > base.len()
-            && tail(name, base.len())
+            && tail_opt(name, base.len())
                 .is_some_and(|end| equal_nocase(base, end));
         return Placed::from_inside(inside);
     }
@@ -289,15 +289,15 @@ where
     P: Profile,
 {
     let host = match P::URI_HOST {
-        UriHost::AfterSlashes => host_after_slashes(name),
-        UriHost::ParsedUrl => parsed_host(name),
+        UriHost::AfterSlashes => host_after_slashes_opt(name),
+        UriHost::ParsedUrl => parsed_host_opt(name),
     };
     let Some(host) = host else {
         return Placed::Refused(VerifyError::UnsupportedNameSyntax);
     };
     if base.first() == Some(&b'.') {
         let inside = host.len() > base.len()
-            && tail(host, base.len())
+            && tail_opt(host, base.len())
                 .is_some_and(|end| equal_nocase(end, base));
         return Placed::from_inside(inside);
     }
@@ -307,7 +307,7 @@ where
 /// OpenSSL 3.0's host of a URI: after the first `:`, which `//` must
 /// follow, up to the next `:`, else the next `/`, else the end; `None` for
 /// no `://` or an empty host.
-fn host_after_slashes(uri: &[u8]) -> Option<&[u8]> {
+fn host_after_slashes_opt(uri: &[u8]) -> Option<&[u8]> {
     let colon = uri.iter().position(|&b| b == b':')?;
     let rest = uri.get(colon..)?;
     let host = rest.strip_prefix(SCHEME_SUFFIX)?;
@@ -323,7 +323,7 @@ fn host_after_slashes(uri: &[u8]) -> Option<&[u8]> {
 /// The host `OSSL_parse_url` (`crypto/http/http_lib.c`) finds in a URI, as
 /// `nc_uri` reads it from OpenSSL 3.5: `None` for a URI that does not parse
 /// or has no scheme.
-fn parsed_host(uri: &[u8]) -> Option<&[u8]> {
+fn parsed_host_opt(uri: &[u8]) -> Option<&[u8]> {
     // `OPENSSL_strndup` stops at the first NUL.
     let url = uri.split(|&b| b == 0).next().unwrap_or_default();
     let scheme_end = url

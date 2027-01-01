@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 use super::{
     DnsId, Placed, directory_inside, dns_id, dns_inside, email_inside,
-    host_after_slashes, ip_inside, parsed_host, port_accepted,
+    host_after_slashes_opt, ip_inside, parsed_host_opt, port_accepted,
 };
 use crate::verify::VerifyError;
 
@@ -87,7 +87,7 @@ fn uri_hosts_after_slashes() {
         ("a:/", None),
     ] {
         assert_eq!(
-            host_after_slashes(uri.as_bytes()),
+            host_after_slashes_opt(uri.as_bytes()),
             host.map(str::as_bytes),
             "{uri}"
         );
@@ -121,7 +121,7 @@ fn uri_hosts_parsed() {
         ("h+t-t.p://example.com?q", Some("example.com")),
     ] {
         assert_eq!(
-            parsed_host(uri.as_bytes()),
+            parsed_host_opt(uri.as_bytes()),
             host.map(str::as_bytes),
             "{uri}"
         );
