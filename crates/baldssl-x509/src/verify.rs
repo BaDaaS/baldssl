@@ -468,17 +468,6 @@ impl Certificate<'_> {
             | CertificateTimes::PosixCompared => None,
         }
     }
-
-    /// Whether `issuer`'s key verifies this certificate's signature.
-    fn signed_by(&self, issuer: &Certificate<'_>) -> Result<bool> {
-        let key = issuer.public_key()?;
-        let algorithm =
-            SignatureAlgorithm::try_from(&self.signature_algorithm)?;
-        if self.signature.unused() != 0 {
-            return Ok(false);
-        }
-        Ok(key.verify(algorithm, self.tbs_der, self.signature.bytes()))
-    }
 }
 
 /// A certificate with the canonical forms of its names, computed once:
@@ -993,7 +982,7 @@ where
                     n.saturating_add(1),
                 )?;
             }
-            if !cert.signed_by(issuer.cert)? {
+            if !issuer.cert.verifies(cert)? {
                 report.record(VerifyError::CertSignatureFailure, n)?;
             }
         }

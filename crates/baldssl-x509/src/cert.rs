@@ -16,7 +16,10 @@ use baldssl_core::{
     },
     encoding::{Decodable, Encodable},
 };
-use baldssl_crypto::hash::{Digest as _, Sha1};
+use baldssl_crypto::{
+    hash::{Digest as _, Sha1},
+    signature::SignatureAlgorithm,
+};
 use baldssl_pkey::{Pkey, PkeyPublic};
 
 use crate::{
@@ -309,6 +312,36 @@ impl<'a> Certificate<'a> {
     /// not read, and another variant for a malformed key.
     pub fn public_key(&self) -> Result<PkeyPublic> {
         Ok(PkeyPublic::decode(self.spki_tlv.encoded())?)
+    }
+
+    /// Whether this certificate's key verifies `certificate`'s signature:
+    /// the `signatureValue` under the outer `signatureAlgorithm`, over the
+    /// `TBSCertificate` as encoded ([RFC 5280 section 4.1.1]), as the
+    /// verifier checks each certificate of a chain against its issuer. A
+    /// signature whose BIT STRING has unused bits does not verify.
+    ///
+    /// Only the signature: not the names, the key identifiers, the key
+    /// usage, the validity period, nor whether the TBSCertificate's
+    /// `signature` field names the outer algorithm.
+    ///
+    /// # Errors
+    ///
+    /// This certificate's key, as [`Certificate::public_key`] refuses it,
+    /// and a signature algorithm baldssl does not verify.
+    ///
+    /// [RFC 5280 section 4.1.1]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.1
+    pub fn verifies(&self, certificate: &Certificate<'_>) -> Result<bool> {
+        let key = self.public_key()?;
+        let algorithm =
+            SignatureAlgorithm::try_from(&certificate.signature_algorithm)?;
+        if certificate.signature.unused() != 0 {
+            return Ok(false);
+        }
+        Ok(key.verify(
+            algorithm,
+            certificate.tbs_der,
+            certificate.signature.bytes(),
+        ))
     }
 
     /// The e-mail addresses of the certificate, as `X509_get1_email`
