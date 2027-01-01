@@ -55,6 +55,10 @@ def test_case_names_are_unique_and_count_as_the_bashs(keypairs: Path) -> None:
     orders = len(verify.ORDER_ARGUMENTS)
     capath = len(verify.CAPATH_CASES)
     ca_files = len(verify.CA_FILE_ARGUMENTS)
+    # Each constrained CA over its leaves; the two constrained-root chains,
+    # the constrained DNS root, the self-issued and outside intermediates,
+    # and the limit on comparisons.
+    name_constraints = len(verify.NC_CASES) + 2 + 1 + 2 + 1
     assert len(names) == (
         chains
         + 16
@@ -71,6 +75,7 @@ def test_case_names_are_unique_and_count_as_the_bashs(keypairs: Path) -> None:
         + orders
         + capath
         + ca_files
+        + name_constraints
     )
     assert "-attime leaf.pem enddate +1" in names
     assert "RSA sha256" in names
