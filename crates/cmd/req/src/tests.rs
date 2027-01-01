@@ -8,7 +8,7 @@ use baldssl_crypto::{Algorithm as Digest, randomness::SeededRandomness};
 use baldssl_core::der::TimeKind;
 
 use baldssl_os::Access;
-use baldssl_pkey::AnyPrivateKey;
+use baldssl_pkey::{AnyPrivateKey, Pkey};
 use baldssl_x509::{
     CertificationRequest, Compat, DistinguishedName, Extensions,
 };
@@ -295,11 +295,13 @@ fn new_key_effects() {
 /// standard output from 3.2.
 #[test]
 fn verified_stream() {
-    let key = AnyPrivateKey::generate(
-        baldssl_pkey::Algorithm::Ed25519,
-        &mut SeededRandomness::numbered(1),
-    )
-    .unwrap();
+    let key = Pkey::from(
+        AnyPrivateKey::generate(
+            baldssl_pkey::Algorithm::Ed25519,
+            &mut SeededRandomness::numbered(1),
+        )
+        .unwrap(),
+    );
     let algorithm = key.default_signature_algorithm().unwrap();
     let request = CertificationRequest::sign(
         &DistinguishedName::default(),

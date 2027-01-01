@@ -23,7 +23,7 @@ use baldssl::{
         LeafSubject, SelfSignedAuthorityKeyId, SerialNumber,
         SignatureAlgorithm, Validity,
     },
-    key::{Algorithm, AnyPrivateKey, PublicKey},
+    key::{Algorithm, PrivateKey, PublicKey},
     name::DistinguishedName,
     pem,
     random::OsRandomness,
@@ -45,7 +45,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let algorithm = SignatureAlgorithm::Ecdsa(Hash::Sha256);
     let now = SystemTime::now();
 
-    let ca_key = AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+    let ca_key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
     let ca_name = DistinguishedName::builder()
         .organization("Example")?
         .common_name("Example CA")?
@@ -60,8 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     .sign(&ca_key, algorithm)?;
     let ca = Certificate::from_der(&ca_der)?;
 
-    let server_key =
-        AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+    let server_key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
     let subject = DistinguishedName::builder()
         .common_name("example.com")?
         .build();

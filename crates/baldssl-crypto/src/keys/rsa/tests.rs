@@ -24,8 +24,8 @@ use baldssl_math::{
 use proptest::prelude::*;
 
 use super::{
-    Derivation, ExponentModulus, FactorPrimalityVartime, Generation,
-    MAX_PRIMES, OtherPrime, RsaKeyCheck, RsaKeyError, RsaKeyPair,
+    DEFAULT_BITS, Derivation, ExponentModulus, F4, FactorPrimalityVartime,
+    Generation, MAX_PRIMES, OtherPrime, RsaKeyCheck, RsaKeyError, RsaKeyPair,
     RsaKeyParameters, RsaParts, TWO_PRIMES, max_primes,
 };
 use crate::{
@@ -988,4 +988,21 @@ fn more_primes() {
         RsaKeyError::<Infallible>::KeyPrimeNumInvalid.to_string(),
         "key prime num invalid"
     );
+}
+
+/// The default parameters are OpenSSL's, and take the FIPS 186-5
+/// generation, as `genpkey -algorithm RSA` does without options.
+#[test]
+fn default_parameters() {
+    let default = RsaKeyParameters::default();
+    assert_eq!(
+        default,
+        RsaKeyParameters {
+            bits: DEFAULT_BITS,
+            e: BigUint::from(F4),
+            primes: TWO_PRIMES,
+        }
+    );
+    assert_eq!((DEFAULT_BITS, F4), (2048, 65_537));
+    assert_eq!(Generation::of(&default), Generation::Fips186);
 }

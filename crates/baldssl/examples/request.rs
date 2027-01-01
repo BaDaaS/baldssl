@@ -24,7 +24,7 @@ use baldssl::{
         Hash, Leaf, LeafPurpose, LeafRequest, LeafSubject,
         SelfSignedAuthorityKeyId, SerialNumber, SignatureAlgorithm, Validity,
     },
-    key::{Algorithm, AnyPrivateKey, PublicKey},
+    key::{Algorithm, PrivateKey, PublicKey},
     name::DistinguishedName,
     pem::{self, Pem},
     random::OsRandomness,
@@ -48,8 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // The server: its key never leaves it; the request carries the public
     // key, the names, and a signature proving it holds the private key.
-    let server_key =
-        AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+    let server_key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
     let subject = DistinguishedName::builder()
         .common_name("example.com")?
         .build();
@@ -70,7 +69,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // the request, whose signature `CertificateTemplate::leaf` checks. The
     // names are copied from the request by choice: a CA decides what it
     // certifies.
-    let ca_key = AnyPrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
+    let ca_key = PrivateKey::generate(Algorithm::P256, &mut OsRandomness)?;
     let ca_name = DistinguishedName::builder()
         .organization("Example")?
         .common_name("Example CA")?

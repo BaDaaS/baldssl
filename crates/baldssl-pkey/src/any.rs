@@ -18,8 +18,8 @@ use baldssl_core::{
     text::Text,
 };
 use baldssl_crypto::{
-    keys::rsa::RsaKeyParameters, randomness::Randomness,
-    signature::SignatureAlgorithm,
+    hash::Algorithm as Hash, keys::rsa::RsaKeyParameters,
+    randomness::Randomness, signature::SignatureAlgorithm,
 };
 use baldssl_math::{
     bignum::prime::progress::Progress, numeral::BigEndianBytes,
@@ -80,7 +80,7 @@ impl PkeyGenerationVartime for Pkey {
     {
         Ok(match spec {
             KeySpec::Typed(algorithm) => {
-                Pkey::Typed(AnyPrivateKey::generate(*algorithm, randomness)?)
+                Pkey::generate(*algorithm, randomness)?
             }
             KeySpec::Rsa(parameters) => {
                 Pkey::Rsa(RsaPrivateKey::generate_vartime(
@@ -109,6 +109,48 @@ pub enum PkeyPublic {
     Rsa(RsaPublicKey),
     /// An RSA-PSS key.
     RsaPss(RsaPssPublicKey),
+}
+
+/// A typed private key, as a key of any type: [`Pkey::Typed`].
+impl From<AnyPrivateKey> for Pkey {
+    fn from(key: AnyPrivateKey) -> Self {
+        Pkey::Typed(key)
+    }
+}
+
+/// An RSA private key, as a key of any type: [`Pkey::Rsa`].
+impl From<RsaPrivateKey> for Pkey {
+    fn from(key: RsaPrivateKey) -> Self {
+        Pkey::Rsa(key)
+    }
+}
+
+/// A typed public key, as a key of any type: [`PkeyPublic::Typed`].
+impl From<PublicKey> for PkeyPublic {
+    fn from(key: PublicKey) -> Self {
+        PkeyPublic::Typed(key)
+    }
+}
+
+/// An RSA public key, as a key of any type: [`PkeyPublic::Rsa`].
+impl From<RsaPublicKey> for PkeyPublic {
+    fn from(key: RsaPublicKey) -> Self {
+        PkeyPublic::Rsa(key)
+    }
+}
+
+/// An RSA-PSS public key, as a key of any type: [`PkeyPublic::RsaPss`].
+impl From<RsaPssPublicKey> for PkeyPublic {
+    fn from(key: RsaPssPublicKey) -> Self {
+        PkeyPublic::RsaPss(key)
+    }
+}
+
+/// The public key of a private key ([`Pkey::public_key`]).
+impl From<&Pkey> for PkeyPublic {
+    fn from(key: &Pkey) -> Self {
+        key.public_key()
+    }
 }
 
 /// A key's type, as OpenSSL names it (`EVP_PKEY_get0_type_name`).
@@ -184,6 +226,32 @@ impl Pkey {
         Self::try_from(&block)
     }
 
+    /// A new key of a typed algorithm (an EC, EdDSA or Montgomery key), from
+    /// `randomness` ([`AnyPrivateKey::generate`]). An RSA key, whose primes
+    /// are searched for in variable time, is
+    /// [`PkeyGenerationVartime::generate_vartime`]'s.
+    ///
+    /// # Errors
+    ///
+    /// The error of `randomness`.
+    pub fn generate<R>(algorithm: Algorithm, randomness: &mut R) -> Result<Self>
+    where
+        R: Randomness,
+    {
+        Ok(Pkey::Typed(AnyPrivateKey::generate(algorithm, randomness)?))
+    }
+
+    /// The key of a typed algorithm with this secret
+    /// ([`AnyPrivateKey::from_secret`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a wrong length or a scalar outside
+    /// $[1, n - 1]$.
+    pub fn from_secret(algorithm: Algorithm, secret: &[u8]) -> Result<Self> {
+        Ok(Pkey::Typed(AnyPrivateKey::from_secret(algorithm, secret)?))
+    }
+
     /// The public key.
     #[must_use]
     pub fn public_key(&self) -> PkeyPublic {
@@ -199,6 +267,23 @@ impl Pkey {
         match self {
             Pkey::Typed(k) => PkeyType::from(k.algorithm()),
             Pkey::Rsa(_) => PkeyType::Rsa,
+        }
+    }
+
+    /// What OpenSSL signs with by default: the typed key's default
+    /// ([`AnyPrivateKey::default_signature_algorithm`]), and for an RSA
+    /// key RSASSA-PKCS1-v1_5 with SHA-256, the default digest of OpenSSL's
+    /// RSA keys (`RSA_DEFAULT_MD`,
+    /// `providers/implementations/keymgmt/rsa_kmgmt.c`) and its default
+    /// padding.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a key that does not sign (X25519, X448).
+    pub fn default_signature_algorithm(&self) -> Result<SignatureAlgorithm> {
+        match self {
+            Pkey::Typed(k) => k.default_signature_algorithm(),
+            Pkey::Rsa(_) => Ok(SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256)),
         }
     }
 
@@ -324,6 +409,21 @@ impl PkeyPublic {
     pub fn from_pem(input: &[u8]) -> Result<Self> {
         let block = pem::decode_first(input, &[Self::LABEL])?;
         Self::decode(&block.contents)
+    }
+
+    /// The bits of the key's `subjectPublicKey`, the BIT STRING of its
+    /// `SubjectPublicKeyInfo` ([RFC 5280 section 4.1.2.7]): the point or the
+    /// Edwards or Montgomery key's bytes ([`PublicKey::public_key_bytes`]),
+    /// or an RSA key's `RSAPublicKey` in DER. What a key identifier hashes.
+    ///
+    /// [RFC 5280 section 4.1.2.7]: https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.7
+    #[must_use]
+    pub fn public_key_bytes(&self) -> Vec<u8> {
+        match self {
+            PkeyPublic::Typed(k) => k.public_key_bytes(),
+            PkeyPublic::Rsa(k) => SubjectPublicKeyInfo::from(k).key,
+            PkeyPublic::RsaPss(k) => SubjectPublicKeyInfo::from(k).key,
+        }
     }
 
     /// Whether `algorithm` is one of this key's: ECDSA for an EC key,

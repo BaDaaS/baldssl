@@ -331,3 +331,85 @@ fn generation_is_the_typed_generation() {
 const RSA_BITS: usize = 512;
 /// The public exponent `RSA_F4` (`include/openssl/rsa.h`).
 const RSA_F4: u64 = 65_537;
+
+/// A public key's bytes are the `subjectPublicKey` of its encoding, for a
+/// typed key and for an RSA key, and the public key of a private key is
+/// [`Pkey::public_key`].
+#[test]
+fn public_key_bytes_are_the_subject_public_key() {
+    let rsa = Pkey::Rsa(key());
+    let typed = Pkey::Typed(
+        AnyPrivateKey::generate(
+            Algorithm::P256,
+            &mut SeededRandomness::numbered(1),
+        )
+        .unwrap(),
+    );
+    for private in [rsa, typed] {
+        let public = PkeyPublic::from(&private);
+        assert_eq!(public, private.public_key());
+        let spki = crate::asn1::SubjectPublicKeyInfo::decode(&public.encode())
+            .unwrap();
+        assert_eq!(public.public_key_bytes(), spki.key);
+    }
+}
+
+/// The conversions into the keys of any type are their variants, and
+/// commute with taking the public key: the public key of a converted
+/// private key is the converted public key.
+#[test]
+fn conversions_commute_with_the_public_key() {
+    let typed = AnyPrivateKey::generate(
+        Algorithm::Ed25519,
+        &mut SeededRandomness::numbered(1),
+    )
+    .unwrap();
+    let typed_public = PublicKey::from(&typed);
+    assert_eq!(
+        Pkey::from(typed).public_key(),
+        PkeyPublic::from(typed_public)
+    );
+    let rsa_public = RsaPublicKey::from(&key());
+    assert_eq!(Pkey::from(key()).public_key(), PkeyPublic::from(rsa_public));
+}
+
+/// The default signature algorithm: the typed key's, and RSASSA-PKCS1-v1_5
+/// with SHA-256 for an RSA key, as OpenSSL signs by default.
+#[test]
+fn default_signature_algorithms() {
+    assert_eq!(
+        Pkey::Rsa(key()).default_signature_algorithm().unwrap(),
+        SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256)
+    );
+    let ec = AnyPrivateKey::generate(
+        Algorithm::P256,
+        &mut SeededRandomness::numbered(1),
+    )
+    .unwrap();
+    assert_eq!(
+        Pkey::from(ec).default_signature_algorithm().unwrap(),
+        SignatureAlgorithm::Ecdsa(Hash::Sha256)
+    );
+    let x25519 = AnyPrivateKey::generate(
+        Algorithm::X25519,
+        &mut SeededRandomness::numbered(1),
+    )
+    .unwrap();
+    assert!(Pkey::from(x25519).default_signature_algorithm().is_err());
+}
+
+/// A key from a secret is the typed key from it, and two secrets give two
+/// keys.
+#[test]
+fn from_secret_is_the_typed_key() {
+    let key = Pkey::from_secret(Algorithm::Ed25519, &[1; 32]).unwrap();
+    let typed =
+        AnyPrivateKey::from_secret(Algorithm::Ed25519, &[1; 32]).unwrap();
+    assert_eq!(
+        key.der(PrivateKeyDer::Pkcs8).expose(),
+        typed.der(PrivateKeyDer::Pkcs8).expose()
+    );
+    let other = Pkey::from_secret(Algorithm::Ed25519, &[2; 32]).unwrap();
+    assert_ne!(key.public_key(), other.public_key());
+    assert!(Pkey::from_secret(Algorithm::Ed25519, &[1; 31]).is_err());
+}

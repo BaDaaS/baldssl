@@ -71,7 +71,7 @@ use baldssl_core::{
 };
 use baldssl_crypto::Algorithm as Digest;
 use baldssl_os::Access;
-use baldssl_pkey::AnyPrivateKey;
+use baldssl_pkey::{AnyPrivateKey, Pkey};
 use baldssl_x509::{
     Certificate, CertificateTemplate, CertificationRequest, DistinguishedName,
     Extension, Extensions, Format, ObjectNames, TextLayout, UTF8_ONLY,
@@ -465,11 +465,7 @@ fn subject(o: &Options, out: &mut Outputs) -> Result<DistinguishedName> {
 }
 
 /// The key of `-key`, or the one `-newkey` generates, written to its file.
-fn key<W>(
-    o: &Options,
-    world: &mut W,
-    out: &mut Outputs,
-) -> Result<AnyPrivateKey>
+fn key<W>(o: &Options, world: &mut W, out: &mut Outputs) -> Result<Pkey>
 where
     W: DrawRandomness + ReadInput,
 {
@@ -477,7 +473,9 @@ where
         None => Err(Error::unsupported(
             "req -new without -key or -newkey (a key from the configuration)",
         )),
-        Some(KeySource::File(path)) => read_key(world, path, o.keyform),
+        Some(KeySource::File(path)) => {
+            Ok(Pkey::from(read_key(world, path, o.keyform)?))
+        }
         Some(KeySource::New(new)) => {
             let algorithm = new.parameters.algorithm(world)?;
             let key = AnyPrivateKey::generate(algorithm, world.randomness())?;
@@ -485,7 +483,7 @@ where
             // algorithm baldssl generates.
             out.diagnostic(KEY_GENERATED);
             out.file(&new.keyout, Access::OwnerOnly, key.to_pem());
-            Ok(key)
+            Ok(Pkey::from(key))
         }
     }
 }

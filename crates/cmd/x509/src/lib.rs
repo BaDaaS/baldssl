@@ -67,7 +67,7 @@ use baldssl_core::{
 use baldssl_crypto::Algorithm;
 use baldssl_math::numeral::ToHex as _;
 use baldssl_os::Access;
-use baldssl_pkey::PkeyPublic;
+use baldssl_pkey::{Pkey, PkeyPublic};
 use baldssl_x509::{
     Certificate, CertificateTemplate, CheckFlags, Config, CopyExtensions,
     DateFormat, DuplicateExtensions, EmailForm, ExtensionFile, Extensions,
@@ -883,8 +883,11 @@ where
     let ca = Certificate::from_der(&ca_der)?;
     // Without -CAkey the key is read from the -CA file, as OpenSSL's x509
     // reads it (`CAkeyfile = CAfile`).
-    let ca_key =
-        read_key(world, s.ca_key.as_deref().unwrap_or(ca_path), s.ca_key_form)?;
+    let ca_key = Pkey::from(read_key(
+        world,
+        s.ca_key.as_deref().unwrap_or(ca_path),
+        s.ca_key_form,
+    )?);
     if !ca.matches_private_key(&ca_key) {
         out.diagnostic(message::CA_KEY_MISMATCH);
         return Err(Error::invalid(
@@ -1592,7 +1595,7 @@ mod tests {
         syntax::{ObjectId, RawTlv},
         tag,
     };
-    use baldssl_pkey::{Algorithm as KeyAlgorithm, AnyPrivateKey};
+    use baldssl_pkey::{Algorithm as KeyAlgorithm, AnyPrivateKey, Pkey};
     use baldssl_x509::{
         Compat, Extension, ExtensionValue, ObjectNames, SignatureAlgorithm,
         UTF8_ONLY, Validity,
@@ -1621,8 +1624,10 @@ mod tests {
     /// A self-signed certificate with two extensions of one type, 1.2.3.4:
     /// written as 1.2.3.4 and 1.2.3.5, then renamed in the DER.
     fn duplicated() -> Vec<u8> {
-        let key = AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
-            .unwrap();
+        let key = Pkey::from(
+            AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
+                .unwrap(),
+        );
         let name = subj::parse(
             b"/CN=Dup",
             InputEncoding::Latin1,
@@ -1830,8 +1835,10 @@ Q@x\n\
     /// A self-signed certificate valid from `from` to `to`, seconds after
     /// the Unix epoch.
     fn valid_over(from: u64, to: u64) -> Vec<u8> {
-        let key = AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
-            .unwrap();
+        let key = Pkey::from(
+            AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
+                .unwrap(),
+        );
         let name = subj::parse(
             b"/CN=Times",
             InputEncoding::Latin1,
@@ -1934,8 +1941,10 @@ Q@x\n\
     /// refuses before verifying.
     #[test]
     fn identity_check() {
-        let key = AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
-            .unwrap();
+        let key = Pkey::from(
+            AnyPrivateKey::from_secret(KeyAlgorithm::Ed25519, &[1; 32])
+                .unwrap(),
+        );
         let name = subj::parse(
             b"/CN=host.test",
             InputEncoding::Latin1,
