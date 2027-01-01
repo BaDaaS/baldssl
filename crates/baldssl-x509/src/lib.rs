@@ -89,7 +89,8 @@ pub use dn::{
     ValueError,
 };
 pub use extension::{
-    Extension, ExtensionValue, Extensions, GeneralName, Ia5String, KeyUsage,
+    Extension, ExtensionValue, Extensions, GeneralName, Ia5String, IpRange,
+    KeyUsage, NameConstraints, SubtreeBase,
 };
 pub use identity::{CheckFlag, CheckFlags, NameCheck};
 pub use inspect::BasicConstraints;

@@ -204,7 +204,8 @@ fn extensions_agree_with_the_readers() {
                     );
                 }
                 ExtensionValue::AuthorityKeyIdentifier(_)
-                | ExtensionValue::SubjectAltName(_) => {
+                | ExtensionValue::SubjectAltName(_)
+                | ExtensionValue::NameConstraints(_) => {
                     panic!("{name}: a kind the typed reading keeps opaque");
                 }
             }

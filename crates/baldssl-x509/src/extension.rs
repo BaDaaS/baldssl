@@ -61,6 +61,10 @@ use crate::{
 };
 use general_name_tag::{DNS_NAME, IP_ADDRESS, RFC822_NAME, URI};
 
+pub use name_constraints::{IpRange, NameConstraints, SubtreeBase};
+
+mod name_constraints;
+
 /// The kinds of extension baldssl reads or writes by their meaning, each
 /// named by its object identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -552,6 +556,11 @@ pub enum ExtensionValue {
     ///
     /// [RFC 5280 section 4.2.1.12]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.12
     ExtendedKeyUsage(Vec<ObjectId>),
+    /// The subtrees the names of the certificates a CA issues must be in,
+    /// and must not be in ([RFC 5280 section 4.2.1.10]).
+    ///
+    /// [RFC 5280 section 4.2.1.10]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10
+    NameConstraints(NameConstraints),
     /// Any other extension, as its identifier and the DER of its value:
     /// what copying a request's extensions carries without reading it.
     Other {
@@ -579,6 +588,9 @@ impl ExtensionValue {
             }
             ExtensionValue::ExtendedKeyUsage(_) => {
                 ExtensionKind::ExtendedKeyUsage
+            }
+            ExtensionValue::NameConstraints(_) => {
+                ExtensionKind::NameConstraints
             }
             ExtensionValue::Other { oid, .. } => return oid.clone(),
         };
@@ -616,6 +628,9 @@ impl ExtensionValue {
             }
             ExtensionValue::ExtendedKeyUsage(purposes) => {
                 RawTlv::encode(&SequenceOf(ObjectIdentifier), purposes)
+            }
+            ExtensionValue::NameConstraints(constraints) => {
+                constraints.to_raw()
             }
             ExtensionValue::Other { der, .. } => der.clone(),
         }
