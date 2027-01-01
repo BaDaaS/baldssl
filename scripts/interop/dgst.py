@@ -961,6 +961,48 @@ def _ed448_cases() -> list[Case]:
     return out
 
 
+def _legacy_shortcut_cases() -> list[Case]:
+    """The legacy digests' shortcuts: to 3.6 `dgst -<name>`, the name
+    resolved after the options; from 4.0, `md4` and `mdc2` compute SHA-256
+    whatever the options load, and `whirlpool` is no command. And every
+    shortcut under provider options: to 3.6 they leave the default provider
+    out unless they name it, from 4.0 it stays."""
+    out = []
+    for d in ("sha256", "md5", "sha3-256"):
+        # With no provider option, it is a case of `_digest_cases`.
+        out += [
+            _case((d, *providers, "abc.txt"))
+            for providers in (*WITH_LEGACY, *WITHOUT_LEGACY)
+            if providers
+        ]
+        out += [
+            _case((d, "-provider", "legacy", "-hmac", "k", "abc.txt")),
+            _case((d, "-provider", "base", "-out", "out.bin", "abc.txt")),
+            _case((d, "-provider", "legacy", "-md4", "abc.txt")),
+        ]
+    out += [
+        _case(("md4", "-provider", "legacy", "-hmac", "k", "-out", "out.bin")),
+        _case(("md4", "-provider", "legacy", "-provider", "default", "-sha1")),
+        _case(("dgst", "-provider", "legacy", "-hmac", "k", "abc.txt")),
+    ]
+    for d in LEGACY_DIGESTS:
+        for providers in (*WITH_LEGACY, *WITHOUT_LEGACY):
+            out += [
+                _case((d, *providers, "abc.txt")),
+                _case((d, *providers)),
+            ]
+        out += [
+            _case((d, *WITH_LEGACY[0], "-r", "random.bin"), "random.bin"),
+            _case((d, *WITH_LEGACY[0], "-hmac", "secret", "abc.txt")),
+            _case((d, "-hmac", "k", "abc.txt")),
+            _case((d, *WITH_LEGACY[0], "-sha1", "abc.txt")),
+            _case((d, "-sha512", "abc.txt")),
+            _case((d, "-md5", *WITH_LEGACY[0], f"-{d}")),
+            _case((d, "-provider", "nosuch")),
+        ]
+    return out
+
+
 def cases() -> list[Case]:
     """Digests and MACs, signatures with every key, one-shot inputs, and
     errors."""
@@ -977,6 +1019,7 @@ def cases() -> list[Case]:
         *_output_cases(),
         *_ed448_cases(),
         *_legacy_cases(),
+        *_legacy_shortcut_cases(),
     ]
 
 

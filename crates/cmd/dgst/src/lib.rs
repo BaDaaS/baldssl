@@ -83,7 +83,7 @@ use baldssl_x509::{DigestWithRsa, Format, Profile as _};
 
 use baldssl_cli::{
     args::{self, IntKind, Kind, Spec, Unknown},
-    digest::{DigestChoice, DigestName},
+    digest::{DigestChoice, DigestName, Preset},
     input::format_value,
     line::{
         Apps as _, Line, NumberReading, OneshotInput, OneshotSigning,
@@ -479,7 +479,7 @@ impl Options {
 /// `None` for `-help`.
 fn parse_options(
     command: &str,
-    preset: Option<DigestChoice>,
+    preset: Preset,
     raw: &[OsString],
 ) -> Result<Option<Options>> {
     let (opts, files) = args::parse_with_operands(
@@ -489,13 +489,26 @@ fn parse_options(
         Unknown::Digests(digest_option_opt),
     )?;
     let mut o = Options {
-        digest: preset,
         files,
+        providers: Providers::new(preset.fallback()),
         ..Options::default()
     };
-    // A digest of the legacy provider, as named, until the providers are
-    // known: `opt_md` reads the name after every option.
+    // The digest named last, with its name as given, until the providers
+    // are known: `opt_md` reads it after every option. A shortcut's name is
+    // the command's. A digest of the legacy provider waits in `legacy`, one
+    // of the default provider in `o.digest`, with its name in `default`.
     let mut legacy = None;
+    let mut default = None;
+    match preset {
+        Preset::Nothing => {}
+        Preset::Digest(digest) => {
+            o.digest = Some(digest);
+            default = Some(command.to_owned());
+        }
+        Preset::LegacyName(algorithm) => {
+            legacy = Some((command.to_owned(), algorithm));
+        }
+    }
     for given in opts {
         match given.option {
             Opt::Help => return Ok(None),
@@ -528,10 +541,12 @@ fn parse_options(
             Opt::Provider(name) => o.providers.load(&name)?,
             Opt::Digest(algorithm) => {
                 o.digest = Some(algorithm);
+                default = Some(given.name);
                 legacy = None;
             }
             Opt::LegacyDigest(algorithm) => {
                 o.digest = None;
+                default = None;
                 legacy = Some((given.name, algorithm));
             }
             Opt::UnimplementedDigest => {
@@ -558,6 +573,15 @@ fn parse_options(
                 return Err(args::unknown_digest(command, &name));
             }
         }
+    }
+    // A digest of the default provider, which a shortcut's `-provider`
+    // options may have left out ([`Preset::fallback`]): no provider fetches
+    // it, and a provider option was given, so `opt_md` does not ask the
+    // table of names either.
+    if let Some(name) = default
+        && !o.providers.default_in_use()
+    {
+        return Err(args::unknown_digest(command, &name));
     }
     Ok(Some(o))
 }
@@ -971,6 +995,15 @@ where
                 }
                 (key, Purpose::Signs | Purpose::Verifies) => key,
             }
+        }
+        // HMAC keys are the default provider's: without it, making the key
+        // (`EVP_PKEY_new_raw_private_key`) fails, and OpenSSL prints only
+        // its error stack.
+        (_, _, Some(_)) if !o.providers.default_in_use() => {
+            return Err(Error::Reported {
+                code: DGST_FAILED,
+                output: Vec::new(),
+            });
         }
         // The key is the argument's bytes, as OpenSSL takes them.
         (_, _, Some(hmac)) => {
@@ -1496,7 +1529,7 @@ fn process(
 /// checks), after recording whatever was computed.
 pub fn run<W>(
     command: &str,
-    preset: Option<DigestChoice>,
+    preset: Preset,
     raw: &[OsString],
     world: &mut W,
     out: &mut Outputs,
@@ -1564,7 +1597,7 @@ impl baldssl_cli::command::Command for Dgst {
     where
         W: baldssl_cli::command::World,
     {
-        run(Self::NAME, None, args, world, out)
+        run(Self::NAME, Preset::Nothing, args, world, out)
     }
 }
 

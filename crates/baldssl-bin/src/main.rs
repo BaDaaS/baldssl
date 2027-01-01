@@ -25,12 +25,12 @@
 
 use std::{ffi::OsString, fmt::Write as _, process::ExitCode, str::FromStr};
 
-use baldssl_cli::error::{Error, Result};
+use baldssl_cli::error::Result;
 use baldssl_x509::Profile;
 
 use baldssl_cli::{
     command::{Command as _, World},
-    digest::DigestChoice,
+    digest::{DigestChoice, Preset, Shortcut},
     outputs::Outputs,
     world::{DrawRandomness, Os},
 };
@@ -61,8 +61,8 @@ enum Command {
     /// `x509`.
     X509,
     /// A digest shortcut, named after its digest (`sha256` is
-    /// `dgst -sha256`), one for each of [`DigestChoice::all`].
-    Digest(DigestChoice),
+    /// `dgst -sha256`), one for each of [`Shortcut::all`].
+    Digest(Shortcut),
 }
 
 /// The other spellings of `help`, as OpenSSL accepts them.
@@ -85,15 +85,22 @@ impl Command {
         Command::X509,
     ];
 
-    /// Every command, the digest shortcuts included, in the order `help`
-    /// lists them: by name.
-    fn all() -> Vec<Command> {
-        let mut all: Vec<Command> = Command::NAMED
+    /// The commands `help` lists, by name: every one but the digest
+    /// shortcuts OpenSSL runs without listing them ([`Shortcut::listed`]).
+    fn listed() -> Vec<Command> {
+        let mut listed: Vec<Command> = Command::NAMED
             .into_iter()
-            .chain(DigestChoice::all().map(Command::Digest))
+            .chain(Shortcut::listed().map(Command::Digest))
             .collect();
-        all.sort_by_key(|c| c.name());
-        all
+        listed.sort_by_key(|c| c.name());
+        listed
+    }
+
+    /// Every command, the digest shortcuts included.
+    fn all() -> impl Iterator<Item = Command> {
+        Command::NAMED
+            .into_iter()
+            .chain(Shortcut::all().map(Command::Digest))
     }
 
     /// The name it is called by.
@@ -115,7 +122,7 @@ impl Command {
             Command::Verify => baldssl_cmd_verify::Verify::NAME,
             Command::Version => "version",
             Command::X509 => baldssl_cmd_x509::X509::NAME,
-            Command::Digest(algorithm) => algorithm.name(),
+            Command::Digest(shortcut) => shortcut.name(),
         }
     }
 
@@ -138,11 +145,22 @@ impl Command {
             Command::Verify => baldssl_cmd_verify::Verify::ABOUT.into(),
             Command::Version => "Print the baldssl version".into(),
             Command::X509 => baldssl_cmd_x509::X509::ABOUT.into(),
-            Command::Digest(algorithm) => format!(
-                "Hash files with {} (dgst -{})",
-                algorithm.fetched_name(),
-                algorithm.name()
-            ),
+            Command::Digest(shortcut) => match shortcut.preset() {
+                Preset::Digest(digest) => format!(
+                    "Hash files with {} (dgst -{})",
+                    digest.fetched_name(),
+                    digest.name()
+                ),
+                Preset::LegacyName(legacy) => format!(
+                    "Hash files with {} (dgst -{} -provider legacy)",
+                    legacy.fetched_name(),
+                    legacy.name()
+                ),
+                Preset::Nothing => format!(
+                    "Hash files with {}, as OpenSSL does (dgst)",
+                    DigestChoice::DGST_DEFAULT.fetched_name()
+                ),
+            },
         }
     }
 
@@ -165,9 +183,9 @@ impl Command {
             Command::Enc(baldssl_cmd_enc::Name::Base64) => {
                 baldssl_cmd_enc::Base64::run(args, world, out)
             }
-            Command::Digest(algorithm) => baldssl_cmd_dgst::run(
+            Command::Digest(shortcut) => baldssl_cmd_dgst::run(
                 self.name(),
-                Some(algorithm),
+                shortcut.preset(),
                 args,
                 world,
                 out,
@@ -204,34 +222,45 @@ impl Command {
     }
 }
 
+/// The exit code of a name that is no command (`do_cmd` in
+/// `apps/openssl.c` returns 1).
+const INVALID_COMMAND: u8 = 1;
+
+/// A name that is no command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UnknownCommand(String);
+
+impl UnknownCommand {
+    /// OpenSSL's line for it (`do_cmd` in `apps/openssl.c`), which no
+    /// `<command>: ` precedes.
+    fn line(&self) -> String {
+        format!("Invalid command '{}'; type \"help\" for a list.", self.0)
+    }
+}
+
 /// A command's name, exactly (`sha256` and not `SHA256`), or one of
 /// [`HELP_ALIASES`].
 ///
 /// # Errors
 ///
-/// [`Error::Usage`] with OpenSSL's message for any other name.
+/// [`UnknownCommand`] for any other name.
 impl FromStr for Command {
-    type Err = Error;
+    type Err = UnknownCommand;
 
-    fn from_str(name: &str) -> Result<Self> {
+    fn from_str(name: &str) -> Result<Self, UnknownCommand> {
         if HELP_ALIASES.contains(&name) {
             return Ok(Command::Help);
         }
         Command::all()
-            .into_iter()
             .find(|c| c.name() == name)
-            .ok_or_else(|| {
-                Error::Usage(format!(
-                    "Invalid command '{name}'; type \"help\" for a list."
-                ))
-            })
+            .ok_or_else(|| UnknownCommand(name.into()))
     }
 }
 
 /// The list of commands.
 fn help() -> String {
     let mut s = String::from("Commands:\n");
-    for command in Command::all() {
+    for command in Command::listed() {
         // Writing to a String cannot fail.
         let _ = writeln!(s, "  {:<10} {}", command.name(), command.about());
     }
@@ -252,16 +281,14 @@ where
         out.stdout(help());
         return Ok(());
     };
-    let command: Command = name.to_str().map_or_else(
-        || {
-            Err(Error::Usage(format!(
-                "Invalid command '{}'; type \"help\" for a list.",
-                name.to_string_lossy()
-            )))
-        },
-        str::parse,
-    )?;
-    command.run(rest, world, out)
+    let parsed = name.to_str().map_or_else(
+        || Err(UnknownCommand(name.to_string_lossy().into_owned())),
+        str::parse::<Command>,
+    );
+    match parsed {
+        Ok(command) => command.run(rest, world, out),
+        Err(unknown) => Err(out.fail(INVALID_COMMAND, unknown.line())),
+    }
 }
 
 #[allow(
@@ -291,21 +318,42 @@ mod tests {
         for command in Command::all() {
             assert_eq!(command.name().parse::<Command>().unwrap(), command);
         }
-        for digest in DigestChoice::all() {
+        for shortcut in Shortcut::all() {
             assert_eq!(
-                digest.name().parse::<Command>().unwrap(),
-                Command::Digest(digest)
+                shortcut.name().parse::<Command>(),
+                Ok(Command::Digest(shortcut))
             );
         }
         for alias in HELP_ALIASES {
             assert_eq!(alias.parse::<Command>().unwrap(), Command::Help);
         }
         for bad in ["bogus", "SHA256"] {
-            assert!(matches!(bad.parse::<Command>(), Err(Error::Usage(_))));
+            assert_eq!(bad.parse::<Command>(), Err(UnknownCommand(bad.into())));
         }
     }
 
-    /// `help` lists every command, once, in order.
+    /// A name that is no command gets OpenSSL's line alone, which no
+    /// `<command>: ` precedes, and exit code 1.
+    #[test]
+    fn invalid_command() {
+        let mut out = Outputs::default();
+        let mut world = baldssl_cli::world::Fixture::default();
+        let args = [OsString::from("bogus"), OsString::from("-x")];
+        let outcome = dispatch(&args, &mut world, &mut out);
+        assert!(matches!(
+            outcome,
+            Err(baldssl_cli::error::Error::Reported {
+                code: INVALID_COMMAND,
+                ..
+            })
+        ));
+        assert_eq!(
+            out.stderr_bytes(),
+            b"Invalid command 'bogus'; type \"help\" for a list.\n"
+        );
+    }
+
+    /// `help` lists the listed commands, once, in order.
     #[test]
     fn help_lists_every_command() {
         let listed: Vec<String> = help()
@@ -314,7 +362,7 @@ mod tests {
             .filter_map(|l| l.split_whitespace().next().map(String::from))
             .collect();
         let names: Vec<&str> =
-            Command::all().into_iter().map(Command::name).collect();
+            Command::listed().into_iter().map(Command::name).collect();
         assert_eq!(listed, names);
     }
 }

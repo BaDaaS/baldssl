@@ -2,11 +2,15 @@
 //! (`opt_provider` and `app_provider_load` in `apps/lib/app_provider.c`,
 //! the same from 3.0 to 4.1).
 //!
-//! The default provider stays in use whatever `-provider` names: OpenSSL
-//! computes SHA-256 under `-provider legacy` or `-provider base` alone. So
-//! what loading a provider changes is the legacy provider's digests, which
-//! only it computes, and how a digest name is looked up
-//! ([`Apps::DIGEST_NAME_TABLE`]).
+//! libcrypto activates the default provider as a fallback at its first
+//! fetch, unless a provider was loaded before it
+//! (`provider_activate_fallbacks` in `crypto/provider_core.c`). Whether
+//! that fetch comes before the options is the command's [`Fallback`]: when
+//! it does, the default provider stays in use whatever `-provider` names,
+//! and OpenSSL computes SHA-256 under `-provider legacy` or `-provider
+//! base` alone. Loading a provider also brings the legacy provider's
+//! digests, which only it computes, and changes how a digest name is looked
+//! up ([`Apps::DIGEST_NAME_TABLE`]).
 
 use std::ffi::OsStr;
 
@@ -67,11 +71,25 @@ impl Provider {
     }
 }
 
+/// Whether the default provider was activated as a fallback before the
+/// options load any provider.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Fallback {
+    /// It was: a fetch came first, and the default provider stays in use.
+    #[default]
+    Activated,
+    /// It was not: the default provider is in use only if no provider is
+    /// loaded, or if `-provider default` loads it.
+    Pending,
+}
+
 /// What the provider options of a command line load.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Providers {
     /// The providers loaded, in order.
     loaded: Vec<Provider>,
+    /// Whether the default provider was activated before them.
+    fallback: Fallback,
 }
 
 /// How a name the legacy provider gives a digest is looked up.
@@ -89,6 +107,28 @@ pub enum LegacyLookup {
 }
 
 impl Providers {
+    /// No provider loaded yet, the default one activated before or not.
+    #[must_use]
+    pub fn new(fallback: Fallback) -> Providers {
+        Providers {
+            loaded: Vec::new(),
+            fallback,
+        }
+    }
+
+    /// Whether the default provider computes its algorithms: activated as a
+    /// fallback before the options, or after them because none loaded a
+    /// provider, or loaded by name.
+    #[must_use]
+    pub fn default_in_use(&self) -> bool {
+        match self.fallback {
+            Fallback::Activated => true,
+            Fallback::Pending => {
+                self.loaded.is_empty() || self.is_loaded(Provider::Default)
+            }
+        }
+    }
+
     /// Loads the provider `-provider name` names.
     ///
     /// # Errors
