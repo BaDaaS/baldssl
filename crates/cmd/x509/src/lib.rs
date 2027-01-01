@@ -1301,7 +1301,9 @@ fn public_key(
         )
         | baldssl_x509::Error::Config(_)
         | baldssl_x509::Error::Extension(_)
-        | baldssl_x509::Error::Parse(_) => {
+        | baldssl_x509::Error::Parse(_)
+        | baldssl_x509::Error::Name(_)
+        | baldssl_x509::Error::Validity(_) => {
             outputs.diagnostic(message::PUBLIC_KEY);
             Error::Reported {
                 code: X509_FAILED,
