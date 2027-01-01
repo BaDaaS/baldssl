@@ -10,7 +10,14 @@ use baldssl_core::der::{
     syntax::{ObjectId, RawTlv},
     tag,
 };
-use baldssl_pkey::{Algorithm, AnyPrivateKey, Pkey, PkeyPublic};
+use baldssl_crypto::{
+    Algorithm as Hash, keys::rsa::RsaKeyParameters,
+    randomness::SeededRandomness,
+};
+use baldssl_math::bignum::BigUint;
+use baldssl_pkey::{
+    Algorithm, AnyPrivateKey, KeySpec, Pkey, PkeyGenerationVartime, PkeyPublic,
+};
 use proptest::prelude::*;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -796,5 +803,108 @@ proptest! {
             .run(AtSystemTime { root: &ca, target: &leaf, at })
             .unwrap();
         prop_assert!(agrees);
+    }
+}
+
+/// A self-signed certificate of `k`, signed with `algorithm`.
+fn self_signed_with(k: &Pkey, algorithm: SignatureAlgorithm) -> Vec<u8> {
+    CertificateTemplate::self_signed(
+        &name("/CN=Self"),
+        &PkeyPublic::from(k),
+        SerialNumber::from(Integer::from_sign_magnitude(false, &[1])),
+        Validity::from_unix_seconds(DAY, 2 * DAY),
+        SelfSignedAuthorityKeyId::Omitted,
+    )
+    .sign(k, algorithm)
+    .unwrap()
+}
+
+/// `der` with the last octet, the signature's last, flipped in its lowest
+/// bit.
+fn flipped(der: &[u8]) -> Vec<u8> {
+    let mut der = der.to_vec();
+    if let Some(last) = der.last_mut() {
+        *last ^= 1;
+    }
+    der
+}
+
+/// The issuer's key verifies what it signed, and not what another key
+/// signed, nor a signature with one bit changed.
+#[test]
+fn verifies_a_signature_alone() {
+    let (ca_key, span) = (key(1), (DAY, 100 * DAY));
+    let ca = root(&ca_key, span.0, span.1);
+    let leaf = issue("/CN=leaf", &key(2), &ca, &ca_key, span, false);
+    let other = root(&key(3), span.0, span.1);
+    let tampered = flipped(&leaf);
+    let [ca, leaf, other, tampered] =
+        <[Certificate<'_>; 4]>::try_from(parse(&[
+            &ca, &leaf, &other, &tampered,
+        ]))
+        .unwrap();
+    assert_eq!(ca.verifies(&leaf), Ok(true));
+    assert_eq!(ca.verifies(&ca), Ok(true));
+    assert_eq!(leaf.verifies(&leaf), Ok(false));
+    assert_eq!(other.verifies(&leaf), Ok(false));
+    assert_eq!(ca.verifies(&tampered), Ok(false));
+}
+
+/// A BIT STRING with unused bits holds no signature, even where the
+/// octets would verify.
+#[test]
+fn unused_bits_do_not_verify() {
+    let k = key(1);
+    let mut der = self_signed_with(&k, SignatureAlgorithm::Ed25519);
+    // An Ed25519 signature is 64 octets, after the unused-bits octet.
+    let unused = der.len() - 65;
+    assert_eq!(der[unused], 0);
+    der[unused] = 1;
+    if let Some(last) = der.last_mut() {
+        *last &= 0xfe;
+    }
+    let cert = Certificate::from_der(&der).unwrap();
+    assert_eq!(cert.verifies(&cert), Ok(false));
+}
+
+/// Each signature algorithm baldssl signs with: a self-signed certificate
+/// verifies under its own key, and not with a signature bit changed.
+#[test]
+fn verifies_every_algorithm() {
+    // A secret of `len` octets, each 5: below every curve's order.
+    let typed = |algorithm, len: usize| {
+        let secret = vec![5; len];
+        Pkey::from(AnyPrivateKey::from_secret(algorithm, &secret).unwrap())
+    };
+    let rsa = Pkey::generate_vartime(
+        &KeySpec::Rsa(RsaKeyParameters {
+            bits: 1024,
+            e: BigUint::from(65_537u64),
+            primes: 2,
+        }),
+        &mut SeededRandomness::numbered(1),
+        &mut (),
+    )
+    .unwrap();
+    let cases = [
+        (typed(Algorithm::Ed25519, 32), SignatureAlgorithm::Ed25519),
+        (typed(Algorithm::Ed448, 57), SignatureAlgorithm::Ed448),
+        (
+            typed(Algorithm::P256, 32),
+            SignatureAlgorithm::Ecdsa(Hash::Sha256),
+        ),
+        (
+            typed(Algorithm::P384, 48),
+            SignatureAlgorithm::Ecdsa(Hash::Sha384),
+        ),
+        (rsa, SignatureAlgorithm::RsaPkcs1v15(Hash::Sha256)),
+    ];
+    for (k, algorithm) in cases {
+        let der = self_signed_with(&k, algorithm);
+        let cert = Certificate::from_der(&der).unwrap();
+        assert_eq!(cert.verifies(&cert), Ok(true), "{algorithm:?}");
+        let tampered = flipped(&der);
+        let bad = Certificate::from_der(&tampered).unwrap();
+        assert_eq!(cert.verifies(&bad), Ok(false), "{algorithm:?}");
     }
 }
