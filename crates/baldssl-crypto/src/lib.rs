@@ -10,6 +10,7 @@
 //! built on them: [`signature`] (EdDSA, ECDSA and RSA),
 //! [`agreement`] (X25519 and X448, [RFC 7748][rfc7748]),
 //! [`keys`] (key pairs whose public part is derived from the secret),
+//! [`cipher`] (block ciphers: DES, [FIPS 46-3][fips46-3]),
 //! [`hash`] (SHA-1 and SHA-2, [FIPS 180-4][fips180]; SHA-3 and SHAKE,
 //! [FIPS 202][fips202]), [`mac`] (HMAC, [RFC 2104][rfc2104]) and
 //! [`drbg`] (HMAC_DRBG, [NIST SP 800-90A][sp800-90a]), with [`randomness`]
@@ -53,6 +54,7 @@
 //!   the public key of a pair.
 //!
 //! [fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
+//! [fips46-3]: https://csrc.nist.gov/pubs/fips/46-3/final
 //! [rfc2104]: https://www.rfc-editor.org/rfc/rfc2104
 //! [sp800-90a]: https://csrc.nist.gov/pubs/sp/800/90/a/r1/final
 //! [rfc8032]: https://www.rfc-editor.org/rfc/rfc8032
@@ -71,6 +73,7 @@
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
 
 pub mod agreement;
+pub mod cipher;
 pub mod drbg;
 pub mod hash;
 pub mod keys;
