@@ -65,6 +65,39 @@ fn legacy_lookup() {
     }
 }
 
+/// `-provider-path` changes nothing baldssl loads, as every provider it has
+/// is built in, and counts as a provider option, alone or not.
+#[test]
+fn search_path() {
+    for path in ["/nonexistent", "", "a:b"] {
+        for names in [&[][..], &["legacy"][..], &["base"][..]] {
+            let mut with_path = Providers::new(Fallback::Pending);
+            with_path.set_search_path(OsStr::new(path));
+            for name in names {
+                with_path.load(OsStr::new(name)).unwrap();
+            }
+            let without = {
+                let mut p = loaded(names);
+                p.fallback = Fallback::Pending;
+                p
+            };
+            assert_eq!(with_path.loaded, without.loaded, "{path:?} {names:?}");
+            assert_eq!(
+                with_path.default_in_use(),
+                without.default_in_use(),
+                "{path:?} {names:?}"
+            );
+            // Alone, it is the provider option that makes the name unknown.
+            let expected = if names.is_empty() {
+                LegacyLookup::Unknown
+            } else {
+                without.legacy_lookup()
+            };
+            assert_eq!(with_path.legacy_lookup(), expected, "{path:?}");
+        }
+    }
+}
+
 /// The default provider: in use whatever is loaded once it was activated
 /// before the options; otherwise only with no provider loaded, or with it
 /// loaded by name, in any position.

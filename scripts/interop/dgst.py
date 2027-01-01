@@ -1003,6 +1003,32 @@ def _legacy_shortcut_cases() -> list[Case]:
     return out
 
 
+# A directory with no provider module: OpenSSL finds no legacy provider in it,
+# and finds the built-in ones whatever it is.
+NO_MODULES = "/nonexistent"
+
+
+def _provider_path_cases() -> list[Case]:
+    """`-provider-path`, where baldssl and OpenSSL agree: after the
+    `-provider` it would change, alone, where it counts as a provider
+    option, and with the built-in providers. Before `-provider legacy` it
+    differs, as baldssl's legacy provider is built in."""
+    path = ("-provider-path", NO_MODULES)
+    out = [
+        _case(("dgst", "-provider", "legacy", *path, "-md4", "abc.txt")),
+        _case(("dgst", *path, "-md4", "abc.txt")),
+        _case(("dgst", *path, "-sha1", "abc.txt")),
+        _case(("dgst", *path, "-provider", "default", "-sha256", "abc.txt")),
+        _case(("dgst", *path, "-provider", "base", "abc.txt")),
+        _case(("dgst", *path, "-provider", "nosuch", "abc.txt")),
+        _case(("dgst", "-provider-path")),
+        _case(("sha256", *path, "abc.txt")),
+        _case(("sha256", *path, "-provider", "base", "abc.txt")),
+    ]
+    out += [_case((d, *path, "abc.txt")) for d in LEGACY_DIGESTS]
+    return out
+
+
 def cases() -> list[Case]:
     """Digests and MACs, signatures with every key, one-shot inputs, and
     errors."""
@@ -1020,6 +1046,7 @@ def cases() -> list[Case]:
         *_ed448_cases(),
         *_legacy_cases(),
         *_legacy_shortcut_cases(),
+        *_provider_path_cases(),
     ]
 
 

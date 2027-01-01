@@ -134,6 +134,8 @@ pub(crate) enum Opt {
     Macopt(OsString),
     /// `-list`.
     List,
+    /// `-provider-path`.
+    ProviderPath(OsString),
     /// `-provider`.
     Provider(OsString),
     /// `-<digest>`, a digest baldssl has.
@@ -236,6 +238,12 @@ pub(crate) const SPECS: &[Spec<Opt>] = &[
         name: "list",
         kind: Kind::Flag(Opt::List),
         help: "List digests (not supported)",
+    },
+    Spec {
+        name: "provider-path",
+        kind: Kind::Value(Opt::ProviderPath),
+        help: "Provider load path (must be before 'provider' argument if \
+               required)",
     },
     Spec {
         name: "provider",
@@ -538,6 +546,7 @@ fn parse_options(
                 o.xoflen = u32::try_from(len).ok().filter(|&n| n > 0);
             }
             Opt::Sigopt(v) => o.sigopts.push(v),
+            Opt::ProviderPath(path) => o.providers.set_search_path(&path),
             Opt::Provider(name) => o.providers.load(&name)?,
             Opt::Digest(algorithm) => {
                 o.digest = Some(algorithm);
