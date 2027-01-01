@@ -107,6 +107,20 @@
       "lines": ["openssl pkey -in rsa.pem -noout -check"]
     },
     {
+      "id": "req-new-rsa",
+      "section": "tasks",
+      "title": "Create a CSR for an RSA key",
+      "explanation": "Signs the request with the RSA key, with RSASSA-PKCS1-v1_5 and SHA-256 as OpenSSL does by default; -sha384 or a SHA-3 digest changes the hash. x509 -req takes an RSA CA key the same way.",
+      "status": "supported",
+      "deterministic": false,
+      "lines": [
+        "openssl req -new -key rsa.pem \\",
+        "  -subj \"/CN=example.com\" \\",
+        "  -out rsa-request.csr"
+      ],
+      "verify": ["openssl req -in rsa-request.csr -noout -verify"]
+    },
+    {
       "id": "pkey-text",
       "section": "tasks",
       "title": "Inspect a private key",

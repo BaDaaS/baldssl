@@ -463,8 +463,8 @@ pub fn signing_digest_opt(digest: Digest) -> Option<Digest> {
 }
 
 /// The signature algorithm: the key's default, with the digest of a
-/// `-<digest>` option as ECDSA's hash. Ed25519 fixes its hash, so a digest
-/// does not change it, as in OpenSSL.
+/// `-<digest>` option as the hash of ECDSA or of RSASSA-PKCS1-v1_5.
+/// EdDSA fixes its hash, so a digest does not change it, as in OpenSSL.
 ///
 /// # Errors
 ///
@@ -478,6 +478,9 @@ pub fn signature_algorithm(
     Ok(match (default, digest) {
         (SignatureAlgorithm::Ecdsa(_), Some(hash)) => {
             SignatureAlgorithm::Ecdsa(hash)
+        }
+        (SignatureAlgorithm::RsaPkcs1v15(_), Some(hash)) => {
+            SignatureAlgorithm::RsaPkcs1v15(hash)
         }
         (default, _) => default,
     })
