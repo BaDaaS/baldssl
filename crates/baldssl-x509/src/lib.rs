@@ -55,6 +55,7 @@
 //! [RFC 8017 section 8.1]: https://www.rfc-editor.org/rfc/rfc8017#section-8.1
 
 mod algorithm;
+mod alt_name;
 mod cert;
 mod conf;
 mod csr;
@@ -118,7 +119,7 @@ pub use profile::{
     AlgorithmPair, BfCbcOid, BnSignByte, CertificateTimes, DigestWithRsa,
     DuplicateExtensions, EcKeySize, EmailCheck, FullNameEnd, IdentityFlags,
     Ipv4Text, OtherNameLabel, ParamValidation, Profile, RepeatedFields,
-    SubjectCheck, WithProfile,
+    SubjectCheck, UriHost, WithProfile,
 };
 pub use text::{Compat, DateFormat, OpensslTime, TextLayout, serial_line};
 pub use verify::{

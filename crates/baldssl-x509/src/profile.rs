@@ -136,7 +136,10 @@ pub enum IdentityFlags {
 
 /// When a host or email check consults the subject's common name or email
 /// attribute ([`Profile::SUBJECT_CHECK`]): `do_x509_check` in
-/// `crypto/x509/v3_utl.c`.
+/// `crypto/x509/v3_utl.c`. Path validation's name constraints check the
+/// target's common names as `dNSName`s on the same condition, the `dNSName`
+/// being the kind (`check_name_constraints` in `crypto/x509/x509_vfy.c`,
+/// which OpenSSL 4.1 changed to mirror `do_x509_check`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubjectCheck {
     /// When the certificate has no alternative name of the kind checked,
@@ -146,6 +149,23 @@ pub enum SubjectCheck {
     /// Only with [`CheckFlag::AlwaysCheckSubject`](crate::CheckFlag)
     /// (OpenSSL 4.1).
     WhenAsked,
+}
+
+/// How a name constraint finds the host of a URI ([`Profile::URI_HOST`]):
+/// `nc_uri` in `crypto/x509/v3_ncons.c`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UriHost {
+    /// After the first `:`, which `//` must follow, up to the next `:`,
+    /// else the next `/`, else the end; an empty host is refused (OpenSSL
+    /// 3.0).
+    AfterSlashes,
+    /// As `OSSL_parse_url` (`crypto/http/http_lib.c`) reads the URI up to
+    /// its first NUL: a scheme and `://` first, user information up to an
+    /// `@` dropped, the host up to a `:`, `/`, `?` or `#` (or a bracketed
+    /// IPv6 literal, brackets included), then a port of decimal digits no
+    /// greater than 65535 and a path starting with `/`, `?` or `#`; a URI
+    /// that does not parse so is refused (OpenSSL 3.5 to 4.1).
+    ParsedUrl,
 }
 
 /// Whether path validation refuses a certificate with two extensions of one
@@ -344,10 +364,17 @@ pub trait Profile: sealed::Sealed + 'static {
     /// (`crypto/objects/objects.txt` of the line's latest release).
     const BF_CBC: BfCbcOid = BfCbcOid::Moved;
 
-    /// When a host or email check consults the subject: without an
-    /// alternative name of the kind checked up to OpenSSL 4.0, only when
-    /// asked in 4.1 (`do_x509_check`, `crypto/x509/v3_utl.c`).
+    /// When a host or email check, or the name constraints on the target's
+    /// common names, consult the subject: without an alternative name of
+    /// the kind checked up to OpenSSL 4.0, only when asked in 4.1
+    /// (`do_x509_check`, `crypto/x509/v3_utl.c`; `check_name_constraints`,
+    /// `crypto/x509/x509_vfy.c`).
     const SUBJECT_CHECK: SubjectCheck = SubjectCheck::WithoutAltNames;
+
+    /// How a name constraint finds the host of a URI: after `//` in
+    /// OpenSSL 3.0, as `OSSL_parse_url` reads it from 3.5 (`nc_uri`,
+    /// `crypto/x509/v3_ncons.c`).
+    const URI_HOST: UriHost = UriHost::ParsedUrl;
 
     /// Which identity checks of path validation take the caller's flags:
     /// the host check alone up to OpenSSL 3.6, all three from 4.0
@@ -391,6 +418,7 @@ impl Profile for OpenSsl30 {
     const FULL_NAME_END: FullNameEnd = FullNameEnd::Unterminated;
     const OTHER_NAME_LABEL: OtherNameLabel = OtherNameLabel::TrailingColon;
     const BF_CBC: BfCbcOid = BfCbcOid::Original;
+    const URI_HOST: UriHost = UriHost::AfterSlashes;
 }
 
 /// OpenSSL 3.2 to 3.5, measured on 3.5.

@@ -424,7 +424,7 @@ impl CanonicalName {
     /// The form's encoding (`i2d_name_canon`, `crypto/x509/x_name.c`): each
     /// RDN a SET of its sorted attributes, one after the other, without the
     /// SEQUENCE around them; nothing for the empty name.
-    fn encoding(&self) -> Vec<u8> {
+    pub(crate) fn encoding(&self) -> Vec<u8> {
         self.0
             .iter()
             .flat_map(|rdn| {

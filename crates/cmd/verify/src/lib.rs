@@ -100,7 +100,13 @@ impl Callback for OpensslVerify {
             | VerifyError::HostnameMismatch
             | VerifyError::EmailMismatch
             | VerifyError::IpAddressMismatch
-            | VerifyError::DuplicateExtension => false,
+            | VerifyError::DuplicateExtension
+            | VerifyError::Unspecified
+            | VerifyError::PermittedViolation
+            | VerifyError::ExcludedViolation
+            | VerifyError::SubtreeMinMax
+            | VerifyError::UnsupportedConstraintType
+            | VerifyError::UnsupportedNameSyntax => false,
         }
     }
 }

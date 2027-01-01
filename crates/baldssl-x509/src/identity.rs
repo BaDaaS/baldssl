@@ -39,21 +39,15 @@
 
 use std::net::IpAddr;
 
-use baldssl_core::der::{Oid, Reader, Tlv, syntax::ObjectId, tag};
+use baldssl_core::der::{Tlv, syntax::ObjectId, tag};
 
 use crate::{
     Certificate, EmailCheck, Profile, SubjectCheck,
+    alt_name::AltName,
     error::{Error, Result},
-    ext::{
-        GN_DIRECTORY_NAME, GN_DNS_NAME, GN_EDI_PARTY_NAME, GN_IP_ADDRESS,
-        GN_OTHER_NAME, GN_REGISTERED_ID, GN_RFC822_NAME, GN_URI,
-        GN_X400_ADDRESS,
-    },
+    ext::{GN_DNS_NAME, GN_IP_ADDRESS, GN_RFC822_NAME},
     name::AttributeValue,
-    oid::{
-        EMAIL_ADDRESS, ID_AT_COMMON_NAME, ID_CE_SUBJECT_ALT_NAME,
-        ID_ON_SMTP_UTF8_MAILBOX,
-    },
+    oid::{EMAIL_ADDRESS, ID_AT_COMMON_NAME},
 };
 
 /// A flag of the checks: OpenSSL's `X509_CHECK_FLAG_*`
@@ -130,12 +124,6 @@ pub enum NameCheck {
 /// which `X509_check_host` and `X509_check_email` refuse (they return -2),
 /// except as its last byte.
 const NUL_IN_IDENTITY: &str = "a host name or email address with a NUL byte";
-
-/// The identifier octet of an `otherName`'s value, `[0] EXPLICIT`
-/// ([RFC 5280 section 4.2.1.6]).
-///
-/// [RFC 5280 section 4.2.1.6]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6
-const OTHER_NAME_VALUE: u8 = tag::context_constructed(0);
 
 /// The prefix of an internationalized label ([RFC 5890 section 2.3.2.1]).
 ///
@@ -482,77 +470,6 @@ impl Identity<'_> {
     }
 }
 
-/// An alternative name, as the checks read it.
-enum AltName<'a> {
-    /// A name of a primitive kind: its identifier octet and contents.
-    Primitive(u8, &'a [u8]),
-    /// An `SmtpUTF8Mailbox` `otherName`: the contents of its value when it
-    /// is a UTF8String, as RFC 8398 has it; `None` otherwise, which the
-    /// checks ignore.
-    SmtpUtf8Mailbox(Option<&'a [u8]>),
-    /// Another constructed name, whose fields decode.
-    Other,
-}
-
-/// One `GeneralName`, as `d2i_GENERAL_NAMES` accepts it: of a kind RFC 5280
-/// knows, a constructed one's fields decoding.
-fn alt_name<'a>(tlv: &Tlv<'a>) -> Result<AltName<'a>> {
-    match tlv.octet_opt() {
-        Some(
-            octet @ (GN_RFC822_NAME | GN_DNS_NAME | GN_URI | GN_IP_ADDRESS
-            | GN_REGISTERED_ID),
-        ) => Ok(AltName::Primitive(octet, tlv.value())),
-        Some(GN_OTHER_NAME) => {
-            let mut fields = Reader::new(tlv.value());
-            let type_id = Oid::parse(fields.expect(tag::OID)?.value())?;
-            // `value [0] EXPLICIT ANY DEFINED BY type-id`.
-            let value = fields.expect(OTHER_NAME_VALUE)?;
-            fields.finish()?;
-            let mut inner = Reader::new(value.value());
-            let any = inner.read()?;
-            inner.finish()?;
-            if type_id != ID_ON_SMTP_UTF8_MAILBOX {
-                return Ok(AltName::Other);
-            }
-            let utf8 = (any.octet_opt() == Some(tag::UTF8_STRING))
-                .then(|| any.value());
-            Ok(AltName::SmtpUtf8Mailbox(utf8))
-        }
-        Some(GN_X400_ADDRESS | GN_DIRECTORY_NAME | GN_EDI_PARTY_NAME) => {
-            let mut fields = Reader::new(tlv.value());
-            while !fields.is_empty() {
-                fields.read()?;
-            }
-            Ok(AltName::Other)
-        }
-        Some(_) | None => Err(Error::invalid("GeneralName of no known kind")),
-    }
-}
-
-/// The alternative names, as `X509_get_ext_d2i` gives them: none when the
-/// certificate has no such extension, has two, or has one that does not
-/// decode.
-fn alt_names_opt<'a>(cert: &Certificate<'a>) -> Option<Vec<AltName<'a>>> {
-    let mut found = cert
-        .extensions
-        .iter()
-        .filter(|e| e.oid == ID_CE_SUBJECT_ALT_NAME);
-    let (Some(extension), None) = (found.next(), found.next()) else {
-        return None;
-    };
-    let decoded = || -> Result<Vec<AltName<'a>>> {
-        let mut outer = Reader::new(extension.value);
-        let mut names = outer.sequence()?;
-        outer.finish()?;
-        let mut out = Vec::new();
-        while !names.is_empty() {
-            out.push(alt_name(&names.read()?)?);
-        }
-        Ok(out)
-    };
-    decoded().ok()
-}
-
 /// The contents of a UTF8String, as `ASN1_STRING_to_UTF8` gives them: they
 /// must be UTF-8.
 fn utf8_string(contents: &[u8]) -> Result<Vec<u8>> {
@@ -573,7 +490,7 @@ fn latin1_utf8(contents: &[u8]) -> Vec<u8> {
 
 /// A subject attribute's value in UTF-8, as `ASN1_STRING_to_UTF8` converts
 /// it: a UTF8String must be UTF-8.
-fn subject_utf8(value: &Tlv<'_>) -> Result<Vec<u8>> {
+pub(crate) fn subject_utf8(value: &Tlv<'_>) -> Result<Vec<u8>> {
     if value.octet_opt() == Some(tag::UTF8_STRING) {
         return utf8_string(value.value());
     }
@@ -792,7 +709,7 @@ impl Certificate<'_> {
         identity: Identity<'_>,
         comparison: Comparison,
     ) -> Result<Option<NameCheck>> {
-        let Some(names) = alt_names_opt(self) else {
+        let Some(names) = self.alt_names_opt() else {
             return Ok(None);
         };
         let wanted = identity.alt_name_octet_opt();
@@ -801,22 +718,22 @@ impl Certificate<'_> {
         // `rfc822Name`s to UTF-8 (`alt_type` is left at 0).
         let mut converted = false;
         for name in &names {
-            match name {
-                AltName::SmtpUtf8Mailbox(Some(value))
-                    if identity.reads_mailboxes() =>
-                {
-                    present = true;
-                    converted = true;
-                    // An empty string matches nothing, and is not
-                    // converted.
-                    if value.is_empty() {
-                        continue;
-                    }
-                    let utf8 = utf8_string(value)?;
-                    if identity.matches(&utf8, comparison) {
-                        return Ok(Some(NameCheck::Match(utf8)));
-                    }
+            if identity.reads_mailboxes()
+                && let Some(value) = name.mailbox_opt()
+            {
+                present = true;
+                converted = true;
+                // An empty string matches nothing, and is not converted.
+                if value.is_empty() {
+                    continue;
                 }
+                let utf8 = utf8_string(value)?;
+                if identity.matches(&utf8, comparison) {
+                    return Ok(Some(NameCheck::Match(utf8)));
+                }
+                continue;
+            }
+            match name {
                 AltName::Primitive(octet, value) if Some(*octet) == wanted => {
                     present = true;
                     let candidate = if converted {
@@ -829,8 +746,9 @@ impl Certificate<'_> {
                     }
                 }
                 AltName::Primitive(..)
-                | AltName::SmtpUtf8Mailbox(_)
-                | AltName::Other => {}
+                | AltName::OtherName { .. }
+                | AltName::Directory(_)
+                | AltName::Constructed(_) => {}
             }
         }
         let always = comparison.flags.contains(CheckFlag::AlwaysCheckSubject);

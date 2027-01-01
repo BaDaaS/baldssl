@@ -15,6 +15,8 @@ chains the OpenSSL under test issues (the suite's setup).
   default; RSA and EC mixed; and roots of one name on keys of three types,
   of which a certificate's issuer is the one its signature algorithm fits.
 - Files that do not load.
+- Name constraints: intermediates and roots constrained on each kind of
+  name, over leaves whose names are inside, outside, or not comparable.
 
 The report compared is standard error up to the line that says
 verification failed, without OpenSSL's error stack, which it prints after
@@ -94,6 +96,130 @@ CONFIGS = {
     "latin1.cnf": b"basicConstraints=CA:FALSE\n"
     + f"{LATIN1_AFTER_MAILBOX}\n".encode(),
 }
+# Name constraints. Each constrained CA is issued by `root.pem` with
+# `ca.cnf` and one `nameConstraints`; a DER value writes what the
+# configuration cannot: a `minimum` of 1, a `maximum`, a `minimum` of 0
+# written out, and empty bases.
+CA_EXTENSIONS = CONFIGS["ca.cnf"]
+NC_CONSTRAINTS = {
+    "dns": "permitted;DNS:example.com",
+    "dns-dot": "permitted;DNS:.example.com",
+    "dns-excl": "permitted;DNS:example.com,excluded;DNS:bad.example.com",
+    "email": "permitted;email:example.com",
+    "email-local": "permitted;email:user@example.com",
+    "email-dot": "permitted;email:.example.com",
+    "email-at": "permitted;email:@example.com",
+    "uri": "permitted;URI:example.com",
+    "uri-dot": "permitted;URI:.example.com",
+    "ip": "permitted;IP:192.0.2.0/255.255.255.0",
+    "ip-excl": "excluded;IP:192.0.2.128/255.255.255.128",
+    "ip6": "permitted;IP:2001:db8::/ffff:ffff::",
+    "dir": "permitted;dirName:nc_dir\n[nc_dir]\nC=XX\nO=Example",
+    "other": "permitted;otherName:1.2.3.4;UTF8:x",
+    "rid": "permitted;RID:1.2.3.4",
+    "min": "critical,DER:3014a0123010820b6578616d706c652e636f6d800101",
+    "max": "critical,DER:3014a0123010820b6578616d706c652e636f6d810105",
+    "min0": "critical,DER:3014a0123010820b6578616d706c652e636f6d800100",
+    "dns-empty": "critical,DER:3006a00430028200",
+    "dns-empty-excl": "critical,DER:3006a10430028200",
+    "uri-empty": "critical,DER:3006a00430028600",
+}
+# The subject and the subjectAltName of each leaf.
+NC_LEAVES = {
+    "www": ("/CN=leaf", "DNS:www.example.com"),
+    "apex": ("/CN=leaf", "DNS:example.com"),
+    "upper": ("/CN=leaf", "DNS:WWW.EXAMPLE.COM"),
+    "glued": ("/CN=leaf", "DNS:wwwexample.com"),
+    "bad": ("/CN=leaf", "DNS:x.bad.example.com"),
+    "other": ("/CN=leaf", "DNS:other.test"),
+    "two": ("/CN=leaf", "DNS:www.example.com,DNS:other.test"),
+    "mail": ("/CN=leaf", "email:user@example.com"),
+    "mail-sub": ("/CN=leaf", "email:user@sub.example.com"),
+    "mail-other": ("/CN=leaf", "email:other@example.com"),
+    "mail-case": ("/CN=leaf", "email:user@EXAMPLE.com"),
+    "mail-noat": ("/CN=leaf", "email:user.example.com"),
+    "subject-mail": ("/CN=leaf/emailAddress=user@example.com", None),
+    "subject-mail-out": ("/CN=leaf/emailAddress=user@other.test", None),
+    "uri": ("/CN=leaf", "URI:http://example.com/"),
+    "uri-user": ("/CN=leaf", "URI:https://user@www.example.com:8443/p?q#f"),
+    "uri-noscheme": ("/CN=leaf", "URI:example.com"),
+    "uri-bigport": ("/CN=leaf", "URI:http://example.com:99999/"),
+    "uri-wrapport": ("/CN=leaf", "URI:http://example.com:4294967296/"),
+    "uri-colon": ("/CN=leaf", "URI:http://example.com:/"),
+    "uri-path": ("/CN=leaf", "URI:http://example.com/a:b"),
+    "uri-v6": ("/CN=leaf", "URI:http://[2001:db8::1]/"),
+    "uri-nohost": ("/CN=leaf", "URI:http:///x"),
+    "ip": ("/CN=leaf", "IP:192.0.2.5"),
+    "ip-high": ("/CN=leaf", "IP:192.0.2.200"),
+    "ip-out": ("/CN=leaf", "IP:198.51.100.1"),
+    "ip6": ("/CN=leaf", "IP:2001:db8::1"),
+    "dir-in": ("/C=XX/O=Example/CN=leaf", None),
+    "dir-out": ("/C=XX/O=Other/CN=leaf", None),
+    "dir-case": ("/C=xx/O=EXAMPLE/CN=leaf", None),
+    "othername": ("/CN=leaf", "otherName:1.2.3.4;UTF8:x"),
+    "othername-5": ("/CN=leaf", "otherName:1.2.3.5;UTF8:x"),
+    "rid": ("/CN=leaf", "RID:1.2.3.4"),
+    "cn-in": ("/CN=www.example.com", None),
+    "cn-out": ("/CN=other.test", None),
+    "cn-out-dns": ("/CN=other.test", "DNS:www.example.com"),
+    "cn-out-mail": ("/CN=other.test", "email:user@example.com"),
+    "cn-one-label": ("/CN=localhost", None),
+    "cn-two-dots": ("/CN=a..test", None),
+}
+# The pairs verified: a constrained CA (`nc-<name>.pem`) and a leaf under
+# it (`nc-<name>-<leaf>.pem`).
+NC_CASES = (
+    *(("dns", leaf) for leaf in ("www", "apex", "upper", "glued", "other")),
+    *(("dns", leaf) for leaf in ("two", "mail", "uri", "ip", "dir-in")),
+    *(("dns", leaf) for leaf in ("cn-in", "cn-out", "cn-out-dns")),
+    *(("dns", leaf) for leaf in ("cn-out-mail", "cn-one-label")),
+    ("dns", "cn-two-dots"),
+    *(("dns-dot", leaf) for leaf in ("www", "apex", "glued")),
+    *(("dns-excl", leaf) for leaf in ("www", "bad", "other")),
+    *(("email", leaf) for leaf in ("mail", "mail-sub", "mail-case")),
+    *(("email", leaf) for leaf in ("mail-noat", "subject-mail")),
+    *(("email", leaf) for leaf in ("subject-mail-out", "www")),
+    *(("email-local", leaf) for leaf in ("mail", "mail-other", "mail-case")),
+    *(("email-dot", leaf) for leaf in ("mail", "mail-sub")),
+    *(("email-at", leaf) for leaf in ("mail", "mail-sub")),
+    *(("uri", leaf) for leaf in ("uri", "uri-user", "uri-noscheme")),
+    *(("uri", leaf) for leaf in ("uri-bigport", "uri-wrapport")),
+    *(("uri", leaf) for leaf in ("uri-colon", "uri-path", "uri-v6")),
+    ("uri", "uri-nohost"),
+    *(("uri-dot", leaf) for leaf in ("uri", "uri-user")),
+    *(("ip", leaf) for leaf in ("ip", "ip-high", "ip-out", "ip6")),
+    *(("ip-excl", leaf) for leaf in ("ip", "ip-high")),
+    *(("ip6", leaf) for leaf in ("ip6", "ip")),
+    *(("dir", leaf) for leaf in ("dir-in", "dir-out", "dir-case", "www")),
+    *(("other", leaf) for leaf in ("othername", "othername-5", "www")),
+    *(("rid", leaf) for leaf in ("rid", "www")),
+    *(("min", leaf) for leaf in ("www", "mail")),
+    ("max", "www"),
+    ("min0", "www"),
+    *(("dns-empty", leaf) for leaf in ("www", "cn-out")),
+    ("dns-empty-excl", "www"),
+    *(("uri-empty", leaf) for leaf in ("uri", "uri-nohost")),
+)
+# A root constrained to `dirName` C=XX, O=Example (a PrintableString and a
+# UTF8String, in DER), with an intermediate
+# inside and one outside, each over a leaf inside; and a root constrained
+# to example.com over a leaf outside.
+NC_ROOT_DIR = (
+    "critical,DER:"
+    "3027a0253023a421301f310b30090603550406130258583110300e06"
+    "0355040a0c074578616d706c65"
+)
+# More names times more subtrees than OpenSSL compares (`NAME_CHECK_MAX`,
+# 2^20): 1000 subtrees over a leaf of 1100 names.
+NC_MANY_SUBTREES = 1000
+NC_MANY_NAMES = 1100
+
+
+def nc_file(ca: str, leaf: str | None = None) -> str:
+    """The file of a constrained CA, or of a leaf under it."""
+    return f"nc-{ca}.pem" if leaf is None else f"nc-{ca}-{leaf}.pem"
+
+
 # The leaves of -verify_hostname, -verify_email and -verify_ip: one for the
 # names of `identity.cnf`, one whose identities are only in its subject.
 IDENTITY_LEAF = "identity.pem"
@@ -611,6 +737,70 @@ def cases() -> list[Case]:
     out += order_cases()
     out += capath_cases()
     out += ca_file_cases()
+    out += name_constraint_cases()
+    return out
+
+
+def name_constraint_cases() -> list[Case]:
+    """Each constrained CA over its leaves, and the constrained roots."""
+    out = [
+        _case(
+            f"name constraints {ca} {leaf}",
+            *(
+                "-CAfile",
+                "root.pem",
+                "-untrusted",
+                nc_file(ca),
+                nc_file(ca, leaf),
+            ),
+            files=_shared("root.pem", nc_file(ca), nc_file(ca, leaf)),
+        )
+        for ca, leaf in NC_CASES
+    ]
+    for name, args in (
+        (
+            "root dir inside",
+            ("-untrusted", "nc-mid-in.pem", "nc-root-dir-leaf.pem"),
+        ),
+        (
+            "root dir outside",
+            ("-untrusted", "nc-mid-out.pem", "nc-root-dir-leaf-out.pem"),
+        ),
+    ):
+        out.append(
+            _case(
+                f"name constraints {name}",
+                *("-CAfile", "nc-root-dir.pem", *args),
+                files=_shared("nc-root-dir.pem", *args[1::2]),
+            )
+        )
+    out.append(
+        _case(
+            "name constraints root dns outside",
+            *("-CAfile", "nc-root-dns.pem", "nc-root-dns-leaf.pem"),
+            files=_shared("nc-root-dns.pem", "nc-root-dns-leaf.pem"),
+        )
+    )
+    for name, bundle in (
+        ("self-issued", "nc-self-chain.pem"),
+        ("intermediate outside", "nc-outmid-chain.pem"),
+    ):
+        leaf = bundle.replace("-chain", "-leaf")
+        out.append(
+            _case(
+                f"name constraints {name}",
+                *("-CAfile", "root.pem", "-untrusted", bundle, leaf),
+                files=_shared("root.pem", bundle, leaf),
+            )
+        )
+    out.append(
+        _case(
+            "name constraints too many",
+            *("-CAfile", "root.pem", "-untrusted", "nc-many.pem"),
+            "nc-many-leaf.pem",
+            files=_shared("root.pem", "nc-many.pem", "nc-many-leaf.pem"),
+        )
+    )
     return out
 
 
@@ -1164,11 +1354,148 @@ def setup(s: SuiteSetup) -> None:
         + b"\n-----END CERTIFICATE-----\n"
     )
     capath_files(o, days)
+    name_constraint_chains(o, days)
     rsa_chains(o, days)
     namesakes(o, days)
     for cert in CHAIN:
         for bound in ("startdate", "enddate"):
             s.record(f"{cert} {bound}", o.epoch(cert, bound))
+
+
+def name_constraint_chains(o: _Issuer, days: tuple[str, str]) -> None:
+    """The constrained CAs and roots, and the leaves under them."""
+    d = o.s.directory
+    k = f"k{ed25519()}.der"
+    for name, value in NC_CONSTRAINTS.items():
+        conf = f"nc-{name}.cnf"
+        (d / conf).write_bytes(
+            CA_EXTENSIONS + f"nameConstraints={value}\n".encode()
+        )
+        o.issue(
+            k,
+            f"/CN=NC {name}",
+            "root.pem",
+            k,
+            nc_file(name),
+            *days,
+            "-extfile",
+            conf,
+        )
+    for name, (_, alt) in NC_LEAVES.items():
+        conf = f"nc-leaf-{name}.cnf"
+        text = "basicConstraints=CA:FALSE\n"
+        if alt is not None:
+            text += f"subjectAltName={alt}\n"
+        (d / conf).write_text(text)
+    for ca, leaf in NC_CASES:
+        subject, _ = NC_LEAVES[leaf]
+        o.issue(
+            k,
+            subject,
+            nc_file(ca),
+            k,
+            nc_file(ca, leaf),
+            *days,
+            "-extfile",
+            f"nc-leaf-{leaf}.cnf",
+        )
+    o.root(
+        k,
+        "/C=XX/O=Example/CN=NC Root",
+        "nc-root-dir.pem",
+        *days,
+        "-addext",
+        f"nameConstraints={NC_ROOT_DIR}",
+    )
+    for mid, subject in (
+        ("nc-mid-in.pem", "/C=XX/O=Example/CN=Mid"),
+        ("nc-mid-out.pem", "/C=XX/O=Other/CN=Mid"),
+    ):
+        o.issue(
+            k, subject, "nc-root-dir.pem", k, mid, *days, "-extfile", "ca.cnf"
+        )
+    for mid, leaf in (
+        ("nc-mid-in.pem", "nc-root-dir-leaf.pem"),
+        ("nc-mid-out.pem", "nc-root-dir-leaf-out.pem"),
+    ):
+        o.issue(
+            k,
+            "/C=XX/O=Example/CN=leaf",
+            mid,
+            k,
+            leaf,
+            *days,
+            "-extfile",
+            "leaf.cnf",
+        )
+    # Below `nc-dir.pem` (C=XX, O=Example): a self-issued intermediate
+    # outside the constraint, which is not checked, and another outside it,
+    # which is; each over a leaf inside. On a second key, so that the key
+    # identifiers tell the self-issued one from its issuer.
+    other = "k2.der" if k == "k1.der" else "k1.der"
+    for mid, subject in (
+        ("nc-self", "/CN=NC dir"),
+        ("nc-outmid", "/CN=Other mid"),
+    ):
+        o.issue(
+            *(other, subject, nc_file("dir"), k, f"{mid}.pem", *days),
+            *("-extfile", "ca.cnf"),
+        )
+        o.issue(
+            *(k, "/C=XX/O=Example/CN=leaf", f"{mid}.pem", other),
+            *(f"{mid}-leaf.pem", *days, "-extfile", "leaf.cnf"),
+        )
+        (d / f"{mid}-chain.pem").write_bytes(
+            (d / nc_file("dir")).read_bytes() + (d / f"{mid}.pem").read_bytes()
+        )
+    o.root(
+        k,
+        "/CN=NC Root DNS",
+        "nc-root-dns.pem",
+        *days,
+        "-addext",
+        "nameConstraints=permitted;DNS:example.com",
+    )
+    o.issue(
+        k,
+        "/CN=leaf",
+        "nc-root-dns.pem",
+        k,
+        "nc-root-dns-leaf.pem",
+        *days,
+        "-extfile",
+        "nc-leaf-other.cnf",
+    )
+    subtrees = ",".join(
+        f"permitted;DNS:n{i}.test" for i in range(NC_MANY_SUBTREES)
+    )
+    (d / "nc-many.cnf").write_bytes(
+        CA_EXTENSIONS + f"nameConstraints={subtrees}\n".encode()
+    )
+    o.issue(
+        k,
+        "/CN=NC many",
+        "root.pem",
+        k,
+        "nc-many.pem",
+        *days,
+        "-extfile",
+        "nc-many.cnf",
+    )
+    names = ",".join(f"DNS:n{i}.test" for i in range(NC_MANY_NAMES))
+    (d / "nc-many-leaf.cnf").write_text(
+        f"basicConstraints=CA:FALSE\nsubjectAltName={names}\n"
+    )
+    o.issue(
+        k,
+        "/CN=leaf",
+        "nc-many.pem",
+        k,
+        "nc-many-leaf.pem",
+        *days,
+        "-extfile",
+        "nc-many-leaf.cnf",
+    )
 
 
 def rsa_chains(o: _Issuer, days: tuple[str, str]) -> None:

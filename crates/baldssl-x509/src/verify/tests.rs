@@ -4,6 +4,7 @@
 //! certificate is valid.
 
 mod identity;
+mod name_constraints;
 
 use baldssl_core::der::{
     Integer,
@@ -233,7 +234,13 @@ impl Callback for OpensslVerify {
             | VerifyError::HostnameMismatch
             | VerifyError::EmailMismatch
             | VerifyError::IpAddressMismatch
-            | VerifyError::DuplicateExtension => false,
+            | VerifyError::DuplicateExtension
+            | VerifyError::Unspecified
+            | VerifyError::PermittedViolation
+            | VerifyError::ExcludedViolation
+            | VerifyError::SubtreeMinMax
+            | VerifyError::UnsupportedConstraintType
+            | VerifyError::UnsupportedNameSyntax => false,
         }
     }
 }
@@ -538,6 +545,12 @@ fn error_numbers() {
         (VerifyError::IpAddressMismatch, 64),
         (VerifyError::InvalidCa, 79),
         (VerifyError::DuplicateExtension, 104),
+        (VerifyError::Unspecified, 1),
+        (VerifyError::PermittedViolation, 47),
+        (VerifyError::ExcludedViolation, 48),
+        (VerifyError::SubtreeMinMax, 49),
+        (VerifyError::UnsupportedConstraintType, 51),
+        (VerifyError::UnsupportedNameSyntax, 53),
     ] {
         assert_eq!(error.code(), code, "{error:?}");
     }
@@ -658,7 +671,7 @@ fn issuer_key_type() {
 }
 
 /// Every error, for the tests that range over them.
-const ERRORS: [VerifyError; 16] = [
+const ERRORS: [VerifyError; 22] = [
     VerifyError::UnableToGetIssuerCert,
     VerifyError::CertSignatureFailure,
     VerifyError::CertNotYetValid,
@@ -675,6 +688,12 @@ const ERRORS: [VerifyError; 16] = [
     VerifyError::IpAddressMismatch,
     VerifyError::InvalidCa,
     VerifyError::DuplicateExtension,
+    VerifyError::Unspecified,
+    VerifyError::PermittedViolation,
+    VerifyError::ExcludedViolation,
+    VerifyError::SubtreeMinMax,
+    VerifyError::UnsupportedConstraintType,
+    VerifyError::UnsupportedNameSyntax,
 ];
 
 /// `Display` is every line's message, except error 9, where it is the
@@ -703,7 +722,13 @@ fn display_is_the_shared_message() {
                 | VerifyError::EmailMismatch
                 | VerifyError::IpAddressMismatch
                 | VerifyError::InvalidCa
-                | VerifyError::DuplicateExtension => {
+                | VerifyError::DuplicateExtension
+                | VerifyError::Unspecified
+                | VerifyError::PermittedViolation
+                | VerifyError::ExcludedViolation
+                | VerifyError::SubtreeMinMax
+                | VerifyError::UnsupportedConstraintType
+                | VerifyError::UnsupportedNameSyntax => {
                     assert_eq!(exact, shown, "{compat:?}");
                 }
             }
