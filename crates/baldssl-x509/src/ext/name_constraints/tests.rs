@@ -123,7 +123,7 @@ const NAME_CONSTRAINT_TEXTS: [(&str, &str); 20] = [
 fn name_constraint_texts() {
     for (hex, exp_text) in NAME_CONSTRAINT_TEXTS {
         let value = baldssl_test_utils::hex(hex);
-        let text = NameConstraints::try_from(value.as_slice())
+        let text = NameConstraintsView::try_from(value.as_slice())
             .and_then(|constraints| {
                 constraints.to_text(Indented {
                     indent: VALUE_INDENT,
@@ -164,7 +164,7 @@ const REFUSED: [(&str, Refusal); 8] = [
 fn refusals() {
     for (hex, exp_refusal) in REFUSED {
         let value = baldssl_test_utils::hex(hex);
-        let text = NameConstraints::try_from(value.as_slice()).and_then(
+        let text = NameConstraintsView::try_from(value.as_slice()).and_then(
             |constraints| {
                 constraints.to_text(Indented {
                     indent: VALUE_INDENT,

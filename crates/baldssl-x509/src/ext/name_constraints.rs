@@ -68,14 +68,27 @@ fn nc_ip_to_string(bytes: &[u8]) -> String {
     format!("IP:{}/{}", ip_to_string(address), ip_to_string(mask))
 }
 
-/// A `GeneralSubtree` ([RFC 5280 section 4.2.1.10]): its base name, with
-/// `minimum` and `maximum` checked as minimal INTEGERs and dropped, as
+/// Whether a subtree's `minimum` and `maximum` are what OpenSSL's path
+/// validation supports (`nc_minmax_valid`, `crypto/x509/v3_ncons.c`):
+/// `minimum` absent or 0, and `maximum` absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Bounds {
+    /// The whole subtree: no `maximum`, and `minimum` absent or 0.
+    Whole,
+    /// A `maximum`, or a `minimum` other than 0.
+    Limited,
+}
+
+/// A `GeneralSubtree` ([RFC 5280 section 4.2.1.10]): its base name, and
+/// whether `minimum` and `maximum`, checked as minimal INTEGERs, limit it.
 /// OpenSSL never prints them.
 ///
 /// [RFC 5280 section 4.2.1.10]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10
-struct GeneralSubtree<'a> {
+pub(crate) struct GeneralSubtree<'a> {
     /// `base`, a `GeneralName`.
-    base: Tlv<'a>,
+    pub(crate) base: Tlv<'a>,
+    /// What `minimum` and `maximum` say.
+    pub(crate) bounds: Bounds,
 }
 
 impl<'a> TryFrom<&Tlv<'a>> for GeneralSubtree<'a> {
@@ -84,15 +97,20 @@ impl<'a> TryFrom<&Tlv<'a>> for GeneralSubtree<'a> {
     fn try_from(subtree: &Tlv<'a>) -> Result<Self> {
         let mut subtree = Reader::new(subtree.value());
         let base = subtree.read().map_err(|_| malformed())?;
+        let mut bounds = Bounds::Whole;
         for field in [SUBTREE_MINIMUM, SUBTREE_MAXIMUM] {
             if let Some(bound) =
                 subtree.optional(field).map_err(|_| malformed())?
             {
-                Integer::parse(bound.value()).map_err(|_| malformed())?;
+                let value =
+                    Integer::parse(bound.value()).map_err(|_| malformed())?;
+                if field == SUBTREE_MAXIMUM || value.to_u64_opt() != Some(0) {
+                    bounds = Bounds::Limited;
+                }
             }
         }
         subtree.finish().map_err(|_| malformed())?;
-        Ok(GeneralSubtree { base })
+        Ok(GeneralSubtree { base, bounds })
     }
 }
 
@@ -125,7 +143,7 @@ impl Text for GeneralSubtree<'_> {
 ///
 /// [RFC 5280 section 4.2.1.10]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SubtreesField {
+pub(crate) enum SubtreesField {
     /// `permittedSubtrees`.
     Permitted,
     /// `excludedSubtrees`.
@@ -157,11 +175,11 @@ impl SubtreesField {
 
 /// A `GeneralSubtrees` field: which field it is, and its subtrees, possibly
 /// none.
-struct GeneralSubtrees<'a> {
+pub(crate) struct GeneralSubtrees<'a> {
     /// The field.
-    field: SubtreesField,
+    pub(crate) field: SubtreesField,
     /// The subtrees.
-    subtrees: Vec<GeneralSubtree<'a>>,
+    pub(crate) subtrees: Vec<GeneralSubtree<'a>>,
 }
 
 impl<'a> GeneralSubtrees<'a> {
@@ -205,13 +223,28 @@ impl Text for GeneralSubtrees<'_> {
     }
 }
 
-/// A `NameConstraints` value ([RFC 5280 section 4.2.1.10]): its fields, in
-/// order, each optional and possibly empty.
+/// A `NameConstraints` value ([RFC 5280 section 4.2.1.10]), decoded as
+/// OpenSSL's `NAME_CONSTRAINTS` template decodes it: its fields, in order,
+/// each optional and possibly empty. The printer and path validation read
+/// it.
 ///
 /// [RFC 5280 section 4.2.1.10]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10
-struct NameConstraints<'a>(Vec<GeneralSubtrees<'a>>);
+pub(crate) struct NameConstraintsView<'a>(Vec<GeneralSubtrees<'a>>);
 
-impl<'a> TryFrom<&'a [u8]> for NameConstraints<'a> {
+impl<'a> NameConstraintsView<'a> {
+    /// The subtrees of `field`, none when the field is absent.
+    pub(crate) fn subtrees(
+        &self,
+        field: SubtreesField,
+    ) -> impl Iterator<Item = &GeneralSubtree<'a>> {
+        self.0
+            .iter()
+            .filter(move |f| f.field == field)
+            .flat_map(|f| f.subtrees.iter())
+    }
+}
+
+impl<'a> TryFrom<&'a [u8]> for NameConstraintsView<'a> {
     type Error = Error;
 
     fn try_from(value: &'a [u8]) -> Result<Self> {
@@ -228,14 +261,14 @@ impl<'a> TryFrom<&'a [u8]> for NameConstraints<'a> {
             }
         }
         constraints.finish().map_err(|_| malformed())?;
-        Ok(NameConstraints(fields))
+        Ok(NameConstraintsView(fields))
     }
 }
 
 /// The text of Name Constraints at `indent`, as `i2r_NAME_CONSTRAINTS`
 /// writes it: each field present (even empty), separated by a newline, so
 /// that both fields give one between them even when either is empty.
-impl Text for NameConstraints<'_> {
+impl Text for NameConstraintsView<'_> {
     type Layout = Indented;
     type Error = Error;
 
@@ -257,7 +290,7 @@ pub(super) fn name_constraints(
     ext: &Extension<'_>,
     at: Indented,
 ) -> Result<Vec<u8>> {
-    NameConstraints::try_from(ext.value)?.to_text(at)
+    NameConstraintsView::try_from(ext.value)?.to_text(at)
 }
 
 #[cfg(test)]

@@ -23,7 +23,10 @@
 //!    constraints hold (25);
 //! 3. from the top down, each issuer's key usage allows signing
 //!    certificates (32), each signature verifies under its issuer's key
-//!    (7), and each certificate is valid now (9, 10).
+//!    (7), and each certificate is valid now (9, 10);
+//! 4. from the top down, each certificate's names are within the name
+//!    constraints of the certificates above it (1, 47, 48, 49, 51, 53:
+//!    see the `name_constraints` module).
 //!
 //! How validity times compare with the verification time depends on the
 //! release line ([`Profile::CERTIFICATE_TIMES`]): OpenSSL 3.0 to 3.6
@@ -44,9 +47,9 @@
 //! the canonical form of every name computed once; [`TrustStore::verify`]
 //! gives a [`Verification`].
 //!
-//! Not checked, and refused as unsupported rather than passed: name
-//! constraints, revocation, policies, purposes, and signatures baldssl
-//! does not verify. The strength of hashes and keys is not checked, as
+//! Not checked, and refused as unsupported rather than passed:
+//! revocation, policies, purposes, signatures baldssl does not verify, and
+//! an `SmtpUTF8Mailbox` name under an `rfc822Name` constraint. The strength of hashes and keys is not checked, as
 //! `openssl verify` does not by default (`-auth_level`).
 //!
 //! [RFC 5280 section 6]: https://www.rfc-editor.org/rfc/rfc5280#section-6
@@ -117,6 +120,10 @@ struct VerificationTime {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum VerifyError {
+    /// A certificate has so many names, and its issuers so many name
+    /// constraints, that OpenSSL does not compare them
+    /// (`NAME_CONSTRAINTS_check`, `crypto/x509/v3_ncons.c`).
+    Unspecified = 1,
     /// The chain reaches a trusted certificate that is not self-signed, and
     /// no issuer of it is found.
     UnableToGetIssuerCert = 2,
@@ -152,6 +159,21 @@ pub enum VerifyError {
     /// The target is not for the IP address asked for
     /// ([`PeerIdentity::ip`]).
     IpAddressMismatch = 64,
+    /// A name is outside every permitted subtree of its kind.
+    PermittedViolation = 47,
+    /// A name is inside an excluded subtree.
+    ExcludedViolation = 48,
+    /// A subtree of the kind of a name has a `maximum`, or a `minimum`
+    /// other than 0.
+    SubtreeMinMax = 49,
+    /// A subtree of the kind of a name is of a kind OpenSSL does not compare
+    /// (`otherName`, `x400Address`, `ediPartyName`, `registeredID`).
+    UnsupportedConstraintType = 51,
+    /// A name, or the base of a subtree of its kind, does not have the
+    /// syntax OpenSSL compares: an email address without `@`, a URI without
+    /// a host, an IP address or range of the wrong length, a subject email
+    /// attribute that is not an IA5String, a common name with a NUL byte.
+    UnsupportedNameSyntax = 53,
     /// An issuer is not a CA.
     InvalidCa = 79,
     /// OpenSSL 4.1: a certificate has two extensions of one type.
@@ -185,6 +207,9 @@ impl VerifyError {
     /// message the release lines word differently.
     fn message_with(self, not_yet_valid: &'static str) -> &'static str {
         match self {
+            VerifyError::Unspecified => {
+                "unspecified certificate verification error"
+            }
             VerifyError::UnableToGetIssuerCert => {
                 "unable to get issuer certificate"
             }
@@ -215,6 +240,17 @@ impl VerifyError {
             VerifyError::HostnameMismatch => "hostname mismatch",
             VerifyError::EmailMismatch => "email address mismatch",
             VerifyError::IpAddressMismatch => "IP address mismatch",
+            VerifyError::PermittedViolation => "permitted subtree violation",
+            VerifyError::ExcludedViolation => "excluded subtree violation",
+            VerifyError::SubtreeMinMax => {
+                "name constraints minimum and maximum not supported"
+            }
+            VerifyError::UnsupportedConstraintType => {
+                "unsupported name constraint type"
+            }
+            VerifyError::UnsupportedNameSyntax => {
+                "unsupported or invalid name syntax"
+            }
             VerifyError::InvalidCa => "invalid CA certificate",
             VerifyError::DuplicateExtension => {
                 "Certificate includes more than one instance of a particular \
@@ -939,9 +975,6 @@ where
             DuplicateExtensions::Refused | DuplicateExtensions::Unchecked => {}
         }
         for e in &cert.extensions {
-            if e.oid == ID_CE_NAME_CONSTRAINTS {
-                return Err(Error::unsupported("name constraints").into());
-            }
             if e.critical && !HANDLED_CRITICAL.iter().any(|id| e.oid == *id) {
                 report.record(VerifyError::UnhandledCriticalExtension, i)?;
             }
@@ -990,10 +1023,12 @@ where
             report.record(error, n)?;
         }
     }
-    Ok(())
+    // The names against the constraints of the certificates above them.
+    name_constraints::check::<P, C>(chain, peer.flags, report)
 }
 
 mod lookup;
+mod name_constraints;
 pub use lookup::AnchorLookup;
 
 #[cfg(test)]

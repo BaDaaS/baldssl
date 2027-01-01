@@ -1225,7 +1225,13 @@ fn may_not_verify(identity: &Identity, error: VerifyError) -> CheckReport {
         | VerifyError::KeyUsageNoCertSign
         | VerifyError::UnhandledCriticalExtension
         | VerifyError::InvalidCa
-        | VerifyError::DuplicateExtension => None,
+        | VerifyError::DuplicateExtension
+        | VerifyError::Unspecified
+        | VerifyError::PermittedViolation
+        | VerifyError::ExcludedViolation
+        | VerifyError::SubtreeMinMax
+        | VerifyError::UnsupportedConstraintType
+        | VerifyError::UnsupportedNameSyntax => None,
     };
     if let Some((label, value)) = mismatch {
         output.extend(identity_line(label, value, false));

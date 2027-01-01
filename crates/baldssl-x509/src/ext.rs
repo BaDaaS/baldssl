@@ -57,7 +57,7 @@
 //! address of any length).
 
 mod ct;
-mod name_constraints;
+pub(crate) mod name_constraints;
 mod netscape;
 mod other_name;
 mod policies;
