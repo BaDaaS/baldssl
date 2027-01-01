@@ -5,6 +5,9 @@ use std::net::IpAddr;
 
 use crate::error::{Error, ExtensionError};
 
+use baldssl_core::encoding::{Decodable, Encodable};
+use baldssl_test_utils::hex;
+
 use proptest::prelude::*;
 
 use baldssl_core::der::{
@@ -395,4 +398,94 @@ fn general_name_refusals() {
         read(&[0x89, 0x00]),
         Err(Error::invalid("GeneralName of no known kind"))
     );
+}
+
+/// Each kind's encoding, as OpenSSL 4.1.1 writes it in the
+/// `subjectAltName` of `req -x509 -addext "subjectAltName=email:
+/// a@example.com,DNS:example.com,URI:http://example.com/,IP:192.0.2.1,
+/// IP:2001:db8::1"`, one element of its SEQUENCE each; decoding gives the
+/// name back.
+#[test]
+fn general_name_known_encodings() {
+    let cases: [(GeneralName, &str); 5] = [
+        (
+            GeneralName::Email("a@example.com".parse().unwrap()),
+            "810d61406578616d706c652e636f6d",
+        ),
+        (dns("example.com"), "820b6578616d706c652e636f6d"),
+        (
+            GeneralName::Uri("http://example.com/".parse().unwrap()),
+            "8613687474703a2f2f6578616d706c652e636f6d2f",
+        ),
+        (
+            GeneralName::Ip("192.0.2.1".parse::<IpAddr>().unwrap()),
+            "8704c0000201",
+        ),
+        (
+            GeneralName::Ip("2001:db8::1".parse::<IpAddr>().unwrap()),
+            "871020010db8000000000000000000000001",
+        ),
+    ];
+    for (name, hex_der) in cases {
+        let der = hex(hex_der);
+        assert_eq!(name.encode(), der, "{name:?}");
+        assert_eq!(GeneralName::decode(&der), Ok(name));
+    }
+}
+
+/// Decoding takes one whole TLV of a kind, primitive: trailing octets and
+/// the constructed form of a kind are refused.
+#[test]
+fn general_name_decode_refusals() {
+    let mut trailing = dns("example.com").encode();
+    trailing.push(0);
+    assert_eq!(
+        GeneralName::decode(&trailing),
+        Err(Error::from(DerError::TrailingData))
+    );
+    // `[2]` constructed around an OCTET STRING: a BER form DER forbids.
+    assert_eq!(
+        GeneralName::decode(&[0xa2, 0x03, 0x04, 0x01, b'a']),
+        Err(Error::invalid("GeneralName of no known kind"))
+    );
+    assert!(GeneralName::decode(&[]).is_err());
+}
+
+proptest! {
+    /// `decode` inverts `encode`.
+    #[test]
+    fn general_name_decode_encode(name in arb_general_name()) {
+        prop_assert_eq!(GeneralName::decode(&name.encode()), Ok(name));
+    }
+
+    /// Canonicity: whatever decodes re-encodes to the same bytes, over
+    /// encodings with one octet changed, cut or extended.
+    #[test]
+    fn general_name_canonical(
+        name in arb_general_name(),
+        at in any::<prop::sample::Index>(),
+        octet in any::<u8>(),
+        edit in 0u8..3,
+    ) {
+        let mut der = name.encode();
+        let i = at.index(der.len());
+        match edit {
+            0 => der[i] = octet,
+            1 => der.truncate(i),
+            _ => der.insert(i, octet),
+        }
+        if let Ok(decoded) = GeneralName::decode(&der) {
+            prop_assert_eq!(decoded.encode(), der);
+        }
+    }
+
+    /// Canonicity over arbitrary short byte strings.
+    #[test]
+    fn general_name_canonical_bytes(
+        der in prop::collection::vec(any::<u8>(), 0..24),
+    ) {
+        if let Ok(decoded) = GeneralName::decode(&der) {
+            prop_assert_eq!(decoded.encode(), der);
+        }
+    }
 }
