@@ -23,13 +23,16 @@
 use std::{net::IpAddr, slice, str::FromStr};
 
 use crate::error::{ConfigError, Error, ExtensionError, Result};
-use baldssl_core::der::{
-    Oid, Tlv,
-    syntax::{
-        Any, Boolean, Implicit, NamedBits, ObjectId, ObjectIdentifier,
-        OctetString, Optional, RawTlv, Sequence, SequenceOf, Small,
-        WithDefault, decode,
+use baldssl_core::{
+    der::{
+        DerError, Oid, Tlv, parse_tlv,
+        syntax::{
+            Any, Boolean, Implicit, NamedBits, ObjectId, ObjectIdentifier,
+            OctetString, Optional, RawTlv, Sequence, SequenceOf, Small,
+            WithDefault, decode,
+        },
     },
+    encoding::{Decodable, Encodable},
 };
 
 use crate::{
@@ -380,6 +383,41 @@ impl GeneralName {
                 &a.octets().to_vec(),
             ),
         }
+    }
+}
+
+/// The DER `GeneralName` ([RFC 5280 section 4.2.1.6]): the context tag of
+/// its kind, IMPLICIT, around the name's octets: an IA5String's characters,
+/// or an IP address's four (IPv4) or sixteen (IPv6) octets in network
+/// order, big-endian.
+///
+/// [RFC 5280 section 4.2.1.6]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6
+impl Encodable for GeneralName {
+    type Bytes = Vec<u8>;
+
+    fn encode(&self) -> Vec<u8> {
+        self.to_raw().as_bytes().to_vec()
+    }
+}
+
+/// The inverse of [`GeneralName`]'s encoding on its image: one whole DER
+/// TLV, read as its `TryFrom<&Tlv>` reads it. Canonical: what decodes re-encodes to the same bytes, as the
+/// identifier is compared as one octet (so a constructed form is of no
+/// kind) and the reader takes minimal lengths only.
+///
+/// # Errors
+///
+/// The DER error (a core error) for bytes that are not one TLV, or that are
+/// followed by more; otherwise the refusals of `TryFrom<&Tlv>`.
+impl Decodable for GeneralName {
+    type Error = Error;
+
+    fn decode(der: &[u8]) -> Result<Self> {
+        let (tlv, used) = parse_tlv(der)?;
+        if used != der.len() {
+            return Err(DerError::TrailingData.into());
+        }
+        GeneralName::try_from(&tlv)
     }
 }
 
