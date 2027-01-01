@@ -149,6 +149,9 @@ pub enum ExtensionError {
     },
     /// Name constraints with neither permitted nor excluded subtrees.
     EmptyNameConstraints,
+    /// A path length for a certificate whose basic constraints do not say
+    /// it is a CA, or that has none.
+    PathLengthWithoutCa,
 }
 
 /// Why a text is not a value of a type.
@@ -292,6 +295,9 @@ impl fmt::Display for ExtensionError {
                     f,
                     "IP range {address}/{prefix}: bits set after the prefix"
                 )
+            }
+            ExtensionError::PathLengthWithoutCa => {
+                write!(f, "basicConstraints: a path length needs CA:TRUE")
             }
             ExtensionError::EmptyNameConstraints => {
                 write!(f, "nameConstraints: no permitted or excluded subtree")

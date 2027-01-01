@@ -52,7 +52,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use crate::error::{Error, ParseError, Result};
+use crate::error::{Error, ExtensionError, ParseError, Result};
 use baldssl_core::{
     der::{
         Integer, Time, TimeRangeError,
@@ -833,6 +833,47 @@ impl CertificateTemplate {
             public_key: key.clone(),
             extensions: extensions.into_iter().collect(),
         }
+    }
+
+    /// The template with a path length in its basic constraints: at most
+    /// `length` CA certificates may follow this one in a path
+    /// ([RFC 5280 section 4.2.1.9]). The extension keeps its place and its
+    /// criticality, so [`CertificateTemplate::self_signed`] then
+    /// `with_path_length(0)` writes what `openssl req -x509 -addext
+    /// "basicConstraints=critical,CA:TRUE,pathlen:0"` writes.
+    ///
+    /// # Errors
+    ///
+    /// [`ExtensionError::PathLengthWithoutCa`] when the template has no
+    /// basic constraints, or they do not say it is a CA: RFC 5280 forbids a
+    /// path length then.
+    ///
+    /// [RFC 5280 section 4.2.1.9]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.9
+    pub fn with_path_length(self, length: u64) -> Result<Self> {
+        let is_ca = self.extensions.iter().any(|e| {
+            matches!(e.value, ExtensionValue::BasicConstraints { ca: true, .. })
+        });
+        if !is_ca {
+            return Err(ExtensionError::PathLengthWithoutCa.into());
+        }
+        let extensions = self
+            .extensions
+            .iter()
+            .map(|e| {
+                if let ExtensionValue::BasicConstraints { ca, .. } = e.value {
+                    Extension {
+                        critical: e.critical,
+                        value: ExtensionValue::BasicConstraints {
+                            ca,
+                            path_length: Some(length),
+                        },
+                    }
+                } else {
+                    e.clone()
+                }
+            })
+            .collect();
+        Ok(CertificateTemplate { extensions, ..self })
     }
 
     /// The certificate a CA issues for `request`, as `openssl x509 -req -CA`
