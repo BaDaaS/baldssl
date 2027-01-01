@@ -607,6 +607,7 @@ fn subject_key_identifier(
         | ExtensionValue::SubjectAltName(_)
         | ExtensionValue::BasicConstraints { .. }
         | ExtensionValue::ExtendedKeyUsage(_)
+        | ExtensionValue::NameConstraints(_)
         | ExtensionValue::Other { .. } => {
             Err(Error::invalid("subjectKeyIdentifier"))
         }
@@ -767,6 +768,7 @@ fn extended_key_usage(
         | ExtensionValue::KeyUsage(_)
         | ExtensionValue::SubjectAltName(_)
         | ExtensionValue::BasicConstraints { .. }
+        | ExtensionValue::NameConstraints(_)
         | ExtensionValue::Other { .. } => {
             return Err(Error::invalid("extKeyUsage"));
         }

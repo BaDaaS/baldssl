@@ -108,6 +108,7 @@ impl Certificate<'_> {
             | ExtensionValue::KeyUsage(_)
             | ExtensionValue::SubjectAltName(_)
             | ExtensionValue::ExtendedKeyUsage(_)
+            | ExtensionValue::NameConstraints(_)
             | ExtensionValue::Other { .. } => {
                 Err(Error::invalid("basicConstraints"))
             }
@@ -145,6 +146,7 @@ impl Certificate<'_> {
             | ExtensionValue::SubjectAltName(_)
             | ExtensionValue::BasicConstraints { .. }
             | ExtensionValue::ExtendedKeyUsage(_)
+            | ExtensionValue::NameConstraints(_)
             | ExtensionValue::Other { .. } => Err(Error::invalid("keyUsage")),
         }
     }
@@ -171,6 +173,7 @@ impl Certificate<'_> {
             | ExtensionValue::KeyUsage(_)
             | ExtensionValue::SubjectAltName(_)
             | ExtensionValue::BasicConstraints { .. }
+            | ExtensionValue::NameConstraints(_)
             | ExtensionValue::Other { .. } => {
                 Err(Error::invalid("extKeyUsage"))
             }

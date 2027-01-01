@@ -395,6 +395,7 @@ impl<'a> Certificate<'a> {
             | ExtensionValue::SubjectAltName(_)
             | ExtensionValue::BasicConstraints { .. }
             | ExtensionValue::ExtendedKeyUsage(_)
+            | ExtensionValue::NameConstraints(_)
             | ExtensionValue::Other { .. } => None,
         }
     }

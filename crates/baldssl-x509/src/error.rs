@@ -66,7 +66,8 @@ pub enum ConfigError {
     },
 }
 
-/// Why a line of text is not an extension.
+/// Why an extension cannot be built, from a line of text or from its
+/// parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionError {
     /// A line without `name=value`.
@@ -132,6 +133,22 @@ pub enum ExtensionError {
         /// The value.
         value: String,
     },
+    /// An IP range whose prefix is longer than its address.
+    IpRangePrefix {
+        /// The prefix length given.
+        prefix: u8,
+        /// The bits of the address: 32, or 128.
+        max: u8,
+    },
+    /// An IP range whose address has a bit set after its prefix.
+    IpRangeHostBits {
+        /// The address.
+        address: std::net::IpAddr,
+        /// The prefix length.
+        prefix: u8,
+    },
+    /// Name constraints with neither permitted nor excluded subtrees.
+    EmptyNameConstraints,
 }
 
 /// Why a text is not a value of a type.
@@ -266,6 +283,18 @@ impl fmt::Display for ExtensionError {
             }
             ExtensionError::EmptyItem { value } => {
                 write!(f, "extension value {value:?}: empty item")
+            }
+            ExtensionError::IpRangePrefix { prefix, max } => {
+                write!(f, "IP range: prefix /{prefix} longer than {max} bits")
+            }
+            ExtensionError::IpRangeHostBits { address, prefix } => {
+                write!(
+                    f,
+                    "IP range {address}/{prefix}: bits set after the prefix"
+                )
+            }
+            ExtensionError::EmptyNameConstraints => {
+                write!(f, "nameConstraints: no permitted or excluded subtree")
             }
         }
     }
