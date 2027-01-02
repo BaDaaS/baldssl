@@ -19,7 +19,10 @@ Exceptions, each with its reason:
   in time) counts as reachable, and only a status that says the page is
   gone, such as 404, fails (see BLOCKS_SCRIPTS);
 - fragments on github.com are not checked: GitHub renders anchors such as
-  line numbers with JavaScript.
+  line numbers with JavaScript;
+- a URL that is only the start of the files fetched under it is skipped
+  (see NOT_PAGES), as are hosts reserved for examples and test data
+  (see is_placeholder).
 
 Exits 1 when a URL is unreachable or a fragment is missing.
 
@@ -42,6 +45,9 @@ SKIP_HOSTS = ("doc.rust-lang.org",)
 # and time-outs (the AMS answers both ways).
 BLOCKS_SCRIPTS = {
     "https://doi.org/10.1090/": "the AMS blocks scripts (checked by hand)",
+    "https://doi.org/10.1145/": "the ACM blocks scripts (each DOI checked "
+    "in Crossref's index)",
+    "https://ncatlab.org/": "the nLab blocks scripts (checked by hand)",
     "https://csrc.nist.gov/": "NIST answers CI runners with 503 at times "
     "(every page checked by hand)",
     "https://www.gnu.org/": "unreachable from CI runners at times, with "
@@ -50,6 +56,16 @@ BLOCKS_SCRIPTS = {
 # What such a host answers a script with, rather than the page.
 REFUSALS = {403, 429, 500, 502, 503, 504}
 NO_FRAGMENT_CHECK = ("https://github.com/",)
+# URLs that are the start of the files a script fetches, not pages: the
+# host answers 404 for them alone.
+NOT_PAGES = {
+    "https://static.rust-lang.org/dist": "the directory of the channel "
+    "manifests the platform monitor fetches (channel-rust-stable.toml)",
+}
+# The characters of a host in a URL: letters, digits, dots and hyphens, a
+# port, and the brackets of an IPv6 literal. A "host" with any other is test
+# data written as an escape (a NUL byte), not a link.
+HOST_CHARACTERS = re.compile(r"[A-Za-z0-9.\-:\[\]]*")
 TEXT_SUFFIXES = {
     ".md",
     ".json",
@@ -132,6 +148,7 @@ def is_placeholder(url: str) -> bool:
         host = host.partition(":")[0]
     return (
         not host
+        or HOST_CHARACTERS.fullmatch(host) is None
         or host.startswith(RESERVED_PREFIXES)
         or host.endswith(RESERVED_SUFFIXES)
     )
@@ -155,7 +172,7 @@ def collect(paths: list[str]) -> dict[str, Path]:
             for url in urls_in(f):
                 if any(h in url.split("/")[2:3] for h in SKIP_HOSTS):
                     continue
-                if is_placeholder(url):
+                if is_placeholder(url) or url in NOT_PAGES:
                     continue
                 found.setdefault(url, f)
     return found

@@ -66,7 +66,7 @@
 //! Everything here is big-endian, as X.690 is: lengths in the long form,
 //! INTEGER contents, and [`Natural`]'s bytes.
 //!
-//! [iso]: https://www.informatik.uni-marburg.de/~rendel/unparse
+//! [iso]: https://doi.org/10.1145/1863523.1863525
 //! [x690]: https://www.itu.int/rec/T-REC-X.690
 
 use std::borrow::Cow;

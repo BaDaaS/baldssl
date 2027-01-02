@@ -71,7 +71,7 @@ def test_docker_keeps_only_what_the_hub_serves() -> None:
 
 
 def test_docker_follows_the_hub_pages() -> None:
-    second = "https://hub.docker.com/v2/repositories/library/x?page=2"
+    second = f"{docker.HUB_TAGS}&page=2"
     first = json.dumps({"next": second, "results": [{"name": "a"}]})
     last = json.dumps({"next": None, "results": [{"name": "b"}]})
     fixtures = Fixtures({docker.HUB_TAGS: first, second: last})
