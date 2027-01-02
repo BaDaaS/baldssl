@@ -315,8 +315,11 @@ pub mod verify {
         ///
         /// # Errors
         ///
-        /// What baldssl cannot check: name constraints, revocation,
-        /// policies, purposes, and signatures it does not verify.
+        /// A chain baldssl cannot judge: a signature algorithm or a key it
+        /// does not verify with, an extension it reads that does not
+        /// decode, and an `SmtpUTF8Mailbox` name under an `rfc822Name`
+        /// constraint. Name constraints are checked; revocation, policies
+        /// and purposes are not.
         fn verify_latest(
             &self,
             target: &'c Certificate<'a>,
