@@ -134,6 +134,7 @@ def test_anchors_quoted_or_not() -> None:
         ("https:" + "//[2001:db9::1]/", False),
         ("https:" + "//test.org/", False),
         ("http://ocsp.example", True),
+        ("http://a\\x00b", True),
     ],
 )
 def test_placeholders(url: str, placeholder: bool) -> None:
