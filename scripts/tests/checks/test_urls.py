@@ -116,3 +116,25 @@ def test_anchors_quoted_or_not() -> None:
         assert check_urls.has_anchor(page, "a-b"), page
     for page in ["<h4 id=a-bc>", '<h4 id="a-bc">', "<h4 data-id=a-b>", ""]:
         assert not check_urls.has_anchor(page, "a-b"), page
+
+
+@pytest.mark.parametrize(
+    ("url", "placeholder"),
+    [
+        ("https://www.example.com/x", True),
+        ("https://{host}/x", True),
+        ("http://[2001:db8::1", True),
+        ("http://[2001:DB8::1]/", True),
+        ("http://192.0.2.1:8080/", True),
+        ("https://other.test/x", True),
+        ("https://user@www.other.test:8443/p", True),
+        ("http:///x", True),
+        ("https://www.rfc-editor.org/rfc/rfc5280", False),
+        # Split, or the checker would collect it from this file.
+        ("https:" + "//[2001:db9::1]/", False),
+        ("https:" + "//test.org/", False),
+        ("http://ocsp.example", True),
+    ],
+)
+def test_placeholders(url: str, placeholder: bool) -> None:
+    assert check_urls.is_placeholder(url) is placeholder
