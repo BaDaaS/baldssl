@@ -148,6 +148,15 @@ impl DistinguishedName {
     pub fn builder() -> NameBuilder {
         NameBuilder::default()
     }
+
+    /// The name of one attribute, a common name: `/CN=value`.
+    ///
+    /// # Errors
+    ///
+    /// As [`NameBuilder::common_name`]: 1 to 64 characters.
+    pub fn from_common_name(value: &str) -> Result<Self, NameError> {
+        Ok(DistinguishedName::builder().common_name(value)?.build())
+    }
 }
 
 impl NameBuilder {

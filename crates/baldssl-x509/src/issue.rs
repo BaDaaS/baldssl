@@ -75,8 +75,12 @@ use crate::{
     algorithm::{AlgorithmIdentifier, algorithm_identifier},
     cert::Validity,
     dn::DistinguishedName,
-    extension::{Extension, ExtensionValue, Extensions, GeneralName, KeyUsage},
+    extension::{
+        Extension, ExtensionValue, Extensions, GeneralName, Ia5String,
+        KeyUsage, NameConstraints,
+    },
     oid::{ID_KP_CLIENT_AUTH, ID_KP_SERVER_AUTH},
+    owned::CertificateBuf,
     version::{Version, version_field},
 };
 
@@ -778,6 +782,41 @@ pub struct Leaf<'a> {
     pub validity: Validity,
 }
 
+/// A self-signed authority limited to some DNS names, for
+/// [`CertificateTemplate::constrained_authority`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConstrainedAuthority<'a> {
+    /// `subject`, which is also `issuer`.
+    pub subject: &'a DistinguishedName,
+    /// `subjectPublicKeyInfo`.
+    pub public_key: &'a PkeyPublic,
+    /// `serialNumber`.
+    pub serial: SerialNumber,
+    /// `validity`.
+    pub validity: Validity,
+    /// The DNS names it may certify, with the names below them
+    /// ([`NameConstraints::dns_only`]).
+    pub dns_names: Vec<Ia5String>,
+    /// How many CA certificates may follow it in a path: 0 for an
+    /// authority that issues end-entity certificates only.
+    pub path_length: u64,
+}
+
+/// A server certificate for one DNS name, for
+/// [`CertificateTemplate::server`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerLeaf<'a> {
+    /// The host name: the subject's common name and the only subject
+    /// alternative name.
+    pub host: &'a Ia5String,
+    /// `subjectPublicKeyInfo`.
+    pub public_key: &'a PkeyPublic,
+    /// `serialNumber`.
+    pub serial: SerialNumber,
+    /// `validity`.
+    pub validity: Validity,
+}
+
 /// What a certificate says, before it is signed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CertificateTemplate {
@@ -850,10 +889,7 @@ impl CertificateTemplate {
     ///
     /// [RFC 5280 section 4.2.1.9]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.9
     pub fn with_path_length(self, length: u64) -> Result<Self> {
-        let is_ca = self.extensions.iter().any(|e| {
-            matches!(e.value, ExtensionValue::BasicConstraints { ca: true, .. })
-        });
-        if !is_ca {
+        if !self.is_ca() {
             return Err(ExtensionError::PathLengthWithoutCa.into());
         }
         let extensions = self
@@ -874,6 +910,132 @@ impl CertificateTemplate {
             })
             .collect();
         Ok(CertificateTemplate { extensions, ..self })
+    }
+
+    /// Whether the basic constraints say the certificate is a CA.
+    fn is_ca(&self) -> bool {
+        self.extensions.iter().any(|e| {
+            matches!(e.value, ExtensionValue::BasicConstraints { ca: true, .. })
+        })
+    }
+
+    /// The template with `constraints` as a name constraints extension,
+    /// last, and critical, as [RFC 5280 section 4.2.1.10] requires of a
+    /// conforming CA ("Conforming CAs MUST mark this extension as
+    /// critical").
+    ///
+    /// # Errors
+    ///
+    /// [`ExtensionError::NameConstraintsWithoutCa`] when the basic
+    /// constraints do not say the certificate is a CA ("MUST be used only
+    /// in a CA certificate"), and [`ExtensionError::Duplicate`] when it
+    /// already has name constraints.
+    ///
+    /// [RFC 5280 section 4.2.1.10]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10
+    pub fn with_name_constraints(
+        mut self,
+        constraints: NameConstraints,
+    ) -> Result<Self> {
+        if !self.is_ca() {
+            return Err(ExtensionError::NameConstraintsWithoutCa.into());
+        }
+        self.extensions.push_new(Extension::critical(
+            ExtensionValue::NameConstraints(constraints),
+        ))?;
+        Ok(self)
+    }
+
+    /// A self-signed authority limited to some DNS names:
+    /// [`CertificateTemplate::self_signed`] with an authority key
+    /// identifier, then [`CertificateTemplate::with_path_length`], a key
+    /// usage of `keyCertSign` and `cRLSign`, critical, and
+    /// [`CertificateTemplate::with_name_constraints`] of
+    /// [`NameConstraints::dns_only`]. The key usage is what RFC 5280
+    /// requires of a key that verifies certificates ([RFC 5280 section
+    /// 4.2.1.3]: "Conforming CAs MUST include this extension"), and what
+    /// `openssl verify -x509_strict` requires beside a path length (error
+    /// 81 without it). The certificate OpenSSL 3 writes for `openssl req
+    /// -x509 -addext "basicConstraints=critical,CA:TRUE,pathlen:N" -addext
+    /// "keyUsage=critical,keyCertSign,cRLSign" -addext
+    /// "nameConstraints=critical,permitted;DNS:...,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:::/::"`;
+    /// OpenSSL 4 leaves out the authority key identifier of a self-signed
+    /// certificate ([`SelfSignedAuthorityKeyId::Omitted`]).
+    ///
+    /// [RFC 5280 section 4.2.1.3]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.3
+    ///
+    /// # Errors
+    ///
+    /// [`ExtensionError::NoDnsName`] for no DNS name.
+    pub fn constrained_authority(
+        authority: ConstrainedAuthority<'_>,
+    ) -> Result<Self> {
+        let ConstrainedAuthority {
+            subject,
+            public_key,
+            serial,
+            validity,
+            dns_names,
+            path_length,
+        } = authority;
+        let constraints = NameConstraints::dns_only(dns_names)?;
+        let mut template = CertificateTemplate::self_signed(
+            subject,
+            public_key,
+            serial,
+            validity,
+            SelfSignedAuthorityKeyId::Written,
+        )
+        .with_path_length(path_length)?;
+        template.extensions.push_new(Extension::critical(
+            ExtensionValue::KeyUsage(
+                KeyUsage::KEY_CERT_SIGN.union(KeyUsage::CRL_SIGN),
+            ),
+        ))?;
+        template.with_name_constraints(constraints)
+    }
+
+    /// A server certificate for one host name, issued by `ca`:
+    /// [`CertificateTemplate::leaf`] for [`LeafPurpose::Server`], the host
+    /// name the subject's only attribute, a common name, and the only
+    /// subject alternative name, a `dNSName`. Clients match the
+    /// alternative name ([RFC 9525 section 6.3]); the common name keeps
+    /// name constraints checking the same name on every OpenSSL release
+    /// line, since OpenSSL up to 4.0 checks the common name of a
+    /// certificate without a `dNSName`, and 4.1 does not.
+    ///
+    /// # Errors
+    ///
+    /// A host name longer than the 64 characters of a common name
+    /// ([`NameError`](crate::NameError)), and the errors of
+    /// [`CertificateTemplate::leaf`].
+    ///
+    /// [RFC 9525 section 6.3]: https://www.rfc-editor.org/rfc/rfc9525#section-6.3
+    pub fn server(
+        server: ServerLeaf<'_>,
+        ca: &Certificate<'_>,
+        ca_key: &Pkey,
+    ) -> Result<Self> {
+        let ServerLeaf {
+            host,
+            public_key,
+            serial,
+            validity,
+        } = server;
+        let subject = DistinguishedName::from_common_name(host.as_str())?;
+        CertificateTemplate::leaf(
+            Leaf {
+                subject: LeafSubject::Key {
+                    name: &subject,
+                    public_key,
+                },
+                purpose: LeafPurpose::Server,
+                names: vec![GeneralName::Dns(host.clone())],
+                serial,
+                validity,
+            },
+            ca,
+            ca_key,
+        )
     }
 
     /// The certificate a CA issues for `request`, as `openssl x509 -req -CA`
@@ -1137,6 +1299,19 @@ impl CertificateTemplate {
                 (AlgorithmIdentifier::try_from(algorithm)?, (signature, ())),
             ),
         ))
+    }
+
+    /// [`CertificateTemplate::sign`], as a certificate.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`CertificateTemplate::sign`].
+    pub fn sign_certificate(
+        &self,
+        issuer_key: &Pkey,
+        algorithm: SignatureAlgorithm,
+    ) -> Result<CertificateBuf> {
+        CertificateBuf::try_from(self.sign(issuer_key, algorithm)?)
     }
 }
 

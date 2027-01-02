@@ -158,6 +158,13 @@ pub enum ExtensionError {
     /// A path length for a certificate whose basic constraints do not say
     /// it is a CA, or that has none.
     PathLengthWithoutCa,
+    /// Name constraints for a certificate whose basic constraints do not
+    /// say it is a CA, or that has none: RFC 5280 allows them only in a CA
+    /// certificate.
+    NameConstraintsWithoutCa,
+    /// DNS-only name constraints of no name, which would permit every DNS
+    /// name.
+    NoDnsName,
 }
 
 /// Why a text is not a value of a type.
@@ -321,6 +328,12 @@ impl fmt::Display for ExtensionError {
             }
             ExtensionError::EmptyNameConstraints => {
                 write!(f, "nameConstraints: no permitted or excluded subtree")
+            }
+            ExtensionError::NameConstraintsWithoutCa => {
+                write!(f, "nameConstraints: only in a CA certificate")
+            }
+            ExtensionError::NoDnsName => {
+                write!(f, "nameConstraints: no DNS name to permit")
             }
         }
     }

@@ -97,9 +97,10 @@ pub use identity::{CheckFlag, CheckFlags, NameCheck};
 pub use inspect::BasicConstraints;
 pub use ip_text::ip_from_text_opt;
 pub use issue::{
-    CertificateTemplate, CopyExtensions, DefaultKeyIdentifiers, ExtensionFile,
-    IssuedExtensions, Leaf, LeafPurpose, LeafSubject, SelfSignedAuthorityKeyId,
-    SerialNumber, ValidityError,
+    CertificateTemplate, ConstrainedAuthority, CopyExtensions,
+    DefaultKeyIdentifiers, ExtensionFile, IssuedExtensions, Leaf, LeafPurpose,
+    LeafSubject, SelfSignedAuthorityKeyId, SerialNumber, ServerLeaf,
+    ValidityError,
 };
 pub use name::{Name, NameHash, NameLayout, NameStyle};
 pub use objects::ObjectNames;
