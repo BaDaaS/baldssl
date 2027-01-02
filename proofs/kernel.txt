@@ -1,0 +1,8 @@
+# The verification kernel: the functions translated to Lean by `make extract`,
+# with everything they call. One per line: the crate's directory, then the
+# entry point as Charon's --start-from takes it.
+#
+# A function is listed once Aeneas translates it without an error.
+crates/baldssl-core crate::base64::decode
+crates/baldssl-core crate::der::parse_tlv
+crates/baldssl-core crate::der::write::arcs_contents
