@@ -462,6 +462,18 @@ fn read_tag(data: &[u8]) -> Result<(Tag, usize), DerError> {
     if low_octet_opt(first).is_some() {
         return Ok((low, 1));
     }
+    let (number, len) = read_high_tag_number(data)?;
+    Ok((Tag { number, ..low }, len))
+}
+
+/// The tag number of at least 31 that follows the first identifier octet
+/// of `data`, in base 128, and how many bytes the whole tag takes (X.690
+/// section 8.1.2.4).
+///
+/// The loop is alone in its function, with no return before it: Aeneas
+/// does not translate a loop that returns an error when an earlier
+/// statement of the function returns too.
+fn read_high_tag_number(data: &[u8]) -> Result<(u32, usize), DerError> {
     let mut number: u32 = 0;
     let mut i = 1usize;
     loop {
@@ -481,7 +493,7 @@ fn read_tag(data: &[u8]) -> Result<(Tag, usize), DerError> {
     if number < u32::from(FIRST_HIGH_TAG_NUMBER) {
         return Err(DerError::NonMinimalTag);
     }
-    Ok((Tag { number, ..low }, i))
+    Ok((number, i))
 }
 
 /// The length at the start of `data`, and how many bytes it takes: in the
@@ -503,6 +515,17 @@ fn read_length(data: &[u8]) -> Result<(usize, usize), DerError> {
     if bytes.first() == Some(&0) {
         return Err(DerError::NonMinimalLength);
     }
+    let len = long_length(bytes)?;
+    Ok((len, count.checked_add(1).ok_or(DerError::LengthTooLarge)?))
+}
+
+/// The length the octets `bytes` write in the long form, big-endian, which
+/// must be one the short form does not hold (X.690 section 10.1).
+///
+/// The loop is alone in its function, with no return before it: Aeneas
+/// does not translate a loop that returns an error when an earlier
+/// statement of the function returns too.
+fn long_length(bytes: &[u8]) -> Result<usize, DerError> {
     let mut len: usize = 0;
     for &b in bytes {
         // At most MAX_LENGTH_OCTETS base-256 digits, which a usize holds:
@@ -515,7 +538,7 @@ fn read_length(data: &[u8]) -> Result<(usize, usize), DerError> {
     if len < FIRST_LONG_LENGTH {
         return Err(DerError::NonMinimalLength);
     }
-    Ok((len, count.checked_add(1).ok_or(DerError::LengthTooLarge)?))
+    Ok(len)
 }
 
 /// Parses one TLV at the start of `data`; returns it and the bytes consumed.

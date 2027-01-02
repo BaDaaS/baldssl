@@ -109,10 +109,20 @@ fn sextet_at(input: &[u8], i: usize) -> Result<u8, Base64Error> {
 /// Returns a [`Base64Error`] when the input is not the [`encode`] image of
 /// any byte string.
 pub fn decode(input: &[u8]) -> Result<Vec<u8>, Base64Error> {
-    let n = input.len();
-    if n % 4 != 0 {
+    if input.len() % 4 != 0 {
         return Err(Base64Error::InvalidLength);
     }
+    decode_quanta(input)
+}
+
+/// Decodes `input`, a whole number of four-character quanta
+/// ([`decode`] checks it).
+///
+/// The loop is alone in its function, with no return before it: Aeneas
+/// does not translate a loop that returns an error when an earlier
+/// statement of the function returns too.
+fn decode_quanta(input: &[u8]) -> Result<Vec<u8>, Base64Error> {
+    let n = input.len();
     let mut out = Vec::new();
     let mut i = 0;
     while i < n {
