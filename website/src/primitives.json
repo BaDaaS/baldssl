@@ -233,6 +233,13 @@
       "link": ""
     },
     {
+      "id": "ml-lattice",
+      "name": "ML-KEM and ML-DSA",
+      "purpose": "Post-quantum key encapsulation (FIPS 203) and signatures (FIPS 204), over the rings Z_q[X]/(X^256 + 1): their number-theoretic transforms, ML-KEM's compression, encodings and samplers, then the schemes.",
+      "status": "in-progress",
+      "link": ""
+    },
+    {
       "id": "sha3",
       "name": "SHA-3",
       "purpose": "SHA3-224 to SHA3-512 (FIPS 202), the Keccak-f[1600] sponge: digests, HMAC, fingerprints, and ECDSA signatures in dgst, req and x509.",

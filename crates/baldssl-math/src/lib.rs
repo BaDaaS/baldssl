@@ -17,6 +17,9 @@
 //!    edwards25519 and edwards448 (with Curve448's field).
 //! 4. [`bignum`], natural numbers of any size and their residues, for RSA
 //!    and Diffie-Hellman, with the primality tests of [`bignum::prime`].
+//! 5. [`lattice`], the polynomial rings $\mathbb{Z}_q\[X\]/(X^N + 1)$ and
+//!    the modules over them, with their number-theoretic transforms,
+//!    generic in the degree, the modulus and every other parameter.
 //!
 //! [`numeral`] (the representations of numbers as digits: hexadecimal,
 //! decimal, big-endian bytes), [`ct`] (constant-time building blocks) and
@@ -38,6 +41,12 @@
 //! - **FIPS**, Federal Information Processing Standard: [FIPS
 //!   186-5][fips186] appendix B gives the primality tests and the
 //!   generation of RSA primes.
+//! - **NTT**, number-theoretic transform: the discrete Fourier transform
+//!   over $\mathbb{Z}_q$, the isomorphism of [`lattice::ntt`]; **ML-KEM**
+//!   and **ML-DSA**, the Module-Lattice-Based Key-Encapsulation Mechanism
+//!   ([FIPS 203][fips203]) and Digital Signature Algorithm ([FIPS
+//!   204][fips204]), whose instances of the lattice code are in
+//!   `baldssl-crypto`.
 //! - **HAC**, the [Handbook of Applied Cryptography][hac] (Menezes, van
 //!   Oorschot and Vanstone), whose chapter 4 gives the primality tests of
 //!   [`bignum::prime`].
@@ -50,6 +59,8 @@
 //! [rfc7748]: https://www.rfc-editor.org/rfc/rfc7748
 //! [fips186]: https://csrc.nist.gov/pubs/fips/186-5/final
 //! [hac]: https://cacr.uwaterloo.ca/hac/
+//! [fips203]: https://csrc.nist.gov/pubs/fips/203/final
+//! [fips204]: https://csrc.nist.gov/pubs/fips/204/final
 
 #![deny(clippy::arithmetic_side_effects)]
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects))]
@@ -58,6 +69,7 @@ pub mod algebra;
 pub mod bignum;
 pub mod ct;
 pub mod instances;
+pub mod lattice;
 pub mod models;
 pub mod numeral;
 pub mod secret;

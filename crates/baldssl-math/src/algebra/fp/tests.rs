@@ -40,6 +40,34 @@ use crate::{
     },
 };
 
+/// $17$, a prime of one limb with roots of unity of order 16.
+enum Prime17 {}
+impl crate::sealed::Sealed for Prime17 {}
+impl Modulus<1> for Prime17 {
+    const HEX: &'static str = "11";
+    const NAME: &'static str = "17";
+    type Kernel = Portable;
+}
+
+/// $12289 = 3 \cdot 2^{12} + 1$, a prime of one limb with roots of unity of
+/// order $2^{12}$.
+enum Prime12289 {}
+impl crate::sealed::Sealed for Prime12289 {}
+impl Modulus<1> for Prime12289 {
+    const HEX: &'static str = "3001";
+    const NAME: &'static str = "12289";
+    type Kernel = Portable;
+}
+
+/// $2^{31} - 1$, a Mersenne prime of one limb.
+enum Mersenne31 {}
+impl crate::sealed::Sealed for Mersenne31 {}
+impl Modulus<1> for Mersenne31 {
+    const HEX: &'static str = "7fffffff";
+    const NAME: &'static str = "2^31 - 1";
+    type Kernel = Portable;
+}
+
 /// A natural number, little-endian 64-bit limbs without leading zeros.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Nat(Vec<u64>);
@@ -653,6 +681,15 @@ proptest! {
     fn curve448(a in bytes(64), b in bytes(64)) {
         agrees::<Curve448Base, 7>(&a, &b);
         agrees::<Ed448Scalar, 7>(&a, &b);
+    }
+
+    /// Fields of one limb, as the lattices' coefficients are: the
+    /// arithmetic holds for small primes too.
+    #[test]
+    fn one_limb(a in bytes(16), b in bytes(16)) {
+        agrees::<Prime17, 1>(&a, &b);
+        agrees::<Prime12289, 1>(&a, &b);
+        agrees::<Mersenne31, 1>(&a, &b);
     }
 
     #[test]
