@@ -116,6 +116,11 @@ impl<F, const N: usize> crate::sealed::Sealed for Poly<F, N> where F: Field {}
 
 impl<F, const N: usize> ConstantTime for Poly<F, N> where F: Field {}
 
+/// Its samplers by rejection run in variable time
+/// ([`super::bounded::SampleBoundedVartime`],
+/// [`super::sample::SampleInBallVartime`]).
+impl<F, const N: usize> crate::ct::Vartime for Poly<F, N> where F: Field {}
+
 /// The zero polynomial.
 impl<F, const N: usize> Zero for Poly<F, N>
 where

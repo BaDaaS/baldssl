@@ -15,6 +15,12 @@
 //!   Algorithm 30, $\mathrm{RejNTTPoly}$, with 23-bit candidates every 24).
 //!   Its running time depends on its bytes, which the schemes derive from a
 //!   public seed: it is behind the variable-time marker.
+//! - The polynomials of weight $\tau$: $\tau$ coefficients $\pm 1$, the
+//!   rest 0, by an inside-out Fisher-Yates shuffle whose positions are bytes
+//!   of the stream and whose signs are the bits of its first 8 bytes, read
+//!   least significant first ([FIPS 204] Algorithm 29,
+//!   $\mathrm{SampleInBall}$, is its instance at $N = 256$). Its input is a
+//!   hash of public values in ML-DSA: it is behind the variable-time marker.
 //!
 //! [FIPS 203]: https://csrc.nist.gov/pubs/fips/203/final
 //! [FIPS 204]: https://csrc.nist.gov/pubs/fips/204/final
@@ -129,6 +135,73 @@ where
             }
         }
         NttPoly::from(out)
+    }
+}
+
+/// The weight $\tau$ of a polynomial of [`SampleInBallVartime`].
+pub trait BallWeight: crate::sealed::Sealed + 'static {
+    /// $\tau$, the number of coefficients $\pm 1$.
+    const TAU: usize;
+}
+
+/// The weight `TAU`.
+#[derive(Debug, Clone, Copy)]
+pub enum Weight<const TAU: usize> {}
+
+impl<const TAU: usize> crate::sealed::Sealed for Weight<TAU> {}
+
+impl<const TAU: usize> BallWeight for Weight<TAU> {
+    const TAU: usize = TAU;
+}
+
+/// The bytes of the signs, a 64-bit word, little-endian.
+const SIGN_BYTES: usize = 8;
+
+/// The polynomials of weight $\tau$, by rejection on bytes of a stream;
+/// its running time depends on the bytes.
+pub trait SampleInBallVartime: Vartime + Sized {
+    /// The polynomial of weight `W`'s $\tau$ from `next_byte`'s stream:
+    /// 8 bytes of signs, then, for $i$ from $N - \tau$ to $N - 1$, a byte
+    /// $j \le i$ (a larger byte is rejected), $c_i = c_j$ and $c_j = \pm 1$
+    /// by the next sign bit. Checked at compile time: $\tau \le 64$ (a sign
+    /// each) and $\tau \le N \le 256$ (a position each, as a byte).
+    fn sample_in_ball_vartime<W, S>(next_byte: S) -> Self
+    where
+        W: BallWeight,
+        S: FnMut() -> u8;
+}
+
+impl<M, const N: usize> SampleInBallVartime for Poly<Fp<M, 1>, N>
+where
+    M: Modulus<1>,
+{
+    fn sample_in_ball_vartime<W, S>(mut next_byte: S) -> Self
+    where
+        W: BallWeight,
+        S: FnMut() -> u8,
+    {
+        let () = const {
+            assert!(W::TAU <= 64, "a sign bit per nonzero coefficient");
+            assert!(W::TAU <= N && N <= 256, "positions are bytes");
+        };
+        let mut signs_bytes = [0u8; SIGN_BYTES];
+        for b in &mut signs_bytes {
+            *b = next_byte();
+        }
+        let mut signs = u64::from_le_bytes(signs_bytes);
+        let zero = Fp::<M, 1>::from_u64(0);
+        let one = Fp::<M, 1>::from_u64(1);
+        let mut c = [zero; N];
+        for i in N - W::TAU..N {
+            let mut j = usize::from(next_byte());
+            while j > i {
+                j = usize::from(next_byte());
+            }
+            c[i] = c[j];
+            c[j] = if signs & 1 == 1 { -one } else { one };
+            signs >>= 1;
+        }
+        Poly::from(c)
     }
 }
 

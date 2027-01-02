@@ -8,6 +8,7 @@
 use baldssl_math::{
     algebra::fp::{Fp, Modulus, kernel::Portable},
     lattice::{
+        decompose::Decomposition,
         ntt::{NttParams, NttPoly},
         poly::Poly,
     },
@@ -56,6 +57,30 @@ pub const REJ_NTT_BITS: u32 = 23;
 
 /// The bits $\mathrm{RejNTTPoly}$ reads for each candidate: three bytes.
 pub const REJ_NTT_STRIDE: u32 = 24;
+
+/// $\gamma_2 = (q - 1) / 88 = 95232$, ML-DSA-44's ([FIPS 204] Table 1):
+/// $2 \gamma_2$ divides $q - 1$ into 44 high parts.
+///
+/// [FIPS 204]: https://csrc.nist.gov/pubs/fips/204/final
+#[derive(Debug, Clone, Copy)]
+pub enum Gamma2Over88 {}
+impl baldssl_math::sealed::Sealed for Gamma2Over88 {}
+impl Decomposition for Gamma2Over88 {
+    type Modulus = MlDsaModulus;
+    const GAMMA2: u64 = 95_232;
+}
+
+/// $\gamma_2 = (q - 1) / 32 = 261888$, ML-DSA-65's and ML-DSA-87's ([FIPS
+/// 204] Table 1): 16 high parts.
+///
+/// [FIPS 204]: https://csrc.nist.gov/pubs/fips/204/final
+#[derive(Debug, Clone, Copy)]
+pub enum Gamma2Over32 {}
+impl baldssl_math::sealed::Sealed for Gamma2Over32 {}
+impl Decomposition for Gamma2Over32 {
+    type Modulus = MlDsaModulus;
+    const GAMMA2: u64 = 261_888;
+}
 
 #[cfg(test)]
 mod tests;
