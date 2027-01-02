@@ -555,8 +555,22 @@ website-commands: ## Regenerate website/src/commands.json from OpenSSL
 # --- Lean 4 -----------------------------------------------------------------
 
 .PHONY: lean
-lean: ## Build the Lean 4 skeleton in proofs/ (Aeneas library, Mathlib cache)
+lean: ## Build the Lean 4 project in proofs/ (Aeneas library, Mathlib cache)
 	cd proofs && lake exe cache get && lake build
+
+# Charon and Aeneas, at the revisions proofs/README.md pins: on the PATH, or
+# given here (make extract CHARON=/path/to/charon AENEAS=/path/to/aeneas).
+CHARON ?= charon
+AENEAS ?= aeneas
+
+.PHONY: extract
+extract: ## Translate the kernel (proofs/kernel.txt) to Lean: Charon, Aeneas
+	CHARON=$(CHARON) AENEAS=$(AENEAS) python3 scripts/proofs/extract.py
+
+.PHONY: check-extract
+check-extract: ## Fail when proofs/ is not what the kernel extracts to
+	CHARON=$(CHARON) AENEAS=$(AENEAS) python3 scripts/proofs/extract.py \
+		--check
 
 # --- Aggregate ---------------------------------------------------------------
 

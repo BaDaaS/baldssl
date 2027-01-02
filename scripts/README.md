@@ -14,6 +14,7 @@ documentation.
 | `gen/`               | The generators of test data and of committed tables, from a real OpenSSL or its headers.                                                                                                                 |
 | `website/`           | The generators of the website's data and icons.                                                                                                                                                          |
 | `platforms/`         | Running baldssl on other platforms than this machine's: the WASI build under wasmtime, and the os-rng tests on Android and old glibc.                                                                    |
+| `proofs/`            | The translation of the verification kernel (`proofs/kernel.txt`) to Lean with Charon and Aeneas (`make extract`, `make check-extract`).                                                                  |
 | `tests/`             | The tests of the Python scripts, in the same directories as what they test.                                                                                                                              |
 
 The checks of the Rust sources (`where_clauses.py`, `use_at_top.py`,
