@@ -155,25 +155,52 @@ pub(crate) fn oid_contents_opt(dotted: &str) -> Option<Vec<u8>> {
     if first > 2 || (first < 2 && second >= ARCS_PER_FIRST_ARC) {
         return None;
     }
-    let mut contents = Vec::new();
     let combined =
         first.checked_mul(ARCS_PER_FIRST_ARC)?.checked_add(second)?;
-    for arc in core::iter::once(combined).chain(rest.iter().copied()) {
-        let mut groups = Vec::new();
-        let mut value = arc;
-        loop {
-            groups.push(u8::try_from(value & u128::from(BASE_128_DIGIT)).ok()?);
-            value >>= BASE_128_DIGIT_BITS;
-            if value == 0 {
-                break;
-            }
-        }
-        for (i, group) in groups.iter().rev().enumerate() {
-            let more = i.checked_add(1)? < groups.len();
-            contents.push(if more { group | MORE_OCTETS } else { *group });
-        }
+    Some(arcs_contents(combined, rest))
+}
+
+/// The contents octets of the arcs `first` then `rest`, each in base 128,
+/// big-endian, every octet but an arc's last with its high bit set (X.690
+/// section 8.19).
+fn arcs_contents(first: u128, rest: &[u128]) -> Vec<u8> {
+    let mut contents = Vec::new();
+    push_base128(&mut contents, first);
+    for &arc in rest {
+        push_base128(&mut contents, arc);
     }
-    Some(contents)
+    contents
+}
+
+/// Appends `arc` in base 128, big-endian, on the fewest octets, every
+/// octet but the last with its high bit set (X.690 section 8.19.2).
+///
+/// Total, and each loop is alone: a step that can fail inside a loop
+/// within a loop is a break to the outer loop, which Aeneas does not
+/// translate.
+fn push_base128(contents: &mut Vec<u8>, arc: u128) {
+    // The digits after the lowest: at most 18, as a u128 has 128 bits.
+    let mut higher = 0u32;
+    let mut rest = arc >> BASE_128_DIGIT_BITS;
+    while rest != 0 {
+        higher = higher.saturating_add(1);
+        rest >>= BASE_128_DIGIT_BITS;
+    }
+    let mut index = higher;
+    loop {
+        // At most 18 * 7 = 126 bits: the shift is within a u128, and the
+        // fallback is never taken.
+        let shift = index.saturating_mul(BASE_128_DIGIT_BITS);
+        let shifted = arc.checked_shr(shift).unwrap_or(0);
+        let [low, ..] = shifted.to_le_bytes();
+        let digit = low & BASE_128_DIGIT;
+        if index == 0 {
+            contents.push(digit);
+            return;
+        }
+        contents.push(digit | MORE_OCTETS);
+        index = index.saturating_sub(1);
+    }
 }
 
 /// An OBJECT IDENTIFIER from its dotted form, `None` if it is not one: at
@@ -254,6 +281,46 @@ mod tests {
             [0x02, 0x01, 0x7f]
         );
         assert_eq!(unsigned_integer(&[]).as_bytes(), [0x02, 0x01, 0x00]);
+    }
+
+    /// The base-128 digits of an arc (X.690 section 8.19.2), at the
+    /// boundaries of one, two and three octets and for the largest arc.
+    #[test]
+    fn base128_arcs() {
+        let digits = |arc: u128| {
+            let mut out = Vec::new();
+            push_base128(&mut out, arc);
+            out
+        };
+        assert_eq!(digits(0), [0x00]);
+        assert_eq!(digits(127), [0x7f]);
+        assert_eq!(digits(128), [0x81, 0x00]);
+        assert_eq!(digits(840), [0x86, 0x48]);
+        assert_eq!(digits(16_383), [0xff, 0x7f]);
+        assert_eq!(digits(16_384), [0x81, 0x80, 0x00]);
+        // 128 bits are 18 digits of 7 bits and one of 2.
+        let mut max = vec![0x83];
+        max.extend([0xff; 17]);
+        max.push(0x7f);
+        assert_eq!(digits(u128::MAX), max);
+    }
+
+    proptest! {
+        /// The digits read back as the arc, only the last has its high bit
+        /// clear, and the first is not a zero digit (the fewest octets).
+        #[test]
+        fn base128_reads_back(arc in any::<u128>()) {
+            let mut out = Vec::new();
+            push_base128(&mut out, arc);
+            let (last, init) = out.split_last().unwrap();
+            prop_assert!(init.iter().all(|b| b & MORE_OCTETS != 0));
+            prop_assert_eq!(last & MORE_OCTETS, 0);
+            prop_assert!(out.len() == 1 || out[0] != MORE_OCTETS);
+            let value = out.iter().fold(0u128, |v, b| {
+                (v << BASE_128_DIGIT_BITS) | u128::from(b & BASE_128_DIGIT)
+            });
+            prop_assert_eq!(value, arc);
+        }
     }
 
     #[test]
