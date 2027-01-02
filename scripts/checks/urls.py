@@ -112,6 +112,31 @@ def has_anchor(page: str, fragment: str) -> bool:
     )
 
 
+# The hosts reserved for examples and tests, which name nothing to fetch:
+# the documentation addresses (RFC 5737 section 3: 192.0.2.0/24; RFC 3849:
+# 2001:db8::/32) and the .test and .example TLDs (RFC 2606 section 2).
+# Names under example.com and its kin are skipped by their `example.`.
+RESERVED_PREFIXES = ("192.0.2.", "[2001:db8:")
+RESERVED_SUFFIXES = (".test", ".example")
+
+
+def is_placeholder(url: str) -> bool:
+    """Whether `url` is a template, or names a host reserved for examples
+    (or none), rather than a link to check."""
+    if "{" in url or "$" in url or "example." in url:
+        return True
+    parts = url.split("/")
+    authority = parts[2] if len(parts) > 2 else ""
+    host = authority.rpartition("@")[2].lower()
+    if not host.startswith("["):
+        host = host.partition(":")[0]
+    return (
+        not host
+        or host.startswith(RESERVED_PREFIXES)
+        or host.endswith(RESERVED_SUFFIXES)
+    )
+
+
 def clean(url: str) -> str:
     """Drops punctuation that ends a sentence, not the URL."""
     return url.rstrip(".,;:")
@@ -130,8 +155,8 @@ def collect(paths: list[str]) -> dict[str, Path]:
             for url in urls_in(f):
                 if any(h in url.split("/")[2:3] for h in SKIP_HOSTS):
                     continue
-                if "{" in url or "$" in url or "example." in url:
-                    continue  # templates and placeholders
+                if is_placeholder(url):
+                    continue
                 found.setdefault(url, f)
     return found
 
